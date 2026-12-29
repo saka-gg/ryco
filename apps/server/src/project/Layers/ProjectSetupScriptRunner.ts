@@ -8,7 +8,7 @@ import { Cause, Deferred, Effect, Layer, Option } from "effect";
 
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { TerminalManager } from "../../terminal/Services/Manager.ts";
-import { pendingWorktreeDependencyReuse } from "../../vcs/worktreeDependencyReuseRegistry.ts";
+import { pendingWorktreeDependencyReuse } from "../../vcs/worktreeBackgroundJobs.ts";
 import {
   type ProjectSetupScriptRunnerShape,
   ProjectSetupScriptRunner,

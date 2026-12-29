@@ -1,0 +1,33 @@
+/**
+ * The parts of connected apps (`hubApps.ts`, which re-exports these) that every client's boot
+ * reads: the node's setting, an integration's origin, the relay frames and the Hub's addresses.
+ * Everything else about apps loads with the pages that show them.
+ *
+ * @module hubAppPrimitives
+ */
+import * as Schema from "effect/Schema";
+
+/** Where the Hub serves MCP. The same address for every app and every node of an account. */
+export const HUB_APPS_MCP_PATH = "/mcp";
+/** The Hub page an app's sign-in opens; it takes the authorization request as `?request=`. */
+export const HUB_APPS_CONNECT_PATHNAME = "/connect";
+/**
+ * Where the Hub sends the browser for that page. It answers the app's document, which then shows
+ * itself as `/connect`: a service worker of an older client answers `/connect` with the app it
+ * cached, which has no such page, while every version leaves `/api` to the Hub.
+ */
+export const HUB_APPS_CONNECT_ENTRY_PATH = "/api/oauth/connect";
+
+/**
+ * Whether a change an app asks for runs at once (`none`) or waits for a person to approve it in
+ * Ryco on the device (`device`). A node may ask for approvals whatever the connection says.
+ */
+export const HubAppApprovals = Schema.Literals(["none", "device"]);
+export type HubAppApprovals = typeof HubAppApprovals.Type;
+
+export const HubAppConnectionId = Schema.String.check(Schema.isPattern(/^hac_[A-Za-z0-9_-]{22}$/u));
+export type HubAppConnectionId = typeof HubAppConnectionId.Type;
+
+/** An assistant the Hub recognizes from where its sign-in returns to, never from its name. */
+export const HubAppBrand = Schema.Literals(["claude", "chatgpt", "cursor", "vscode"]);
+export type HubAppBrand = typeof HubAppBrand.Type;

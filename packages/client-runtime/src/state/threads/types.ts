@@ -34,6 +34,8 @@ import type {
   ThreadGoal,
   ThreadLineage,
   ThreadUsageLimit,
+  ThreadTemporary,
+  ThreadWorkGroup,
   ThreadPullRequestWatchShell,
   ThreadFollowUpQueueShell,
   WorkItemProviderKind,
@@ -215,6 +217,10 @@ export interface Thread {
   settleWhenIdleAt?: string | null | undefined;
   /** The thread's tags; absent while it has none, and from older servers. */
   tags?: ReadonlyArray<string>;
+  /** What the thread records about its work group; absent while nothing, and from older servers. */
+  workGroup?: ThreadWorkGroup;
+  /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
+  temporary?: ThreadTemporary;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -259,6 +265,10 @@ export interface ThreadShell {
   settleWhenIdleAt?: string | null | undefined;
   /** The thread's tags; absent while it has none, and from older servers. */
   tags?: ReadonlyArray<string>;
+  /** What the thread records about its work group; absent while nothing, and from older servers. */
+  workGroup?: ThreadWorkGroup;
+  /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
+  temporary?: ThreadTemporary;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -298,6 +308,9 @@ export interface ArchivedThreadStub {
   latestUserMessageAt: string | null;
   /** Server-owned provenance; null on root threads. */
   lineage: ThreadLineage | null;
+  workGroup?: ThreadWorkGroup;
+  /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
+  temporary?: ThreadTemporary;
 }
 
 /** A `threadShellById` entry: a full shell, or an archived thread's stub. */
@@ -369,6 +382,10 @@ export interface SidebarThreadSummary {
   settleWhenIdleAt?: string | null | undefined;
   /** The thread's tags; absent while it has none, and from older servers. */
   tags?: ReadonlyArray<string>;
+  /** What the thread records about its work group; absent while nothing, and from older servers. */
+  workGroup?: ThreadWorkGroup;
+  /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
+  temporary?: ThreadTemporary;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;

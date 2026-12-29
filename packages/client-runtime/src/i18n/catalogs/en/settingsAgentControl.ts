@@ -71,6 +71,36 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "manual.show": "Show",
   "manual.hide": "Hide",
 
+  "hubApps.title": "Connected apps",
+  "hubApps.description":
+    "Assistants such as ChatGPT and Claude that you connected on your Hub. They work here without Agent Control being on for Ryco's own agents.",
+  "hubApps.needsHub":
+    "Apps such as ChatGPT and Claude reach a device through your Hub. Link {device} to your Ryco account first.",
+  "hubApps.enable": "Let connected apps use {device}",
+  "hubApps.enableDescription":
+    "They can read and start threads here, within the access you gave each one on the Hub. The Hub and the app's provider can read what passes.",
+  "hubApps.runWith": "Threads run with",
+  "hubApps.runWithDescription":
+    "The most a thread from an app may do here without asking, whatever the Hub allows.",
+  "hubApps.askFirst": "Ask me first",
+  "hubApps.askFirstDescription":
+    "Every change an app asks for waits until you approve it here, whatever the Hub says.",
+  "hubApps.none": "No app has used this device yet.",
+  "hubApps.usedHere":
+    "Apps that used this device. One you disconnected on the Hub stays listed until you forget it.",
+  "hubApps.neverUsed": "Not used yet",
+  "hubApps.lastUsed": "Last used {when}",
+  "hubApps.blocked": "Blocked",
+  "hubApps.block": "Block",
+  "hubApps.unblock": "Unblock",
+  "hubApps.forget": "Forget",
+  "hubApps.forgetLabel": "Forget {name}",
+  "hubApps.forgetHint": "Takes it off this list until it uses this device again.",
+  "hubApps.blockLabel": "Block {name}",
+  "hubApps.unblockLabel": "Unblock {name}",
+  "hubApps.refreshLabel": "Refresh connected apps",
+  "hubApps.changeFailed": "Could not change {name}",
+
   "delegation.title": "Delegation limits",
   "delegation.description":
     "Stop agents from delegating without end. A chat you start can hand work to tasks, and tasks can hand work on in turn. These limits apply to new requests; tasks already created keep running.",
@@ -169,6 +199,8 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "integration.unavailableTitle": "Local pairing is unavailable",
   "integration.unavailableDetail":
     "{reason} Use an explicit loopback bind with Tailscale Serve off. With Hub, the machine owner must also set RYCO_LOCAL_MCP_WITH_HUB=1 before starting Ryco.",
+  "integration.reviewSavedGrants":
+    "Before changing this machine’s policy, review saved project scopes and permissions. Existing unexpired integrations may become usable again; revoke any you no longer trust. Ryco will not change this policy from this screen.",
   "integration.createAndPair": "Create and pair",
   "integration.emptyTitle": "No external integrations",
   "integration.emptyDescription": "Create one to pair an MCP client Ryco can't detect on its own.",

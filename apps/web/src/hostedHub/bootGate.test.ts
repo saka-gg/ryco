@@ -120,6 +120,16 @@ describe("runHostedBootGate", () => {
     expect(readHostedSignedInHint()).toBe(true);
   });
 
+  it("opens the Hub's own pages without waiting for the workspace shell", async () => {
+    localStorage.setItem("ryco:hosted-signed-in:v1", "1");
+    const done = runHostedBootGate({ pathname: "/connect", hostedRoot: Promise.resolve() });
+    await answerAccess("authenticated");
+    await done;
+    // An app's sign-in window never shows the workspace; the root loads its shell later.
+    expect(gate.preloadShell).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(gate.prefetchRouteCode).toHaveBeenCalledWith("/connect"));
+  });
+
   it("downloads the workspace shell beside the access check for a browser last seen signed in", async () => {
     localStorage.setItem("ryco:hosted-signed-in:v1", "1");
     const done = runHostedBootGate({ pathname: "/", hostedRoot: Promise.resolve() });

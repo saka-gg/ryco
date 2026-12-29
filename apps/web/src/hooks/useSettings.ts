@@ -165,7 +165,7 @@ export async function persistClientSettingsUpdate(patch: Partial<ClientSettings>
   }
 }
 
-function persistClientSettings(settings: ClientSettings): void {
+export function persistClientSettings(settings: ClientSettings): void {
   void writeClientSettings(settings).catch((error) => {
     console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, error);
   });

@@ -1,5 +1,6 @@
 import {
   BarChart3Icon,
+  BlocksIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   PanelLeftOpenIcon,
@@ -13,13 +14,13 @@ import { Link, useLocation, useParams, useRouter } from "@tanstack/react-router"
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
 import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { APP_BASE_NAME, APP_STAGE_LABEL, APP_VERSION } from "../../branding";
-import { isHostedHubMode } from "../../env";
 import { usePrimaryEnvironmentId } from "../../environments/primary";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useTranslation } from "../../i18n";
 import { resolveThreadRouteRef } from "../../threadRoutes";
-import { loadAccountProfile, useAccountIdentity } from "../../hostedHub/accountIdentity";
-import { navigateHub } from "../../hostedHub/hubRoutes";
+import { useAccountIdentity, useAccountProfileRead } from "../../hostedHub/accountIdentity";
+import { useShowsHubAccount } from "../../hostedHub/hubAccount";
+import { openHubPage, type HubPageName } from "../../hostedHub/hubNavigation";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
 import { preloadSettingsPage, SETTINGS_ROUTE_PATH } from "../../settingsRoute";
 import {
@@ -185,26 +186,29 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 });
 
 /**
- * The hosted account's page — signing out, installing or updating the app — on
- * the Hub. The desktop workspace has no connection menu to carry them, so they
- * are one entry here, alongside Settings in the footer.
+ * The Hub's pages about the account: its own page (signing out, installing or
+ * updating the app) and the connected apps. The desktop workspace has no
+ * connection menu to carry them, so they are one row here, alongside Settings
+ * in the footer.
  */
 function SidebarHubAccountEntry() {
   const t = useTranslation(sidebarMessages);
   const { isMobile, setOpenMobile } = useSidebar();
   const identity = useAccountIdentity();
-  useEffect(() => loadAccountProfile(), []);
+  useAccountProfileRead();
+  const open = (page: HubPageName) => {
+    if (isMobile) setOpenMobile(false);
+    openHubPage(page);
+  };
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
+    <SidebarMenu className="flex-1">
+      <SidebarMenuItem className="flex items-center gap-1">
         <SidebarMenuButton
           size="sm"
           aria-label={t("account.label", { handle: identity.handle })}
-          className="text-muted-foreground"
-          onClick={() => {
-            if (isMobile) setOpenMobile(false);
-            navigateHub({ kind: "account", section: "overview" });
-          }}
+          title={identity.handle}
+          className="h-8 min-w-0 flex-1 text-muted-foreground"
+          onClick={() => open("account")}
         >
           <span
             aria-hidden
@@ -214,6 +218,23 @@ function SidebarHubAccountEntry() {
           </span>
           <span className="truncate">{identity.handle}</span>
         </SidebarMenuButton>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={t("account.apps")}
+                onClick={() => open("apps")}
+                className={cn(SIDEBAR_HEADER_ACTION_CLASS_NAME, "size-8 justify-center")}
+              >
+                <BlocksIcon className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipPopup side="top" sideOffset={2}>
+            {t("account.apps")}
+          </TooltipPopup>
+        </Tooltip>
       </SidebarMenuItem>
     </SidebarMenu>
   );
@@ -270,7 +291,7 @@ function SidebarUtilities() {
     openSettings();
   }, [isMobile, openSettings, setOpenMobile]);
   return (
-    <div className="sidebar-utilities flex items-center gap-1">
+    <div className="sidebar-utilities flex shrink-0 items-center gap-1">
       {statisticsCapability.allowed ? (
         <Tooltip>
           <TooltipTrigger
@@ -332,18 +353,17 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   const hostPressureEnvironmentId = useHostPressureEnvironmentId();
   // The web phone tier is frozen: it gets no new notices.
   const phone = usePresentationTier() === "phone";
+  const showsHubAccount = useShowsHubAccount();
   return (
-    <SidebarFooter className="p-2">
+    <SidebarFooter className="gap-1">
       {hostPressureEnvironmentId !== null && !phone ? (
         <DeferredSidebarHostPressureWarning environmentId={hostPressureEnvironmentId} />
       ) : null}
-      <div className="sidebar-footer-actions flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <DeferredSidebarUpdateEverythingPill />
-        </div>
+      <DeferredSidebarUpdateEverythingPill />
+      <div className="sidebar-footer-actions flex items-center justify-end gap-1">
+        {showsHubAccount ? <SidebarHubAccountEntry /> : null}
         <SidebarUtilities />
       </div>
-      {isHostedHubMode() ? <SidebarHubAccountEntry /> : null}
     </SidebarFooter>
   );
 });

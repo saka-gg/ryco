@@ -25,6 +25,7 @@ import {
   parseCuaShieldArgs,
   cuaComputerTaskKey,
 } from "@ryco/shared/cuaDriverProtocol";
+import { CuaObserver, observerSupports } from "./cuaObserver.ts";
 import type { ComputerFrameTapHost } from "./computerFrameTap.ts";
 import { linuxBrowserCallIsReadOnly, linuxCuaAdmissionRefusal } from "./linuxCuaAdmission.ts";
 import {
@@ -103,6 +104,7 @@ interface InputCall {
 }
 
 interface Generation {
+  observer?: CuaObserver;
   nativeInputEpoch: number;
   browserInputControl: boolean;
   child: ChildProcess;
@@ -522,6 +524,8 @@ export class CuaDriverHost {
   private frameTapTask: CuaComputerTask | undefined;
   private readonly options: {
     binaryPath: string;
+    observerPath?: string;
+    backgroundOnly?: () => boolean;
     bundleId: string;
     capability: string;
     setup: () => Promise<void>;
@@ -589,6 +593,8 @@ export class CuaDriverHost {
   };
   constructor(options: {
     binaryPath: string;
+    observerPath?: string;
+    backgroundOnly?: () => boolean;
     bundleId: string;
     capability: string;
     setup: () => Promise<void>;
@@ -1096,10 +1102,21 @@ export class CuaDriverHost {
       }
     }
     if (this.desktopPauses.size > 0) return this.desktopPauseReply();
-    // Observations and input share one native session, but not one queue:
+    // Both drivers share the same admission and scheduling rules:
     // each call waits only for work its lanes conflict with (reads for
     // whole-desktop work, input for the driver's input gate or its window).
     const foregroundDelivery = request.deliveryMode === "foreground";
+    const delivery = (request.args as Record<string, unknown> | undefined)?.delivery_mode;
+    if (
+      this.options.backgroundOnly?.() &&
+      (foregroundDelivery || delivery === "foreground" || name === "bring_to_front")
+    ) {
+      return {
+        ok: false,
+        error: "Background-only Computer Use is enabled. Leave this step to the user.",
+        effect: "not-dispatched",
+      };
+    }
     const browserMutation =
       CUA_BROWSER_MUTATION_TOOLS.has(name) &&
       (process.platform !== "linux" || !linuxBrowserCallIsReadOnly(name, request.args));
@@ -1580,6 +1597,10 @@ export class CuaDriverHost {
           // session can still own retained accessibility refs across turns.
           cursorEnabled = await this.setTaskCursorEnabled(generation, agentLabel, true);
         }
+        const observationSocket =
+          !mutation && observerSupports(name, args)
+            ? await generation.observer?.endpoint()
+            : undefined;
         // Input waits for the latest native drain (a task Stop or Escape) so
         // it dispatches on the reopened input epoch instead of being refused.
         // A global interrupt also waits for every admitted call, this one
@@ -1588,7 +1609,13 @@ export class CuaDriverHost {
         if (mutation) await this.untilInputBarrierOrCancelled(callCancel.signal);
         // Session setup can await I/O. Stop must win even if it arrived after
         // the initial dispatch guard and before the native request is sent.
-        if (admittedEpoch !== this.epoch || connection.destroyed || callCancel.signal.aborted) {
+        if (
+          generation.retired ||
+          generation.didExit ||
+          admittedEpoch !== this.epoch ||
+          connection.destroyed ||
+          callCancel.signal.aborted
+        ) {
           cancelledBeforeDispatch = !dispatched;
           throw new Error("Cancelled before dispatch.");
         }
@@ -1650,8 +1677,8 @@ export class CuaDriverHost {
             generation.clipboardRestores.delete(generation.clipboardRestores.keys().next().value!);
           clipboardPreservationDispatched = true;
         }
-        const attemptReply = await cuaRequest<CuaReply>(
-          generation.socket,
+        const attemptReply: CuaReply = await cuaRequest<CuaReply>(
+          observationSocket ?? generation.socket,
           {
             method: "call",
             name,
@@ -1669,7 +1696,18 @@ export class CuaDriverHost {
             ...(browserSessionId ? { session_id: browserSessionId } : {}),
           },
           { timeoutMs: 30_000, mutation, signal: callCancel.signal },
-        );
+        ).catch((error: unknown) => {
+          // A lost observation must not retire the input driver, interrupt
+          // unrelated typing or discard a browser session. Never replay it.
+          if (!observationSocket || callCancel.signal.aborted) throw error;
+          generation?.observer?.close();
+          return { ok: false, error: "Cua observation unavailable. Request fresh state." };
+        });
+        if (observationSocket) {
+          if (isDriverSessionDeath(attemptReply)) generation.observer?.close();
+          reply = attemptReply;
+          break;
+        }
         if (attemptReply.result?.structuredContent?.input_cleanup_unconfirmed === true) {
           // A tool reply is not a release acknowledgement. Keep CDP input
           // uncertainty across later reads and process exits; OS key-ups
@@ -2336,10 +2374,33 @@ export class CuaDriverHost {
         taskCursors: new Map<string, TaskCursor>(),
         clipboardRestores: new Map<string, string>(),
       };
+      const observerPath = this.options.observerPath;
+      if (observerPath) {
+        generation.observer = new CuaObserver(this.directory, (args, home) =>
+          this.spawnDriver(observerPath, args, {
+            stdio: ["pipe", "ignore", "pipe"],
+            env: {
+              ...driverInheritedEnv(process.env),
+              CUA_DRIVER_EMBEDDED: "1",
+              CUA_DRIVER_HOST_BUNDLE_ID: this.options.bundleId,
+              CUA_DRIVER_PARENT_LIVENESS_STDIN: "1",
+              CUA_DRIVER_RS_HOME: home,
+              CUA_DRIVER_RS_TELEMETRY_ENABLED: "0",
+              CUA_DRIVER_RS_UPDATE_CHECK: "0",
+              DO_NOT_TRACK: "1",
+            },
+          }),
+        );
+        void generation.observer.ready.then((ready) => {
+          if (!ready && !generation.retired)
+            log("Cua observer unavailable, using guarded driver for reads");
+        });
+      }
       this.generation = generation;
       this.updateInputMonitorArmed();
       void exited.then(() => {
         generation.didExit = true;
+        generation.observer?.close();
       });
       try {
         let metadata: CuaReply | undefined;
@@ -2511,6 +2572,7 @@ export class CuaDriverHost {
   private retire(generation: Generation): Promise<void> {
     if (generation.retirement) return generation.retirement;
     generation.retired = true;
+    generation.observer?.close();
     this.browserTargets.clear();
     this.browserRecoveryObservations.clear();
     if (this.nativeInputCleanupPending === generation) this.nativeInputCleanupPending = undefined;

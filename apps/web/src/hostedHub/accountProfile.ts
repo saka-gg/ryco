@@ -3,43 +3,49 @@
 // chrome (the sidebar) reads `./accountIdentity`, which loads this on demand.
 
 import {
+  accountIdentity,
   EMPTY_ACCOUNT_PROFILE_STATE,
   useAccountProfileStore,
   type AccountProfileState,
 } from "./accountIdentity";
-import { hostedHubApi, HostedHubApiError } from "./api";
-import { hostedHubController, hostedHubStore } from "./state";
+import {
+  expireHubAccountSession,
+  noteHubAccountHandle,
+  readHubAccountId,
+  subscribeHubAccount,
+} from "./hubAccount";
+import { hubAccountApi, HostedHubApiError } from "./hubAccountApi";
 
 export * from "./accountIdentity";
 
-function currentAccountId(): string | null {
-  const state = hostedHubStore.getState();
-  return state.accountStatus === "authenticated" ? (state.account?.id ?? null) : null;
-}
-
 /** Start from nothing whenever the signed-in account is not the cached one. */
 function alignToAccount(): string | null {
-  const accountId = currentAccountId();
+  const accountId = readHubAccountId();
   if (useAccountProfileStore.getState().accountId !== accountId) {
     useAccountProfileStore.setState({ ...EMPTY_ACCOUNT_PROFILE_STATE, accountId });
   }
   return accountId;
 }
 
-hostedHubStore.subscribe(() => {
+subscribeHubAccount(() => {
   alignToAccount();
 });
 
 /** A result may only publish for the account that asked for it. */
 function publish(accountId: string, patch: Partial<AccountProfileState>): void {
   if (useAccountProfileStore.getState().accountId !== accountId) return;
-  if (currentAccountId() !== accountId) return;
+  if (readHubAccountId() !== accountId) return;
   useAccountProfileStore.setState(patch);
+  if (patch.profile)
+    noteHubAccountHandle(
+      accountId,
+      accountIdentity(patch.profile, patch.profile.displayName).handle,
+    );
 }
 
 async function expireIfUnauthorized(error: unknown): Promise<boolean> {
   if (error instanceof HostedHubApiError && error.status === 401) {
-    await hostedHubController.expireSession();
+    await expireHubAccountSession();
     return true;
   }
   return false;
@@ -56,7 +62,7 @@ export function refreshAccountProfile(): Promise<void> {
   }
   const read = (async () => {
     try {
-      const profile = await hostedHubApi.getAccountProfile();
+      const profile = await hubAccountApi.getAccountProfile();
       publish(
         accountId,
         profile === null
@@ -85,7 +91,7 @@ export function refreshAccountSessions(): Promise<void> {
   }
   const read = (async () => {
     try {
-      const sessions = await hostedHubApi.listAccountSessions();
+      const sessions = await hubAccountApi.listAccountSessions();
       publish(
         accountId,
         sessions === null
@@ -123,7 +129,7 @@ export async function changeAccountUsername(username: string): Promise<AccountMu
   const accountId = alignToAccount();
   if (accountId === null) return { ok: false, code: "signed_out", message: "Sign in first." };
   try {
-    const profile = await hostedHubApi.changeUsername(username);
+    const profile = await hubAccountApi.changeUsername(username);
     publish(accountId, { profile, profileStatus: "ready" });
     return { ok: true };
   } catch (error) {
@@ -137,7 +143,7 @@ export async function changeAccountUsername(username: string): Promise<AccountMu
 
 export async function revokeAccountSession(sessionId: string): Promise<AccountMutationResult> {
   try {
-    await hostedHubApi.revokeAccountSession(sessionId);
+    await hubAccountApi.revokeAccountSession(sessionId);
   } catch (error) {
     // Already gone is the outcome that was asked for.
     if (!(error instanceof HostedHubApiError && error.status === 404)) {
@@ -150,7 +156,7 @@ export async function revokeAccountSession(sessionId: string): Promise<AccountMu
 
 export async function revokeOtherAccountSessions(): Promise<AccountMutationResult> {
   try {
-    await hostedHubApi.revokeOtherAccountSessions();
+    await hubAccountApi.revokeOtherAccountSessions();
   } catch (error) {
     return refused(error, {});
   }

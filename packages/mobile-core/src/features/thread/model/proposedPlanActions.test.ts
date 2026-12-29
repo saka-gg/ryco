@@ -120,6 +120,24 @@ describe("proposed plan actions", () => {
     });
   });
 
+  it("carries a temporary chat's rule to the new chat that implements its plan", () => {
+    const temporary = { afterMinutes: 60, onClose: true, onSettle: false };
+    const create = (rule?: typeof temporary) =>
+      buildImplementationThreadCreate({
+        plan,
+        threadId: ThreadId.make("thread-new"),
+        projectId: ProjectId.make("project"),
+        branch: null,
+        worktreePath: null,
+        settings,
+        temporary: rule,
+        commandId: CommandId.make("command-create"),
+        createdAt: "2026-11-09T02:00:00.000Z",
+      });
+    expect(create(temporary).temporary).toEqual(temporary);
+    expect(create()).not.toHaveProperty("temporary");
+  });
+
   it("removes the new chat again when its turn does not start", async () => {
     const sent: ClientOrchestrationCommand[] = [];
     const api = {

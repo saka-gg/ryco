@@ -14,6 +14,7 @@ import {
 import {
   boundWorkspaceMetadataSnapshot,
   isWorkspaceMetadataSnapshot,
+  withoutTemporaryThreads,
   type WorkspaceMetadataSnapshot,
 } from "@ryco/client-runtime/state/workspace";
 import { useSyncExternalStore } from "react";
@@ -492,6 +493,9 @@ export function startDesktopWorkspaceBridge(): () => void {
       // Signed out, or another account: the links this Desktop made for the
       // previous account's machines, and their bearers, go with it.
       if (publicationAccountId !== null) {
+        // Commands of the account that is left. One that arrived before the first state named
+        // its account is the new one's: main sends it once and counts the machine as connected.
+        commands.clear();
         void import("./desktopHubLinkedRoutes")
           .then(({ forgetDesktopHubLinkedDirectAccess }) => forgetDesktopHubLinkedDirectAccess())
           .catch(() => undefined);
@@ -499,7 +503,6 @@ export function startDesktopWorkspaceBridge(): () => void {
       publications.clear();
       forgetThreadContentPublications();
       resetCachedThreadContent();
-      commands.clear();
       publicationAccountId = state.accountId;
     }
     for (const environmentId of publications.keys()) {
@@ -543,8 +546,9 @@ export function startDesktopWorkspaceBridge(): () => void {
           undefined
         )
           continue;
-        const snapshot = readWorkspaceMetadataSnapshot(sourceEnvironmentId, 0);
-        if (!snapshot) continue;
+        const live = readWorkspaceMetadataSnapshot(sourceEnvironmentId, 0);
+        if (!live) continue;
+        const snapshot = withoutTemporaryThreads(live);
         const previous = publications.get(machine.environmentId);
         if (previous?.pending || (previous && sameSourceArrays(previous.source, snapshot))) {
           continue;
@@ -659,8 +663,11 @@ export function startDesktopWorkspaceBridge(): () => void {
       scheduleThreadContentPublication();
     })
     .catch(() => {
-      // Commands still run, against the state pushes bring.
-      if (!disposed) markStateAdopted();
+      // No Hub to sign in to, so no session is on its way. Commands still run, against the
+      // state pushes bring.
+      if (disposed) return;
+      if (!pushedDuringRead) adoptPublicationScope({ ...current, sessionKnown: true });
+      markStateAdopted();
     });
 
   return () => {

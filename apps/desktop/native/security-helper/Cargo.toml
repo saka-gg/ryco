@@ -1,0 +1,50 @@
+[package]
+name = "ryco-desktop-security-helper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+description = "Ryco's Hub account device keys on Windows, held by the TPM or, where allowed, by Windows"
+
+[lib]
+name = "ryco_desktop_security_helper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ryco-desktop-security-helper"
+path = "src/main.rs"
+
+[dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"] }
+base64 = "0.23"
+getrandom = "0.3"
+serde_json = "1"
+sha2 = "0.10"
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+] }
+
+[dev-dependencies]
+p256 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+# Nothing survives a broken invariant: the desktop starts a fresh process.
+panic = "abort"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

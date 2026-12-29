@@ -1,6 +1,8 @@
 // Every decision and every owner-facing sentence behind revoking a node from
 // the hosted directory, shared by the web directory and the phone's machine
-// access screen so both say the same thing about an irreversible action.
+// access screen so both say the same thing about an irreversible action. The
+// sentences are the `nodeRevoke` messages; a caller without a translator gets
+// the English ones.
 //
 // Pure for the reason `HostedRelayTrustNotice.logic.ts` and
 // `NodeSecuritySettings.logic.ts` are: a claim that could mislead an owner about
@@ -48,6 +50,13 @@
 // else walks to the machine and hits a connector that refuses before a device
 // code is ever issued.
 
+import { nodeRevokeMessages } from "../i18n/catalogs/en/nodeRevoke.ts";
+import { sourceTranslator, type Translator } from "../i18n/runtime.ts";
+
+export type NodeRevokeTranslator = Translator<typeof nodeRevokeMessages.source>;
+
+const english: NodeRevokeTranslator = sourceTranslator(nodeRevokeMessages);
+
 /**
  * One node, as the confirmation must be able to name it.
  *
@@ -72,13 +81,16 @@ export interface HostedNodeRevokeSubject {
  */
 export const HOSTED_NODE_REVOKE_REASON_CODE = "owner_revoked";
 
-/** A single line of the consequence list, in the order an owner reads them. */
+/** A single line of the consequence list. */
 export interface HostedNodeRevokeConsequence {
-  readonly id: "access" | "direct" | "directory" | "return" | "reach";
+  readonly id: (typeof CONSEQUENCES)[number];
   readonly text: string;
 }
 
 /**
+ * The consequences in the order an owner reads them, each a `consequence.<id>`
+ * message.
+ *
  * What the owner is agreeing to, in the consequence's own terms.
  *
  * EVERY LINE IS SCOPED TO THE HUB, because that is the only thing this call
@@ -109,29 +121,7 @@ export interface HostedNodeRevokeConsequence {
  * — so "enroll it again" on its own sends an owner to a machine that refuses
  * before it issues a device code, and reads as a Hub bug.
  */
-export const HOSTED_NODE_REVOKE_CONSEQUENCES: ReadonlyArray<HostedNodeRevokeConsequence> =
-  Object.freeze([
-    Object.freeze({
-      id: "access" as const,
-      text: "Every Hub grant on this node stops working immediately, for everyone authorized through this Hub — not only for you — and any relay channel it has open right now closes.",
-    }),
-    Object.freeze({
-      id: "direct" as const,
-      text: "Clients paired directly with that machine are separate and keep working. Those are managed on the machine itself, with the ryco auth command.",
-    }),
-    Object.freeze({
-      id: "directory" as const,
-      text: "It leaves the directory for every account on this Hub, not only yours, and stays gone. There is no undo here and no state it can return to.",
-    }),
-    Object.freeze({
-      id: "return" as const,
-      text: "Putting that machine back starts on the machine itself: use “Leave this Hub” there, then enroll it again with a new device code and your approval. It is a new enrollment, not a reconnection.",
-    }),
-    Object.freeze({
-      id: "reach" as const,
-      text: "All of that is recorded here, on the Hub. A node that is offline, unreachable, or long gone is revoked in exactly the same way — which is the point of doing it from here.",
-    }),
-  ]);
+const CONSEQUENCES = ["access", "direct", "directory", "return", "reach"] as const;
 
 export interface HostedNodeRevokeConfirmation {
   readonly title: string;
@@ -177,10 +167,6 @@ export interface HostedNodeRevokeConfirmation {
   readonly dismissLabel: string;
 }
 
-export const HOSTED_NODE_REVOKE_SUBJECT_PROMPT =
-  "Check the identifier below against the machine you meant. Two nodes can carry the same name, " +
-  "and this is the only value that tells them apart.";
-
 /**
  * The confirmation, with the node written into its title.
  *
@@ -195,16 +181,17 @@ export const HOSTED_NODE_REVOKE_SUBJECT_PROMPT =
  */
 export function hostedNodeRevokeConfirmation(
   subject: HostedNodeRevokeSubject,
+  t: NodeRevokeTranslator = english,
 ): HostedNodeRevokeConfirmation {
   return {
-    title: `Revoke ${subject.label}?`,
-    consequences: HOSTED_NODE_REVOKE_CONSEQUENCES,
-    subjectPrompt: HOSTED_NODE_REVOKE_SUBJECT_PROMPT,
+    title: t("title", { node: subject.label }),
+    consequences: CONSEQUENCES.map((id) => ({ id, text: t(`consequence.${id}`) })),
+    subjectPrompt: t("subjectPrompt"),
     subjectId: subject.id,
-    confirmLabel: "Revoke this node",
-    pendingLabel: "Revoking…",
-    cancelLabel: "Cancel",
-    dismissLabel: "Back to the list",
+    confirmLabel: t("confirm"),
+    pendingLabel: t("pending"),
+    cancelLabel: t("cancel"),
+    dismissLabel: t("dismiss"),
   };
 }
 
@@ -263,7 +250,8 @@ export function hostedNodeRevokeRetryable(failure: HostedNodeRevokeFailure | nul
 }
 
 /**
- * One classified failure, with the input that reaches it.
+ * One classified failure, with the input that reaches it. Its sentence is the
+ * `failure.<id>` message.
  *
  * `probe` exists so the scan and the branch cannot drift apart: it is an error
  * shape that must select this branch and nothing else, and it is what
@@ -271,17 +259,22 @@ export function hostedNodeRevokeRetryable(failure: HostedNodeRevokeFailure | nul
  * branch added without one does not compile.
  */
 interface HostedNodeRevokeFailureBranch {
-  readonly id: string;
+  readonly id: HostedNodeRevokeFailureId;
   readonly probe: unknown;
   readonly selects: (status: number | null, code: string | null) => boolean;
-  readonly failure: HostedNodeRevokeFailure;
-  /**
-   * The same claim worded for the native app, where only the wording that names
-   * a browser or a page differs. The outcome is never different: what the Hub
-   * did does not depend on which client asked.
-   */
-  readonly appFailure?: HostedNodeRevokeFailure;
+  readonly outcome: HostedNodeRevokeOutcome;
 }
+
+type HostedNodeRevokeFailureId =
+  | "invalidResponse"
+  | "transport"
+  | "csrf"
+  | "unauthorized"
+  | "forbidden"
+  | "notFound"
+  | "conflict"
+  | "rateLimited"
+  | "badRequest";
 
 /**
  * Which client is asking. The web says "this browser" and "refresh the page";
@@ -338,28 +331,15 @@ const HOSTED_NODE_REVOKE_FAILURE_BRANCHES: ReadonlyArray<HostedNodeRevokeFailure
       id: "invalidResponse",
       probe: Object.freeze({ code: "invalid_response", status: 502 }),
       selects: (_status, code) => code === "invalid_response",
-      failure: Object.freeze({
-        message:
-          "The Hub accepted the request and its answer could not be read, so whether this node was revoked is not known here. Refresh the list and check before trying again.",
-        outcome: "unknown" as const,
-      }),
+      outcome: "unknown",
     }),
     branch({
       id: "transport",
       probe: Object.freeze({ code: "unavailable", status: 0 }),
       selects: (status, code) => status === 0 || code === "timeout" || code === "unavailable",
-      failure: Object.freeze({
-        // Deliberately not "nothing was changed": the request had already left
-        // this browser, and no answer came back to say what became of it.
-        message:
-          "The request left this browser and no answer came back, so whether this node was revoked is not known here. Check your connection, then refresh the list and look before trying again.",
-        outcome: "unknown" as const,
-      }),
-      appFailure: Object.freeze({
-        message:
-          "The request left this device and no answer came back, so whether this node was revoked is not known here. Check your connection, then refresh the list and look before trying again.",
-        outcome: "unknown" as const,
-      }),
+      // Deliberately not "nothing was changed": the request had already left
+      // this browser, and no answer came back to say what became of it.
+      outcome: "unknown",
     }),
     branch({
       id: "csrf",
@@ -370,65 +350,37 @@ const HOSTED_NODE_REVOKE_FAILURE_BRANCHES: ReadonlyArray<HostedNodeRevokeFailure
       // the one the client already uses for this code.
       probe: Object.freeze({ code: "csrf_rejected", status: 403 }),
       selects: (_status, code) => code === "csrf_rejected",
-      failure: Object.freeze({
-        message:
-          "This request could not be verified, so nothing was changed. Refresh the page and try again.",
-        outcome: "unchanged" as const,
-      }),
-      appFailure: Object.freeze({
-        message:
-          "This request could not be verified, so nothing was changed. Close this screen and try again.",
-        outcome: "unchanged" as const,
-      }),
+      outcome: "unchanged",
     }),
     branch({
       id: "unauthorized",
       probe: Object.freeze({ code: "session_invalid", status: 401 }),
       selects: (status, code) => status === 401 || code === "session_invalid",
-      failure: Object.freeze({
-        message:
-          "Your Hub session is no longer valid, so nothing was changed. Sign in and try again.",
-        outcome: "unchanged" as const,
-      }),
+      outcome: "unchanged",
     }),
     branch({
       id: "forbidden",
       probe: Object.freeze({ code: "forbidden", status: 403 }),
       selects: (status) => status === 403,
-      failure: Object.freeze({
-        message: "Only an owner of this Hub can revoke a node. Nothing was changed.",
-        outcome: "unchanged" as const,
-      }),
+      outcome: "unchanged",
     }),
     branch({
       id: "notFound",
       probe: Object.freeze({ code: "not_found", status: 404 }),
       selects: (status) => status === 404,
-      failure: Object.freeze({
-        message:
-          "The Hub has no active node under this identifier: it was already revoked, or it is not this Hub's. Either way there is nothing here left to revoke.",
-        outcome: "already-gone" as const,
-      }),
+      outcome: "already-gone",
     }),
     branch({
       id: "conflict",
       probe: Object.freeze({ code: "conflict", status: 409 }),
       selects: (status) => status === 409,
-      failure: Object.freeze({
-        message:
-          "The Hub reported a conflicting change on this node, so nothing was changed. Refresh and look at it again before retrying.",
-        outcome: "unchanged" as const,
-      }),
+      outcome: "unchanged",
     }),
     branch({
       id: "rateLimited",
       probe: Object.freeze({ code: "node_rate_limited", status: 429 }),
       selects: (status) => status === 429,
-      failure: Object.freeze({
-        message:
-          "The Hub is refusing further owner changes for now, so nothing was changed. Wait a little and try again.",
-        outcome: "unchanged" as const,
-      }),
+      outcome: "unchanged",
     }),
     branch({
       id: "badRequest",
@@ -436,10 +388,7 @@ const HOSTED_NODE_REVOKE_FAILURE_BRANCHES: ReadonlyArray<HostedNodeRevokeFailure
       // it calls `fetch`, so `unchanged` here is a fact rather than a guess.
       probe: Object.freeze({ code: "invalid_request", status: 400 }),
       selects: (status, code) => status === 400 || code === "invalid_request",
-      failure: Object.freeze({
-        message: "The Hub refused this request, so nothing was changed.",
-        outcome: "unchanged" as const,
-      }),
+      outcome: "unchanged",
     }),
   ]);
 
@@ -451,22 +400,24 @@ const HOSTED_NODE_REVOKE_FAILURE_BRANCHES: ReadonlyArray<HostedNodeRevokeFailure
  * unclassifiable throw from this call path is. Anything the transport itself
  * raises is classified above.
  */
-const HOSTED_NODE_REVOKE_FALLBACK_FAILURE: HostedNodeRevokeFailure = Object.freeze({
-  message: "This node could not be revoked. Nothing was changed. Try again in a moment.",
-  outcome: "unchanged" as const,
-});
+const FALLBACK_OUTCOME: HostedNodeRevokeOutcome = "unchanged";
 
 export function hostedNodeRevokeFailure(
   cause: unknown,
   surface: HostedNodeRevokeSurface = "browser",
+  t: NodeRevokeTranslator = english,
 ): HostedNodeRevokeFailure {
   const status = errorStatus(cause);
   const code = errorCode(cause);
-  for (const branch of HOSTED_NODE_REVOKE_FAILURE_BRANCHES) {
-    if (!branch.selects(status, code)) continue;
-    return surface === "app" ? (branch.appFailure ?? branch.failure) : branch.failure;
+  for (const { id, selects, outcome } of HOSTED_NODE_REVOKE_FAILURE_BRANCHES) {
+    if (!selects(status, code)) continue;
+    // The app's own wording is where the browser's names a browser or a page.
+    // The outcome is never different: what the Hub did does not depend on which
+    // client asked.
+    const inApp = surface === "app" && (id === "transport" || id === "csrf");
+    return { message: t(inApp ? `failure.${id}.app` : `failure.${id}`), outcome };
   }
-  return HOSTED_NODE_REVOKE_FALLBACK_FAILURE;
+  return { message: t("failure.fallback"), outcome: FALLBACK_OUTCOME };
 }
 
 /**

@@ -83,14 +83,19 @@ export const agentControlTargetSnapshots = (
 /**
  * An external integration has no caller thread. Its thread-control ceiling is
  * what its grants let it create: approval-required in an isolated worktree,
- * raised only by the explicit full-access and shared-checkout grants.
+ * raised only by the explicit runtime (for a standalone integration, full
+ * access only) and shared-checkout grants.
  */
 export const agentControlExternalCeiling = (
   integration: Pick<AgentControlExternalIntegration, "capabilities">,
 ): { readonly runtimeMode: RuntimeMode; readonly envMode: "local" | "worktree" } => ({
   runtimeMode: integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalFullAccess)
     ? "full-access"
-    : "approval-required",
+    : integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalAutoRuntime)
+      ? "auto"
+      : integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalAutoAcceptEdits)
+        ? "auto-accept-edits"
+        : "approval-required",
   envMode: integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalSharedCheckout)
     ? "local"
     : "worktree",

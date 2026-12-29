@@ -289,7 +289,9 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
               onProblem,
             ),
           );
-          return { ...(yield* threadsPage(shell.threads, input)), node: nodeOf(link) };
+          // Temporary chats stay out, as in this node's own list.
+          const threads = shell.threads.filter((thread) => thread.temporary === undefined);
+          return { ...(yield* threadsPage(threads, input)), node: nodeOf(link) };
         }
         case AGENT_CONTROL_MCP_TOOLS.readThread: {
           const input = yield* decodeToolArgs(AgentControlMcpReadThreadInput, args);
@@ -456,7 +458,7 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
           ? failTool("The delegated task's link has been replaced.")
           : link.role === "viewer"
             ? failTool(
-                `The link to ${link.peerLabel} only lets this node read. The owner can make it an operator link in Settings → Connections → Linked nodes.`,
+                `The link to ${link.peerLabel} only lets this node read. The owner can make it an operator link in Settings → Devices & connections → Linked devices.`,
               )
             : deps.submit({ session, authority: authority.value, requestId, plan });
       switch (name) {

@@ -182,6 +182,7 @@ export const SHARED_SETTING_DISPLAY: {
     title: english("defaultAgentTokenMode"),
     format: (value, t) => (TOKEN_MODES.has(value) ? t(`value.tokenMode.${value}`) : value),
   },
+  tokenSaving: { section: "plugins", title: english("tokenSaving"), format: onOff },
   addProjectBaseDirectory: {
     section: "projects",
     title: english("addProjectBaseDirectory"),

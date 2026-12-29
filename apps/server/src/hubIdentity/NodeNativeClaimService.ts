@@ -202,13 +202,24 @@ export function makeNodeNativeClaimService(options: {
         }
         const state = await options.stateStore.readOrCreate();
         if (state.activeNode !== null) return await descriptorFor(state, hubOrigin);
-        if (state.pendingEnrollment !== null) return await descriptorFor(state, hubOrigin);
+        // A key prepared for another Hub's address belongs to a sign-in that never finished there.
+        const elsewhere =
+          state.pendingEnrollment?.kind === "native-claim" &&
+          state.pendingEnrollment.hubOrigin !== hubOrigin
+            ? state.pendingEnrollment.keySecretName
+            : null;
+        if (state.pendingEnrollment !== null && elsewhere === null) {
+          return await descriptorFor(state, hubOrigin);
+        }
 
         const secretName = keyName();
         const publicKey = await options.signingIdentity.generate(secretName);
         try {
           const committed = await options.stateStore.update((current) => {
-            if (current.activeNode !== null || current.pendingEnrollment !== null) {
+            if (
+              current.activeNode !== null ||
+              (current.pendingEnrollment?.keySecretName ?? null) !== elsewhere
+            ) {
               return claimError("native_node_claim_conflict");
             }
             return {
@@ -228,6 +239,9 @@ export function makeNodeNativeClaimService(options: {
               },
             };
           });
+          if (elsewhere !== null) {
+            await options.signingIdentity.delete(elsewhere).catch(() => undefined);
+          }
           return {
             ...publicKey,
             state: "prepared",
@@ -256,11 +270,10 @@ export function makeNodeNativeClaimService(options: {
           input.result.status !== "claimed" ||
           input.result.node.environmentId !== input.claim.environmentId ||
           input.result.node.fingerprint !== input.claim.nodeFingerprint ||
-          // An existing node keeps its account-managed name across OS-name changes and restarts.
+          // An existing node keeps its account-managed name across OS-name changes and
+          // restarts, also one whose first claim reached the Hub and was not saved here.
           (input.result.node.label !== expectedLabel &&
-            !(
-              validated.descriptor.state === "active" && input.result.disposition === "reconnected"
-            )) ||
+            input.result.disposition !== "reconnected") ||
           input.result.node.effectiveRole !== "owner"
         ) {
           return claimError("native_node_claim_conflict");

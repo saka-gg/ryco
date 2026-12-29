@@ -71,6 +71,12 @@ describe("thread header menu", () => {
     expect(sections.slice(1).every((section) => section.collapsed === undefined)).toBe(true);
   });
 
+  it("keeps a temporary chat from the menu", () => {
+    const keep = all(menu({ temporary: true })).find((action) => action.id === "keep-temporary");
+    expect(keep).toMatchObject({ title: "Keep this chat", disabled: false });
+    expect(all(menu()).some((action) => action.id === "keep-temporary")).toBe(false);
+  });
+
   it("adds the device, the pull request and its link, and the running turn's Stop", () => {
     const sections = menu({
       deviceAvailable: true,

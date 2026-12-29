@@ -66,6 +66,8 @@ export type NativeE2eeTrustResolution =
   | {
       readonly kind: "recovery-required";
       readonly reason: "enrollment-unavailable" | "account-authorization-unavailable";
+      /** The Hub answered no (this account may not, there is no such node), not "not now". */
+      readonly refused?: true;
       readonly retryAfterMs?: number;
     };
 
@@ -108,10 +110,19 @@ function invalid(): NativeE2eeTrustResolution {
   return { kind: "blocked", reason: "account-authorization-invalid" };
 }
 
+/** Client errors that pass by themselves: a timeout, an offline node, too early, too many. */
+const PASSING_STATUSES: ReadonlySet<number> = new Set([408, 409, 425, 429]);
+
 function unavailable(cause: unknown): NativeE2eeTrustResolution {
+  const refused =
+    cause instanceof HostedHubApiError &&
+    cause.status >= 400 &&
+    cause.status < 500 &&
+    !PASSING_STATUSES.has(cause.status);
   return {
     kind: "recovery-required",
     reason: "account-authorization-unavailable",
+    ...(refused ? { refused } : {}),
     ...(cause instanceof HostedHubApiError && cause.retryAfterMs !== undefined
       ? { retryAfterMs: cause.retryAfterMs }
       : {}),

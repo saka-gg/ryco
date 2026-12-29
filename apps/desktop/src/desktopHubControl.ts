@@ -2,13 +2,16 @@ import {
   DESKTOP_HUB_REACHABILITY_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_COMMIT_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_DESCRIPTOR_PATH,
+  DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_SIGN_PATH,
   DesktopHubReachabilityResponse,
   DesktopNativeNodeClaimCommitResponse,
   DesktopNativeNodeClaimDescriptorResponse,
   DesktopNativeNodeClaimErrorResponse,
+  DesktopNativeNodeClaimResetResponse,
   DesktopNativeNodeClaimSignResponse,
   type DesktopNativeNodeClaimCommitRequest,
+  type DesktopNativeNodeClaimResetRequest,
   type DesktopNativeNodeClaimSignRequest,
 } from "@ryco/contracts/desktop-native-node-claim";
 import {
@@ -33,18 +36,23 @@ export type DesktopHubControlErrorCode =
   | "local_introduction_conflict"
   | "local_introduction_expired";
 
+/** Why the backend cannot take part, where it says: `DesktopNativeNodeClaimErrorResponse.detail`. */
+export type DesktopHubControlErrorDetail = "connection-off" | "key-store";
+
 export class DesktopHubControlError extends Error {
   readonly code: DesktopHubControlErrorCode;
+  readonly detail: DesktopHubControlErrorDetail | undefined;
 
-  constructor(code: DesktopHubControlErrorCode) {
+  constructor(code: DesktopHubControlErrorCode, detail?: DesktopHubControlErrorDetail) {
     super("Desktop Hub control operation failed.");
     this.name = "DesktopHubControlError";
     this.code = code;
+    this.detail = detail;
   }
 }
 
-function fail(code: DesktopHubControlErrorCode): never {
-  throw new DesktopHubControlError(code);
+function fail(code: DesktopHubControlErrorCode, detail?: DesktopHubControlErrorDetail): never {
+  throw new DesktopHubControlError(code, detail);
 }
 
 function decode<S extends Schema.Top>(schema: S, value: unknown): S["Type"] {
@@ -57,13 +65,14 @@ function decode<S extends Schema.Top>(schema: S, value: unknown): S["Type"] {
   }
 }
 
-function decodeError(value: unknown): DesktopHubControlErrorCode {
+function decodeError(value: unknown): DesktopHubControlError {
   try {
     const native = Schema.decodeUnknownSync(DesktopNativeNodeClaimErrorResponse)(value, {
       onExcessProperty: "error",
     });
-    if (native.error === "native_node_claim_unavailable") return "local_control_unavailable";
-    return native.error;
+    return native.error === "native_node_claim_unavailable"
+      ? new DesktopHubControlError("local_control_unavailable", native.detail)
+      : new DesktopHubControlError(native.error);
   } catch {
     // Try the disjoint LTI error shape.
   }
@@ -71,12 +80,13 @@ function decodeError(value: unknown): DesktopHubControlErrorCode {
     const introduction = Schema.decodeUnknownSync(LocalIntroductionErrorResponse)(value, {
       onExcessProperty: "error",
     });
-    if (introduction.error === "local_introduction_unavailable") {
-      return "local_control_unavailable";
-    }
-    return introduction.error;
+    return new DesktopHubControlError(
+      introduction.error === "local_introduction_unavailable"
+        ? "local_control_unavailable"
+        : introduction.error,
+    );
   } catch {
-    return "local_control_unavailable";
+    return new DesktopHubControlError("local_control_unavailable");
   }
 }
 
@@ -88,6 +98,13 @@ export interface DesktopHubControlClient {
   readonly commitNodeClaim: (
     request: DesktopNativeNodeClaimCommitRequest,
   ) => Promise<typeof DesktopNativeNodeClaimCommitResponse.Type>;
+  /**
+   * Makes room for a claim: cancels a device code that waits for approval, or
+   * forgets this node's Hub identity. For the person's own sign-in only.
+   */
+  readonly resetNodeClaim: (
+    what: DesktopNativeNodeClaimResetRequest["what"],
+  ) => Promise<typeof DesktopNativeNodeClaimResetResponse.Type>;
   readonly localIntroductionDescriptor: () => Promise<
     typeof LocalIntroductionDescriptorResponse.Type
   >;
@@ -140,7 +157,7 @@ export function createDesktopHubControlClient(input: {
     } catch {
       return fail("local_control_unavailable");
     }
-    if (!response.ok) return fail(decodeError(parsed));
+    if (!response.ok) throw decodeError(parsed);
     return decode(schema, parsed);
   };
 
@@ -151,6 +168,8 @@ export function createDesktopHubControlClient(input: {
       post(DESKTOP_NATIVE_NODE_CLAIM_SIGN_PATH, DesktopNativeNodeClaimSignResponse, request),
     commitNodeClaim: (request) =>
       post(DESKTOP_NATIVE_NODE_CLAIM_COMMIT_PATH, DesktopNativeNodeClaimCommitResponse, request),
+    resetNodeClaim: (what) =>
+      post(DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH, DesktopNativeNodeClaimResetResponse, { what }),
     localIntroductionDescriptor: () =>
       post(LOCAL_INTRODUCTION_DESCRIPTOR_PATH, LocalIntroductionDescriptorResponse),
     completeLocalIntroduction: (request) =>

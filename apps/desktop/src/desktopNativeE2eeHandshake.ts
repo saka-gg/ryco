@@ -68,6 +68,8 @@ export interface DesktopNativeE2eeAccountAuthority {
 export type DesktopNativeE2eePreparation =
   | { readonly kind: "web-eligible" }
   | { readonly kind: "strict-unavailable" }
+  /** Not now: the Hub or the machine could not be reached, or sign-in is still being restored. */
+  | { readonly kind: "unavailable"; readonly retryAfterMs?: number }
   | { readonly kind: "update-required" }
   | {
       readonly kind: "native";
@@ -273,6 +275,7 @@ export class DesktopNativeE2eeHandshakeService {
       this.#trust.hasVerifiedOrigin(this.#origin),
     ]);
     const identity = this.#identityStatus();
+    if (identity.status === "unavailable") return { kind: "unavailable" };
     if (identity.status !== "ready" || identity.accountId !== input.accountId) {
       return { kind: "strict-unavailable" };
     }
@@ -319,9 +322,11 @@ export class DesktopNativeE2eeHandshakeService {
       const accountAuthority = this.#accountAuthority;
       if (accountAuthority === undefined) return { kind: "strict-unavailable" };
       const enrollment = accountAuthority.enrollmentState();
+      if (enrollment?.status === "revoked") return { kind: "strict-unavailable" };
+      if (enrollment?.status !== "ready" || enrollment.ready === null) {
+        return { kind: "unavailable" };
+      }
       if (
-        enrollment?.status !== "ready" ||
-        enrollment.ready === null ||
         enrollment.ready.namespace.accountId !== input.accountId ||
         enrollment.ready.namespace.hubOrigin !== this.#origin
       ) {
@@ -343,6 +348,19 @@ export class DesktopNativeE2eeHandshakeService {
         }
         if (resolution.kind === "blocked" && resolution.reason === "node-update-required") {
           return { kind: "update-required" };
+        }
+        // The machine is offline, or the Hub is down, restarting or busy: nothing was refused.
+        if (
+          resolution.kind === "recovery-required" &&
+          resolution.reason === "account-authorization-unavailable" &&
+          resolution.refused !== true
+        ) {
+          return {
+            kind: "unavailable",
+            ...(resolution.retryAfterMs === undefined
+              ? {}
+              : { retryAfterMs: resolution.retryAfterMs }),
+          };
         }
         return { kind: "strict-unavailable" };
       }

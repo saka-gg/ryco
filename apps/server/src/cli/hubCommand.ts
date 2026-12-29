@@ -443,11 +443,23 @@ const hubLoginCommand = Command.make("login", {
   ),
 );
 
+const hubNearbyCommand = Command.make("nearby", authLocationFlags).pipe(
+  Command.withDescription(
+    "Add this node to your account from the Ryco app on another computer on this network: compare the code both show, and agree here.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.promise(() => import("./hubNearbyRun.ts")).pipe(
+      Effect.flatMap(({ runHubNearby }) => runHubNearby(flags)),
+    ),
+  ),
+);
+
 export const hubCommand = Command.make("hub").pipe(
   Command.withDescription("Manage the outbound Hub connector through the local Ryco server."),
   Command.withSubcommands([
     hubStatusCommand,
     hubLoginCommand,
+    hubNearbyCommand,
     hubEnrollCommand,
     hubPendingCommand,
     hubCancelCommand,

@@ -9,6 +9,9 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("react-native", () => ({ Pressable: "Pressable", ScrollView: "ScrollView", View: "View" }));
 vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../native/ComposerEditor", () => ({ ComposerEditor: "ComposerEditor" }));
+vi.mock("../settings/appearance/useScaledTextRole", () => ({
+  useScaledTextRole: () => ({ fontSize: 16, lineHeight: 23 }),
+}));
 vi.mock("./ModelPickerSheet", () => ({ ModelPickerSheet: "ModelPickerSheet" }));
 vi.mock("@ryco/mobile-core/features/composer/model/modelPickerModel", () => ({
   buildModelPickerModel: () => ({ pillLabel: "Side model", pillReasoningLabel: "Medium" }),

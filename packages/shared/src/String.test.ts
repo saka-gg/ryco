@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { truncate, truncateUnicodeSafe } from "./String.ts";
+import { threadTitleFromPrompt, truncate, truncateUnicodeSafe } from "./String.ts";
 
 describe("truncate", () => {
   it("trims surrounding whitespace", () => {
@@ -13,6 +13,13 @@ describe("truncate", () => {
 
   it("truncates long strings and appends an ellipsis", () => {
     expect(truncate("abcdefghij", 5)).toBe("abcde...");
+  });
+});
+
+describe("threadTitleFromPrompt", () => {
+  it("titles the thread from the message's first line", () => {
+    expect(threadTitleFromPrompt("\n  Fix the tests\nThen ship")).toBe("Fix the tests");
+    expect(threadTitleFromPrompt("x".repeat(80))).toBe(`${"x".repeat(50)}...`);
   });
 });
 

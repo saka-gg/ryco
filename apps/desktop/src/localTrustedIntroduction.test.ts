@@ -121,8 +121,11 @@ const localDescriptor = {
   nodePolicyGeneration: 7,
 } as const;
 
-function security(): DesktopLocalIntroductionSecurity {
+function security(
+  custody: DesktopLocalIntroductionSecurity["custody"] = "secure-enclave",
+): DesktopLocalIntroductionSecurity {
   return {
+    custody,
     getSigningPublicKey: async () => clientPublic,
     getSigningKey: async () => ({
       algorithm: "ES256",
@@ -164,6 +167,24 @@ function approval(request: Parameters<DesktopHubControlClient["completeLocalIntr
 }
 
 describe("Desktop Local Trusted Introduction", () => {
+  it("is unavailable to keys no security chip holds, and asks the node for nothing", async () => {
+    const records = memoryStore();
+    const complete = vi.fn(async (request) => approval(request));
+    await expect(
+      runDesktopLocalTrustedIntroduction({
+        control: control(complete),
+        security: security("windows"),
+        records: records.store,
+        trust: new DesktopE2eeTrustStore(records.store),
+        installationId: claim.installationId,
+        expectedHubOrigin: hubOrigin,
+        claim,
+        result,
+      }),
+    ).rejects.toMatchObject({ code: "local_introduction_custody_unavailable" });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it("mutually verifies the child and atomically promotes native trust", async () => {
     const records = memoryStore();
     const complete = vi.fn(async (request) => approval(request));

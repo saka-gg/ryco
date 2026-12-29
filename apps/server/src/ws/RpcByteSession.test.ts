@@ -15,6 +15,7 @@ import { inflateRawSync } from "node:zlib";
 
 import { makeRpcByteSession, RpcOutputRefusedError } from "./RpcByteSession.ts";
 import { deflateRelayRpcMessage, RelayResponseCompressor } from "./relayResponseCompression.ts";
+import { containHandlerThrows } from "./rpcServerOptions.ts";
 
 const EchoRpc = Rpc.make("echo", {
   payload: Schema.Struct({ value: Schema.String }),
@@ -22,12 +23,12 @@ const EchoRpc = Rpc.make("echo", {
 });
 const TestGroup = RpcGroup.make(EchoRpc);
 
-const request = (id: string, value: string) =>
+const request = (id: string, value: string, tag = "echo") =>
   new TextEncoder().encode(
     JSON.stringify({
       _tag: "Request",
       id,
-      tag: "echo",
+      tag,
       payload: { value },
       headers: [],
     }),
@@ -206,6 +207,69 @@ describe("RpcByteSession", () => {
         expect(first).toContain('"_tag":"Exit"');
         expect(first).toContain('"_tag":"Die"');
         expect(failures).toEqual([]);
+      }),
+    ),
+  );
+
+  it.live.each([
+    ["a request that crashes", "echo", "crash"],
+    ["a request whose handler throws", "echo", "throw"],
+    ["a stream that crashes", "watch", "crash"],
+    ["a stream whose handler throws", "watch", "throw"],
+  ] as const)("fails %s alone", ([, tag, how]) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const crash = new Error("the handler crashed");
+        const answer = yield* Deferred.make<void>();
+        const outputs = yield* Queue.unbounded<unknown>();
+        const Group = TestGroup.add(
+          Rpc.make("watch", {
+            payload: Schema.Struct({ value: Schema.String }),
+            success: Schema.String,
+            stream: true,
+          }),
+        );
+        const session = yield* makeRpcByteSession(
+          Group,
+          Group.toLayer(
+            containHandlerThrows(
+              Group.of({
+                echo: ({ value }) => {
+                  if (value === "throw") throw crash;
+                  if (value === "crash") return Effect.die(crash);
+                  return Deferred.await(answer).pipe(Effect.as({ value }));
+                },
+                watch: ({ value }) => {
+                  if (value === "throw") throw crash;
+                  if (value === "crash") return Stream.die(crash);
+                  return Stream.fromEffect(Deferred.await(answer)).pipe(Stream.map(() => value));
+                },
+              }),
+            ),
+          ),
+          (bytes) =>
+            Queue.offer(outputs, JSON.parse(new TextDecoder().decode(bytes))).pipe(Effect.asVoid),
+        );
+
+        yield* session.receive(request("1", "slow"));
+        yield* session.receive(request("2", "slow", "watch"));
+        yield* session.receive(request("3", how, tag));
+        expect(yield* Queue.take(outputs)).toMatchObject({
+          _tag: "Exit",
+          requestId: "3",
+          exit: {
+            _tag: "Failure",
+            cause: [{ _tag: "Die", defect: { message: "the handler crashed" } }],
+          },
+        });
+        yield* Deferred.succeed(answer, undefined);
+        const answers = [yield* Queue.take(outputs), yield* Queue.take(outputs)];
+        expect(answers).toContainEqual({
+          _tag: "Exit",
+          requestId: "1",
+          exit: { _tag: "Success", value: { value: "slow" } },
+        });
+        expect(answers).toContainEqual({ _tag: "Chunk", requestId: "2", values: ["slow"] });
       }),
     ),
   );

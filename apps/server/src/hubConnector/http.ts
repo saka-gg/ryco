@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { E2EE_SUITE_REGISTRY_MAX_ENTRIES } from "@ryco/shared/relayE2eeConstants";
@@ -6,9 +6,10 @@ import { NodeE2eeAdmissionPolicy } from "@ryco/contracts/native-e2ee";
 
 import { AuthError, ServerAuth } from "../auth/Services/ServerAuth.ts";
 import { rejectCrossOriginMutation, respondToAuthError } from "../auth/http.ts";
+import { NearbyAdding } from "../nearby/NearbyAdding.ts";
 import { awaitHubConnector } from "./HubConnectorService.ts";
 
-const authenticateOwner = Effect.gen(function* () {
+export const authenticateOwner = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const serverAuth = yield* ServerAuth;
   const session = yield* serverAuth.authenticateHttpRequest(request);
@@ -29,6 +30,12 @@ const enrollmentFailure = () =>
 const leaveFailure = () =>
   new AuthError({
     message: "Hub identity erasure failed.",
+    status: 400,
+  });
+
+const pauseFailure = () =>
+  new AuthError({
+    message: "Hub connector could not be turned off.",
     status: 400,
   });
 
@@ -144,6 +151,26 @@ export const hubConnectorResumeRouteLayer = HttpRouter.add(
   }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
 );
 
+/**
+ * Turn the connector off now: its connection closes and nothing retries until
+ * `/api/hub/resume`. The identity stays. It holds while this process runs; the
+ * caller saves whether the next one starts connected.
+ */
+export const hubConnectorPauseRouteLayer = HttpRouter.add(
+  "POST",
+  "/api/hub/pause",
+  Effect.gen(function* () {
+    yield* authenticateOwner;
+    yield* rejectCrossOriginMutation;
+    const connector = yield* awaitHubConnector;
+    const status = yield* Effect.tryPromise({
+      try: () => connector.pause(),
+      catch: pauseFailure,
+    });
+    return HttpServerResponse.jsonUnsafe(status, { status: 200 });
+  }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
+);
+
 export const hubConnectorEnrollmentCancelRouteLayer = HttpRouter.add(
   "POST",
   "/api/hub/enrollment/cancel",
@@ -180,6 +207,9 @@ export const hubConnectorLeaveRouteLayer = HttpRouter.add(
       try: () => connector.leave(),
       catch: leaveFailure,
     });
+    // Without an account it may be found on its local network again.
+    const nearby = yield* Effect.serviceOption(NearbyAdding);
+    if (Option.isSome(nearby)) yield* Effect.forkDetach(nearby.value.start);
     return HttpServerResponse.jsonUnsafe(status, { status: 200 });
   }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
 );
@@ -622,6 +652,7 @@ export const hubConnectorRoutesLayer = Layer.mergeAll(
   hubConnectorStatusRouteLayer,
   hubConnectorEnrollmentRouteLayer,
   hubConnectorEnrollmentCancelRouteLayer,
+  hubConnectorPauseRouteLayer,
   hubConnectorResumeRouteLayer,
   hubConnectorEnrollmentReadRouteLayer,
   hubConnectorIdentityRouteLayer,

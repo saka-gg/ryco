@@ -25,6 +25,7 @@ import {
 import { makeDeviceWsRpcLayer, makeWsRpcLayer } from "./ws/index.ts";
 import { makeGuestShareWsRpcLayer } from "./ws/guestShareRpc.ts";
 import { directConnectionOf, directRpcPrincipal, type RpcPrincipal } from "./ws/RpcPrincipal.ts";
+import { rpcServerOptions } from "./ws/rpcServerOptions.ts";
 import { ContextHandoffInspectionDeferredLive } from "./orchestration/Layers/ContextHandoffInspectionDeferred.ts";
 import { ContextHandoffRepositoryLive } from "./persistence/Layers/ContextHandoffs.ts";
 import { DIRECT_SOCKET_SILENCE_TIMEOUT_MS, makeSilentSocketWatch } from "./ws/silentSocketWatch.ts";
@@ -119,13 +120,10 @@ export const websocketRpcRouteLayer = Layer.unwrap(
         const sessions = yield* SessionCredentialService;
         const session = yield* serverAuth.authenticateWebSocketUpgrade(request);
         const principal = { ...directRpcPrincipal(session), ...directConnectionOf(request) };
-        const rpcWebSocketHttpEffect = yield* RpcServer.toHttpEffectWebsocket(WsNodeRpcGroup, {
-          spanPrefix: "ws.rpc",
-          spanAttributes: {
-            "rpc.transport": "websocket",
-            "rpc.system": "effect-rpc",
-          },
-        }).pipe(
+        const rpcWebSocketHttpEffect = yield* RpcServer.toHttpEffectWebsocket(
+          WsNodeRpcGroup,
+          rpcServerOptions({ transport: "websocket" }),
+        ).pipe(
           Effect.provide(
             Layer.merge(
               Layer.merge(makeServerWsRpcLayer(principal), makeDeviceWsRpcLayer(principal)),
@@ -154,14 +152,10 @@ export const deviceWebsocketRpcRouteLayer = Layer.unwrap(
         const serverAuth = yield* ServerAuth;
         const sessions = yield* SessionCredentialService;
         const session = yield* serverAuth.authenticateWebSocketUpgrade(request);
-        const rpcWebSocketHttpEffect = yield* RpcServer.toHttpEffectWebsocket(WsDeviceRpcGroup, {
-          spanPrefix: "device.ws.rpc",
-          spanAttributes: {
-            "rpc.transport": "websocket",
-            "rpc.system": "effect-rpc",
-            "rpc.channel": "device",
-          },
-        }).pipe(Effect.provide(makeDeviceWsRpcLayer(directRpcPrincipal(session))));
+        const rpcWebSocketHttpEffect = yield* RpcServer.toHttpEffectWebsocket(
+          WsDeviceRpcGroup,
+          rpcServerOptions({ transport: "websocket", channel: "device" }),
+        ).pipe(Effect.provide(makeDeviceWsRpcLayer(directRpcPrincipal(session))));
         return yield* serveUntilSessionEnds(sessions, session, request, rpcWebSocketHttpEffect);
       }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
     ),

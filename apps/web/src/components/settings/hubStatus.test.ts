@@ -154,7 +154,7 @@ describe("presentHubStatus", () => {
     });
   });
 
-  it("marks backing_off as retrying and never asks the operator to act", () => {
+  it("says why it reconnects, and offers to try now or to stop", () => {
     const result = presentHubStatus(
       t,
       status({
@@ -168,9 +168,38 @@ describe("presentHubStatus", () => {
       NOW,
     );
     expect(result.retrying).toBe(true);
-    expect(result.action).toBe("none");
-    expect(result.detail).toContain("24s");
-    expect(result.detail).toContain("attempt 5");
+    expect(result.headline).toBe("Reconnecting");
+    expect(result.detail).toBe("Can't reach the Hub · Next attempt in 24s · attempt 5");
+    expect(result.action).toBe("retry");
+    expect(result.canTurnOff).toBe(true);
+  });
+
+  it("can be turned off for as long as it is after a connection", () => {
+    const busy: ReadonlyArray<Partial<HubConnectorStatus>> = [
+      { state: "connecting" },
+      { state: "authenticating" },
+      ...HUB_CONNECTOR_FAILURE_CODES.map(
+        (failure) =>
+          ({
+            state: "degraded",
+            degradedMode: "backing_off",
+            failure,
+          }) as Partial<HubConnectorStatus>,
+      ),
+    ];
+    for (const state of busy) {
+      const result = presentHubStatus(t, status(state), identity("active"), NOW);
+      expect(result.canTurnOff, JSON.stringify(state)).toBe(true);
+    }
+    // Connected, the same choice is the row's one action.
+    expect(
+      presentHubStatus(
+        t,
+        status({ state: "online", protocolMajor: 1, protocolMinor: 2 }),
+        identity("active"),
+        NOW,
+      ),
+    ).toMatchObject({ action: "disable" });
   });
 
   it("names a self-healing failure, says it is retrying, and still offers Retry", () => {
@@ -251,7 +280,8 @@ describe("presentHubStatus", () => {
     );
     expect(retrying.retrying).toBe(true);
     expect(stopped.retrying).toBe(false);
-    expect(retrying.action).not.toBe(stopped.action);
+    expect(retrying.canTurnOff).toBe(true);
+    expect(stopped.canTurnOff).toBeUndefined();
   });
 
   it("says plainly that terminal states will not retry", () => {
@@ -300,82 +330,28 @@ describe("desktopWorkspaceMachineTrustPresentation", () => {
     expect(present({ nativeTrust: "account-trusted", connected: true })).toEqual({
       label: "Encrypted · Account trusted · Connected",
       verifyAction: "verify-independently",
-      connectionActions: true,
-      directAccessAction: true,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "account-trusted", online: false })).toEqual({
       label: "Encrypted · Account trusted · Offline",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "verified" })).toEqual({
       label: "Encrypted · Verified locally · Online",
       verifyAction: null,
-      connectionActions: true,
-      directAccessAction: true,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "identity-conflict" })).toMatchObject({
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
-  });
-
-  it("offers removing a link the machine has, even while it is offline", () => {
-    expect(present({ nativeTrust: "verified", directLinked: true, online: false })).toMatchObject({
-      directAccessAction: false,
-      removeDirectAccessAction: true,
-    });
-  });
-
-  it("offers this Desktop's own machine neither a relay connection nor a verification", () => {
-    expect(present({ nativeTrust: "verified", isThisDevice: true })).toEqual({
-      label: "Encrypted · Verified locally · This device",
-      verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
-    });
-    expect(
-      present({ nativeTrust: "unknown", isThisDevice: true, accountE2ee: "securing" }),
-    ).toEqual({
-      label: "This device",
-      verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
-    });
-  });
-
-  it("offers direct access once per trusted machine and says when it is linked", () => {
-    expect(present({ nativeTrust: "account-trusted", directLinked: true })).toMatchObject({
-      label: "Encrypted · Account trusted · Online · Direct access ready",
-      directAccessAction: false,
-      removeDirectAccessAction: true,
-    });
-    // Never for a machine Desktop cannot yet reach through the Hub.
-    expect(present({ nativeTrust: "unverified" }).directAccessAction).toBe(false);
   });
 
   it("does not offer the manual ceremony while this device is still being secured", () => {
     expect(present({ accountE2ee: "securing" })).toEqual({
       label: "Securing this device…",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "unknown", accountE2ee: "securing", online: false })).toEqual({
       label: "Securing this device… · Offline",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
   });
 
@@ -383,9 +359,6 @@ describe("desktopWorkspaceMachineTrustPresentation", () => {
     expect(present({ accountE2ee: "revoked" })).toEqual({
       label: "This device was revoked on the Hub · Sign in again",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
   });
 
@@ -394,17 +367,11 @@ describe("desktopWorkspaceMachineTrustPresentation", () => {
       expect(present({ accountE2ee })).toEqual({
         label: "Needs verification",
         verifyAction: "verify",
-        connectionActions: false,
-        directAccessAction: false,
-        removeDirectAccessAction: false,
       });
     }
     expect(present({ accountE2ee: "unavailable", online: false })).toEqual({
       label: "Needs verification · Offline",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
   });
 });

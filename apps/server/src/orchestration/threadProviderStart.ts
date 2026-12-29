@@ -26,7 +26,10 @@ export interface ThreadProviderStart {
   readonly cwd: string | undefined;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
+  /** The mode the session runs with: "off" whatever is stored while token saving is off. */
   readonly tokenMode: AgentTokenMode;
+  /** The node's token saving (`@ryco/shared/tokenSaving`). */
+  readonly tokenSaving: boolean;
   /** The project's custom system prompt, already trimmed (empty is absent). */
   readonly customSystemPrompt: string | undefined;
   /**
@@ -60,6 +63,7 @@ export function threadProviderStartInput(
     ...(options?.resumePolicy !== undefined ? { resumePolicy: options.resumePolicy } : {}),
     runtimeMode: start.runtimeMode,
     tokenMode: start.tokenMode,
+    ...(start.tokenSaving ? {} : { tokenSaving: false }),
     ...(start.customSystemPrompt !== undefined
       ? { customSystemPrompt: start.customSystemPrompt }
       : {}),
@@ -97,6 +101,7 @@ export function threadProviderStartKey(start: ThreadProviderStart): string {
     modelSelection: start.modelSelection,
     runtimeMode: start.runtimeMode,
     tokenMode: start.tokenMode,
+    tokenSaving: start.tokenSaving,
     customSystemPrompt: start.customSystemPrompt ?? null,
     computerTurn: start.computerTurn,
     agentTools: start.agentToolsKey,

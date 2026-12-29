@@ -275,6 +275,59 @@ Notes:
   `APPLE_API_ISSUER` in the repo-root `.env.local`. Load that file explicitly:
   `bun --env-file=.env.local run dist:desktop:dmg --signed`.
 
+### Standalone Mac preview companion
+
+The optional [Mac preview companion](computer-use-cli.md#attended-mac-preview) ships separately
+from Desktop and npm. Signing changes the executable digest that the CLI must embed. Produce
+one candidate **before** building the matching CLI, then review and publish those same bytes.
+The [candidate workflow](../.github/workflows/mac-preview-release.yml) cannot publish a release,
+edit the pin list, launch the app or grant permissions.
+
+1. Choose an unused forthcoming CLI version on the stable channel, including a prerelease if
+   needed. Run **Mac preview companion** on `main` with that version and **sign** unchecked.
+   This default run typechecks the release code and builds the inert ad hoc app without
+   credentials. It uploads nothing. Nightlies do not ship a companion.
+2. Before requesting a signature, configure the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+   `mac-preview-signing` for `main` only. Require reviewer approval, prevent self-review and
+   disable protection bypass. Set its variable `MAC_PREVIEW_TEAM_ID` to the independently
+   verified ten-character Developer ID team. Configure these secrets **only in that environment**
+   using the formats above. Keep the prefixed names out of repository and organization secrets.
+
+   | Environment secret             | Value                                      |
+   | ------------------------------ | ------------------------------------------ |
+   | `MAC_PREVIEW_CSC_LINK`         | Base64 Developer ID Application .p12       |
+   | `MAC_PREVIEW_CSC_KEY_PASSWORD` | Certificate export password                |
+   | `MAC_PREVIEW_APPLE_API_KEY`    | App Store Connect team key as raw .p8 text |
+   | `MAC_PREVIEW_APPLE_API_KEY_ID` | Key ID                                     |
+   | `MAC_PREVIEW_APPLE_API_ISSUER` | Issuer ID                                  |
+
+3. Dispatch again with **sign** checked after push CI passes for the exact `main` commit.
+   Review the commit and version before approving the job. The hosted arm64 Mac imports one
+   matching identity in a temporary keychain, signs with hardened runtime and timestamp,
+   and waits up to 25 minutes for [Apple to accept the submission](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+   It staples the ticket to the app, rebuilds the ZIP and validates the unpacked ticket,
+   executable, signature and Gatekeeper assessment. The job cleans up its temporary keychain
+   and uploads only the final ZIP and `candidate-pin.json`. Treat Actions artifacts as public.
+4. Download the successful run's `mac-preview-<version>-<attempt>` artifact. Check the source
+   commit, run ID and attempt against Actions. Independently check the Team ID, bundle ID,
+   architecture and version. Compare `shasum -a 256` on the ZIP with `archiveSha256` and on
+   the unpacked `Contents/MacOS/RycoCLIComputerUse` with `sha256`. In a disposable checkout,
+   build the intended CLI version with this entry in the pin array. Complete the
+   [attended checks](computer-use-cli.md#building-and-qualifying-a-release) with a disposable
+   CLI home. Requalify if the companion source or its CLI contract changes.
+5. Submit a separate PR adding the reviewed JSON object verbatim to
+   [macPreviewReleases.json](../apps/server/src/cli/macPreviewReleases.json). After review and
+   merge, run **Release** from `main` with the same stable-channel version. Resolution checks
+   the selected workflow run and attempt, metadata and archive digest before publishing can
+   start. The draft checks the staged ZIP again and includes its digest in the release notes.
+   Without a matching pin the release proceeds without a companion.
+
+Release before the Actions artifact expires (requested retention is 90 days). Missing artifacts,
+ambiguous pins or mismatches block promotion. For an unpublished version, remove a stale pin
+through review before generating and qualifying a replacement. Never substitute a rebuild under
+an existing pin. For a published version, withdraw the affected asset and ship a new CLI and pin.
+Removing a pin from source cannot revoke trust in already installed CLIs.
+
 ## 3) Azure Trusted Signing setup (Windows)
 
 Required secrets used by the workflow:

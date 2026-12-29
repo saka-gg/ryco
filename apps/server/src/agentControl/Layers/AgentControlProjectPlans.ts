@@ -154,6 +154,7 @@ const makeAgentControlProjectPlans = Effect.gen(function* () {
           input.customSystemPrompt,
           input.scripts,
           input.preferredRemoteName,
+          input.initialModelSelection,
         ].every((value) => value === undefined)
       ) {
         return yield* fail("invalid-plan", "At least one supported project update is required.");
@@ -172,6 +173,9 @@ const makeAgentControlProjectPlans = Effect.gen(function* () {
         exceptProjectId: project.id,
       });
       const title = input.title ?? project.title;
+      const model = input.initialModelSelection;
+      const modelChanges =
+        model !== undefined && JSON.stringify(model.before) !== JSON.stringify(model.after);
       const preferences = {
         customSystemPrompt:
           input.customSystemPrompt === undefined
@@ -186,6 +190,7 @@ const makeAgentControlProjectPlans = Effect.gen(function* () {
       if (
         title === project.title &&
         workspaceRoot === project.workspaceRoot &&
+        !modelChanges &&
         Object.entries(preferences).every(
           ([key, value]) =>
             JSON.stringify(value) === JSON.stringify(project[key as keyof typeof project]),
@@ -199,8 +204,15 @@ const makeAgentControlProjectPlans = Effect.gen(function* () {
       return {
         kind: "updateProject",
         projectId: project.id,
-        before: stateFor(project, currentKey),
-        after: { ...targetFor({ title, workspaceRoot, repositoryIdentityKey }), ...preferences },
+        before: {
+          ...stateFor(project, currentKey),
+          ...(modelChanges ? { initialModelSelection: model.before } : {}),
+        },
+        after: {
+          ...targetFor({ title, workspaceRoot, repositoryIdentityKey }),
+          ...preferences,
+          ...(modelChanges ? { initialModelSelection: model.after } : {}),
+        },
       } satisfies AgentControlUpdateProjectPlan;
     });
 

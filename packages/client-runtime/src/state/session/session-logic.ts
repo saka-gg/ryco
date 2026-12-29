@@ -5,6 +5,7 @@ import {
 import * as Schema from "effect/Schema";
 import type { ComputerToolIdentity } from "@ryco/shared/computerToolPresentation";
 import type { DeviceToolIdentity } from "@ryco/shared/deviceToolPresentation";
+import { activityIntegrationOf, type MessageIntegration } from "@ryco/shared/messageIntegration";
 import { extractToolContentText, extractToolResultText } from "@ryco/shared/toolOutput";
 import {
   CHANGED_FILE_NESTED_KEYS,
@@ -14,6 +15,7 @@ import {
   collectChangedFiles,
   compareThreadActivitiesInLifecycleOrder,
   isContextCompactionActivity,
+  requestOutcome,
 } from "@ryco/shared/threadActivity";
 import {
   isApprovalActivity,
@@ -148,6 +150,8 @@ export interface WorkLogEntry {
   changedFileStats?: ReadonlyArray<TurnDiffFileChange>;
   completed?: boolean;
   tone: "thinking" | "tool" | "info" | "error";
+  /** The connected app or MCP client that did this to the thread (`integration.action`). */
+  integration?: MessageIntegration;
   toolTitle?: string;
   /** Tool lifecycle kind, or "reasoning" for a projected thinking block. */
   itemType?: ToolLifecycleItemType | "reasoning";
@@ -444,20 +448,6 @@ function requestKindFromRequestType(requestType: unknown): PendingApproval["requ
   }
 }
 
-function isStalePendingRequestFailureDetail(detail: string | undefined): boolean {
-  const normalized = detail?.toLowerCase();
-  if (!normalized) {
-    return false;
-  }
-  return (
-    normalized.includes("stale pending approval request") ||
-    normalized.includes("stale pending user-input request") ||
-    normalized.includes("unknown pending approval request") ||
-    normalized.includes("unknown pending permission request") ||
-    normalized.includes("unknown pending user-input request")
-  );
-}
-
 function requestIdFromPayload(
   payload: ActivityPayloadView<RequestActivityPayload>,
 ): ApprovalRequestId | null {
@@ -514,59 +504,15 @@ function updatePendingApprovalState(
   }
 
   const current = requestId ? openByRequestId.get(requestId) : undefined;
-  if (
-    current &&
-    requestId &&
-    (activity.kind === "approval.response.submitted" ||
-      activity.kind === "provider.approval.respond.failed") &&
-    Schema.is(ApprovalResponseIdentity)(payload.approvalIdentity) &&
-    Schema.is(ApprovalResponseState)(payload.responseState)
-  ) {
-    const identity = payload.approvalIdentity;
-    if (
-      identity.requestEventId !== current.approvalIdentity?.requestEventId ||
-      identity.runtimeSessionId !== current.approvalIdentity?.runtimeSessionId
-    )
-      return;
-    if (
-      activity.kind !== "approval.response.submitted" &&
-      current.responseAttemptId !== payload.responseAttemptId
-    )
-      return;
-    if (payload.responseState === "invalidated") openByRequestId.delete(requestId);
-    else
-      openByRequestId.set(requestId, {
-        ...current,
-        responseState: payload.responseState,
-        ...(payload.responseAttemptId !== undefined
-          ? { responseAttemptId: payload.responseAttemptId }
-          : {}),
-      });
-    return;
-  }
-  if (activity.kind === "approval.resolved" && requestId) {
-    if (current?.approvalIdentity?.runtimeSessionId !== payload.runtimeSessionId) return;
-    if (
-      Schema.is(ApprovalResponseIdentity)(payload.approvalIdentity) &&
-      payload.approvalIdentity.requestEventId !== current?.approvalIdentity?.requestEventId
-    )
-      return;
-    if (
-      payload.responseAttemptId !== undefined &&
-      payload.responseAttemptId !== current?.responseAttemptId
-    )
-      return;
-    openByRequestId.delete(requestId);
-    return;
-  }
-
-  if (
-    activity.kind === "provider.approval.respond.failed" &&
-    requestId &&
-    isStalePendingRequestFailureDetail(detail)
-  ) {
-    openByRequestId.delete(requestId);
-  }
+  if (!requestId || !current) return;
+  const outcome = requestOutcome(
+    { identity: current.approvalIdentity, responseAttemptId: current.responseAttemptId },
+    activity.kind,
+    payload,
+    payload.approvalIdentity,
+  );
+  if (outcome === "settled") openByRequestId.delete(requestId);
+  else if (outcome !== null) openByRequestId.set(requestId, { ...current, ...outcome });
 }
 
 function pendingApprovalsFromState(
@@ -638,59 +584,15 @@ function updatePendingUserInputState(
   }
 
   const current = requestId ? openByRequestId.get(requestId) : undefined;
-  if (
-    current &&
-    requestId &&
-    (activity.kind === "user-input.response.submitted" ||
-      activity.kind === "provider.user-input.respond.failed") &&
-    Schema.is(ApprovalResponseIdentity)(payload.userInputIdentity) &&
-    Schema.is(ApprovalResponseState)(payload.responseState)
-  ) {
-    const identity = payload.userInputIdentity;
-    if (
-      identity.requestEventId !== current.userInputIdentity?.requestEventId ||
-      identity.runtimeSessionId !== current.userInputIdentity?.runtimeSessionId
-    )
-      return;
-    if (
-      activity.kind !== "user-input.response.submitted" &&
-      current.responseAttemptId !== payload.responseAttemptId
-    )
-      return;
-    if (payload.responseState === "invalidated") openByRequestId.delete(requestId);
-    else
-      openByRequestId.set(requestId, {
-        ...current,
-        responseState: payload.responseState,
-        ...(payload.responseAttemptId !== undefined
-          ? { responseAttemptId: payload.responseAttemptId }
-          : {}),
-      });
-    return;
-  }
-  if (activity.kind === "user-input.resolved" && requestId) {
-    if (current?.userInputIdentity?.runtimeSessionId !== payload.runtimeSessionId) return;
-    if (
-      Schema.is(ApprovalResponseIdentity)(payload.userInputIdentity) &&
-      payload.userInputIdentity.requestEventId !== current?.userInputIdentity?.requestEventId
-    )
-      return;
-    if (
-      payload.responseAttemptId !== undefined &&
-      payload.responseAttemptId !== current?.responseAttemptId
-    )
-      return;
-    openByRequestId.delete(requestId);
-    return;
-  }
-
-  if (
-    activity.kind === "provider.user-input.respond.failed" &&
-    requestId &&
-    isStalePendingRequestFailureDetail(detail)
-  ) {
-    openByRequestId.delete(requestId);
-  }
+  if (!requestId || !current) return;
+  const outcome = requestOutcome(
+    { identity: current.userInputIdentity, responseAttemptId: current.responseAttemptId },
+    activity.kind,
+    payload,
+    payload.userInputIdentity,
+  );
+  if (outcome === "settled") openByRequestId.delete(requestId);
+  else if (outcome !== null) openByRequestId.set(requestId, { ...current, ...outcome });
 }
 function pendingUserInputsFromState(
   openByRequestId: ReadonlyMap<ApprovalRequestId, PendingUserInput>,
@@ -862,7 +764,10 @@ export function deriveWorkLogEntries(
         ? { ...activity, kind: "tool.updated" }
         : activity;
     if (shouldIncludeActivityInWorkLog(visibleActivity, latestTurnId, options?.agentTimeline)) {
-      const entry = toDerivedWorkLogEntry(visibleActivity, startedAtByToolCallId);
+      // The agent timeline rewrites its entries (`sequence`), so it gets its own.
+      const entry = options?.agentTimeline
+        ? toDerivedWorkLogEntry(visibleActivity, startedAtByToolCallId)
+        : cachedDerivedWorkLogEntry(activity, startedAtByToolCallId);
       const sequence =
         (entry.toolCallId ? firstSequenceByToolId.get(entry.toolCallId) : undefined) ??
         activity.sequence;
@@ -1051,9 +956,15 @@ function shouldIncludeActivityInWorkLog(
 }
 
 function toWorkLogEntries(entries: ReadonlyArray<DerivedWorkLogEntry>): WorkLogEntry[] {
-  return collapseDerivedWorkLogEntries(entries).map(
-    ({ activityKind: _activityKind, collapseKey: _collapseKey, ...entry }) => entry,
-  );
+  return collapseDerivedWorkLogEntries(entries).map((derived) => {
+    let entry = publicEntryByDerived.get(derived);
+    if (entry === undefined) {
+      const { activityKind: _activityKind, collapseKey: _collapseKey, ...rest } = derived;
+      entry = rest;
+      publicEntryByDerived.set(derived, entry);
+    }
+    return entry;
+  });
 }
 
 function isPlanBoundaryToolActivity(activity: OrchestrationThreadActivity): boolean {
@@ -1103,6 +1014,33 @@ function toReasoningWorkLogEntry(
   return entry;
 }
 
+const derivedEntryByActivity = new WeakMap<OrchestrationThreadActivity, DerivedWorkLogEntry>();
+
+/**
+ * An activity's work-log entry, read from its payload once instead of on every event of its
+ * thread. Stored activities are immutable, so an entry only changes with its call's start time.
+ * Entries are shared between derivations: never write to one.
+ */
+function cachedDerivedWorkLogEntry(
+  activity: OrchestrationThreadActivity,
+  startedAtByToolCallId: ReadonlyMap<string, string>,
+): DerivedWorkLogEntry {
+  const cached = derivedEntryByActivity.get(activity);
+  if (
+    cached !== undefined &&
+    (cached.toolCallId === undefined ||
+      cached.startedAt === startedAtByToolCallId.get(cached.toolCallId))
+  ) {
+    return cached;
+  }
+  const entry = toDerivedWorkLogEntry(activity, startedAtByToolCallId);
+  derivedEntryByActivity.set(activity, entry);
+  return entry;
+}
+
+/** The entry without its internal fields: one object per derived entry, so its row keeps it. */
+const publicEntryByDerived = new WeakMap<DerivedWorkLogEntry, WorkLogEntry>();
+
 function toDerivedWorkLogEntry(
   activity: OrchestrationThreadActivity,
   startedAtByToolCallId: ReadonlyMap<string, string>,
@@ -1113,6 +1051,18 @@ function toDerivedWorkLogEntry(
       : null;
   if (activity.kind === REASONING_ACTIVITY_KIND) {
     return toReasoningWorkLogEntry(activity, payload);
+  }
+  const integration = activityIntegrationOf(activity);
+  if (integration !== null) {
+    return {
+      id: activity.id,
+      createdAt: activity.createdAt,
+      label: activity.summary,
+      tone: "info",
+      completed: true,
+      activityKind: activity.kind,
+      integration,
+    };
   }
   const commandPreview = extractToolCommand(payload);
   const changedFiles = extractChangedFiles(payload);
@@ -2305,7 +2255,7 @@ export function deriveThreadActivityViewModel(
     }
 
     if (shouldIncludeActivityInWorkLog(activity, effectiveLatestTurnId)) {
-      workLogState.push(toDerivedWorkLogEntry(activity, startedAtByToolCallId));
+      workLogState.push(cachedDerivedWorkLogEntry(activity, startedAtByToolCallId));
     }
   }
 

@@ -37,6 +37,8 @@ export const ThreadTitleRegenerationDeferredLive = Layer.effect(
     return ThreadTitleRegeneration.of({
       regenerate: (threadId) =>
         Effect.flatMap(regeneration, (service) => service.regenerate(threadId)),
+      // Display-only naming must not load the text generation service.
+      nameWorkGroup: () => Effect.void,
     });
   }),
 );

@@ -230,6 +230,7 @@ const withLiveHubCliServer = <A, E, R>(
         hubConnectorReadyLayer({
           connectorEnabled: true,
           status: () => waitingStatus,
+          pause: async () => waitingStatus,
           resume: async () => undefined,
           enroll: async () => {
             await new Promise((resolve) => setTimeout(resolve, 1_100));
@@ -362,6 +363,24 @@ it.layer(NodeServices.layer)("cli log-level parsing", (it) => {
       }
       assert.equal(error.option, "log-level");
       assert.equal(error.value, "Debug");
+    }),
+  );
+
+  it.effect("reports Computer Use status without creating a node home", () =>
+    Effect.gen(function* () {
+      const baseDir = join(tmpdir(), `ryco-status-${crypto.randomUUID()}`);
+      const args = ["computer-use", "status", "--base-dir", baseDir];
+      const json = yield* captureStdout(runCli([...args, "--json"]));
+      assert.lengthOf(json.lines, 1);
+      const report = JSON.parse(json.output);
+      assert.equal(report.cli.nativeControl, "unavailable");
+      assert.equal(report.cli.permissions, "unverified");
+      assert.equal(report.desktop.installation, "not-checked");
+      assert.notInclude(json.output, baseDir);
+      const human = yield* captureStdout(runCli(args));
+      assert.include(human.output, "Standalone CLI");
+      assert.include(human.output, "Desktop:");
+      assert.isFalse(existsSync(baseDir));
     }),
   );
 

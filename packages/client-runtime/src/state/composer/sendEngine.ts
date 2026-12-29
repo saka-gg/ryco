@@ -33,6 +33,7 @@ import {
   type ThreadId,
 } from "@ryco/contracts/base-schemas";
 import { DEFAULT_MODEL } from "@ryco/contracts/model";
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@ryco/contracts/orchestration";
 import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";
 import { createModelSelection } from "@ryco/shared/model";
@@ -69,6 +70,8 @@ export interface SendTurnBootstrapInput {
   readonly tokenMode: AgentTokenMode;
   /** The draft's tool switches, written with the thread it creates. Absent or empty: inherit. */
   readonly toolOverrides?: AgentToolOverrides | undefined;
+  /** Present for a temporary chat: the rule its node deletes it by. */
+  readonly temporary?: TemporaryThreadRule | undefined;
   readonly activeThreadBranch: string | null;
   readonly worktreePath: string | null;
   readonly threadCreatedAt: string;
@@ -96,6 +99,7 @@ export type SendTurnBootstrap =
         readonly interactionMode: ProviderInteractionMode;
         readonly tokenMode: AgentTokenMode;
         readonly toolOverrides?: AgentToolOverrides;
+        readonly temporary?: TemporaryThreadRule;
         readonly branch: string | null;
         readonly worktreePath: string | null;
         readonly createdAt: string;
@@ -143,6 +147,7 @@ export function buildSendTurnBootstrap(input: SendTurnBootstrapInput): SendTurnB
         interactionMode: input.interactionMode,
         tokenMode: input.tokenMode,
         ...toolOverridesField(input.toolOverrides),
+        ...(input.temporary ? { temporary: input.temporary } : {}),
         branch: null,
         worktreePath: null,
         createdAt: input.threadCreatedAt,
@@ -166,6 +171,7 @@ export function buildSendTurnBootstrap(input: SendTurnBootstrapInput): SendTurnB
             interactionMode: input.interactionMode,
             tokenMode: input.tokenMode,
             ...toolOverridesField(input.toolOverrides),
+            ...(input.temporary ? { temporary: input.temporary } : {}),
             branch: input.activeThreadBranch,
             worktreePath: input.worktreePath,
             createdAt: input.threadCreatedAt,

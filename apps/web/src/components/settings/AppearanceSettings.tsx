@@ -84,7 +84,6 @@ import {
 } from "./settingsLayout";
 import { ChatBackgroundSetting } from "./ChatBackgroundSetting";
 import { ChatWidthSetting } from "./ChatWidthSetting";
-import { OpenChatTabsSetting } from "./OpenChatTabsSetting";
 import { DiffAppearanceSettings } from "./DiffAppearanceSettings";
 import { WindowTranslucencySettings } from "./WindowTranslucencySettings";
 import { ThemePreview } from "./ThemePreview";
@@ -106,8 +105,7 @@ export function AppearanceSettingsPanel({
    * Which product is showing this panel.
    *
    * `settings` is the settings page, which shows diff style under Git & pull
-   * requests and open chat tabs under Chat & composer, and the time format
-   * here. `phone` is the frozen phone tier's Appearance as it shipped. `hub` is
+   * requests, and the time format here. `phone` is the frozen phone tier's Appearance as it shipped. `hub` is
    * the account site's subset of browser-local appearance controls. Every
    * surface persists on this client only; no appearance preference is a remote
    * node setting.
@@ -780,7 +778,6 @@ export function AppearanceSettingsPanel({
             onReset={handleAppearancePreferenceReset}
           />
         )}
-        {isHub || isPhoneTier || isSettingsPage ? null : <OpenChatTabsSetting />}
         {isPhoneTier || surface === "phone" ? null : <LanguageSetting />}
         {isSettingsPage ? <TimeFormatSetting /> : null}
         <SettingsRow

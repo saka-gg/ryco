@@ -245,6 +245,7 @@ export const ChatComposer = memo(
       runtimeMode,
       interactionMode,
       tokenMode,
+      tokenSaving,
       lockedProvider,
       providerStatuses,
       activeThreadModelSelection,
@@ -3347,7 +3348,7 @@ export const ChatComposer = memo(
                 autoModeUnavailableReason={composerProviderControls.autoModeUnavailableReason}
                 interactionMode={interactionMode}
                 runtimeMode={runtimeMode}
-                tokenMode={tokenMode}
+                tokenMode={tokenSaving ? tokenMode : null}
                 providerTraitsMenuContent={providerTraitsMenuContent}
                 providerExtraTraitsMenuContent={providerExtraTraitsMenuContent}
                 providerTraitsChips={providerTraitsChips}

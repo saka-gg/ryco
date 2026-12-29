@@ -66,4 +66,25 @@ describe("LRUCache", () => {
     expect(cache.get("b")).toBe("B");
     expect(cache.get("c")).toBe("C");
   });
+
+  it("notifies only on count and weight evictions, not writes, deletes or clear", () => {
+    const evictions: string[] = [];
+    const cache = new LRUCache<string>(2, 4, (key, value) => evictions.push(`${key}:${value}`));
+    cache.set("a", "A", 1);
+    cache.set("b", "B", 1);
+    cache.set("a", "A2", 1);
+    cache.set("c", "C", 1);
+    expect(evictions).toEqual(["b:B"]);
+
+    cache.set("large", "L", 5);
+    expect(evictions).toEqual(["b:B", "a:A2", "c:C"]);
+    expect(cache.retainedBytes).toBe(5);
+    expect(cache.get("large")).toBe("L");
+
+    cache.delete("large");
+    cache.set("d", "D", 1);
+    cache.clear();
+    expect(evictions).toEqual(["b:B", "a:A2", "c:C"]);
+    expect(cache.size).toBe(0);
+  });
 });

@@ -459,7 +459,9 @@ function Editor(props: {
               onSelectInteractionMode={noop}
               // A heartbeat's runs take its chat's token mode, so it offers none.
               tokenMode={
-                heartbeat ? undefined : scheduleTokenMode(draft, checkout.defaultTokenMode)
+                heartbeat || checkout.defaultTokenMode === null
+                  ? undefined
+                  : scheduleTokenMode(draft, checkout.defaultTokenMode)
               }
               onSelectTokenMode={(tokenMode) => change({ ...draft, tokenMode })}
               compact={compactFooter}

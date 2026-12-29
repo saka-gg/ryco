@@ -263,6 +263,20 @@ export function mergeNodeSecurityReads(
   };
 }
 
+/**
+ * A node that is in no account has no security state to read. That is a state
+ * to say plainly, not a failure: its reads fail for as long as it stays out.
+ */
+export function nodeSecurityNotJoined(
+  results: NodeSecurityReadResults,
+  enrolled: "none" | "pending" | "active" | "unknown" | undefined,
+): boolean {
+  return (
+    (enrolled === "none" || enrolled === "pending") &&
+    NODE_SECURITY_READ_FIELDS.some((field) => results[field].status === "rejected")
+  );
+}
+
 /** Why the first failed read failed, or null when every read answered. */
 export function nodeSecurityReadFailure(
   t: NodeSecurityTranslator,

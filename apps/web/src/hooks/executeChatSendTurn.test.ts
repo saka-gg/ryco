@@ -1,3 +1,4 @@
+import { fakeEnvironmentApi } from "../../test/fakeEnvironmentApi";
 import {
   DEFAULT_MODEL,
   EnvironmentId,
@@ -1439,6 +1440,87 @@ describe("queued send draft ownership", () => {
     expect(input.refs.sendInFlightRef.current).toBe(false);
     expect(input.draft.clearComposerDraftContent).not.toHaveBeenCalled();
     expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe("the first send of a temporary chat", () => {
+  const temporary = { afterMinutes: 60, onClose: true, onSettle: false };
+  function temporarySend(capabilities: Record<string, unknown>) {
+    const sent = makeSendInput();
+    sent.input.thread.isServerThread = false;
+    sent.input.thread.isLocalDraftThread = true;
+    sent.input.thread.isFirstMessage = true;
+    sent.input.thread.temporary = temporary;
+    sent.input.dispatch.api = fakeEnvironmentApi({
+      orchestration: { dispatchCommand: sent.dispatchCommand },
+      server: { getConfig: async () => ({ environment: { capabilities } }) as ServerConfig },
+    });
+    return sent;
+  }
+
+  it.each([null, "/repo/feature"])(
+    "creates the thread with its rule in %s",
+    async (worktreePath) => {
+      const { input, dispatchCommand } = temporarySend({ temporaryThreads: true });
+      input.thread.worktreePath = worktreePath;
+      expect(await executeChatSendTurn(input)).toBe(true);
+      expect(dispatchCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "thread.turn.start",
+          bootstrap: expect.objectContaining({
+            createThread: expect.objectContaining({ temporary, worktreePath }),
+          }),
+        }),
+      );
+    },
+  );
+
+  it.each(["branch", "source"])(
+    "refuses a stale %s worktree request before creation",
+    async (kind) => {
+      const { input, dispatchCommand } = temporarySend({ temporaryThreads: true });
+      const prepare = vi.fn(async () => null);
+      if (kind === "branch") {
+        input.worktree.baseBranchForWorktree = "main";
+        input.worktree.shouldCreateWorktree = true;
+      } else {
+        input.prepareForDispatch = prepare;
+      }
+      expect(await executeChatSendTurn(input)).toBe(false);
+      expect(prepare).not.toHaveBeenCalled();
+      expect(dispatchCommand).not.toHaveBeenCalled();
+      expect(input.draft.clearComposerDraftContent).not.toHaveBeenCalled();
+      expect(input.dispatch.setThreadError).toHaveBeenLastCalledWith(
+        input.thread.threadId,
+        expect.stringContaining("existing worktree"),
+      );
+    },
+  );
+
+  it("sends nothing to a device that would keep the chat", async () => {
+    const { input, dispatchCommand } = temporarySend({});
+    expect(await executeChatSendTurn(input)).toBe(false);
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    expect(input.dispatch.setThreadError).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining("Nothing was sent"),
+    );
+  });
+
+  it("does not create a checkout when a temporary chat's branch changes between turns", async () => {
+    const { input, dispatchCommand } = makeSendInput();
+    input.thread.temporary = temporary;
+    input.worktree = {
+      baseBranchForWorktree: "feature",
+      shouldMaterializeLegacyBranchWorktree: true,
+      shouldCreateWorktree: true,
+    };
+    expect(await executeChatSendTurn(input)).toBe(false);
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    expect(input.dispatch.setThreadError).toHaveBeenLastCalledWith(
+      input.thread.threadId,
+      expect.stringContaining("Switch back"),
+    );
   });
 });
 

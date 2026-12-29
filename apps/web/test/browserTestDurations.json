@@ -43,7 +43,6 @@
   "src/components/ChatView.LifecyclePalette.browser.tsx": 9.91,
   "src/components/ChatView.LifecycleUndo.browser.tsx": 5.87,
   "src/components/ChatView.Navigation.browser.tsx": 42.17,
-  "src/components/ChatView.OpenChatTabs.browser.tsx": 9.29,
   "src/components/ChatView.PasteAndRecall.browser.tsx": 15.19,
   "src/components/ChatView.PhoneComposer.browser.tsx": 23.08,
   "src/components/ChatView.PhoneSurfaces.browser.tsx": 29.99,

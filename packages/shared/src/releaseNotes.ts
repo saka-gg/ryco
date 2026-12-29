@@ -32,6 +32,279 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.78",
+    date: "December 29, 2026",
+    dateTime: "2026-12-29",
+    summary:
+      "Choose how long to allow Computer Use on your Mac, steer a running turn without interrupting it, and start temporary chats in an existing checkout.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.78`,
+    highlights: [
+      {
+        title: "Computer Use approvals by chat",
+        summary:
+          "With Background only off, Full Access lets Cua Driver control your Mac without a separate task prompt. In Auto, allow one task or remember your choice for that chat. Remove saved approvals in Settings → Computer Use. Temporary chat approvals expire when you quit Ryco.",
+      },
+      {
+        title: "Steering without interrupting Claude",
+        summary:
+          "By default, Claude finishes the reply or tool call in progress and reads your guidance at the next step. You can still choose to interrupt instead. Steered messages appear in the turn they belong to.",
+      },
+      {
+        title: "Temporary chats in existing checkouts",
+        summary:
+          "Press Temporary to work in the project root or an existing worktree. If New worktree was on, Ryco switches back to the project root so a temporary chat leaves no new checkout behind.",
+      },
+      {
+        title: "More room for conversations",
+        summary:
+          "Your account, connected apps, usage and settings share one sidebar row. Updates and warnings appear above it only when needed.",
+      },
+      {
+        title: "Safer queues and notes",
+        summary:
+          "After a restart, queued messages wait until you press Resume. If a note fails to save, your edits come back when you return to the project.",
+      },
+      {
+        title: "Faster project navigation",
+        summary:
+          "New worktrees start faster and threads open with less work. The command palette opens faster in projects with many checkouts and shows the matching text in long messages.",
+      },
+    ],
+  },
+  {
+    version: "0.1.77",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary: "A computer with network access turned on can be added to your Ryco account.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.77`,
+    highlights: [
+      {
+        title: "Network access and your account together",
+        summary:
+          'With network access turned on, the desktop app could not add its computer to your account: it showed "This computer is not in your account yet", and Try again never helped. The computer now joins with network access on, so you no longer have to turn it off first.',
+      },
+    ],
+  },
+  {
+    version: "0.1.76",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Signing in to your Ryco account is the whole setup again, and a computer that cannot join says why.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.76`,
+    highlights: [
+      {
+        title: "A computer that joins again",
+        summary:
+          "A computer that was removed from your account, or whose connection to the Hub was reset, could be signed in without ever showing up among your devices. Signing in now adds it again by itself. This needs the current Hub.",
+      },
+      {
+        title: "No more button that does nothing",
+        summary:
+          "Finish setup is gone. If your computer is missing from your account, the start page, Account, and Devices & connections now say why in plain words and offer one button: Add this computer, Try again, or Restart Ryco.",
+      },
+      {
+        title: "Signing in turns the connection back on",
+        summary:
+          "If you turned the Hub connection off and sign in later, Ryco turns it on again and adds the computer, with a restart only when one is needed.",
+      },
+      {
+        title: "Plain words on the Security tab",
+        summary:
+          "A computer that is in no account showed a raw error on its Security tab. It now says that you need to sign in first.",
+      },
+    ],
+  },
+  {
+    version: "0.1.75",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Sign in on a Windows PC without a security chip, turn the Hub connection off at once, and make a chat temporary with one press.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.75`,
+    highlights: [
+      {
+        title: "Windows PCs without a security chip",
+        summary:
+          "The Windows app now signs in to your Ryco account on these PCs too. Before the first sign-in, Ryco asks whether Windows may keep your account’s keys instead of a chip, and says what that means for their safety. Then your other devices show up by themselves. You can remove the PC from your account on any other device.",
+      },
+      {
+        title: "A Hub connection you can turn off",
+        summary:
+          "While Ryco reconnects to the Hub, the Access page of this computer in Settings now says why and offers Retry now and Turn off. Turning it off works at once, without a restart, and stays that way until you turn it on again. A sign-in that broke off no longer leaves Ryco reconnecting for good.",
+      },
+      {
+        title: "Sign-outs that reach the Hub",
+        summary:
+          "When you sign out of the desktop app, the Hub now ends that sign-in right away instead of waiting until it expires. Your chats stay, on this computer and on your other devices.",
+      },
+      {
+        title: "Temporary with one press",
+        summary:
+          "The Temporary switch above the message box of a new chat now just turns it on or off. Right-click it to choose when new temporary chats are deleted, or use Settings → Inbox & threads.",
+      },
+      {
+        title: "One Hub address",
+        summary:
+          "The desktop app always connects to app.ryco.space, so there is no address to enter any more. If you run your own Hub, start Ryco with RYCO_HUB_ORIGIN. An address you entered in an earlier version keeps working.",
+      },
+    ],
+  },
+  {
+    version: "0.1.74",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Manage your Hub account and devices in the normal settings, sign in to it on Windows, and start chats that delete themselves.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.74`,
+    highlights: [
+      {
+        title: "Your Hub in the normal settings",
+        summary:
+          "The Hub’s pages in the desktop app are part of Settings now: Account, Connected apps, and Devices & connections. One map shows every device and how this computer reaches it. Choose a device to change the order of the ways, verify it, open its settings, or remove it from your account. Add a device brings every way to add one together, and Home stays your start page.",
+      },
+      {
+        title: "Hub accounts on Windows",
+        summary:
+          "The Windows app can now sign in to your Ryco account, so your other devices show up in it. The PC needs a TPM 2.0 security chip. If Windows Firewall keeps your devices from reaching the PC over the local network, allow Ryco on the Access page of this computer in Settings. Windows asks for an administrator once.",
+      },
+      {
+        title: "Temporary chats",
+        summary:
+          "Turn on Temporary above the message box of a new chat, and it deletes itself: after a time without activity, when you close it, when you settle it, or any of these together. You see how long is left, and Keep makes it an ordinary chat. Files the agent made stay, and so does what your provider stores on its side. The device the chat runs on needs this version.",
+      },
+      {
+        title: "One switch for token saving",
+        summary:
+          "Settings → Plugins & MCP has one switch for the token modes and the plugins behind them, such as RTK and Caveman. It starts turned off, unless you had chosen a default token mode. While it is off, the message box shows no token control and installed plugins stay out of new sessions where they can be turned off. Settings names the command that removes RTK’s own hook.",
+      },
+    ],
+  },
+  {
+    version: "0.1.73",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Manage your Hub account in the Mac app, reach your devices over your local network first, and add a new one without typing a code.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.73`,
+    highlights: [
+      {
+        title: "The Hub in the Mac app",
+        summary:
+          "When you are signed in to a Hub, the Mac app has its Home, Apps, and Account pages beside your threads, with your handle at the bottom of the sidebar. See what runs on each device and set up connected apps without opening the website. Passkeys, passwords, and two-factor authentication stay on the website.",
+      },
+      {
+        title: "Your local network first",
+        summary:
+          "The Mac app now reaches your account’s other devices over your local network when it can, encrypted to the device itself. The new Connections page shows the way to each device and how fast it answers. Drag the local network, Tailscale, and the Hub into the order you want, for all devices or for one. Both devices need this version, and your system may ask whether Ryco may use the network.",
+      },
+      {
+        title: "New devices without typing a code",
+        summary:
+          "Add device on the home page of the Mac app now finds computers with Ryco on your network. Compare six digits on both computers, agree on both, and it is on your account. On the other computer, choose Let it be found under Settings → All devices → Hub, or run ryco hub nearby. Your own computers on Tailscale and in your SSH configuration are listed with the steps to set them up.",
+      },
+      {
+        title: "Connections that come back",
+        summary:
+          "The desktop app leaves a network that went silent within seconds and returns to the local network once it works again. Devices reconnect after the Hub or the app’s own server restarts, and direct connections over Tailscale work again instead of always going through the Hub. A request that fails no longer interrupts the others on its connection.",
+      },
+      {
+        title: "Connected apps by name",
+        summary:
+          "Chats now show which connected app sent a message, started the thread, or renamed it, with its logo. Each device’s server log records what every app asked for and how it went, never the content.",
+      },
+    ],
+  },
+  {
+    version: "0.1.72",
+    date: "December 27, 2026",
+    dateTime: "2026-12-27",
+    summary:
+      "Start and follow Ryco threads from Claude and other assistants, decide what each app may do, and open the Hub on a new home page.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.72`,
+    highlights: [
+      {
+        title: "Ryco from your assistant",
+        summary:
+          "Add your Hub’s address once to Claude or another assistant that supports custom MCP servers, then sign in. Ask it to start a thread in a project on any of your devices, with the model, effort, and worktree you want, or to tell you how one is going. Open Apps on the Hub for the address and the steps.",
+      },
+      {
+        title: "Control over connected apps",
+        summary:
+          "Choose the devices, projects, and permissions for each app on the Hub, and disconnect it at any time. Connected apps stay off on a device until you turn them on for it, and the limits under Settings → Agent Control → Connected apps always win. The Hub can read these requests and answers while it passes them on.",
+      },
+      {
+        title: "A home page for the Hub",
+        summary:
+          "The Hub now opens on your devices, recent threads, and connected apps instead of a plain list of nodes. See what is working or waiting for you on each device, and pick up a thread from there.",
+      },
+    ],
+  },
+  {
+    version: "0.1.71",
+    date: "December 26, 2026",
+    dateTime: "2026-12-26",
+    summary:
+      "Follow related threads across machines in the Inbox, answer approvals from Needs you, and check Computer Use readiness from the CLI.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.71`,
+    highlights: [
+      {
+        title: "Work groups across machines",
+        summary:
+          "When an agent starts another thread, the Inbox groups their work together, even across linked machines. See progress, projects, and machines at a glance. Expand the group to see each thread or rename it from the group menu.",
+      },
+      {
+        title: "Approvals in the Inbox",
+        summary:
+          "On desktop, allow or decline command and file requests from Needs you above the thread list. In long chats, open requests stay visible alongside the agent’s latest work, even after many other approvals have been answered.",
+      },
+      {
+        title: "Work groups on iPhone",
+        summary:
+          "In the iPhone app, still in development, find work groups under All in Chats. Tap a waiting chat in Needs you to review the request in its thread.",
+      },
+      {
+        title: "Computer Use status",
+        summary:
+          "Run ryco computer-use status to check the standalone CLI’s platform and companion status without launching a helper or requesting permissions. On Windows, Desktop now shows helper status separately from Computer Use availability.",
+      },
+    ],
+  },
+  {
+    version: "0.1.70",
+    date: "December 24, 2026",
+    dateTime: "2026-12-24",
+    summary:
+      "View floating computer and simulator previews in chat, keep machine status up to date after reconnecting, and avoid repeated work on changes and history.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.70`,
+    highlights: [
+      {
+        title: "Floating computer and simulator previews",
+        summary: "Computer and simulator previews can now appear in floating panels in the chat.",
+      },
+      {
+        title: "Status updates after reconnecting",
+        summary:
+          "Open machine resource and warning views resume their scheduled refreshes when a connection comes back, even if the last reading is still fresh. Ryco keeps the existing refresh interval without starting overlapping checks.",
+      },
+      {
+        title: "Less repeated work on changes and history",
+        summary:
+          "Ryco clears obsolete diff cache records and no longer drops a reused result just because an older cache entry is replaced. Nodes also avoid duplicate work when sending updated conversation history to the Hub, without changing what is sent.",
+      },
+      {
+        title: "Clearer local Agent Control setup",
+        summary:
+          "If local pairing becomes unavailable while you are setting up an integration, Ryco pauses that form. You can still review or revoke saved permissions, and the settings explain that saved integrations may work again if the machine's policy changes.",
+      },
+      {
+        title: "Security and stability maintenance",
+        summary:
+          "This release includes upstream security and stability fixes for the components used to render diagrams, carry WebSocket connections, and handle project archives.",
+      },
+    ],
+  },
+  {
     version: "0.1.69",
     date: "December 23, 2026",
     dateTime: "2026-12-23",

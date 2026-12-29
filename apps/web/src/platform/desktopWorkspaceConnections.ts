@@ -13,7 +13,6 @@ import {
 } from "../environments/runtime";
 import { readPrimaryEnvironmentDescriptor } from "../environments/primary";
 import { useStore } from "../store";
-import { renewDesktopMachineDirectAccess } from "./desktopHubLinkedDirectAccess";
 
 export async function applyConnectionCommand(
   command: DesktopWorkspaceConnectionCommand,
@@ -92,10 +91,6 @@ export async function applyConnectionCommand(
           connected: connection.shellSnapshotReadiness.read() !== null,
         })
         .catch(() => undefined);
-      const machine = read().machines.find(
-        (candidate) => candidate.environmentId === command.environmentId,
-      );
-      if (machine) renewDesktopMachineDirectAccess(machine);
     } catch (error) {
       if (!isCurrent()) return;
       await globalThis.window?.desktopBridge

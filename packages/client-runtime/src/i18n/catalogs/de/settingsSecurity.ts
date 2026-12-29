@@ -46,12 +46,14 @@ export default {
   "panel.errorTitle": "Das hat nicht geklappt",
   "panel.errorFallback": "Das hat nicht geklappt.",
   "panel.doneTitle": "Erledigt",
+  "panel.notJoinedTitle": "Dieser Computer ist noch in keinem Ryco-Konto",
+  "panel.notJoinedBody": "Sobald er es ist, steht hier, was seine Verbindungen schützt.",
   "panel.previewFailed": "Die Vorschau dieser Änderung ist fehlgeschlagen.",
   "panel.qrFailed": "Der QR-Code für das Telefon konnte nicht erstellt werden.",
   "panel.readFailed": "Der Sicherheitsstatus des Geräts konnte nicht gelesen werden.",
   "remote.title": "Sicherheit auf {node} öffnen",
   "remote.body":
-    "Die Sicherheitsverwaltung braucht den direkten lokalen Bedienkanal dieses Geräts. Ryco hat diese Steuerelemente hier deaktiviert, damit eine Aktion nie versehentlich auf diesen Mac angewendet wird.",
+    "Die Sicherheitsverwaltung braucht den direkten lokalen Bedienkanal dieses Geräts. Ryco hat diese Steuerelemente hier deaktiviert, damit eine Aktion nie versehentlich auf diesen Computer angewendet wird.",
   "connection.local.headline": "Direkt zu einem Gerät auf diesem Rechner",
   "connection.local.body":
     "Dieses Fenster spricht mit einem Ryco-Gerät, das hier auf diesem Rechner läuft. Kein Ryco Hub sitzt dazwischen, und nichts, was du sendest, verlässt auf dem Weg zum Gerät diesen Rechner.",

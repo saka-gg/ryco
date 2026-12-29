@@ -5,7 +5,7 @@ routine actions through the durable operation queue. Archiving, runtime permissi
 project linking/unlinking or workspace changes, executable project scripts, system prompts, and
 device lifecycle changes still require user approval. Routine input on the device attached to a
 thread needs one approval per task (see `ryco_device` below). Standalone integrations remain
-approval-only.
+approval-only; [connected apps](#connected-apps) follow their own approval setting.
 
 Agent Control also gives agents visual replies: with it on, they can answer with inline HTML pages
 such as charts, tables, diagrams and mockups, shown in the thread above their written reply (see
@@ -18,6 +18,10 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
 ## Private-session tools
 
 - `ryco_capabilities`: provider instance IDs, model slugs, grants, and the complete available catalog.
+  Each model lists the options a selection may set for it, when it has any: a boolean option by its
+  id (`fastMode`, `ultrafastMode`), a select option with its values
+  (`reasoningEffort=low|medium*|high`). `*` marks what applies when the option is not sent. See
+  [Model options](#model-options).
 - `ryco_create_threads`: a bounded batch of local or isolated-worktree threads, with an optional base
   ref. The caller's project, runtime permission and worktree-isolation restrictions still apply.
   An entry's `artifacts` hands over up to 20 of the caller's own artifacts (see
@@ -41,7 +45,9 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
 - `ryco_send_message`, `ryco_interrupt_thread`, `ryco_update_thread`: queue/steer work (a queued
   message joins the thread's follow-up queue as the agent's, visible and editable in the chat, and
   is sent when the thread is idle; the request completes once it is queued), interrupt a
-  turn, rename/archive/restore, select models and options, set runtime/interaction/token modes,
+  turn, rename/archive/restore, select models and options (see [Model options](#model-options);
+  a `modelSelection` replaces the whole selection, so re-send the options to keep), set
+  runtime/interaction/token modes,
   and set or clear a persistent goal. With `goalStatus` (`complete` or `blocked`) an agent reports
   on its own thread's goal, which ends automatic goal turns (see the Codex provider guide).
 - `ryco_read_thread`, `ryco_search_threads`, `ryco_wait_threads`: paginated messages (the first
@@ -49,7 +55,8 @@ called. This matters for clients such as Codex that cache the initial MCP catalo
   and bounded waiting for completion or user attention. Background agents count as active work. A
   wait returns as soon as a waited thread settles or asks for attention: it wakes on the thread's
   session, turn, pending-request and background-work events instead of polling, and re-checks at
-  least every 5 seconds.
+  least every 5 seconds. A wait returns each thread's five most recent messages; `messageLimit`
+  (0 to 5) asks for fewer, and 0 returns the threads' state only.
 - `ryco_inspect_thread`: model/goal/status details, native subagents and their messages, activities,
   plans, review checkpoints, and retained terminal output. History cursors expose older pages;
   partial subagent coverage is reported explicitly.
@@ -140,6 +147,25 @@ Mutation calls return a durable receipt. Reuse `requestId` when retrying the sam
 IDs. Successful dispatch is not task completion: for delegated work, end the turn and let Ryco
 wake the chat (below); use `ryco_wait_threads` only to follow other threads. An agent must never
 approve its own pending requests.
+
+### Model options
+
+A model selection is `{ instanceId, model, options? }`, and `options` is a list of
+`{ id, value }`. The ids and values a model accepts are the ones `ryco_capabilities` lists for
+that model, on the private and the standalone endpoint alike, and nothing else is accepted: an
+unknown id, a value of the wrong type or a select value the model does not offer refuses the
+request.
+
+- A boolean option takes `true` or `false`. The speed tiers are boolean: `{ "id": "fastMode",
+  "value": true }` for Fast and `{ "id": "ultrafastMode", "value": true }` for Ultrafast, on the
+  models that list them.
+- A select option takes one of its listed values, for example `{ "id": "reasoningEffort",
+  "value": "high" }`. The option's id differs between providers, so read it from the list.
+
+`ryco_create_threads`, `ryco_update_thread` and the other tools with a `modelSelection` take the
+options inside it. `ryco_create_task` on the standalone endpoint and the automation proposal tools
+take `model` and `options` side by side. `ryco_update_thread` replaces the thread's whole
+selection: changing the model without sending the options again drops them, Fast included.
 
 ## Specialist presets
 
@@ -983,6 +1009,22 @@ main, active, and unverifiable workspaces stay blocked.
 
 Standalone integrations cannot create or remove projects, change settings, or use devices, the
 computer, or the browser.
+
+### Connected apps
+
+An assistant that reaches this node through its Hub ([hub-apps.md](hub-apps.md)) is an external
+integration too: `hubConnectionId` marks it, its access follows the Hub's within the node's own
+ceilings (`ServerSettings.hubApps`), and it has no credential here. It differs in three ways:
+
+- It works while Agent Control is off, and Agent Control being on does not let it in. The proposal
+  queue, its approvals and expiry run while either is on (`AgentControlPolicy.requirePipelineEnabled`);
+  a request runs only while its requester's own feature is on (`requireEnabledFor`).
+- With approvals off on both sides, its principal carries `routine`, and the routine changes listed in
+  `agentControl/connectedApps.ts` run without waiting. Execution checks that both sides still allow it.
+- It alone may be granted `external.runtime.auto-accept-edits`, `external.runtime.auto`,
+  `external.projects.manage` (adding a project always waits for approval) and `external.routine`.
+
+Revoking it blocks the app on this node; deleting it forgets it, and its next request makes a new one.
 
 ## Repair and disconnect
 

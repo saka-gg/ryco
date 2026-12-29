@@ -1278,6 +1278,40 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("leaves installed token-saving plugins out while token saving is off", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const start = (tokenSaving?: false) =>
+        adapter.startSession({
+          runtimeSessionId: RuntimeSessionId.make(`test-claudeadapter-token-saving-${tokenSaving}`),
+          threadId: THREAD_ID,
+          provider: ProviderDriverKind.make("claudeAgent"),
+          runtimeMode: "full-access",
+          tokenMode: "off",
+          ...(tokenSaving === undefined ? {} : { tokenSaving }),
+        });
+      yield* start(false);
+      const off = harness.getLastCreateQueryInput()?.options;
+      assert.equal(off?.env?.CAVEMAN_DEFAULT_MODE, "off");
+      assert.deepInclude(off?.settings, {
+        enabledPlugins: {
+          "caveman@caveman": false,
+          "token-optimizer@alexgreensh-token-optimizer": false,
+        },
+      });
+
+      yield* adapter.stopSession(THREAD_ID);
+      yield* start();
+      const on = harness.getLastCreateQueryInput()?.options;
+      assert.notProperty(on?.env, "CAVEMAN_DEFAULT_MODE");
+      assert.notProperty(on?.settings ?? {}, "enabledPlugins");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("marks the Claude Code process with its thread", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
@@ -1369,6 +1403,9 @@ describe("ClaudeAdapterLive", () => {
       assert.deepEqual(createInput?.options.settings, {
         ultracode: true,
       });
+      // Named whenever settings are sent, so the SDK's coming default never moves them to a
+      // channel an older Claude Code cannot read.
+      assert.equal(createInput?.options.settingsDelivery, "argv");
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
@@ -1518,6 +1555,7 @@ describe("ClaudeAdapterLive", () => {
 
       const createInput = harness.getLastCreateQueryInput();
       assert.equal(createInput?.options.settings, undefined);
+      assert.equal(createInput?.options.settingsDelivery, undefined);
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
@@ -11819,7 +11857,7 @@ describe("ClaudeAdapterLive steering", () => {
     query.emit(result);
   };
 
-  it.effect("offers a steer as a now-priority message on the running turn", () => {
+  it.effect("offers a steer to the running turn for its next step", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
       const adapter = yield* ClaudeAdapter;
@@ -11835,11 +11873,32 @@ describe("ClaudeAdapterLive steering", () => {
       assert.equal(String(prompt.uuid), String(turn.turnId));
       assert.isUndefined(prompt.priority);
       const steered = yield* readPrompt;
-      assert.equal(steered.priority, "now");
+      // The reply and tool calls in progress finish first: nothing is cut off.
+      assert.equal(steered.priority, "next");
       assert.isString(steered.uuid);
       assert.notEqual(String(steered.uuid), String(turn.turnId));
       assert.equal(promptText(steered), "also check the tests");
       assert.equal((yield* adapter.listSessions())[0]?.activeTurnId, turn.turnId);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("offers a steer that interrupts the current step when the instance asks for it", () => {
+    const harness = makeHarness({ claudeConfig: { steerDelivery: "now" } });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      const turn = yield* startPromptTurn(adapter, harness, log, "steer-now");
+
+      yield* steer(adapter, turn.turnId, "stop and check the tests");
+
+      yield* readPrompt;
+      const steered = yield* readPrompt;
+      assert.equal(steered.priority, "now");
+      assert.equal(promptText(steered), "stop and check the tests");
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
@@ -13086,38 +13145,123 @@ describe("ClaudeAdapterLive steering", () => {
     },
   );
 
+  it.effect("keeps the turn open for a steer that aborted the segment unannounced", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      const turn = yield* startPromptTurn(adapter, harness, log, "steer-abort-no-count");
+      emitPromptSegment(harness.query, turn.turnId);
+      yield* steer(adapter, turn.turnId);
+      yield* readPrompt;
+      const steerUuid = (yield* readPrompt).uuid!;
+
+      // The steer aborted P after the CLI took it out of its queue: no count announces it.
+      const sealFrom = log.events.length;
+      harness.query.emit(abortedResult([turn.turnId], { queued_turn_count: 0 }));
+      yield* settle(harness.query, log, "steer-abort-no-count-sealed");
+      const sealed = log.events.slice(sealFrom);
+      assert.isFalse(sealed.some(isTurnTerminal));
+      const toolItem = sealed.find(
+        (event) => event.type === "item.completed" && String(event.itemId) === "tool-p",
+      );
+      assert.equal(toolItem?.type === "item.completed" && toolItem.payload.status, "failed");
+
+      // The steer runs next, and its reply continues the same turn.
+      const from = log.events.length;
+      emitSteerCliTurn(harness.query, steerUuid);
+      const completed = yield* log.waitFor(isTurnTerminal);
+      assert.equal(completed.turnId, turn.turnId);
+      assert.equal(completed.type === "turn.completed" && completed.payload.state, "completed");
+      const after = log.events.slice(from);
+      assert.isFalse(after.some((event) => event.type === "turn.started"));
+      assert.isTrue(
+        after.some(
+          (event) =>
+            event.type === "content.delta" &&
+            event.turnId === turn.turnId &&
+            event.payload.delta === "Steered reply",
+        ),
+      );
+      assert.isFalse(log.events.some((event) => event.type === "runtime.error"));
+      assert.lengthOf(harness.query.interruptCalls, 0);
+
+      // The grace period that bounded the wait is over with the turn: nothing closes twice.
+      yield* TestClock.adjust("30 seconds");
+      yield* settle(harness.query, log, "steer-abort-no-count-after-grace");
+      assert.lengthOf(log.events.filter(isTurnTerminal), 1);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("waits past the grace period once Claude Code starts the steer's request", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      const turn = yield* startPromptTurn(adapter, harness, log, "steer-abort-slow-reply");
+      emitPromptSegment(harness.query, turn.turnId);
+      yield* steer(adapter, turn.turnId);
+      yield* readPrompt;
+      const steerUuid = (yield* readPrompt).uuid!;
+
+      harness.query.emit(abortedResult([turn.turnId], { queued_turn_count: 0 }));
+      // The request started; its first token is slow (a long context, an API retry).
+      harness.query.emit(systemStatusFrame("requesting"));
+      yield* settle(harness.query, log, "steer-abort-slow-reply-requesting");
+      yield* TestClock.adjust("2 minutes");
+      yield* settle(harness.query, log, "steer-abort-slow-reply-waited");
+      assert.isFalse(log.events.some(isTurnTerminal));
+
+      harness.query.emit(textStart("slow-text-start", 0, [steerUuid]));
+      harness.query.emit(textDelta("slow-text-delta", 0, "Steered reply"));
+      harness.query.emit(blockStop("slow-text-stop", 0));
+      harness.query.emit(resultFrame({ user_message_uuids: [steerUuid] }));
+      const completed = yield* log.waitFor(isTurnTerminal);
+      assert.equal(completed.turnId, turn.turnId);
+      assert.equal(completed.type === "turn.completed" && completed.payload.state, "completed");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect(
-    "completes as completed when a steer aborts the segment with no result promised",
+    "completes the turn when the request of a steer that aborted the segment never starts",
     () => {
       const harness = makeHarness();
       return Effect.gen(function* () {
         const adapter = yield* ClaudeAdapter;
         const log = yield* makeRuntimeEventLog(adapter);
         const readPrompt = makePromptReader(harness);
-        const turn = yield* startPromptTurn(adapter, harness, log, "steer-abort-no-count");
+        const turn = yield* startPromptTurn(adapter, harness, log, "steer-abort-no-request");
         emitPromptSegment(harness.query, turn.turnId);
         yield* steer(adapter, turn.turnId);
         yield* readPrompt;
         const steerUuid = (yield* readPrompt).uuid!;
 
-        // The steer aborted P, but the CLI reports no queued turn (or omits the count).
-        const sealFrom = log.events.length;
+        // The CLI omits the count altogether, and then starts nothing.
         harness.query.emit(abortedResult([turn.turnId]));
+        yield* settle(harness.query, log, "steer-abort-no-request-sealed");
+        yield* TestClock.adjust("19 seconds");
+        yield* settle(harness.query, log, "steer-abort-no-request-waiting");
+        assert.isFalse(log.events.some(isTurnTerminal));
+
+        yield* TestClock.adjust("1 second");
         const completed = yield* log.waitFor(isTurnTerminal);
         assert.equal(completed.turnId, turn.turnId);
         assert.equal(completed.type === "turn.completed" && completed.payload.state, "completed");
         assert.isUndefined(completed.type === "turn.completed" && completed.payload.errorMessage);
-        const sealed = log.events.slice(sealFrom);
-        const toolItem = sealed.find(
-          (event) => event.type === "item.completed" && String(event.itemId) === "tool-p",
-        );
-        assert.equal(toolItem?.type === "item.completed" && toolItem.payload.status, "failed");
         assert.isFalse(log.events.some((event) => event.type === "runtime.error"));
 
-        // The steer is not dropped: it runs next and its reply lands in a background turn.
+        // The steer is not dropped: if it still runs, its reply lands in a background turn.
         const from = log.events.length;
         emitSteerCliTurn(harness.query, steerUuid);
-        yield* settle(harness.query, log, "steer-abort-no-count-reply");
+        yield* settle(harness.query, log, "steer-abort-no-request-reply");
         const after = log.events.slice(from);
         const started = after.find((event) => event.type === "turn.started");
         assert.ok(started);
@@ -13140,6 +13284,37 @@ describe("ClaudeAdapterLive steering", () => {
       );
     },
   );
+
+  it.effect("ends a stopped turn as stopped when its unannounced steer never runs", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      const turn = yield* startPromptTurn(adapter, harness, log, "steer-abort-then-stop");
+      emitPromptSegment(harness.query, turn.turnId);
+      yield* steer(adapter, turn.turnId);
+      yield* readPrompt;
+      yield* readPrompt;
+      harness.query.emit(abortedResult([turn.turnId], { queued_turn_count: 0 }));
+      yield* settle(harness.query, log, "steer-abort-then-stop-sealed");
+
+      // The receipt lists the steer as neither queued nor cancelled, so it counts as running
+      // and Stop leaves the turn to the steer's own result. That result never comes.
+      harness.query.interruptReceipt = { still_queued: [] };
+      yield* adapter.interruptTurn(THREAD_ID, turn.turnId);
+      yield* settle(harness.query, log, "steer-abort-then-stop-stopped");
+      assert.isFalse(log.events.some(isTurnTerminal));
+
+      yield* TestClock.adjust("20 seconds");
+      const completed = yield* log.waitFor(isTurnTerminal);
+      assert.equal(completed.turnId, turn.turnId);
+      assert.equal(completed.type === "turn.completed" && completed.payload.state, "interrupted");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
 
   it.effect(
     "never records a usage limit for a steer-aborted segment that omits terminal_reason",
@@ -13170,6 +13345,9 @@ describe("ClaudeAdapterLive steering", () => {
             user_message_uuids: [turn.turnId],
           }),
         );
+        // Nothing follows, so the turn completes once the wait for the steer runs out.
+        yield* settle(harness.query, log, "steer-abort-limit-window-sealed");
+        yield* TestClock.adjust("20 seconds");
         const completed = yield* log.waitFor(isTurnTerminal);
         assert.equal(completed.turnId, turn.turnId);
         assert.equal(completed.type === "turn.completed" && completed.payload.state, "completed");

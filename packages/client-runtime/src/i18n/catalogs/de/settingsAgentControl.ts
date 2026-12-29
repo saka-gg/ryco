@@ -68,6 +68,36 @@ export default {
   "manual.show": "Anzeigen",
   "manual.hide": "Ausblenden",
 
+  "hubApps.title": "Verbundene Apps",
+  "hubApps.description":
+    "Assistenten wie ChatGPT und Claude, die du auf deinem Hub verbunden hast. Sie arbeiten hier auch, wenn Agent Control für Rycos eigene Agents aus ist.",
+  "hubApps.needsHub":
+    "Apps wie ChatGPT und Claude erreichen ein Gerät über deinen Hub. Verknüpfe {device} zuerst mit deinem Ryco-Konto.",
+  "hubApps.enable": "Verbundene Apps dürfen {device} nutzen",
+  "hubApps.enableDescription":
+    "Sie können hier Threads lesen und starten, im Rahmen des Zugriffs, den du jeder App auf dem Hub gegeben hast. Der Hub und der Anbieter der App können lesen, was übertragen wird.",
+  "hubApps.runWith": "Threads laufen mit",
+  "hubApps.runWithDescription":
+    "Das Höchste, was ein Thread einer App hier ohne Rückfrage darf, unabhängig davon, was der Hub erlaubt.",
+  "hubApps.askFirst": "Mich zuerst fragen",
+  "hubApps.askFirstDescription":
+    "Jede Änderung, die eine App anfragt, wartet, bis du sie hier freigibst, unabhängig davon, was der Hub sagt.",
+  "hubApps.none": "Noch keine App hat dieses Gerät genutzt.",
+  "hubApps.usedHere":
+    "Apps, die dieses Gerät genutzt haben. Eine im Hub getrennte App bleibt hier, bis du sie vergisst.",
+  "hubApps.neverUsed": "Noch nicht genutzt",
+  "hubApps.lastUsed": "Zuletzt genutzt {when}",
+  "hubApps.blocked": "Blockiert",
+  "hubApps.block": "Blockieren",
+  "hubApps.unblock": "Freigeben",
+  "hubApps.forget": "Vergessen",
+  "hubApps.forgetLabel": "{name} vergessen",
+  "hubApps.forgetHint": "Nimmt sie von dieser Liste, bis sie dieses Gerät wieder nutzt.",
+  "hubApps.blockLabel": "{name} blockieren",
+  "hubApps.unblockLabel": "{name} freigeben",
+  "hubApps.refreshLabel": "Verbundene Apps aktualisieren",
+  "hubApps.changeFailed": "{name} konnte nicht geändert werden",
+
   "delegation.title": "Delegationsgrenzen",
   "delegation.description":
     "Verhindert, dass Agents endlos delegieren. Ein Chat, den du startest, kann Arbeit an Aufgaben abgeben, und Aufgaben können sie ihrerseits weitergeben. Die Grenzen gelten für neue Anfragen; bereits erstellte Aufgaben laufen weiter.",
@@ -168,6 +198,8 @@ export default {
   "integration.unavailableTitle": "Lokale Kopplung ist nicht verfügbar",
   "integration.unavailableDetail":
     "{reason} Binde Ryco explizit an Loopback und deaktiviere Tailscale Serve. Mit Hub muss der Geräteinhaber zusätzlich vor dem Start von Ryco RYCO_LOCAL_MCP_WITH_HUB=1 setzen.",
+  "integration.reviewSavedGrants":
+    "Prüfe vor einer Änderung der Geräterichtlinie gespeicherte Projektbereiche und Berechtigungen. Bestehende, nicht abgelaufene Integrationen können wieder nutzbar werden. Widerrufe nicht mehr benötigte Freigaben. Ryco ändert diese Richtlinie hier nicht.",
   "integration.createAndPair": "Erstellen und koppeln",
   "integration.emptyTitle": "Keine externen Integrationen",
   "integration.emptyDescription":

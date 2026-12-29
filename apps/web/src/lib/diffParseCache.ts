@@ -60,8 +60,13 @@ export function buildDiffParseCacheKey(key: DiffParseCacheKey): string {
   return `${key.turnId}${KEY_SEPARATOR}${key.filePath}${KEY_SEPARATOR}${key.blobSha}`;
 }
 
+interface SlottedDiff<V> {
+  readonly value: V;
+  readonly slot: string | undefined;
+}
+
 export class DiffParseCache<V> {
-  readonly #cache: LRUCache<V>;
+  readonly #cache: LRUCache<SlottedDiff<V>>;
   readonly #maxEntries: number;
   readonly #keyBySlot = new Map<string, string>();
 
@@ -80,12 +85,21 @@ export class DiffParseCache<V> {
       );
     }
     this.#maxEntries = maxEntries;
-    this.#cache = new LRUCache<V>(maxEntries, maxWeight);
+    this.#cache = new LRUCache<SlottedDiff<V>>(maxEntries, maxWeight, (key, entry) => {
+      if (entry.slot !== undefined && this.#keyBySlot.get(entry.slot) === key) {
+        this.#keyBySlot.delete(entry.slot);
+      }
+    });
   }
 
   /** Total weight of the cached entries. */
   get retainedWeight(): number {
     return this.#cache.retainedBytes;
+  }
+
+  /** Number of active replacement slots, bounded by the number of retained entries. */
+  get retainedSlots(): number {
+    return this.#keyBySlot.size;
   }
 
   get maxEntries(): number {
@@ -94,18 +108,24 @@ export class DiffParseCache<V> {
 
   /** Returns the cached value (if any) and marks it most-recently-used. */
   get(key: DiffParseCacheKey): V | undefined {
-    return this.#cache.get(buildDiffParseCacheKey(key)) ?? undefined;
+    return this.#cache.get(buildDiffParseCacheKey(key))?.value ?? undefined;
   }
 
   /** Stores a value, marking it most-recently-used and evicting LRU overflow. */
   set(key: DiffParseCacheKey, value: V, options: DiffParseCacheSetOptions = {}): void {
     const cacheKey = buildDiffParseCacheKey(key);
-    if (options.slot !== undefined) {
-      const previous = this.#keyBySlot.get(options.slot);
-      if (previous !== undefined && previous !== cacheKey) this.#cache.delete(previous);
-      this.#keyBySlot.set(options.slot, cacheKey);
+    const previousSlot = this.#cache.get(cacheKey)?.slot;
+    const slot = options.slot ?? previousSlot;
+    // A re-stored key has one live slot. Without a new slot, keep its existing one.
+    if (previousSlot !== undefined && previousSlot !== slot) {
+      this.#keyBySlot.delete(previousSlot);
     }
-    this.#cache.set(cacheKey, value, Math.max(UNIT_ENTRY_WEIGHT, options.weight ?? 0));
+    if (slot !== undefined) {
+      const previous = this.#keyBySlot.get(slot);
+      if (previous !== undefined && previous !== cacheKey) this.#cache.delete(previous);
+    }
+    this.#cache.set(cacheKey, { value, slot }, Math.max(UNIT_ENTRY_WEIGHT, options.weight ?? 0));
+    if (slot !== undefined) this.#keyBySlot.set(slot, cacheKey);
   }
 
   /** Returns the cached value, computing and storing it on a cache miss. */

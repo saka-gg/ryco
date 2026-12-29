@@ -81,8 +81,8 @@ function ChangelogNav({ dl }: { dl: DownloadInfo }) {
             <GitHubIcon className="size-[18px]" />
           </a>
           <Button
-            href={dl.href}
-            external={dl.href === dl.releasesUrl}
+            href={dl.chooserHref}
+            external={dl.chooserHref === dl.releasesUrl}
             size="sm"
             magnetic={false}
             icon={<Download />}
@@ -211,7 +211,11 @@ export default function ChangelogPage() {
                 Download Ryco, bring your coding agents, and keep every project on your machine.
               </p>
             </div>
-            <Button href={dl.href} external={dl.href === dl.releasesUrl} icon={<Download />}>
+            <Button
+              href={dl.chooserHref}
+              external={dl.chooserHref === dl.releasesUrl}
+              icon={<Download />}
+            >
               Download Ryco
             </Button>
           </div>

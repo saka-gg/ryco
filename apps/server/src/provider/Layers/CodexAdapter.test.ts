@@ -328,6 +328,54 @@ const validationLayer = it.layer(
   ),
 );
 
+it.effect("deletes a conversation through Codex's own app-server, by its thread id", () => {
+  const requests: Array<readonly [string, unknown]> = [];
+  const unused = () => Effect.die(new Error("not used"));
+  return Effect.gen(function* () {
+    const adapter = yield* makeCodexAdapter(Schema.decodeSync(CodexSettings)({}), {
+      makeRuntime: makeRuntimeFactory().factory,
+      storedThreadReader: {
+        withClient: (use) =>
+          use(
+            // A client with this one method: any other call fails the test.
+            Object.assign(Object.create(null), {
+              request: (method: string, payload: unknown) =>
+                Effect.sync(() => {
+                  requests.push([method, payload]);
+                  return {};
+                }),
+            }),
+            {
+              initialize: {
+                codexHome: "/codex",
+                platformFamily: "unix",
+                platformOs: "linux",
+                userAgent: "codex",
+              },
+              retire: Effect.void,
+            },
+          ),
+        retireIfBinaryChanged: Effect.void,
+        starts: () => 0,
+        isRunning: () => false,
+      },
+    });
+    const deleteConversation = adapter.deleteConversation ?? unused;
+    assert.equal(yield* deleteConversation({ resumeCursor: { threadId: "codex-thread" } }), true);
+    assert.equal(yield* deleteConversation({ resumeCursor: { other: "cursor" } }), false);
+    assert.deepEqual(requests, [["thread/delete", { threadId: "codex-thread" }]]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), process.cwd()).pipe(
+        Layer.provideMerge(ServerSettingsService.layerTest()),
+        Layer.provideMerge(providerSessionDirectoryTestLayer),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  );
+});
+
 validationLayer("CodexAdapterLive validation", (it) => {
   it.effect("returns validation error for non-codex provider on startSession", () =>
     Effect.gen(function* () {
@@ -692,6 +740,92 @@ sessionErrorLayer("CodexAdapterLive session errors", (it) => {
         assert.equal(failure.reason, "turn-ended");
         assert.equal(failure.turnId, expectedTurnId);
       }
+    }),
+  );
+
+  it.effect("defers a Codex steer of a turn that can't be steered", () =>
+    Effect.gen(function* () {
+      const adapter = yield* CodexAdapter;
+      const threadId = asThreadId("sess-steer-review");
+      const expectedTurnId = asTurnId("turn-review");
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-codexadapter-steer-review"),
+        provider: ProviderDriverKind.make("codex"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      const runtime = sessionRuntimeFactory.lastRuntime;
+      assert.ok(runtime);
+      const started = yield* Effect.promise(() => runtime.startImpl());
+      // The review still runs: only the refusal's data says the message has to wait.
+      runtime.sessionOverride = { ...started, status: "running", activeTurnId: expectedTurnId };
+      runtime.steerTurnEffect = Effect.fail(
+        new CodexErrors.CodexAppServerRequestError({
+          code: -32600,
+          errorMessage: "cannot steer a review turn",
+          data: {
+            message: "cannot steer a review turn",
+            codexErrorInfo: { activeTurnNotSteerable: { turnKind: "review" } },
+          },
+        }),
+      );
+
+      const failure = yield* Effect.flip(
+        adapter.steerTurn!({
+          threadId,
+          expectedTurnId,
+          messageId: MessageId.make("message-steer-review"),
+          input: "Check this too",
+          attachments: [],
+        }),
+      );
+      runtime.steerTurnEffect = null;
+      runtime.sessionOverride = null;
+
+      assert.equal(failure._tag, "ProviderTurnNotSteerableError");
+      if (failure._tag === "ProviderTurnNotSteerableError") {
+        assert.equal(failure.reason, "busy");
+        assert.ok(failure.detail.includes("review"));
+      }
+    }),
+  );
+
+  it.effect("does not send a steer into the compaction it started", () =>
+    Effect.gen(function* () {
+      const adapter = yield* CodexAdapter;
+      const threadId = asThreadId("sess-steer-compact");
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-codexadapter-steer-compact"),
+        provider: ProviderDriverKind.make("codex"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      const runtime = sessionRuntimeFactory.lastRuntime;
+      assert.ok(runtime);
+      const compaction = yield* adapter.sendTurn({
+        threadId,
+        input: "/compact",
+        modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.3-codex"),
+        attachments: [],
+      });
+      runtime.steerTurnImpl.mockClear();
+
+      const failure = yield* Effect.flip(
+        adapter.steerTurn!({
+          threadId,
+          expectedTurnId: compaction.turnId,
+          messageId: MessageId.make("message-steer-compact"),
+          input: "And keep the tests",
+          attachments: [],
+        }),
+      );
+
+      assert.equal(failure._tag, "ProviderTurnNotSteerableError");
+      if (failure._tag === "ProviderTurnNotSteerableError") {
+        assert.equal(failure.reason, "busy");
+        assert.ok(failure.detail.includes("compacting"));
+      }
+      assert.equal(runtime.steerTurnImpl.mock.calls.length, 0);
     }),
   );
 

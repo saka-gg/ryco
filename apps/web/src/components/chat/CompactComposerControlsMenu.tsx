@@ -22,7 +22,8 @@ export const ASK_MODE_UNSUPPORTED_DESCRIPTION = "Not supported by this provider.
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
   interactionMode: ProviderInteractionMode;
   runtimeMode: RuntimeMode;
-  tokenMode?: AgentTokenMode;
+  /** Null while the node's token saving is off: no token section. */
+  tokenMode?: AgentTokenMode | null;
   showInteractionModeToggle: boolean;
   askModeSupported: boolean;
   /** Why the selected model cannot run Auto mode; the Auto item is disabled with it. */
@@ -39,7 +40,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onTokenModeChange?: (mode: AgentTokenMode) => void;
 }) {
-  const tokenMode = props.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
+  const tokenMode = props.tokenMode === undefined ? DEFAULT_AGENT_TOKEN_MODE : props.tokenMode;
   const showSessionPolicy = props.showSessionPolicy ?? true;
   return (
     <Menu>
@@ -121,19 +122,23 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               </MenuRadioItem>
               <MenuRadioItem value="full-access">Full access</MenuRadioItem>
             </MenuRadioGroup>
-            <MenuDivider />
-            <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">Tokens</div>
-            <MenuRadioGroup
-              value={tokenMode}
-              onValueChange={(value) => {
-                if (!value || value === tokenMode) return;
-                props.onTokenModeChange?.(value as AgentTokenMode);
-              }}
-            >
-              <MenuRadioItem value="off">Off</MenuRadioItem>
-              <MenuRadioItem value="balanced">Balanced</MenuRadioItem>
-              <MenuRadioItem value="aggressive">Aggressive</MenuRadioItem>
-            </MenuRadioGroup>
+            {tokenMode === null ? null : (
+              <>
+                <MenuDivider />
+                <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">Tokens</div>
+                <MenuRadioGroup
+                  value={tokenMode}
+                  onValueChange={(value) => {
+                    if (!value || value === tokenMode) return;
+                    props.onTokenModeChange?.(value as AgentTokenMode);
+                  }}
+                >
+                  <MenuRadioItem value="off">Off</MenuRadioItem>
+                  <MenuRadioItem value="balanced">Balanced</MenuRadioItem>
+                  <MenuRadioItem value="aggressive">Aggressive</MenuRadioItem>
+                </MenuRadioGroup>
+              </>
+            )}
           </>
         ) : null}
       </MenuPopup>

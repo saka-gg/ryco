@@ -14,6 +14,8 @@ import {
   SetProjectionThreadManualBucketInput,
   SetProjectionThreadManualPositionInput,
   SetProjectionThreadTagsInput,
+  SetProjectionThreadTemporaryInput,
+  SetProjectionThreadWorkGroupInput,
   TouchProjectionThreadInput,
   type ProjectionThreadRepositoryShape,
 } from "../Services/ProjectionThreads.ts";
@@ -306,6 +308,26 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
       `,
   });
 
+  const setProjectionThreadWorkGroup = SqlSchema.void({
+    Request: SetProjectionThreadWorkGroupInput,
+    execute: ({ threadId, workGroup }) =>
+      sql`
+        UPDATE projection_threads
+        SET work_group_json = ${workGroup === null ? null : JSON.stringify(workGroup)}
+        WHERE thread_id = ${threadId}
+      `,
+  });
+
+  const setProjectionThreadTemporary = SqlSchema.void({
+    Request: SetProjectionThreadTemporaryInput,
+    execute: ({ threadId, temporary }) =>
+      sql`
+        UPDATE projection_threads
+        SET temporary_json = ${temporary === null ? null : JSON.stringify(temporary)}
+        WHERE thread_id = ${threadId}
+      `,
+  });
+
   // `touch` is two statements on purpose: listing the counter columns in SET makes SQLite maintain
   // idx_projection_threads_pending_attention (its WHERE reads them) on every write. With zero
   // deltas only the table page and idx_projection_threads_project_updated_at change. The WHERE
@@ -422,6 +444,16 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("ProjectionThreadRepository.setTags:query")),
     );
 
+  const setTemporary: ProjectionThreadRepositoryShape["setTemporary"] = (input) =>
+    setProjectionThreadTemporary(input).pipe(
+      Effect.mapError(toPersistenceSqlError("ProjectionThreadRepository.setTemporary:query")),
+    );
+
+  const setWorkGroup: ProjectionThreadRepositoryShape["setWorkGroup"] = (input) =>
+    setProjectionThreadWorkGroup(input).pipe(
+      Effect.mapError(toPersistenceSqlError("ProjectionThreadRepository.setWorkGroup:query")),
+    );
+
   const touch: ProjectionThreadRepositoryShape["touch"] = (input) =>
     (input.pendingApprovalDelta === 0 && input.pendingUserInputDelta === 0
       ? touchProjectionThreadUpdatedAt(input)
@@ -452,6 +484,8 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
     setManualBucket,
     setManualPosition,
     setTags,
+    setWorkGroup,
+    setTemporary,
     touch,
     listUsageLimitedThreadIds,
   } satisfies ProjectionThreadRepositoryShape;

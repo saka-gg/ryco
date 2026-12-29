@@ -49,6 +49,7 @@ function harness() {
   const getSigningPublicKey = vi.fn(async () => identityPublicKey);
   const ensureAgreementPublicKey = vi.fn(async () => currentAgreement.publicKey);
   const security: DesktopLocalIntroductionSecurity & DesktopClientPublicKeySource = {
+    custody: "secure-enclave",
     getSigningPublicKey,
     getSigningKey: async () => ({
       algorithm: "ES256",
@@ -73,6 +74,7 @@ function harness() {
     security,
     signTranscript,
     agreement,
+    custody: "secure-enclave",
     getSigningPublicKey,
     ensureAgreementPublicKey,
     resetAgreementKey,

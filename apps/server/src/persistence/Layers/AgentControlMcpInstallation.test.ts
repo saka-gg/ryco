@@ -61,6 +61,7 @@ const integration = (
   createdAt: now,
   updatedAt: now,
   lastUsedAt: null,
+  hubConnectionId: null,
 });
 
 const installation = (

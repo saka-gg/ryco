@@ -13,7 +13,6 @@ type RendersNothing<Component extends (...args: never[]) => unknown> = (
 
 const renderNothing = () => null;
 
-export const NodePresence: RendersNothing<Hosted["NodePresence"]> = renderNothing;
 export const HostedThreadConnectionBadge: RendersNothing<Hosted["HostedThreadConnectionBadge"]> =
   renderNothing;
 export const HostedConnectionSheet: RendersNothing<Hosted["HostedConnectionSheet"]> = renderNothing;

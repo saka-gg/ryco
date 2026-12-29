@@ -141,6 +141,7 @@ import {
 import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import type { ThreadFindMessage } from "./threadFindModel";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import type { CommandId, ThreadForkResult } from "@ryco/contracts";
 import { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts/base-schemas";
 import type { EnvironmentApi, ThreadGoal } from "@ryco/contracts";
@@ -1325,6 +1326,7 @@ export function ThreadDetailScreen(props: {
     forkSheetVisible && project && !isChatProject(project) ? project.cwd : null,
   );
   const forkTurnId = forkSheet?.request.turnId ?? null;
+  const isTemporary = sidebarThread?.temporary !== undefined;
   const threadWorktreePath = thread?.worktreePath ?? null;
   const threadBranch = thread?.branch ?? null;
   const threadTurnDiffSummaries = thread?.turnDiffSummaries;
@@ -1336,6 +1338,7 @@ export function ThreadDetailScreen(props: {
         serverConfig: environmentServerConfig,
         thread: threadTurnDiffSummaries
           ? {
+              isTemporary,
               worktreePath: threadWorktreePath,
               branch: threadBranch,
               turnDiffSummaries: threadTurnDiffSummaries,
@@ -1347,6 +1350,7 @@ export function ThreadDetailScreen(props: {
       environmentServerConfig,
       forkRepository,
       forkTurnId,
+      isTemporary,
       project,
       threadBranch,
       threadTurnDiffSummaries,
@@ -1494,7 +1498,6 @@ export function ThreadDetailScreen(props: {
             messageId: MessageId.make(message.messageId),
             text: steerText,
             attachments,
-            createdAt: message.createdAt,
             requestedAt,
           }),
         );
@@ -2743,13 +2746,18 @@ export function ThreadDetailScreen(props: {
   const [findOpenFor, setFindOpenFor] = useState<string | null>(null);
   const [artifactsOpenFor, setArtifactsOpenFor] = useState<string | null>(null);
   const findOpen = findOpenFor === outboxThreadKey;
+  const temporaryThread =
+    sidebarThread?.temporary !== undefined && !isArchivedThreadStub(sidebarThread)
+      ? sidebarThread
+      : null;
   const hasBanners = Boolean(
     findOpen ||
     cachedView.banner ||
     deliveryNotice ||
     errorBannerMessage ||
     failedNotice ||
-    restartNotice,
+    restartNotice ||
+    temporaryThread,
   );
   const [bannerHeight, setBannerHeight] = useState(0);
   const feedTopInset = headerHeight + 6 + (hasBanners ? bannerHeight + 4 : 0);
@@ -3005,6 +3013,15 @@ export function ThreadDetailScreen(props: {
       }
     })();
   };
+  const keepTemporaryChat = () =>
+    runAction(async () => {
+      await ensureEnvironmentApi(environmentId).orchestration.dispatchCommand({
+        type: "thread.temporary.set",
+        commandId: newCommandId(),
+        threadId,
+        rule: null,
+      });
+    }, "The chat could not be kept");
   const renameCurrentThread = () => {
     if (!headerModel || headerTitle === null) return;
     const current = headerTitle;
@@ -3050,6 +3067,7 @@ export function ThreadDetailScreen(props: {
           listThreadLifecycleActions({ ...sidebarThread, session: thread.session }).some(
             (action) => action.id === "stop-session",
           ),
+        temporary: temporaryThread !== null,
         busy: mutationBusy,
       })
     : null;
@@ -3174,6 +3192,8 @@ export function ThreadDetailScreen(props: {
         return stopTurn();
       case "compact":
         return compactNow();
+      case "keep-temporary":
+        return void keepTemporaryChat();
       case "settlement":
         return toggleSettlement();
       case "archive":
@@ -3242,6 +3262,7 @@ export function ThreadDetailScreen(props: {
               branch: thread.branch,
               worktreePath: thread.worktreePath,
               settings,
+              temporary: temporaryThread?.temporary?.rule,
               ids: planIds,
             });
             await waitForThreadInStore(environmentId, nextThreadId);
@@ -3451,6 +3472,9 @@ export function ThreadDetailScreen(props: {
                 onContinueFailedTurn={() => void onSend(CONTINUE_AFTER_FAILURE_PROMPT, [])}
                 onDismissFailedTurn={setDismissedFailedTurnId}
                 restartNotice={restartNotice}
+                temporaryThread={temporaryThread}
+                keepDisabled={mutationBusy}
+                onKeep={() => void keepTemporaryChat()}
               />
             ) : null}
             <ComposerShrinkFade progress={composerShrink.binding.progress} />
@@ -3673,7 +3697,7 @@ export function ThreadDetailScreen(props: {
               setThreadInteractionMode(ensureEnvironmentApi(environmentId), threadId, next),
             );
         }}
-        {...(thread
+        {...(thread && serverConfig && tokenSavingOn(serverConfig.settings)
           ? {
               tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
               onSelectTokenMode: (mode: AgentTokenMode) => {

@@ -51,7 +51,8 @@ export default {
 
   "status.notConnected": "Nicht verbunden",
   "status.off": "Ausgeschaltet",
-  "status.offDetail": "Dieser Rechner bleibt registriert.",
+  "status.offDetail":
+    "Deine anderen Geräte erreichen diesen Computer nicht über den Hub. Er bleibt in deinem Konto.",
   "status.readyToEnrol": "Bereit zur Registrierung",
   "status.readyToEnrolDetail":
     "Starte die Registrierung und gib diesen Rechner dann auf deinem Hub frei.",
@@ -84,7 +85,6 @@ export default {
   "trust.connected": "Verbunden",
   "trust.online": "Online",
   "trust.offline": "Offline",
-  "trust.directReady": "Direktzugriff bereit",
   "trust.identityConflict": "Identität geändert · Gesperrt",
   "trust.securing": "Dieses Gerät wird abgesichert …",
   "trust.revoked": "Dieses Gerät wurde auf dem Hub widerrufen · Melde dich erneut an",
@@ -111,7 +111,7 @@ export default {
     "Ryco bevorzugt weiterhin den Zugangsdatenspeicher des Systems. Das erlaubt nur die gehärtete POSIX-Datei als Ausweichlösung, wenn dieser Speicher nicht verfügbar ist.",
   "advanced.startup.title": "Wer den Start verantwortet",
   "advanced.startup.description":
-    "Die Desktop-App verwaltet die Hub-Startwerte ihres mitgelieferten Servers und startet ihn neu, um sie anzuwenden. Exportierte Hub-Umgebungsvariablen überschreiben dieses Panel nicht.",
+    "Die Desktop-App verwaltet die Hub-Startwerte ihres mitgelieferten Servers und startet ihn neu, um sie anzuwenden. Von den Hub-Umgebungsvariablen zählt hier nur RYCO_HUB_ORIGIN.",
   "advanced.startup.status":
     "Die Hub-Adresse bleibt außerhalb der normalen Servereinstellungen, der Diagnose und der Support-Ausgabe.",
   "advanced.cli.title": "CLI-Entsprechungen",
@@ -133,7 +133,7 @@ export default {
   "advanced.diagnostics.attempt": "Versuch {attempt}",
   "advanced.diagnostics.notScheduled": "Nicht geplant",
 
-  "action.enable": "Aktivieren",
+  "action.enable": "Einschalten",
   "action.disable": "Ausschalten",
   "action.enroll": "Registrierung starten",
   "action.cancel-enrollment": "Abbrechen",
@@ -148,13 +148,8 @@ export default {
   "error.readConfig": "Die Hub-Startkonfiguration konnte nicht gelesen werden.",
   "error.readIdentity": "Der Einrichtungsstatus des nativen Kontos konnte nicht gelesen werden.",
   "error.secureSetup":
-    "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Versuche es erneut, wenn der Hub erreichbar ist.",
+    "Die Anmeldung wurde nicht abgeschlossen. Prüfe die Internetverbindung und versuche es erneut.",
   "error.clearSession": "Die Sitzung des nativen Kontos konnte nicht gelöscht werden.",
-  "error.refreshMachines": "Das Rechnerverzeichnis dieses Kontos konnte nicht aktualisiert werden.",
-  "error.approvalMismatch":
-    "Dieser Freigabecode passt nicht zu diesem Desktop-Client, Rechner, Konto oder dem aktuellen Sicherheitsstatus des Geräts.",
-  "error.introduce":
-    "Dieser Desktop-Client konnte dem Rechner nicht vorgestellt werden. Prüfe, ob er online ist, und versuche es erneut.",
   "error.githubLastMethod":
     "Füge eine weitere primäre Anmeldemethode hinzu, bevor du GitHub trennst.",
   "error.githubUnavailable": "Der Zugriff auf das GitHub-Konto ist vorübergehend nicht verfügbar.",
@@ -163,6 +158,8 @@ export default {
   "error.restartUnavailable": "Der Desktop-Neustart ist nicht verfügbar.",
   "error.generic": "Das hat nicht funktioniert.",
   "error.saveOrigin": "Die Hub-Adresse konnte nicht gespeichert werden.",
+  "error.turnOffNotSaved":
+    "Die Verbindung ist jetzt aus, aber Ryco konnte das nicht speichern. Beim nächsten Start verbindet es sich wieder.",
   "error.nodeNameLength": "Verwende höchstens 100 Zeichen.",
   "error.saveNodeName": "Der Hub-Gerätename konnte nicht gespeichert werden.",
   "error.saveKeyStorage":
@@ -173,23 +170,18 @@ export default {
     "Speicherung in einer geschützten Datei erlauben, wenn der Zugangsdatenspeicher des Systems nicht verfügbar ist? Ryco startet neu. Vorhandene Schlüssel werden nicht verschoben.",
   "confirm.stopFileStore":
     "Hub-Schlüssel nicht mehr in einer geschützten Datei speichern? Ryco startet neu.",
-  "origin.empty": "Gib eine Hub-Adresse ein.",
-  "origin.too_long": "Diese Adresse ist zu lang.",
-  "origin.not_a_url": "Das sieht nicht nach einer Adresse aus.",
-  "origin.insecure_scheme": "Eine Hub-Adresse muss https verwenden.",
-  "origin.has_credentials": "Entferne Benutzername und Passwort aus der Adresse.",
-  "origin.has_path": "Verwende nur die Adresse des Hubs, ohne Pfad.",
-  "origin.invalid": "Diese Adresse kann nicht verwendet werden.",
 
   "hub.title": "Hub",
   "hub.connection": "Verbindung",
   "hub.connectAccountBelow":
-    "Verbinde unten dein Ryco-Konto. Ryco registriert diesen Computer dann automatisch bei diesem Hub.",
+    "Melde dich in deinem Ryco-Konto an, dann kommt dieser Computer von selbst hinein.",
   "hub.loading": "Wird geladen …",
   "hub.connectionDescription":
     "Erreiche diesen Computer von überall, auch hinter NAT oder CGNAT, ohne einen Port zu öffnen.",
+  "hub.connectionSeparate":
+    "Sie gehört zu diesem Computer, nicht zu deiner Anmeldung: Deine anderen Geräte erreichen ihn auch, während diese App abgemeldet ist.",
   "hub.stale": "{status} · zuletzt vor {seconds} s geprüft",
-  "hub.readyForAccount": "Bereit für die Kontoeinrichtung",
+  "hub.readyForAccount": "Anmelden, um diesen Computer hinzuzufügen",
   "hub.restartRequired": "Gespeicherte Hub-Einstellungen gelten nach dem Neustart von Ryco.",
   "enrollment.compare":
     "Vergleiche vor der Freigabe jedes Feld mit dem Freigabebildschirm des Hubs.",
@@ -209,42 +201,44 @@ export default {
     "Der Gerätecode leitet die Anfrage nur weiter. Er beweist nicht, welchen Rechner du freigibst.",
   "enrollment.fingerprintDiffers":
     "Weicht der Fingerabdruck auf dem Hub auch nur um ein Zeichen ab, lehne ihn dort ab und brich hier ab.",
+  "nearby.title": "Von einem anderen Gerät hinzufügen",
+  "nearby.description":
+    "Ryco auf einem anderen deiner Computer in diesem Netzwerk findet diesen und fügt ihn seinem Konto hinzu. Du stimmst hier zuerst zu.",
+  "nearby.open": "Auffindbar machen",
+  "nearby.stop": "Beenden",
+  "nearby.findable": "In diesem Netzwerk auffindbar",
+  "nearby.findableFor":
+    "Noch {minutes} Min. auffindbar. Wähle auf dem anderen Computer auf der Startseite „Add device“.",
+  "nearby.failed": "Ryco hat nicht geantwortet. Versuche es erneut.",
+  "nearby.compare":
+    "Stimme nur zu, wenn der andere Computer diesen Code zeigt. Sein Konto kann dann Dateien, Terminals und Agenten dieses Computers nutzen.",
+  "nearby.agree": "Gleicher Code, hinzufügen",
+  "nearby.refuse": "Nicht meiner",
+  "nearby.request.asking": "{name} ({address}) möchte diesen Computer seinem Konto hinzufügen.",
+  "nearby.request.adding": "Ein Code vom Hub wird geholt …",
+  "nearby.request.approving": "Du hast zugestimmt. Wähle jetzt „Add device“ auf {name}.",
+  "nearby.request.added": "Dieser Computer gehört jetzt zum Konto von {name}.",
+  "nearby.request.failed":
+    "Dieser Computer wurde nicht hinzugefügt. Versuche es von {name} aus erneut.",
+  "nearby.allowTitle": "Im lokalen Netzwerk auffindbar",
+  "nearby.allowDescription":
+    "Nur solange dieser Computer kein Konto hat, und nur für eine Ryco-App, die nach Geräten sucht. Er nennt dann seinen Namen und seine Ryco-Version.",
   "account.title": "Ryco-Konto",
-  "account.checking": "Native Kontoeinrichtung dieses Macs wird geprüft …",
-  "account.finishDescription":
-    "Du bist angemeldet. Schließe die Einrichtung ab, um diesen Mac beim Hub zu registrieren und das lokale Vertrauen automatisch zu verifizieren.",
-  "account.readyDescription":
-    "Du bist angemeldet. Ryco wählt die sichere Verbindung dieses Geräts automatisch; der Gerätestatus dieses Macs steht oben.",
+  "account.checking": "Dein Konto auf diesem Computer wird geprüft …",
+  "account.readyDescription": "Du bist auf diesem Computer angemeldet.",
   "account.signedOutDescription":
-    "Melde dich in deinem Browser an. Ryco übernimmt das Gerät dieses Macs und verifiziert sein lokales Vertrauen automatisch.",
+    "Melde dich im Browser an. Dieser Computer kommt dann in dein Konto, und deine anderen Geräte erscheinen in dieser App.",
   "account.failedDescription":
-    "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Gerät und Vertrauensstatus bleiben erhalten, während du es erneut versuchst.",
-  "account.status.nodeSetupNeeded": "Angemeldet · Geräteeinrichtung nötig",
-  "account.status.complete": "Sichere Einrichtung abgeschlossen",
-  "account.status.attention": "Einrichtung braucht Aufmerksamkeit",
+    "Die Anmeldung wurde nicht abgeschlossen. Es wurde nichts geändert. Versuche es erneut.",
+  "account.status.complete": "Angemeldet",
+  "account.status.attention": "Anmeldung nicht abgeschlossen",
   "account.status.signedOut": "Nicht angemeldet",
-  "account.finishing": "Einrichtung wird abgeschlossen …",
-  "account.finish": "Einrichtung abschließen",
   "account.manage": "Konto verwalten",
   "account.signOut": "Abmelden",
   "account.openingBrowser": "Browser wird geöffnet …",
-  "account.retrySetup": "Sichere Einrichtung erneut versuchen",
-  "account.connect": "Konto verbinden",
-  "machines.title": "Arbeitsbereich-Rechner",
-  "machines.description":
-    "Verbinde, öffne und verwalte jeden Rechner einzeln. Zwischengespeicherte Listen bleiben bis zur Verbindung schreibgeschützt.",
-  "machines.summary": "{online} online · {connected} verbunden",
+  "account.retrySetup": "Erneut versuchen",
+  "account.connect": "Anmelden",
   "machines.refresh": "Aktualisieren",
-  "machines.verify": "Verifizieren",
-  "machines.verifyIndependently": "Unabhängig verifizieren",
-  "machines.addDirect": "Direktzugriff hinzufügen",
-  "machines.addingDirect": "Direktzugriff wird hinzugefügt …",
-  "machines.removeDirect": "Direktzugriff entfernen",
-  "machines.open": "Öffnen",
-  "machines.disconnect": "Trennen",
-  "machines.connect": "Verbinden",
-  "machines.codePlaceholder": "Füge den Freigabecode ein, den genau dieses Gerät zeigt",
-  "machines.codeLabel": "Freigabecode des Rechners",
   "github.linkedDescription":
     "Verwende diese GitHub-Identität, um dich bei Ryco anzumelden. Der Repository-Zugriff bleibt getrennt.",
   "github.description":
@@ -256,21 +250,24 @@ export default {
     "GitHub funktioniert dann nicht mehr als Anmeldemethode für Ryco. Ryco lehnt die Änderung ab, wenn es deine einzige primäre Anmeldemethode ist. Der Repository-Zugriff ist davon getrennt.",
   "github.disconnectConfirm": "GitHub trennen",
   "address.title": "Hub-Adresse",
-  "address.description": "Die Adresse des Hubs, den du oder dein Team betreibt.",
-  "address.locked":
-    "Gesperrt, solange dieser Rechner registriert ist. Verlasse diesen Hub, um sie zu ändern.",
-  "address.useSuggestion": "{origin} verwenden",
-  "address.saveAndRestart": "Speichern und neu starten",
+  "address.default":
+    "Der Hub, den Ryco betreibt. Für einen anderen starte Ryco mit RYCO_HUB_ORIGIN.",
+  "address.environment": "Durch RYCO_HUB_ORIGIN festgelegt, wo Ryco gestartet wurde.",
+  "address.saved": "Diese Adresse hast du in einer früheren Version von Ryco eingegeben.",
+  "address.savedEnrolled":
+    "Diese Adresse hast du in einer früheren Version von Ryco eingegeben. Verlasse diesen Hub, um zu app.ryco.space zurückzukehren.",
+  "address.useDefault": "app.ryco.space verwenden",
   "name.title": "Gerätename",
   "name.description":
     "Wähle den Namen, der auf dem Freigabebildschirm des Hubs vorgeschlagen wird. Lass ihn leer für einen stabilen automatischen Namen.",
   "name.lockedPending":
     "Gesperrt, solange die Registrierung aussteht. Brich die Registrierung ab, um den vorgeschlagenen Namen zu ändern.",
   "name.lockedEnrolled":
-    "Benenne das Gerät nach der Registrierung in den Geräteeinstellungen oder in seinen Hub-Details um. Der Name gilt in all deinen Apps.",
+    "Benenne ihn auf seiner Seite unter „Übersicht“ um. Der Name gilt in allen deinen Apps.",
   "name.placeholder": "Automatisch: Rechnername · Gerätecode",
   "name.label": "Hub-Gerätename",
   "name.saving": "Wird gespeichert …",
+  "name.saveAndRestart": "Speichern und neu starten",
   "access.title": "Wer sich verbinden kann",
   "access.description":
     "Wird auf dem Hub verwaltet, nicht hier. Sitzungen über den Hub tragen eine Rolle: Betrachter lesen, Bediener bearbeiten Dateien und nutzen Terminals, Besitzer ändern zusätzlich Zugangsdaten und Serverrichtlinien.",

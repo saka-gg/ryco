@@ -21,6 +21,7 @@ import {
   SavedEnvironmentSwitchedOffError,
 } from "@ryco/client-runtime/connection";
 import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
@@ -420,32 +421,16 @@ function endpointRowClassName(presentation: AccessSectionPresentation, isAvailab
   return cn(ENDPOINT_ROW_CLASSNAME, !isAvailable && "bg-muted/24");
 }
 
-function hostedHttpsCompatibilityLabel(
-  compatibility: AdvertisedEndpoint["compatibility"]["hostedHttpsApp"],
-  t: DevicesTranslator,
-): string | null {
-  switch (compatibility) {
-    case "mixed-content-blocked":
-      return t("hosted.blocked");
-    case "requires-configuration":
-      return t("hosted.setupRequired");
-    default:
-      return null;
-  }
-}
-
-function hostedHttpsCompatibilityDescription(
-  compatibility: AdvertisedEndpoint["compatibility"]["hostedHttpsApp"],
-  t: DevicesTranslator,
-): string | null {
-  switch (compatibility) {
-    case "mixed-content-blocked":
-      return t("hosted.blockedDescription");
-    case "requires-configuration":
-      return t("hosted.setupRequiredDescription");
-    default:
-      return null;
-  }
+/**
+ * Who can use a plain-HTTP address, or `null` for one that needs no word. It is
+ * no fault of the address: a page from an HTTPS website, app.ryco.space among
+ * them, may not call any HTTP address, whatever its port.
+ */
+function endpointAudience(endpoint: AdvertisedEndpoint, t: DevicesTranslator): string | null {
+  if (endpoint.reachability === "loopback") return t("address.loopbackDescription");
+  return endpoint.compatibility.hostedHttpsApp === "mixed-content-blocked"
+    ? t("address.directDescription")
+    : null;
 }
 
 /** The dialog's only reach into the node: mint a client code, revoke one code. */
@@ -1136,14 +1121,6 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
   const t = useTranslation(settingsDevicesMessages);
   const isAvailable = endpoint.status === "available";
   const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
-  const hostedCompatibilityLabel = hostedHttpsCompatibilityLabel(
-    endpoint.compatibility.hostedHttpsApp,
-    t,
-  );
-  const hostedCompatibilityDescription = hostedHttpsCompatibilityDescription(
-    endpoint.compatibility.hostedHttpsApp,
-    t,
-  );
   const canDisableTailscaleServe =
     isTailscaleHttpsEndpoint(endpoint) && endpoint.status === "available";
   const shouldShowEndpointUrl = !needsTailscaleSetup;
@@ -1171,16 +1148,10 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
               {t("endpoint.setupRequired")}
             </Badge>
           ) : null}
-          {hostedCompatibilityLabel ? (
-            <span
-              className="inline-flex shrink-0"
-              title={hostedCompatibilityDescription ?? undefined}
-            >
-              <Badge size="sm" variant="warning">
-                <TriangleAlertIcon aria-hidden />
-                {hostedCompatibilityLabel}
-              </Badge>
-            </span>
+          {endpoint.reachability === "loopback" ? (
+            <Badge size="sm" variant="outline" className="shrink-0">
+              {t("address.loopbackOnly")}
+            </Badge>
           ) : null}
         </div>
         <div className="ml-auto flex min-h-6 shrink-0 items-center justify-end gap-2">
@@ -1272,25 +1243,10 @@ function NetworkAccessDescription({
     return fallback;
   }
 
-  const compatibilityLabel = hostedHttpsCompatibilityLabel(
-    endpoint.compatibility.hostedHttpsApp,
-    t,
-  );
+  const audience = endpointAudience(endpoint, t);
   const summary = (
     <>
       <span className="min-w-0 truncate">{endpoint.httpBaseUrl}</span>
-      {compatibilityLabel ? (
-        <span
-          className="inline-flex shrink-0 items-center gap-1 text-[11px] text-warning-foreground"
-          title={
-            hostedHttpsCompatibilityDescription(endpoint.compatibility.hostedHttpsApp, t) ??
-            undefined
-          }
-        >
-          <TriangleAlertIcon aria-hidden className="size-3" />
-          {compatibilityLabel}
-        </span>
-      ) : null}
       {hiddenEndpointCount > 0 ? (
         <span className="shrink-0 text-xs font-medium">
           {expanded ? t("common.hide") : `+${hiddenEndpointCount}`}
@@ -1300,21 +1256,24 @@ function NetworkAccessDescription({
   );
 
   return (
-    <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
-      <span className="shrink-0">{t("endpoint.reachableAt")}</span>
-      {hiddenEndpointCount > 0 ? (
-        <button
-          type="button"
-          className="inline-flex min-w-0 max-w-full items-baseline gap-2 border-b border-dotted border-muted-foreground/60 text-left text-muted-foreground underline-offset-4 hover:border-foreground hover:text-foreground"
-          onClick={onToggleExpanded}
-          aria-expanded={expanded}
-        >
-          {summary}
-        </button>
-      ) : (
-        <span className="inline-flex min-w-0 max-w-full items-baseline gap-2">{summary}</span>
-      )}
-    </span>
+    <>
+      <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
+        <span className="shrink-0">{t("endpoint.reachableAt")}</span>
+        {hiddenEndpointCount > 0 ? (
+          <button
+            type="button"
+            className="inline-flex min-w-0 max-w-full items-baseline gap-2 border-b border-dotted border-muted-foreground/60 text-left text-muted-foreground underline-offset-4 hover:border-foreground hover:text-foreground"
+            onClick={onToggleExpanded}
+            aria-expanded={expanded}
+          >
+            {summary}
+          </button>
+        ) : (
+          <span className="inline-flex min-w-0 max-w-full items-baseline gap-2">{summary}</span>
+        )}
+      </span>
+      {audience === null ? null : <span className="block">{audience}</span>}
+    </>
   );
 }
 
@@ -1521,7 +1480,7 @@ const DesktopSshHostRow = memo(function DesktopSshHostRow({
  * This computer's own reach: who may manage it, whether the network can reach it,
  * its pairing links and client sessions (one access subscription while mounted),
  * and the network-access and Tailscale changes. Access and the "Add a device"
- * flow on All devices each mount it only while they show.
+ * flow on Add a device each mount it only while they show.
  */
 function useLocalBackendAccess() {
   const t = useTranslation(settingsDevicesMessages);
@@ -2085,7 +2044,7 @@ type LocalBackendAccess = ReturnType<typeof useLocalBackendAccess>;
 /**
  * This computer's reach, pairing and clients: a device page's Access, and the
  * frozen phone tier's Connections (`includeDesktopRows`, which also keeps the
- * "Add a device" button the settings page shows on All devices).
+ * "Add a device" row the settings page shows on Add a device).
  */
 function LocalBackendAccessSettings({
   includeDesktopRows,
@@ -2494,7 +2453,7 @@ function LocalBackendAccessSettings({
 /**
  * "Add a device" and the network-access confirmation its "Turn on network
  * access" opens, over one {@link useLocalBackendAccess}: Access renders them
- * with its rows, All devices on their own ({@link AddDeviceFlow}).
+ * with its rows, Add a device on their own ({@link AddDeviceFlow}).
  */
 function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBackendAccess }) {
   const t = useTranslation(settingsDevicesMessages);
@@ -2585,7 +2544,7 @@ function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBacken
 }
 
 /**
- * "Add a device" from All devices: this computer's access state, the dialog
+ * Settings → Add a device: this computer's access state, the dialog
  * and its network-access confirmation, mounted on the first click so the page
  * holds no access subscription until then. `opening` counts clicks; each one
  * mints its own code, as the Access button does.
@@ -2611,10 +2570,19 @@ export function AddDeviceFlow({ opening }: { readonly opening: number }) {
 
 /**
  * The devices this app connects to besides its own: the Hub connection and
- * saved remote environments. All devices shows it below the device cards.
+ * saved remote environments, whole on the frozen phone tier.
  */
-export function ConnectedDevicesSettings() {
+export function ConnectedDevicesSettings({
+  show = "all",
+}: {
+  /**
+   * The desktop settings page has each on its own: the devices paired directly
+   * under the map (`list`), and pairing one under Add a device (`add`).
+   */
+  readonly show?: "all" | "list" | "add";
+} = {}) {
   const t = useTranslation(settingsDevicesMessages);
+  const hubT = useTranslation(settingsHubMessages);
   const desktopBridge = window.desktopBridge;
   const savedEnvironmentsById = useSavedEnvironmentRegistryStore((state) => state.byId);
   const savedEnvironmentIds = useMemo(
@@ -3156,61 +3124,75 @@ export function ConnectedDevicesSettings() {
     </div>
   );
 
+  const addDialog = (
+    <Dialog
+      open={addBackendDialogOpen}
+      onOpenChange={(open) => {
+        setAddBackendDialogOpen(open);
+        if (!open) {
+          setSavedBackendError(null);
+        }
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button size="xs" variant="outline">
+            <PlusIcon className="size-3" />
+            {show === "add" ? hubT("add.serverAction") : t("common.addEnvironment")}
+          </Button>
+        }
+      />
+      <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{t("remote.dialogTitle")}</DialogTitle>
+          <DialogDescription>{t("remote.dialogDescription")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {renderConnectionModeCard({
+                mode: "remote",
+                title: t("remote.modeRemote"),
+                description: t("remote.modeRemoteDescription"),
+                icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
+              })}
+              {desktopBridge
+                ? renderConnectionModeCard({
+                    mode: "ssh",
+                    title: SSH_MODE_TITLE,
+                    description: t("remote.modeSshDescription"),
+                    icon: <TerminalIcon aria-hidden className="size-4" />,
+                  })
+                : null}
+            </div>
+            <AnimatedHeight>
+              {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
+            </AnimatedHeight>
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+
+  if (show === "add") {
+    return (
+      <SettingsRow
+        title={hubT("add.serverTitle")}
+        description={desktopBridge ? hubT("add.serverDescription") : t("remote.dialogDescription")}
+        control={addDialog}
+      />
+    );
+  }
+  // Paired devices are on the map too; this is where they are managed, once there is one.
+  if (show === "list" && savedEnvironmentIds.length === 0) return null;
   return (
     <>
-      {desktopBridge ? <HubSection desktopBridge={desktopBridge} /> : null}
+      {desktopBridge && show === "all" ? <HubSection desktopBridge={desktopBridge} /> : null}
 
       <SettingsSection
-        title={t("remote.title")}
-        headerAction={
-          <Dialog
-            open={addBackendDialogOpen}
-            onOpenChange={(open) => {
-              setAddBackendDialogOpen(open);
-              if (!open) {
-                setSavedBackendError(null);
-              }
-            }}
-          >
-            <DialogTrigger
-              render={
-                <Button size="xs" variant="outline">
-                  <PlusIcon className="size-3" />
-                  {t("common.addEnvironment")}
-                </Button>
-              }
-            />
-            <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
-              <DialogHeader>
-                <DialogTitle>{t("remote.dialogTitle")}</DialogTitle>
-                <DialogDescription>{t("remote.dialogDescription")}</DialogDescription>
-              </DialogHeader>
-              <DialogPanel>
-                <div className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {renderConnectionModeCard({
-                      mode: "remote",
-                      title: t("remote.modeRemote"),
-                      description: t("remote.modeRemoteDescription"),
-                      icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
-                    })}
-                    {desktopBridge
-                      ? renderConnectionModeCard({
-                          mode: "ssh",
-                          title: SSH_MODE_TITLE,
-                          description: t("remote.modeSshDescription"),
-                          icon: <TerminalIcon aria-hidden className="size-4" />,
-                        })
-                      : null}
-                  </div>
-                  <AnimatedHeight>
-                    {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
-                  </AnimatedHeight>
-                </div>
-              </DialogPanel>
-            </DialogPopup>
-          </Dialog>
-        }
+        title={show === "list" ? hubT("paired.title") : t("remote.title")}
+        description={show === "list" ? hubT("paired.description") : undefined}
+        headerAction={show === "all" ? addDialog : undefined}
       >
         {savedEnvironmentIds.map((environmentId) => (
           <SavedBackendListRow
@@ -3239,21 +3221,18 @@ export function ConnectedDevicesSettings() {
 }
 
 /**
- * Which part of the connection settings to show. The settings page shows this
- * computer's reach, pairing and clients on its own device page (`access`) and
- * the devices this app connects to under All devices (`devices`); the frozen
- * phone tier shows both (`all`).
+ * Which part of the connection settings to show. This computer's page shows its
+ * own reach, pairing and clients (`access`); the frozen phone tier shows the
+ * devices this app connects to with them (`all`).
  */
-export type ConnectionsSettingsPart = "all" | "access" | "devices";
+export type ConnectionsSettingsPart = "all" | "access";
 
 export function ConnectionsSettings({
   part = "all",
 }: { readonly part?: ConnectionsSettingsPart } = {}) {
   return (
     <SettingsPageContainer>
-      {part === "devices" ? null : (
-        <LocalBackendAccessSettings includeDesktopRows={part === "all"} />
-      )}
+      <LocalBackendAccessSettings includeDesktopRows={part === "all"} />
       {part === "access" ? null : <ConnectedDevicesSettings />}
     </SettingsPageContainer>
   );

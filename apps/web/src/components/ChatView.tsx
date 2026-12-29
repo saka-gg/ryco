@@ -286,6 +286,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { newCommandId, newDraftId, newMessageId, newProjectId, newThreadId } from "~/lib/utils";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { getProviderSupportsAskMode, resolveSelectableProvider } from "../providerModels";
 import { useProjectGroupingSettings } from "../hooks/useProjectGroupingSettings";
 import { useSettings } from "../hooks/useSettings";
@@ -351,6 +352,7 @@ import {
   pinTimelineToEnd,
 } from "./chat/MessagesTimeline.logic";
 import { NewThreadContextBar } from "./chat/NewThreadContextBar";
+import { TemporaryChatSlot } from "./temporaryChat/TemporaryChatSlots";
 import { LazyEmptyChatBackground } from "./chat/lazyEmptyChatBackground";
 import { NewThreadHero } from "./chat/NewThreadHero";
 import { ThreadHistorySkeleton } from "./chat/ThreadHistorySkeleton";
@@ -362,7 +364,6 @@ import {
   moveThreadMessageSearchIndex,
 } from "./chat/ThreadMessageSearch.logic";
 import { ChatHeader } from "./chat/ChatHeader";
-import { ChatHeaderSessionTitle } from "./chat/ChatHeaderBreadcrumb";
 import type { ChatProjectTarget } from "./chat/ChatProjectActions";
 import type { PhoneThreadDockProps } from "./shell/phone/PhoneThreadDock";
 import {
@@ -425,7 +426,6 @@ import {
   LazyComputerBetaPreview,
   LazyContextHandoffInspectionPanel,
   LazyExpandedImageDialog,
-  LazyOpenChatTabStrip,
   LazyPullRequestThreadDialog,
   LazySideChatPanel,
 } from "./chat/chatViewLazySurfaces";
@@ -2285,7 +2285,7 @@ export default function ChatView(props: ChatViewProps) {
               {switchingOn ? "Switching on..." : "Switch on"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -2326,7 +2326,7 @@ export default function ChatView(props: ChatViewProps) {
                 : "Reconnect"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -5308,7 +5308,6 @@ export default function ChatView(props: ChatViewProps) {
             messageId: MessageId.make(message.id),
             text,
             attachments,
-            createdAt: message.createdAt ?? requestedAt,
             requestedAt,
           }),
         );
@@ -5539,6 +5538,7 @@ export default function ChatView(props: ChatViewProps) {
           ...(isLocalDraftThread && draftThread?.toolOverrides
             ? { toolOverrides: draftThread.toolOverrides }
             : {}),
+          temporary: isLocalDraftThread ? draftThread?.temporary : activeThread.temporary?.rule,
           // Every send of an unsent chat draft: the server allocates its folder
           // and creates the chat project with this id. The project can already
           // be here when an earlier first send failed after creating it; only
@@ -6779,6 +6779,8 @@ export default function ChatView(props: ChatViewProps) {
         tokenMode,
         // The plan's implementation keeps the planning thread's tool switches.
         ...(activeThread.toolOverrides ? { toolOverrides: activeThread.toolOverrides } : {}),
+        // It holds the plan of a temporary chat, so it is one too.
+        ...(activeThread.temporary ? { temporary: activeThread.temporary.rule } : {}),
         branch: activeThreadBranch,
         worktreePath: activeThread.worktreePath,
         createdAt,
@@ -7275,7 +7277,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const computerBetaPreviewReady = useLazyComponentReady(
     LazyComputerBetaPreview,
-    renderCrownRail && isLocalComputerEnvironment(activeThread?.environmentId),
+    !isPhoneTier && isLocalComputerEnvironment(activeThread?.environmentId),
     {
       onLoadError: (error, retry) => notifySurfaceLoadFailure("computer preview", error, retry),
     },
@@ -7459,28 +7461,6 @@ export default function ChatView(props: ChatViewProps) {
   // warmed in idle time wherever a side chat can be started.
   usePreloadWhenIdle(LazySideChatPanel, sideChatAvailable);
 
-  // Open chats as tabs in place of the title, in the header of the chat you
-  // type into: a lone chat, or the focused pane of a split. Never on the frozen
-  // phone tier. The strip loads after the header's first frame, which shows
-  // the title until then. Memoised for the header's `memo`.
-  const showOpenChatTabs =
-    settings.openChatTabs && !isPhoneTier && (paneThreadRef === null || paneFocused);
-  const openChatTabStripReady = useLazyComponentReady(LazyOpenChatTabStrip, showOpenChatTabs, {
-    onLoadError: (error, retry) => notifySurfaceLoadFailure("chat tabs", error, retry),
-  });
-  // An unsent draft has no tab: the strip shows the open chats without an active one.
-  const openChatTabRef = routeKind === "server" ? activeThreadRef : null;
-  const activeThreadTitle = activeThread?.title ?? "";
-  const headerSessionTabs = useMemo(
-    () =>
-      showOpenChatTabs && openChatTabStripReady ? (
-        <LazyOpenChatTabStrip
-          activeRef={openChatTabRef}
-          fallback={<ChatHeaderSessionTitle title={activeThreadTitle} />}
-        />
-      ) : null,
-    [activeThreadTitle, openChatTabRef, openChatTabStripReady, showOpenChatTabs],
-  );
   // Delegation and Agent Control dock on the composer; off the frozen phone
   // tier (apps/mobile owns the native surface). Memoised for the composer's `memo`.
   const delegationDock = useMemo(
@@ -7591,8 +7571,8 @@ export default function ChatView(props: ChatViewProps) {
   // Crown rail, and the (rare) banner stack clear it. The list header grows
   // with it and pushes the rows down, which the list does not follow, so a
   // transcript at its end is pinned there again (as a resizing composer does).
-  // A header that grows after the opened thread reached its end (its chat tabs
-  // loading, say) left the transcript short of the end.
+  // A header that grows after the opened thread reached its end left the
+  // transcript short of the end.
   const repinEndAfterHeaderResize = useCallback(() => {
     if (isAtEndRef.current) scrollToEnd(false);
   }, [scrollToEnd]);
@@ -7635,21 +7615,17 @@ export default function ChatView(props: ChatViewProps) {
     return <NoActiveThreadState loading={routeThreadIsArchivedStub} />;
   }
 
-  const workspacePreview =
+  const showWorkspacePreview =
     !isPhoneTier &&
     !userActionCardPending &&
-    isLocalComputerEnvironment(activeThread.environmentId) ? (
-      <>
-        {computerBetaPreviewReady ? (
-          <LazyComputerBetaPreview key={activeThread.id} threadId={activeThread.id} inline />
-        ) : null}
-        <BackgroundBrowserPreview
-          environmentId={environmentId}
-          cwd={activeWorkspaceRoot ?? null}
-          onOpen={onOpenBrowserPanel}
-        />
-      </>
-    ) : null;
+    isLocalComputerEnvironment(activeThread.environmentId);
+  const workspacePreview = showWorkspacePreview ? (
+    <BackgroundBrowserPreview
+      environmentId={environmentId}
+      cwd={activeWorkspaceRoot ?? null}
+      onOpen={onOpenBrowserPanel}
+    />
+  ) : null;
 
   return (
     <div
@@ -7804,7 +7780,6 @@ export default function ChatView(props: ChatViewProps) {
             activeThreadEnvironmentId={activeThread.environmentId}
             activeThreadRef={activeThreadRef}
             activeThreadTitle={activeThread.title}
-            sessionTabs={headerSessionTabs}
             // An unsent chat draft has no project yet but is already a chat.
             activeProjectName={isChatContext ? CHAT_PROJECT_LABEL : activeProject?.name}
             activeProjectId={isChatContext ? null : (activeProject?.id ?? null)}
@@ -7900,6 +7875,14 @@ export default function ChatView(props: ChatViewProps) {
               containerRef={chatColumnRef}
               composerRef={composerOverlayRef}
               onOpenDevicePanel={onOpenSimulatorPanel}
+            />
+          ) : null}
+          {showWorkspacePreview && computerBetaPreviewReady ? (
+            <LazyComputerBetaPreview
+              key={activeThread.id}
+              threadId={activeThread.id}
+              containerRef={chatColumnRef}
+              composerRef={composerOverlayRef}
             />
           ) : null}
           {/* Messages Wrapper. Stays `flex-1` even while empty so the absolutely
@@ -8193,6 +8176,9 @@ export default function ChatView(props: ChatViewProps) {
                   <div aria-hidden className="mb-2 h-5" />
                 )
               ) : null}
+              {presentationTier === "phone" ? null : (
+                <TemporaryChatSlot threadRef={activeThreadRef} place="composer" />
+              )}
               <ComposerQueuedMessages
                 // A thread's wait starts its own deadline.
                 key={activeThreadKey ?? undefined}
@@ -8319,6 +8305,7 @@ export default function ChatView(props: ChatViewProps) {
                     runtimeMode={runtimeMode}
                     interactionMode={interactionMode}
                     tokenMode={tokenMode}
+                    tokenSaving={serverConfig ? tokenSavingOn(serverConfig.settings) : false}
                     lockedProvider={lockedProvider}
                     providerStatuses={composerProviderStatuses}
                     activeThreadModelSelection={activeThread?.modelSelection}
@@ -8438,6 +8425,7 @@ export default function ChatView(props: ChatViewProps) {
             <LazyPullRequestThreadDialog
               key={pullRequestDialogState.key}
               open
+              allowWorktree={!draftThread?.temporary}
               environmentId={activeThread.environmentId}
               projectId={activeProject?.id ?? null}
               threadId={activeThread.id}

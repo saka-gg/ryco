@@ -292,8 +292,31 @@ export type AuthSessionState = typeof AuthSessionState.Type;
 export const AuthIssueLinkedDirectAccessInput = Schema.Struct({
   /** How the node's owner sees this device under Connections. */
   deviceLabel: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  /**
+   * This client accepts a node's own certificate by its fingerprint, so it may be told the
+   * node's local network addresses, which the node then opens (`docs/environment-routes.md`).
+   */
+  localNetwork: Schema.optionalKey(Schema.Boolean),
+  /** Only the node's addresses now, no code: the client is linked already. */
+  addressesOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type AuthIssueLinkedDirectAccessInput = typeof AuthIssueLinkedDirectAccessInput.Type;
+
+/** A SHA-256 over a certificate's DER bytes, base64url. */
+export const CertificateSha256 = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+
+/**
+ * The node on its local network: HTTPS at its private addresses, with a certificate it made
+ * itself. The certificate names nothing; its fingerprint, which came over the end-to-end
+ * encrypted relay, is what tells the client that this node answers.
+ */
+export const AuthLocalNetworkAccess = Schema.Struct({
+  certificateSha256: CertificateSha256,
+  addresses: Schema.Array(
+    Schema.Struct({ httpBaseUrl: TrimmedNonEmptyString, wsBaseUrl: TrimmedNonEmptyString }),
+  ),
+});
+export type AuthLocalNetworkAccess = typeof AuthLocalNetworkAccess.Type;
 
 export const AuthLinkedDirectAccess = Schema.Union([
   Schema.Struct({
@@ -313,6 +336,16 @@ export const AuthLinkedDirectAccess = Schema.Union([
      * Absent from nodes older than the proof, whose direct routes stay unused.
      */
     nodeIdentityPublicKey: Schema.optionalKey(TrimmedNonEmptyString),
+    /** Only for a client that asked for it. */
+    localNetwork: Schema.optionalKey(AuthLocalNetworkAccess),
+  }),
+  /** The answer to `addressesOnly`. A node older than it answers `issued`. */
+  Schema.Struct({
+    kind: Schema.Literal("addresses"),
+    environmentId: EnvironmentId,
+    endpoints: Schema.Array(AdvertisedEndpoint),
+    nodeIdentityPublicKey: Schema.optionalKey(TrimmedNonEmptyString),
+    localNetwork: Schema.optionalKey(AuthLocalNetworkAccess),
   }),
   Schema.Struct({
     kind: Schema.Literal("unavailable"),

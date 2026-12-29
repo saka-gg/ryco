@@ -4,7 +4,7 @@ import {
   htmlRenderResult,
   normalizeHtmlRenderTitle,
   type HtmlRenderMessageRequest,
-} from "@ryco/shared/htmlRender";
+} from "@ryco/shared/htmlRenderMetadata";
 
 import type { ChatMessage } from "../threads/types.ts";
 

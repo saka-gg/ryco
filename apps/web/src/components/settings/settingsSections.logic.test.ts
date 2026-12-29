@@ -10,7 +10,9 @@ import {
   settingsSectionAppOnly,
   settingsSectionHasDeviceParts,
   settingsSectionListed,
+  settingsSectionOpensHub,
   settingsSectionReachable,
+  settingsSectionShown,
   settingsStorageReachable,
   type HostedSettingsRole,
   type SettingsReach,
@@ -27,6 +29,7 @@ function reach(overrides: Partial<SettingsReach> = {}): SettingsReach {
   return {
     hosted: false,
     desktopComputerUse: false,
+    desktopHub: false,
     device: { gated: false, role: "owner" },
     ...overrides,
   };
@@ -117,6 +120,34 @@ describe("which sections the nav lists", () => {
     expect(settingsSectionAppOnly("keybindings")).toBe(true);
     expect(settingsSectionAppOnly("chat")).toBe(false);
     expect(settingsSectionAppOnly("updates")).toBe(false);
+  });
+});
+
+describe("the Hub account in settings", () => {
+  const desktop = reach({ desktopHub: true });
+  const hosted = reach({ hosted: true, device: { gated: true, role: "owner" } });
+
+  it("is a section in the desktop app and the Hub's own page on the website", () => {
+    expect(settingsSectionListed("account", desktop)).toBe(true);
+    expect(settingsSectionOpensHub("account", desktop)).toBe(false);
+    expect(settingsSectionListed("account", hosted)).toBe(true);
+    expect(settingsSectionOpensHub("account", hosted)).toBe(true);
+    // A browser on its own server holds no account.
+    expect(settingsSectionListed("account", reach())).toBe(false);
+  });
+
+  it("lists connected apps before any device is known, where there is an account", () => {
+    expect(settingsSectionListed("apps", { ...desktop, device: null })).toBe(true);
+    expect(settingsSectionListed("apps", reach({ device: null }))).toBe(false);
+    expect(settingsSectionListed("apps", hosted)).toBe(true);
+  });
+
+  it("opens Add a device from Devices & connections, never from the nav", () => {
+    expect(settingsSectionListed("add-device", desktop)).toBe(false);
+    expect(settingsSectionShown("add-device", desktop)).toBe(true);
+    expect(settingsSectionShown("add-device", reach())).toBe(true);
+    // The website adds devices on a page of its own.
+    expect(settingsSectionShown("add-device", hosted)).toBe(false);
   });
 });
 

@@ -816,6 +816,8 @@ export function createThreadCommands(services: ThreadServices): Commands {
           branch: thread.branch,
           worktreePath: thread.worktreePath,
           settings,
+          // A plan made in a temporary chat stays in one.
+          temporary: view.summary?.temporary?.rule,
           ids,
         });
         await waitForStoreCondition({

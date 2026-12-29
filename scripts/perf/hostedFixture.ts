@@ -63,9 +63,9 @@ export function newEnvironmentId(): string {
   return `env_${randomBytes(16).toString("base64url")}`;
 }
 
-const nodeBinary = () => process.env.RYCO_PERF_NODE_BINARY || "node";
+export const nodeBinary = () => process.env.RYCO_PERF_NODE_BINARY || "node";
 
-function runCommand(
+export function runCommand(
   description: string,
   command: string,
   args: readonly string[],
@@ -92,7 +92,7 @@ function runCommand(
   });
 }
 
-function nodeCli(
+export function nodeCli(
   repoRoot: string,
   args: readonly string[],
   signal: AbortSignal,
@@ -107,7 +107,7 @@ function nodeCli(
 }
 
 /** Retries `attempt` until it returns a value, the deadline passes, or `signal` aborts. */
-async function pollUntil<T>(
+export async function pollUntil<T>(
   description: string,
   timeoutMs: number,
   signal: AbortSignal,
@@ -240,7 +240,7 @@ async function prepareNode(options: HostedFixtureOptions, ordinal: number, signa
 }
 
 /** Resolves once the child process exists; rejects when it could not be started. */
-function spawned(child: ChildProcess): Promise<void> {
+export function spawned(child: ChildProcess): Promise<void> {
   return new Promise((resolve, reject) => {
     child.once("spawn", () => resolve());
     child.once("error", reject);

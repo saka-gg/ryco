@@ -90,7 +90,6 @@ export const GET_KEEP_AWAKE_STATE_CHANNEL = "desktop:get-keep-awake-state";
 export const SET_KEEP_AWAKE_MODE_CHANNEL = "desktop:set-keep-awake-mode";
 export const GET_HUB_LAUNCH_CONFIG_CHANNEL = "desktop:get-hub-launch-config";
 export const SET_HUB_LAUNCH_CONFIG_CHANNEL = "desktop:set-hub-launch-config";
-export const VALIDATE_HUB_ORIGIN_CHANNEL = "desktop:validate-hub-origin";
 export const RESTART_APP_CHANNEL = "desktop:restart-app";
 
 // Hosted account.
@@ -101,6 +100,10 @@ export const CONNECT_HOSTED_GITHUB_CHANNEL = "desktop:connect-hosted-github";
 export const DISCONNECT_HOSTED_GITHUB_CHANNEL = "desktop:disconnect-hosted-github";
 export const CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL = "desktop:cancel-hosted-github-connection";
 export const CREATE_HUB_NODE_LINK_CHANNEL = "desktop:create-hub-node-link";
+export const HUB_ACCOUNT_CHANNEL = "desktop:hub-account";
+export const NEARBY_DEVICES_CHANNEL = "desktop:nearby-devices";
+export const WINDOWS_FIREWALL_CHANNEL = "desktop:windows-firewall";
+export const LOCAL_NETWORK_CERTIFICATES_CHANNEL = "desktop:local-network-certificates";
 
 /** The project browser (`browser/ipc.ts`). */
 export const DESKTOP_BROWSER_IPC = {
@@ -141,6 +144,9 @@ export const DESKTOP_COMPUTER_USE_IPC = {
   betaTurnOn: "desktop:computer-use:beta-turn-on",
   betaSetupPermission: "desktop:computer-use:beta-setup-permission",
   betaRevokeApp: "desktop:computer-use:beta-revoke-app",
+  betaRevokeCuaThread: "desktop:computer-use:beta-revoke-cua-thread",
+  betaPrivacyPane: "desktop:computer-use:beta-privacy-pane",
+  betaPrivacyProfile: "desktop:computer-use:beta-privacy-profile",
   betaPreferences: "desktop:computer-use:beta-preferences",
   betaPrepare: "desktop:computer-use:beta-prepare",
   betaPreview: "desktop:computer-use:beta-preview",

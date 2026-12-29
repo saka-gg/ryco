@@ -1,9 +1,6 @@
 import { createCell } from "../../bridge/source.ts";
-import {
-  appendFatalErrorRecord,
-  parseFatalErrorRecords,
-  type FatalErrorRecord,
-} from "../../diagnostics/fatalErrorRecorder.ts";
+import { type CrashLog as CrashLogRead, readAppCrashLog } from "../../diagnostics/crashLogModel.ts";
+import { appendFatalErrorRecord } from "../../diagnostics/fatalErrorRecorder.ts";
 import { withoutPrivateText } from "../../diagnostics/privateText.ts";
 import type { CorePlatform } from "../../runtime.ts";
 
@@ -15,8 +12,8 @@ export interface Crash {
 
 /** The crashes this phone keeps, redacted before they are written. */
 export function createCrashLog(file: CorePlatform["crashLog"]) {
-  /** Null until the file was read. */
-  const records = createCell<ReadonlyArray<FatalErrorRecord> | null>(null);
+  /** Null until the file was tried. */
+  const found = createCell<CrashLogRead | null>(null);
   /** Reads and writes run one after the other: two crashes at once must both be kept. */
   let last: Promise<unknown> = Promise.resolve();
   const next = <Result>(work: () => Promise<Result>): Promise<Result> => {
@@ -24,16 +21,12 @@ export function createCrashLog(file: CorePlatform["crashLog"]) {
     last = result.catch(() => undefined);
     return result;
   };
-  const show = (text: string | null) => records.write(parseFatalErrorRecords(text, Date.now()));
+  const show = (text: string | null) => found.write(readAppCrashLog(() => text, Date.now()));
 
   return {
-    read: records.read,
-    subscribe: records.subscribe,
-    load: () =>
-      next(async () => {
-        // A file that cannot be read lists nothing: this screen has no better answer.
-        show(await file.read().catch(() => null));
-      }),
+    read: found.read,
+    subscribe: found.subscribe,
+    load: () => next(() => file.read().then(show, () => found.write({ status: "unavailable" }))),
     record: ({ at, message, stack }: Crash) =>
       next(async () => {
         const error = new Error(withoutPrivateText(message));
@@ -46,7 +39,7 @@ export function createCrashLog(file: CorePlatform["crashLog"]) {
           Number.isFinite(time) ? time : Date.now(),
         );
         await file.write(text);
-        if (records.read() !== null) show(text);
+        if (found.read() !== null) show(text);
       }),
     clear: () =>
       next(async () => {

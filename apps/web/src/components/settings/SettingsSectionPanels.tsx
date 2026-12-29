@@ -1,17 +1,21 @@
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId } from "@ryco/contracts";
 import { settingsMessages } from "@ryco/client-runtime/i18n/messages/settings";
-import { ArrowUpRightIcon, InfoIcon, LayersIcon, RotateCcwIcon } from "lucide-react";
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
+import { ArrowUpRightIcon, InfoIcon, LayersIcon, RotateCcwIcon, UserRoundIcon } from "lucide-react";
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 
 import type * as AppearanceSettingsModule from "./AppearanceSettings";
 import type * as ConnectionsModule from "./ConnectionsSettings";
+import type * as DesktopHubModule from "./hub/desktopHubChunk";
+import type * as HubAppsSettingsModule from "./HubAppsSettings";
 import type * as NotificationsTestModule from "./NotificationsTestSection";
 import type * as ProviderDeviceTableModule from "./ProviderDeviceTable";
 import type * as SettingsFileRowsModule from "./SettingsFileRows";
 import type * as SourceControlModule from "./SourceControlSettings";
 import { useAppPreferencesLabel } from "../../deviceName";
 import { isElectron, isHostedHubMode } from "../../env";
+import { useShowsHubAccount } from "../../hostedHub/hubAccount";
 import { openHubNodeDetail } from "../../hostedHub/hubNodeDetailRequest";
 import { useTranslation } from "../../i18n";
 import { useHostedHubStore } from "../../hostedHub/state";
@@ -33,7 +37,6 @@ import { DesktopConversationCacheRow } from "./DesktopConversationCacheRow";
 import { DesktopKeepAwakeRow } from "./DesktopKeepAwakeRow";
 import { DesktopLaunchAtLoginRow } from "./DesktopLaunchAtLoginRow";
 import { DeviceIdentitySettings } from "./DeviceIdentitySettings";
-import { OpenChatTabsSetting } from "./OpenChatTabsSetting";
 import { DeviceAutoShowFloatingSetting } from "./DeviceAutoShowFloatingSetting";
 import { ProjectDefaultsSection } from "./ProjectDefaultsSection";
 import { QuitShortcutSetting } from "./QuitShortcutSetting";
@@ -59,6 +62,7 @@ import {
 import { DiffDisplaySettings, PullRequestPreferenceSettings } from "./SourceControlPreferences";
 import { StatisticsOutsideSessionsSetting } from "./StatisticsOutsideSessionsSetting";
 import { StorageSettings } from "./StorageSettings";
+import { TemporaryChatSettings } from "./TemporaryChatSettings";
 import { ThreadNotificationSettings } from "./ThreadNotificationSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { UsageLimitSettings } from "./UsageLimitSettings";
@@ -87,6 +91,7 @@ import { DeviceSharingDifferences } from "./sharedSettings/DeviceSharingDifferen
 import { PER_DEVICE_CHIP } from "./sharedSettings/SharedSettingRow";
 import {
   SettingsChip,
+  SettingsNotice,
   SettingsPageContainer,
   SettingsRow,
   SettingsRowChipProvider,
@@ -240,6 +245,28 @@ const LazyDeviceComputerUseSettings = preloadableLazy(() =>
 const LazyConnectionsSettings = preloadableLazy<
   NonNullable<ComponentProps<typeof ConnectionsModule.ConnectionsSettings>>
 >(() => import("./ConnectionsSettings").then((module) => module.ConnectionsSettings));
+const LazyConnectedDevicesSettings = preloadableLazy<
+  NonNullable<ComponentProps<typeof ConnectionsModule.ConnectedDevicesSettings>>
+>(() => import("./ConnectionsSettings").then((module) => module.ConnectedDevicesSettings));
+const loadDesktopHub = () => import("./hub/desktopHubChunk");
+const LazyDeviceConnections = preloadableLazy<
+  NonNullable<ComponentProps<typeof DesktopHubModule.DeviceConnections>>
+>(() => loadDesktopHub().then((module) => module.DeviceConnections));
+const LazyAddDeviceSettings = preloadableLazy<
+  NonNullable<ComponentProps<typeof DesktopHubModule.AddDeviceSettings>>
+>(() => loadDesktopHub().then((module) => module.AddDeviceSettings));
+const LazyComputerHubSettings = preloadableLazy(() =>
+  loadDesktopHub().then((module) => module.ComputerHubSettings),
+);
+const LazyDesktopAccountSettings = preloadableLazy(() =>
+  loadDesktopHub().then((module) => module.DesktopAccountSettings),
+);
+const LazyConnectedAppsSettings = preloadableLazy(() =>
+  loadDesktopHub().then((module) => module.ConnectedAppsSettings),
+);
+const LazyHubAppsSettingsPanel = preloadableLazy<
+  NonNullable<ComponentProps<typeof HubAppsSettingsModule.HubAppsSettingsPanel>>
+>(() => import("./HubAppsSettings").then((module) => module.HubAppsSettingsPanel));
 const LazyLinkedNodesSettings = preloadableLazy(() =>
   import("./LinkedNodesSettings").then((module) => module.LinkedNodesSettings),
 );
@@ -264,7 +291,7 @@ const SECTION_CHUNKS: Readonly<Record<SettingsPageSectionId, ReadonlyArray<Prelo
   appearance: [LazyAppearanceSettingsPanel],
   keybindings: [LazyKeybindingsSettingsPanel],
   notifications: [LazyNotificationsTestSection],
-  account: [],
+  account: [LazyDesktopAccountSettings],
   chat: [],
   inbox: [LazyInboxSettings],
   projects: [],
@@ -276,8 +303,10 @@ const SECTION_CHUNKS: Readonly<Record<SettingsPageSectionId, ReadonlyArray<Prelo
   providers: [LazyProviderDeviceTable, LazyProvidersSettingsPanel],
   usage: [],
   plugins: [LazyOpinionatedPluginsSettingsPanel, LazyMcpServersSettings],
+  apps: [LazyConnectedAppsSettings, LazyHubAppsSettingsPanel],
   "agent-control": [LazyAgentControlSettingsPanel],
-  devices: [LazyConnectionsSettings, LazyLinkedNodesSettings],
+  devices: [LazyDeviceConnections, LazyConnectedDevicesSettings, LazyLinkedNodesSettings],
+  "add-device": [LazyAddDeviceSettings],
   device: [LazyConnectionsSettings, LazyNodeSecuritySettings, LazyDeviceComputerUseSettings],
   updates: [LazyUpdatesSettings],
   data: [LazySettingsFileRows],
@@ -363,6 +392,24 @@ export interface SettingsAllDevices {
   readonly select: (environmentId: EnvironmentId) => void;
 }
 
+/** Connected apps need an account; without one only what this device allows shows below. */
+function SignInForApps() {
+  const t = useTranslation(settingsHubMessages);
+  const setSection = useSettingsDialogStore((state) => state.setSection);
+  return (
+    <SettingsNotice
+      title={t("apps.signInTitle")}
+      action={
+        <Button size="xs" onClick={() => setSection("account")}>
+          <UserRoundIcon aria-hidden /> {t("devices.signIn")}
+        </Button>
+      }
+    >
+      {t("apps.signInDescription")}
+    </SettingsNotice>
+  );
+}
+
 function AllDevices({ devices }: { readonly devices: SettingsAllDevices }) {
   const t = useTranslation(settingsMessages);
   const { primaryEnvironmentId } = useSettingsParts();
@@ -401,13 +448,14 @@ function SectionBody({
   section,
   devices,
 }: {
-  readonly section: Exclude<SettingsPageSectionId, "device" | "account">;
+  readonly section: Exclude<SettingsPageSectionId, "device">;
   readonly devices: SettingsAllDevices;
 }) {
   const t = useTranslation(settingsMessages);
   const desktopBridge = window.desktopBridge;
   const appLabel = useAppPreferencesLabel();
-  const { reach, target } = useSettingsParts();
+  const { reach, target, primaryEnvironmentId } = useSettingsParts();
+  const signedIn = useShowsHubAccount();
   switch (section) {
     case "appearance":
       return (
@@ -444,9 +492,6 @@ function SectionBody({
             <ThreadTitleSettings />
           </DevicePart>
           <AppPart>
-            <SettingsSection title={t("heading.tabs")}>
-              <OpenChatTabsSetting />
-            </SettingsSection>
             <SettingsSection title={t("heading.devices")}>
               <DeviceAutoShowFloatingSetting />
             </SettingsSection>
@@ -465,6 +510,7 @@ function SectionBody({
             <SettingsSection title={t("heading.askBefore")}>
               <ThreadConfirmationSettings />
             </SettingsSection>
+            <TemporaryChatSettings />
             <LazySharingModeSettings />
           </AppPart>
           <DevicePart storage="device-read">
@@ -534,11 +580,30 @@ function SectionBody({
     case "plugins":
       return (
         <DevicePart>
-          <LazyOpinionatedPluginsSettingsPanel />
           <DeviceBound>
             <LazyMcpServersSettings />
           </DeviceBound>
+          {/* Last: a switch most people leave off. */}
+          <LazyOpinionatedPluginsSettingsPanel />
         </DevicePart>
+      );
+    case "account":
+      return (
+        <AppPart>
+          <LazyDesktopAccountSettings />
+        </AppPart>
+      );
+    case "apps":
+      // The desktop app's account lists every device itself; elsewhere the device bar picks one.
+      return reach.desktopHub && signedIn ? (
+        <LazyConnectedAppsSettings />
+      ) : (
+        <>
+          {reach.desktopHub ? <SignInForApps /> : null}
+          <DevicePart>
+            <LazyHubAppsSettingsPanel asksToSignIn={reach.desktopHub} />
+          </DevicePart>
+        </>
       );
     case "agent-control":
       return (
@@ -551,20 +616,33 @@ function SectionBody({
         <>
           <DeviceSharingPrompts />
           <AppPart>
-            <AllDevices devices={devices} />
+            {reach.hosted ? (
+              // A browser reaches every device over the Hub: there are no ways to choose from.
+              <AllDevices devices={devices} />
+            ) : (
+              <>
+                <LazyDeviceConnections
+                  choices={devices.choices}
+                  primaryEnvironmentId={primaryEnvironmentId}
+                  hubAccount={reach.desktopHub}
+                  onOpenSettings={devices.onOpen}
+                />
+                <LazyConnectedDevicesSettings show="list" />
+              </>
+            )}
           </AppPart>
-          <DeviceSettingsCompare canOpen={(id) => settingsSectionListed(id, reach)} />
-          {isHostedHubMode() ? null : (
-            // How this app reaches the devices above: its Hub link and saved environments.
-            <AppPart>
-              <LazyConnectionsSettings part="devices" />
-            </AppPart>
-          )}
           {/* Which of these devices may act on each other; hosted owners link nodes too. */}
           <AppPart>
             <LazyLinkedNodesSettings />
           </AppPart>
+          <DeviceSettingsCompare canOpen={(id) => settingsSectionListed(id, reach)} />
         </>
+      );
+    case "add-device":
+      return (
+        <AppPart>
+          <LazyAddDeviceSettings hubAccount={reach.desktopHub} />
+        </AppPart>
       );
     case "updates":
       return (
@@ -641,7 +719,7 @@ function SectionBody({
 
 /** The body of a section that is not a device's page. */
 export function SettingsSectionPanel(props: {
-  readonly section: Exclude<SettingsPageSectionId, "device" | "account">;
+  readonly section: Exclude<SettingsPageSectionId, "device">;
   /** All devices lists the nav's device items again, as cards. */
   readonly devices: SettingsAllDevices;
 }) {
@@ -691,7 +769,7 @@ const DEVICE_TABS_ID = "settings-device";
 const DEVICE_TAB_CHUNKS: Readonly<Record<SettingsDevicePartId, ReadonlyArray<PreloadableModule>>> =
   {
     overview: [],
-    access: [LazyConnectionsSettings],
+    access: [LazyConnectionsSettings, LazyComputerHubSettings],
     security: [LazyNodeSecuritySettings],
     "computer-use": [LazyDeviceComputerUseSettings],
     simulators: [],
@@ -752,6 +830,7 @@ export function SettingsDevicePage({
         <>
           {thisComputer ? (
             <AppPart>
+              {reach.desktopHub ? <LazyComputerHubSettings /> : null}
               <LazyConnectionsSettings part="access" />
             </AppPart>
           ) : (

@@ -71,6 +71,20 @@ export function createThreadSessionActions(ids: {
     });
   }
 
+  /** Sets the title a thread keeps for its work group; null returns to the generated one. */
+  async function renameWorkGroup(
+    api: EnvironmentApi,
+    threadId: ThreadId,
+    title: string | null,
+  ): Promise<void> {
+    await api.orchestration.dispatchCommand({
+      type: "thread.work-group.rename",
+      commandId: newCommandId(),
+      threadId,
+      title,
+    });
+  }
+
   // Note the asymmetry with `thread.meta.update` above: the mode-set commands
   // REQUIRE `createdAt` and `thread.meta.update` has no such field at all. Adding
   // it to the meta command fails schema validation at the server.
@@ -204,6 +218,7 @@ export function createThreadSessionActions(ids: {
     stopThreadSubagent,
     compactThreadNow,
     renameThread,
+    renameWorkGroup,
     setThreadRuntimeMode,
     setThreadInteractionMode,
     setThreadTokenMode,

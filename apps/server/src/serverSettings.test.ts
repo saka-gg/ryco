@@ -105,7 +105,8 @@ const changedLeaf = (path: ReadonlyArray<string>): unknown => {
       : typeof current === "number"
         ? [current + 1]
         : typeof current === "string"
-          ? [`${current}-changed`, "changed"]
+          ? // The last ones are values of nested enum settings (`hubApps`).
+            [`${current}-changed`, "changed", "approval-required", "device"]
           : Array.isArray(current)
             ? [current.length > 0 ? [] : ["changed"]]
             : [1, "changed", true];
@@ -529,6 +530,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         launchArgs: "",
         autoCompact: "ryco",
         autoCompactWindow: "",
+        steerDelivery: "nextStep",
       });
       assert.deepEqual(
         next.textGenerationModelSelection,
@@ -870,6 +872,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         launchArgs: "",
         autoCompact: "ryco",
         autoCompactWindow: "",
+        steerDelivery: "nextStep",
       });
       assert.deepEqual(next.providers.opencode, {
         enabled: true,

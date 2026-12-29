@@ -36,7 +36,9 @@ import { ComposerAttachMenu } from "../../components/ComposerAttachMenu";
 import type { ComposerAttachmentSource, DraftComposerAttachment } from "../../lib/composerFiles";
 import type { ChatFileUploadRecord } from "../../state/composerFileUpload";
 import { runWhileBusy } from "../../lib/runWhileBusy";
+import type { ComposerFieldDesign } from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import { useThemeColor } from "../../lib/useThemeColor";
+import { useComposerFieldMetrics } from "../settings/appearance/useComposerFieldMetrics";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -66,12 +68,18 @@ import { useComposerCommandMenu, type ComposerCommandMenuContext } from "./useCo
 
 /** The desktop card: `rounded-3xl` frame with a 1pt inset surface. */
 const CARD_RADIUS = 28;
-/** The desktop prompt: 14px text on a 22.75px line (`text-sm leading-relaxed`). */
-const TEXT_SIZE = 14;
-const LINE_HEIGHT = 22.75;
-/** The desktop editor's empty height, two and a bit lines; it grows to seven, then scrolls. */
-const MIN_FIELD_HEIGHT = 70;
-const MAX_FIELD_HEIGHT = LINE_HEIGHT * 7;
+/**
+ * The desktop prompt at the default base font size: 14px text on a 22.75px line (`text-sm
+ * leading-relaxed`), empty two and a bit lines tall; it grows to seven, then scrolls.
+ */
+const PROMPT_FIELD: ComposerFieldDesign = {
+  fontSize: 14,
+  lineHeight: 22.75,
+  minHeight: 70,
+  maxHeight: 22.75 * 7,
+  insetVertical: 0,
+};
+
 export interface ThreadComposerHandle {
   /** The composer holds typed text (attachments live in the owning screen). */
   readonly hasText: () => boolean;
@@ -171,10 +179,11 @@ export function ThreadComposer(props: {
   const [cardWidth, setCardWidth] = useState<number | null>(null);
   const compact = isComposerFooterCompact(cardWidth);
   // The field grows with its text, then scrolls.
+  const field = useComposerFieldMetrics(PROMPT_FIELD);
   const [fieldContentHeight, setFieldContentHeight] = useState<number | null>(null);
   const fieldHeight = Math.min(
-    MAX_FIELD_HEIGHT,
-    Math.max(MIN_FIELD_HEIGHT, Math.ceil(fieldContentHeight ?? 0)),
+    field.maxHeight,
+    Math.max(field.minHeight, Math.ceil(fieldContentHeight ?? 0)),
   );
 
   const visibleAttachmentError = props.attachmentError ?? props.sendBlock;
@@ -391,8 +400,8 @@ export function ThreadComposer(props: {
                 placeholder={composerPlaceholder({ running, override: props.placeholder })}
                 multiline
                 editable={!props.disabled && !sending && !dictating}
-                contentInsetVertical={0}
-                textStyle={{ fontSize: TEXT_SIZE, lineHeight: LINE_HEIGHT }}
+                contentInsetVertical={PROMPT_FIELD.insetVertical}
+                textStyle={field.textStyle}
                 onContentHeightChange={setFieldContentHeight}
                 style={{ height: fieldHeight }}
                 onPasteImages={(uris) => void pasteImages(uris)}

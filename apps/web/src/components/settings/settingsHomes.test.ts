@@ -19,8 +19,12 @@ import { SETTINGS_SEARCH_INDEX } from "./settingsSearchIndex";
 const CLIENT_SETTING_HOMES = {
   localOnboardingCompletedEnvironmentIds: null,
   whatsNewAfterUpdate: "about",
+  nodeRouteOrder: "devices",
+  nodeRouteOrderByEnvironment: "devices",
+  hubOnlyEnvironmentIds: "devices",
   confirmThreadArchive: "inbox",
   confirmThreadDelete: "inbox",
+  temporaryChatRule: "inbox",
   confirmThreadUnpin: "inbox",
   diffIgnoreWhitespace: "source-control",
   diffWordWrap: "source-control",
@@ -31,7 +35,6 @@ const CLIENT_SETTING_HOMES = {
   usageLimitWarnings: "usage",
   privateThreadTags: "inbox",
   chatWidth: "appearance",
-  openChatTabs: "chat",
   deviceAutoShowFloating: "chat",
   // The model picker and the sidebar's own menus keep these.
   favorites: null,
@@ -96,6 +99,7 @@ const SERVER_SETTING_HOMES = {
   worktreeBranchChangeTypes: "projects",
   defaultThreadEnvMode: "projects",
   defaultAgentTokenMode: "plugins",
+  tokenSaving: "plugins",
   addProjectBaseDirectory: "projects",
   textGenerationModelSelection: "source-control",
   commitMessageInstructions: "source-control",
@@ -113,6 +117,9 @@ const SERVER_SETTING_HOMES = {
   statisticsOutsideSessions: "usage",
   observability: "diagnostics",
   agentControl: "agent-control",
+  hubApps: "apps",
+  localNetworkConnections: "device",
+  nearbyDiscovery: "device",
   // Ryco's own MCP servers and hidden skills (Settings → MCP servers); project switches also
   // on each project's page.
   mcpServers: "plugins",

@@ -29,6 +29,7 @@ export const DESKTOP_WORKSPACE_IPC = {
   sendTransport: "desktop:workspace-send-transport",
   closeTransport: "desktop:workspace-close-transport",
   reportConnection: "desktop:workspace-report-connection",
+  reportDirectRoute: "desktop:workspace-report-direct-route",
   transportEvent: "desktop:workspace-transport-event",
   /** One-way: the app document saw the browser `online` event. */
   networkOnline: "desktop:workspace-network-online",

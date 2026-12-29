@@ -32,7 +32,8 @@ receiving whole items; an older node ignores the announcement. Both sides apply 
 no client loads.
 Initial synchronization starts with the most recently updated threads and retains at most
 512 thread bodies, each containing at most 150 messages and one MiB of UTF-8 JSON. Attachments,
-tool output, credentials, terminal data, pending actions, and relay frames are excluded. An
+tool output, credentials, terminal data, pending actions, relay frames and
+[temporary chats](temporary-chats.md) are excluded. An
 unchanged node makes no upload requests; snapshots are refreshed daily. Full older history and
 execution still require the node. The browser labels this data as saved cloud history, and waits
 for a fresh authorized node session before enabling mutations.
@@ -361,6 +362,7 @@ directory:
 ```bash
 ryco hub status
 ryco hub login
+ryco hub nearby
 ryco hub enroll
 ryco hub pending
 ryco hub cancel
@@ -376,6 +378,9 @@ from arguments — under a DPoP key that exists only for the command. It then st
 node's device-code enrollment, looks the enrollment up at the Hub, approves it only when the Hub's
 public-key fingerprint equals the one the local node reported over its authenticated loopback API,
 signs out, and waits for the connector to come online. No account credential remains on the node.
+`ryco hub nearby` agrees to the desktop app of the account that found this node on its local network
+([adding-devices.md](adding-devices.md)).
+
 Accounts without a password — passkey- or GitHub-only — use `ryco hub enroll` and approve the code
 in the Hub web app. The CLI obtains a
 short-lived owner credential from the local auth control plane, uses it only in an Authorization
@@ -418,6 +423,20 @@ platform protected store described in [Node identity primitives](./node-identity
 contains only bounded non-bearer metadata and protected-store references. The permissioned-file
 fallback is opt-in, POSIX-only, and enforces `0700` directories and `0600` regular key files. An
 enrolled node never silently replaces a missing, locked, or corrupt key.
+
+A ceremony nobody can finish ends as expired instead of being polled forever: its secret is gone from
+the key store, it was started at another Hub address, or Ryco ended before the Hub's answer to the
+start was saved. An account sign-in keeps the key it prepares in the same place (`native-claim`). One
+that broke off is no ceremony: the node reports `enrolling`, the next sign-in goes on with that key,
+and a device-code enrollment replaces it.
+
+The desktop app's own sign-in can make room for its claim through the app's private control channel
+(`/api/desktop/hub/native-node-claim/reset`, the same per-launch token as the claim itself): it
+cancels a device code that still waits for approval, or forgets the node's Hub identity exactly as
+`ryco hub leave` does, with a new environment id. The app asks for the second only when the Hub
+answered that the node was removed or that another computer holds its environment id, and only on a
+sign-in the person made ([desktop-hub.md](desktop-hub.md#signing-in-is-the-whole-setup)). A node whose
+first claim reached the Hub and was not saved locally takes the name the account has for it.
 
 The non-secret local identity state records the pending ceremony's exact proposed label and whether
 its protected material belongs to the `os` or
@@ -496,7 +515,7 @@ Local status exposes only these bounded states:
 
 | State                  | Meaning                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------- |
-| `disabled`             | No polling, socket, reconnect timer, or relay channel exists.                     |
+| `disabled`             | No polling, socket, reconnect timer, or relay channel exists; see `paused` below. |
 | `enrolling`            | Enabled and ready to start device-code enrollment.                                |
 | `awaiting_approval`    | A protected enrollment ceremony is being polled.                                  |
 | `connecting`           | Proof preflight or network connection is in progress.                             |
@@ -512,6 +531,20 @@ consumer, and isolated internal transport failures retry automatically. Backoff 
 uses bounded jitter, honors a bounded `retryAfterMs`, and caps at the configured maximum. The
 attempt counter resets only after the connection remains online for the configured stable interval.
 Only one connection generation and one reconnect timer can exist for the configured Hub.
+
+### Turning it off while it runs
+
+`POST /api/hub/pause` (owner sessions of this node only) closes the connection and its channels and
+drops every retry, in any state. The status is then `disabled` with `paused: true`. Only
+`POST /api/hub/resume` ends it: a wake, a network change, a late answer and leaving the Hub do not.
+The identity stays, and its process lock is handed back, so another local copy may use it meanwhile.
+
+The pause lasts as long as the process. Desktop saves the choice beside it, so its next launch starts
+with the connector off; **Turn off** and **Enable** in its settings then need no restart. A connector
+that was off when Ryco started is not built to run, and turning it on still restarts the app. Signing
+in to the account turns the connection on, as before.
+
+### Retries
 
 Three failures usually clear on their own but could be real, so they retry on their own, much
 slower, schedules — reported as `backing_off` with the specific failure code and the next retry time,
@@ -568,7 +601,7 @@ orphaning key material or leaving state that points at keys which are already go
 `ryco hub resume` retries now instead of on the connector's own schedule, and prints the resulting
 status. It also resets the slow-retry budgets, so after stopping a duplicate process or unlocking a
 credential store the next attempt is immediate and a stopped `connection_replaced` gets a fresh
-hourly budget. Resume is deliberately a no-op for `revoked`, for a stopping connector, for a
+hourly budget. It also ends a pause. Resume is otherwise deliberately a no-op for `revoked`, for a stopping connector, for a
 disabled one, and for a connection that is already up or on its way up — it reports the unchanged
 state rather than implying it acted.
 
@@ -661,7 +694,7 @@ and the normal server listener follow their existing shutdown path.
 - `authentication_failed`: the Hub refused this node's proof. Ryco retries every 15 minutes to an
   hour in case the cause was on the Hub's side; if it persists, verify approval, key rotation, and
   node status with the Hub operator. A node that was removed at the Hub needs `ryco hub leave` and a
-  new enrollment.
+  new enrollment; in the desktop app, signing in does both.
 - `revoked`: retries are intentionally stopped. `ryco hub resume` will not restart a revoked identity.
 - `connection_replaced`: another process is using this node's identity — locally, another Ryco
   backend on the same state directory holds its lock; remotely, a copy of the identity

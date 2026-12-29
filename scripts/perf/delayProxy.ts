@@ -10,6 +10,14 @@ import { performance } from "node:perf_hooks";
  * Order is preserved: a chunk is written only after every earlier chunk of the
  * same direction, and never earlier than `delayMs` after it was read. A
  * half-close is forwarded in order after the data that preceded it.
+ *
+ * An optional bandwidth cap per direction (`downKbps` toward the client,
+ * `upKbps` toward the target) serializes bytes like a slow link: each slice
+ * leaves no sooner than the previous one plus its transmission time. The cap
+ * applies per TCP connection, so several sockets do not share one budget. While
+ * more than `MAX_QUEUED_BYTES` wait in one direction the proxy stops reading
+ * that side, so the sender sees TCP backpressure instead of an instant drain.
+ * It never simulates loss.
  */
 
 export interface DelayProxy {
@@ -24,7 +32,16 @@ export interface DelayProxyOptions {
   readonly targetHost?: string;
   readonly targetPort: number;
   readonly delayMs: number;
+  /** Bandwidth cap from the target to the client, in kilobits per second. */
+  readonly downKbps?: number | null;
+  /** Bandwidth cap from the client to the target, in kilobits per second. */
+  readonly upKbps?: number | null;
 }
+
+/** Slices a capped direction is cut into, so a large chunk arrives gradually. */
+const SLICE_BYTES = 4 * 1024;
+/** Bytes queued in one capped direction before the proxy stops reading its sender. */
+const MAX_QUEUED_BYTES = 64 * 1024;
 
 /** A chunk waiting for its due time; `null` marks the end of the stream. */
 interface PendingChunk {
@@ -37,15 +54,24 @@ interface DelayedPipe {
   readonly cancel: () => void;
 }
 
-/** Forwards `from` to `to` after `delayMs`; calls `onDrained` whenever the queue empties. */
+/**
+ * Forwards `from` to `to` after `delayMs`, at most at `kbps` when given; calls
+ * `onDrained` whenever the queue empties.
+ */
 function pipeWithDelay(
   from: net.Socket,
   to: net.Socket,
   delayMs: number,
+  kbps: number | null,
   onDrained: () => void,
 ): DelayedPipe {
   const pending: PendingChunk[] = [];
   let timer: NodeJS.Timeout | null = null;
+  const bytesPerMs = kbps === null ? null : (kbps * 1000) / 8 / 1000;
+  /** When the link finishes sending what is already queued. */
+  let linkFreeAt = 0;
+  let queuedBytes = 0;
+  let paused = false;
 
   const flush = () => {
     timer = null;
@@ -53,9 +79,14 @@ function pipeWithDelay(
     // Re-check against the clock: a timer may fire a hair before its due time.
     while (pending.length > 0 && pending[0]!.dueAt <= now) {
       const { chunk } = pending.shift()!;
+      if (chunk !== null) queuedBytes -= chunk.length;
       if (to.destroyed) continue;
       if (chunk === null) to.end();
       else to.write(chunk);
+    }
+    if (paused && queuedBytes <= MAX_QUEUED_BYTES / 2 && !from.destroyed) {
+      paused = false;
+      from.resume();
     }
     if (pending.length > 0) {
       timer = setTimeout(flush, Math.max(0, pending[0]!.dueAt - performance.now()));
@@ -63,9 +94,30 @@ function pipeWithDelay(
       onDrained();
     }
   };
+  const schedule = (dueAt: number, chunk: Buffer | null) => {
+    pending.push({ dueAt, chunk });
+    if (timer === null) timer = setTimeout(flush, Math.max(0, dueAt - performance.now()));
+  };
   const enqueue = (chunk: Buffer | null) => {
-    pending.push({ dueAt: performance.now() + delayMs, chunk });
-    if (timer === null) timer = setTimeout(flush, delayMs);
+    const readyAt = performance.now() + delayMs;
+    if (bytesPerMs === null) {
+      schedule(readyAt, chunk);
+      return;
+    }
+    if (chunk === null) {
+      schedule(Math.max(readyAt, linkFreeAt), null);
+      return;
+    }
+    for (let offset = 0; offset < chunk.length; offset += SLICE_BYTES) {
+      const slice = chunk.subarray(offset, offset + SLICE_BYTES);
+      linkFreeAt = Math.max(linkFreeAt, readyAt) + slice.length / bytesPerMs;
+      queuedBytes += slice.length;
+      schedule(linkFreeAt, slice);
+    }
+    if (!paused && queuedBytes > MAX_QUEUED_BYTES) {
+      paused = true;
+      from.pause();
+    }
   };
 
   from.on("data", (chunk: Buffer) => enqueue(chunk));
@@ -76,13 +128,24 @@ function pipeWithDelay(
       if (timer !== null) clearTimeout(timer);
       timer = null;
       pending.length = 0;
+      queuedBytes = 0;
     },
   };
+}
+
+function positiveRateOrNull(kbps: number | null | undefined): number | null {
+  if (kbps === null || kbps === undefined) return null;
+  if (!Number.isFinite(kbps) || kbps <= 0) {
+    throw new Error(`A bandwidth cap must be a positive number of kb/s, got ${String(kbps)}.`);
+  }
+  return kbps;
 }
 
 export async function startDelayProxy(options: DelayProxyOptions): Promise<DelayProxy> {
   const targetHost = options.targetHost ?? "127.0.0.1";
   const delayMs = Math.max(0, options.delayMs);
+  const downKbps = positiveRateOrNull(options.downKbps);
+  const upKbps = positiveRateOrNull(options.upKbps);
   const open = new Set<() => void>();
 
   // Half-open sockets let one side finish sending while the other still answers.
@@ -124,8 +187,8 @@ export async function startDelayProxy(options: DelayProxyOptions): Promise<Delay
       }
       if (unfinished === 0) destroyPair();
     };
-    const forward = pipeWithDelay(client, upstream, delayMs, destroyWhenDrained);
-    const backward = pipeWithDelay(upstream, client, delayMs, destroyWhenDrained);
+    const forward = pipeWithDelay(client, upstream, delayMs, upKbps, destroyWhenDrained);
+    const backward = pipeWithDelay(upstream, client, delayMs, downKbps, destroyWhenDrained);
     open.add(destroyPair);
 
     client.on("error", destroyPair);

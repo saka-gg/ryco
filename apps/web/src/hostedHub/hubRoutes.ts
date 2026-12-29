@@ -1,3 +1,8 @@
+import {
+  HUB_APPS_CONNECT_ENTRY_PATH,
+  HUB_APPS_CONNECT_PATHNAME,
+  HUB_APPS_MCP_PATH,
+} from "@ryco/contracts/hub-app-primitives";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -38,6 +43,11 @@ import {
  * address, and a reload of one lands on a page that says what to do instead of
  * "this link is incomplete or expired".
  *
+ * `/connect?request=<id>` is one too: an app's sign-in, which the Hub's OAuth
+ * server opens at an address under `/api` that turns into it
+ * (`installHostedNodeHistory`). `/mcp`, the address given to apps, opens the
+ * Apps page for a person who pastes it into a browser.
+ *
  * No route carries authorization material. Link tokens arrive in the URL
  * *fragment* and are consumed and scrubbed by `hostedIdentityLinks.ts` before
  * anything else reads the location; nothing here writes a secret to a pathname,
@@ -58,6 +68,8 @@ export type HubRoute =
   | { readonly kind: "email-verification" }
   | { readonly kind: "nodes" }
   | { readonly kind: "nodes-enroll" }
+  | { readonly kind: "apps" }
+  | { readonly kind: "connect" }
   | { readonly kind: "account"; readonly section: HubAccountSection };
 
 /** The name of each account page, shared by the rail, the menu and the tab title. */
@@ -92,6 +104,8 @@ const PATHNAME_BY_KIND = Object.freeze({
   "email-verification": "/email-verification",
   nodes: "/nodes",
   "nodes-enroll": "/nodes/enroll",
+  apps: "/apps",
+  connect: HUB_APPS_CONNECT_PATHNAME,
 } as const);
 
 /**
@@ -113,10 +127,15 @@ export const HUB_ROUTE_TOP_SEGMENTS: readonly string[] = Object.freeze([
   "setup",
   "email-verification",
   "nodes",
+  "apps",
+  "connect",
+  "mcp",
   "account",
 ]);
 
 function normalize(pathname: string): string {
+  // Read before `installHostedNodeHistory` gave the page its own address.
+  if (pathname === HUB_APPS_CONNECT_ENTRY_PATH) return HUB_APPS_CONNECT_PATHNAME;
   if (pathname.length > 1 && pathname.endsWith("/")) return pathname.slice(0, -1);
   return pathname === "" ? "/" : pathname;
 }
@@ -131,6 +150,14 @@ function normalize(pathname: string): string {
  */
 export function parseHubRoute(pathname: string): HubRoute | null {
   const path = normalize(pathname);
+  // The address apps use, and anything under the Apps page: never a thread pair.
+  if (
+    path === HUB_APPS_MCP_PATH ||
+    path.startsWith(`${HUB_APPS_MCP_PATH}/`) ||
+    path.startsWith(`${PATHNAME_BY_KIND.apps}/`)
+  ) {
+    return { kind: "apps" };
+  }
   if (path.startsWith("/account")) {
     const suffix = path.slice("/account".length).replace(/^\//, "");
     const section = ACCOUNT_SECTION_BY_SUFFIX[suffix];
@@ -142,6 +169,22 @@ export function parseHubRoute(pathname: string): HubRoute | null {
     if (path === candidate) return { kind } as HubRoute;
   }
   return null;
+}
+
+/**
+ * Whether an address opens one of the signed-in pages the Hub shows without the
+ * workspace beside it, so a boot onto it has no workspace shell to wait for.
+ */
+export function opensHubPageAlone(pathname: string): boolean {
+  switch (parseHubRoute(pathname)?.kind) {
+    case "account":
+    case "apps":
+    case "connect":
+    case "nodes-enroll":
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function hubRoutePathname(route: HubRoute): string {
@@ -173,9 +216,13 @@ export function hubRouteTitle(route: HubRoute): string {
     case "email-verification":
       return "Email verification";
     case "nodes":
-      return "Your nodes";
+      return "Your devices";
     case "nodes-enroll":
-      return "Enroll a node";
+      return "Add a device";
+    case "apps":
+      return "Apps";
+    case "connect":
+      return "Connect an app";
     case "account":
       return HUB_ACCOUNT_SECTION_TITLES[route.section];
   }
@@ -271,25 +318,129 @@ export function navigateHub(route: HubRoute, options?: { readonly replace?: bool
 }
 
 export function navigateHubPathname(
-  pathname: string,
+  /** A Hub address; only `/connect` carries a query. */
+  address: string,
   options?: { readonly replace?: boolean },
 ): void {
-  const next = normalize(pathname);
+  const queryIndex = address.indexOf("?");
+  const pathname = normalize(queryIndex === -1 ? address : address.slice(0, queryIndex));
+  const next = queryIndex === -1 ? pathname : `${pathname}${address.slice(queryIndex)}`;
   const history = getInstalledHostedNodeHistory();
+  // Moving between the sign-in pages keeps the app's sign-in that waits behind
+  // them, also across a reload of one.
+  const state = hubSignInReturnState(parseHubRoute(pathname));
   if (history) {
-    if (options?.replace === true) history.replace(next);
-    else history.push(next);
-    publish(next);
+    if (options?.replace === true) history.replace(next, state);
+    else history.push(next, state);
+    publish(pathname);
     return;
   }
   // No router history: write the browser location directly, so the address bar,
   // the history stack and `getHubPathname` stay in agreement.
   if (typeof window !== "undefined") {
-    if (options?.replace === true) window.history.replaceState(window.history.state, "", next);
-    else window.history.pushState(window.history.state, "", next);
+    const entryState = { ...window.history.state, ...clearedSignInReturn, ...state };
+    if (options?.replace === true) window.history.replaceState(entryState, "", next);
+    else window.history.pushState(entryState, "", next);
   }
-  currentPathname = next;
+  currentPathname = pathname;
   notify();
+}
+
+function getHubSearch(): string {
+  const history = getInstalledHostedNodeHistory();
+  // The history's own: a push reaches the browser location only once it is flushed.
+  if (history) return history.location.search;
+  return typeof window === "undefined" ? "" : window.location.search;
+}
+
+function subscribeHubSearch(subscriber: () => void): () => void {
+  const unsubscribePathname = subscribeHubPathname(subscriber);
+  const unsubscribeHistory = getInstalledHostedNodeHistory()?.subscribe(() => subscriber());
+  return () => {
+    unsubscribePathname();
+    unsubscribeHistory?.();
+  };
+}
+
+/** The app sign-in `/connect` was opened for, or `null` when its address names none. */
+export function useHubConnectRequestId(): string | null {
+  return connectRequestId(useSyncExternalStore(subscribeHubSearch, getHubSearch, () => ""));
+}
+
+// --- Signing in for an app that waits ----------------------------------------------
+
+/**
+ * An app's sign-in opens `/connect?request=<id>`, often in a browser that is
+ * signed out. The sign-in pages have addresses of their own, so the one to come
+ * back to is kept while the person moves between them: in memory, and in the
+ * history entry's state so a reload keeps it. Nothing else is ever returned to,
+ * and the id is not a credential: answering it takes this account's session.
+ */
+const SIGN_IN_RETURN_STATE_KEY = "rycoSignInReturn";
+const clearedSignInReturn = { [SIGN_IN_RETURN_STATE_KEY]: undefined };
+
+const CONNECT_REQUEST_ID_PATTERN = /^har_[A-Za-z0-9_-]{43}$/u;
+
+function connectRequestId(search: string): string | null {
+  const id = new URLSearchParams(search).get("request");
+  return id !== null && CONNECT_REQUEST_ID_PATTERN.test(id) ? id : null;
+}
+
+export function hubConnectAddress(requestId: string): string {
+  return `${PATHNAME_BY_KIND.connect}?request=${requestId}`;
+}
+
+/** Pages that only mean something without a session. */
+const SIGNED_OUT_ROUTE_KINDS: ReadonlySet<string> = new Set([
+  "sign-in",
+  "sign-in-password",
+  "sign-in-recovery-code",
+  "sign-up",
+  "invitation",
+  "setup",
+] satisfies ReadonlyArray<HubRoute["kind"]>);
+
+export function isSignedOutHubRoute(route: HubRoute | null): boolean {
+  return route !== null && SIGNED_OUT_ROUTE_KINDS.has(route.kind);
+}
+
+let signInReturnRequestId: string | null = null;
+
+/** Come back to this app sign-in once there is a session. */
+export function holdHubSignInReturn(requestId: string): void {
+  signInReturnRequestId = requestId;
+}
+
+/** The held sign-in: this page's own, else the one a reload left in the history entry. */
+function readHeldRequestId(): string | null {
+  if (signInReturnRequestId !== null) return signInReturnRequestId;
+  const kept: unknown =
+    typeof window === "undefined" ? null : window.history.state?.[SIGN_IN_RETURN_STATE_KEY];
+  return typeof kept === "string" && CONNECT_REQUEST_ID_PATTERN.test(kept) ? kept : null;
+}
+
+function hubSignInReturnState(
+  route: HubRoute | null,
+): Readonly<Record<string, string>> | undefined {
+  // Recovering a password is a way to sign in as well.
+  if (!isSignedOutHubRoute(route) && route?.kind !== "reset-password") return undefined;
+  const held = readHeldRequestId();
+  return held === null ? undefined : { [SIGN_IN_RETURN_STATE_KEY]: held };
+}
+
+/** Forget the held sign-in: its page is open with a session. */
+export function releaseHubSignInReturn(): void {
+  signInReturnRequestId = null;
+}
+
+/**
+ * The address a finished sign-in opens: the app sign-in that waited, taken once,
+ * or home.
+ */
+export function takeHubSignInReturn(): string {
+  const held = readHeldRequestId();
+  signInReturnRequestId = null;
+  return held === null ? HUB_ROOT_PATHNAME : hubConnectAddress(held);
 }
 
 /** The current Hub pathname, or `null` when it belongs to the node workspace. */
@@ -306,6 +457,7 @@ export function useHubRoute(): HubRoute | null {
  */
 export function resetHubRoutesForTests(): void {
   currentPathname = HUB_ROOT_PATHNAME;
+  signInReturnRequestId = null;
   if (typeof window !== "undefined" && window.location.pathname !== HUB_ROOT_PATHNAME) {
     window.history.replaceState(window.history.state, "", HUB_ROOT_PATHNAME);
   }

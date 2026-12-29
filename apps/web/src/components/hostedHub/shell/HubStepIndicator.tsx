@@ -15,18 +15,21 @@ export function HubStepIndicator({
   step,
   total,
   label,
+  position,
 }: {
   /** The current step, 1-based. */
   readonly step: number;
   readonly total: number;
   /** The current step's own name, e.g. "Verify your email". */
   readonly label?: string;
+  /** "Step 2 of 4" in the reader's language, from a page that is translated. */
+  readonly position?: string;
 }) {
   const clamped = Math.min(Math.max(step, 1), total);
   return (
     <div className="mb-6 flex items-center gap-3">
       <p className="font-medium text-muted-foreground text-xs">
-        Step {clamped} of {total}
+        {position ?? `Step ${String(clamped)} of ${String(total)}`}
         {label === undefined ? null : <span className="sr-only">: {label}</span>}
       </p>
       <div aria-hidden className="flex flex-1 items-center gap-1.5">

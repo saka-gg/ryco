@@ -8,11 +8,6 @@ import type { NodeInspectSymbol } from "effect/Inspectable";
 import { Argument, Command, Flag } from "effect/cli";
 import { loadTerminalQrCode } from "../startupAccess.ts";
 import { nodeConfigPath, readNodeConfig } from "../cliSetup/nodeConfig.ts";
-import {
-  discoverPairingLinks,
-  formatPairingQrBlock,
-  pairingLinksForBaseUrl,
-} from "../cliSetup/pairingQr.ts";
 import { dim, isInteractiveTerminal } from "../cliSetup/ui.ts";
 import {
   formatIssuedPairingCredential,
@@ -83,6 +78,9 @@ const pairingCreateCommand = Command.make("create", {
       flags,
       (authControlPlane, config) =>
         Effect.gen(function* () {
+          // Finding this machine's addresses loads with this command, not with the server.
+          const { discoverPairingLinks, formatPairingQrBlock, pairingLinksForBaseUrl } =
+            yield* Effect.promise(() => import("../cliSetup/pairingQr.ts"));
           const issued = yield* authControlPlane.createPairingLink({
             role: flags.role,
             subject: "one-time-token",

@@ -1,10 +1,11 @@
 import type { HostedDeliveryNotice } from "@ryco/client-runtime/authorization";
-import type { FailedTurnNotice } from "@ryco/client-runtime/state/threads";
+import type { FailedTurnNotice, SidebarThreadSummary } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts/base-schemas";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
+import { TemporaryChatBanner } from "./TemporaryChatBanner";
 import type { ThreadCachedViewBanner } from "@ryco/mobile-core/features/thread/model/threadCachedViewModel";
 import { ThreadFindBar } from "./ThreadFindBar";
 import type { ThreadFindMessage } from "./threadFindModel";
@@ -115,7 +116,8 @@ export function ThreadFailedTurnBanner(props: {
 }
 
 /**
- * The notices that float under the header, the feed starting below them: find in chat, the
+ * The notices that float under the header, the feed starting below them: find in chat, what
+ * deletes a temporary chat, the
  * cached strip, an unconfirmed delivery, the error, a failed turn and a restart interruption.
  * The screen decides which show (and whether the stack shows at all); it measures the stack's
  * height through `onHeightChange`.
@@ -137,6 +139,10 @@ export function ThreadBannerStack(props: {
   readonly onContinueFailedTurn: () => void;
   readonly onDismissFailedTurn: (turnId: string) => void;
   readonly restartNotice: string | null;
+  /** The chat's row when it is temporary (`TemporaryChatBanner`), else null. */
+  readonly temporaryThread: SidebarThreadSummary | null;
+  readonly keepDisabled: boolean;
+  readonly onKeep: () => void;
 }) {
   const { cachedBanner, deliveryNotice, errorMessage, failedNotice, restartNotice } = props;
   return (
@@ -153,6 +159,13 @@ export function ThreadBannerStack(props: {
           messages={props.findMessages}
           onGoTo={props.onFindGoTo}
           onClose={props.onFindClose}
+        />
+      ) : null}
+      {props.temporaryThread ? (
+        <TemporaryChatBanner
+          thread={props.temporaryThread}
+          disabled={props.keepDisabled}
+          onKeep={props.onKeep}
         />
       ) : null}
       {cachedBanner ? (

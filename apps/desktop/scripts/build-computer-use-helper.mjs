@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, copyFileSync, cpSync, existsSync } from "node:fs";
+import { mkdirSync, copyFileSync, cpSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { homedir } from "node:os";
 import { readFileSync } from "node:fs";
 import {
   buildCachedNativeBinary,
@@ -13,6 +12,7 @@ import {
   sourceTreeFingerprint,
   swiftToolchainIdentity,
 } from "./native-build-cache.mjs";
+import { RUST_TOOLCHAIN, rustTool, windowsPeMatchesArch } from "./rust-tools.mjs";
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export function buildComputerUseHelper(desktopDirectory = desktop, { development = false } = {}) {
   const source = join(desktopDirectory, "native/computer-use-helper");
@@ -25,7 +25,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
   const cacheKey = fingerprint(
     "computer-use-v2",
     inputs,
-    "1.98.1",
+    RUST_TOOLCHAIN,
     process.platform,
     arch,
     process.platform === "darwin" ? swiftToolchainIdentity() : [],
@@ -35,14 +35,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
   // Retain compiler intermediates outside cloud checkouts across worktrees.
   const targetDirectory = process.env.CARGO_TARGET_DIR
     ? resolve(source, process.env.CARGO_TARGET_DIR)
-    : join(nativeBuildCacheDirectory(), "cargo", "computer-use-1.98.1", cacheKey);
-  // A rustup.rs install puts the rustup proxies in CARGO_HOME/bin; a package-manager rustup
-  // (Homebrew on GitHub's macOS images) puts them on PATH instead.
-  const cargoBin = join(process.env.CARGO_HOME || join(homedir(), ".cargo"), "bin");
-  const rustTool = (name) => {
-    const installed = join(cargoBin, process.platform === "win32" ? `${name}.exe` : name);
-    return existsSync(installed) ? installed : name;
-  };
+    : join(nativeBuildCacheDirectory(), "cargo", `computer-use-${RUST_TOOLCHAIN}`, cacheKey);
   const cargo = rustTool("cargo");
   const rustup = rustTool("rustup");
   function run(command, args) {
@@ -54,7 +47,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
       );
   }
   const buildArguments = [
-    "+1.98.1",
+    `+${RUST_TOOLCHAIN}`,
     "build",
     "--locked",
     "--release",
@@ -65,8 +58,10 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
   const output = join(desktopDirectory, "resources", `ryco-computer-use-helper${suffix}`);
   mkdirSync(dirname(output), { recursive: true });
   const handshake = (binary) => {
-    const checked = spawnSync(binary, ["--hello"], { encoding: "utf8" });
     try {
+      if (process.platform === "win32" && !windowsPeMatchesArch(readFileSync(binary), arch))
+        return false;
+      const checked = spawnSync(binary, ["--hello"], { encoding: "utf8" });
       return checked.status === 0 && JSON.parse(checked.stdout).protocolVersion === 3;
     } catch {
       return false;
@@ -82,7 +77,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
     build(binary) {
       if (process.platform === "darwin") {
         const target = "aarch64-apple-darwin";
-        run(rustup, ["target", "add", "--toolchain", "1.98.1", target]);
+        run(rustup, ["target", "add", "--toolchain", RUST_TOOLCHAIN, target]);
         run(cargo, [...buildArguments, "--target", target]);
         copyFileSync(join(targetDirectory, target, "release/ryco-computer-use"), binary);
       } else {

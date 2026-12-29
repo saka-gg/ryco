@@ -6,6 +6,7 @@ import { RpcMessage, RpcSchema, RpcSerialization, RpcServer } from "effect/rpc";
 import type { RpcGroup } from "effect/rpc";
 
 import type { RelayResponseCompressor } from "./relayResponseCompression.ts";
+import { rpcServerOptions } from "./rpcServerOptions.ts";
 
 export interface RpcByteSession {
   readonly receive: (bytes: Uint8Array) => Effect.Effect<boolean>;
@@ -439,13 +440,7 @@ export function makeRpcByteSession<Rpcs extends Rpc.AnyWithProps, E, R>(
       }),
     );
 
-    yield* RpcServer.make(group, {
-      spanPrefix: "ws.rpc",
-      spanAttributes: {
-        "rpc.transport": "byte-session",
-        "rpc.system": "effect-rpc",
-      },
-    }).pipe(
+    yield* RpcServer.make(group, rpcServerOptions({ transport: "byte-session" })).pipe(
       Effect.provideService(RpcServer.Protocol, protocol),
       Effect.provide(handlers),
       Effect.forkScoped,

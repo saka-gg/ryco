@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@ryco/contracts";
+import { EnvironmentId, type DesktopWorkspaceTransportEvent } from "@ryco/contracts";
 import { encodeDirectRouteIdentityTranscript } from "@ryco/shared/directRouteIdentity";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +27,17 @@ vi.mock("../environments/remote/api", () => ({
   },
   resolveRemoteWebSocketConnectionUrl: remote.wsUrl,
   isRemoteEnvironmentAuthHttpError: (error: unknown) => error instanceof remote.authError,
+}));
+const workspace = vi.hoisted(() => ({
+  machines: [] as Array<{ environmentId: string; online: boolean; offHub?: true }>,
+  listeners: new Set<() => void>(),
+}));
+vi.mock("./desktopWorkspace", () => ({
+  readDesktopWorkspaceState: () => ({ machines: workspace.machines }),
+  subscribeDesktopWorkspaceState: (listener: () => void) => {
+    workspace.listeners.add(listener);
+    return () => workspace.listeners.delete(listener);
+  },
 }));
 vi.mock("./directRouteIdentityRequest", () => ({
   requestWebDirectRouteIdentityProof: async ({
@@ -69,9 +80,52 @@ vi.mock("../environments/runtime/catalog", () => ({
   },
 }));
 
+/** What main was told to accept, before each of its answers. */
+const main = vi.hoisted(() => {
+  const told: Array<ReadonlyArray<{ address: string; certificateSha256: string }>> = [];
+  /** Sockets open at once, unless the address is one that refuses them. */
+  const refusing = new Set<string>();
+  const opened: EventTarget[] = [];
+  class FakeWebSocket extends EventTarget {
+    readyState = 0;
+    constructor(readonly url: string) {
+      super();
+      opened.push(this);
+      queueMicrotask(() => {
+        const refused = refusing.has(new URL(url).host);
+        this.readyState = refused ? 3 : 1;
+        this.dispatchEvent(new Event(refused ? "close" : "open"));
+      });
+    }
+    close() {
+      this.readyState = 3;
+    }
+  }
+  Object.assign(globalThis, { WebSocket: FakeWebSocket });
+  // The route module asks once, when it loads, whether this desktop build can pin.
+  Object.assign(globalThis, {
+    window: {
+      desktopBridge: {
+        setLocalNetworkCertificates: async (certificates: (typeof told)[number]) => {
+          told.push(certificates);
+          return true;
+        },
+      },
+    },
+  });
+  return { told, refusing, opened };
+});
+
 import { RELAY_ROUTE, environmentRouteKey } from "@ryco/client-runtime/connection";
+import { useNodeRoutesStore } from "@ryco/client-runtime/state/nodeRoutes";
+import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
+
+import { replaceClientSettingsSnapshot } from "../hooks/clientSettingsStore";
+import { createRouteWalk } from "./desktopWorkspaceRoutes";
+import { DIRECT_SILENCE_MS, type DesktopWorkspaceLiveRoute } from "./desktopWorkspaceSocket";
 
 import {
+  subscribeDesktopHubPresence,
   createDesktopHubLinkedRoutes,
   keepDesktopHubRouteUpgraded,
   requestDesktopHubRouteCheck,
@@ -119,6 +173,10 @@ function linked(httpBaseUrl: string, overrides: Record<string, unknown> = {}) {
 }
 
 const signal = () => new AbortController().signal;
+const live = (
+  routeKey: string,
+  overrides: Partial<DesktopWorkspaceLiveRoute> = {},
+): DesktopWorkspaceLiveRoute => ({ routeKey, connectedAt: 1, roundTripMs: null, ...overrides });
 
 beforeEach(() => {
   remote.descriptors.clear();
@@ -134,6 +192,7 @@ beforeEach(() => {
   catalog.linked = [];
   catalog.removed = [];
   catalog.bearers = new Map([[DIRECT, "linked-bearer"]]);
+  replaceClientSettingsSnapshot(DEFAULT_CLIENT_SETTINGS);
 });
 
 afterEach(() => {
@@ -141,6 +200,28 @@ afterEach(() => {
 });
 
 describe("Desktop's routes to a Hub machine", () => {
+  it("hears when the Hub sees the machine come back, also one that only lost the Hub", () => {
+    const say = (machine: { online: boolean; offHub?: true }) => {
+      workspace.machines = [{ environmentId: HUB, ...machine }];
+      for (const listener of workspace.listeners) listener();
+    };
+    const back = vi.fn();
+    say({ online: true });
+    const stop = subscribeDesktopHubPresence(HUB, back);
+    say({ online: true });
+    say({ online: false });
+    expect(back).not.toHaveBeenCalled();
+    say({ online: true, offHub: true });
+    expect(back).not.toHaveBeenCalled();
+    say({ online: true });
+    expect(back).toHaveBeenCalledOnce();
+    stop();
+    say({ online: false });
+    say({ online: true });
+    expect(back).toHaveBeenCalledOnce();
+    workspace.machines = [];
+  });
+
   it("takes the best linked address that answers as the machine, with the linked bearer", async () => {
     catalog.linked = [linked("http://100.64.1.20:3773"), linked("https://studio.tail1.ts.net")];
     machineAt("http://100.64.1.20:3773");
@@ -148,7 +229,7 @@ describe("Desktop's routes to a Hub machine", () => {
 
     const route = await createDesktopHubLinkedRoutes(HUB).resolve(signal());
 
-    expect(route).toEqual({
+    expect(route).toMatchObject({
       routeKey: "https://studio.tail1.ts.net",
       url: "wss://studio.tail1.ts.net/ws?wsToken=linked-bearer-token",
     });
@@ -311,11 +392,14 @@ describe("Desktop's routes to a Hub machine", () => {
       expect(catalog.linked).toEqual([]);
       return true;
     });
-    const stop = keepDesktopHubRouteUpgraded({
+    const { stop } = keepDesktopHubRouteUpgraded({
       hubEnvironmentId: HUB,
       readActiveRouteKey: () => "http://100.64.1.20:3773",
+      readLive: () => live("http://100.64.1.20:3773"),
       mayUpgrade: () => false,
+      routesChanged: vi.fn(),
       withdrawDirectAccess,
+      upgrade: vi.fn(),
       reconnect,
     });
     try {
@@ -343,15 +427,21 @@ describe("Desktop's routes to a Hub machine", () => {
     // On the relay, with a linked address that does not answer (a home LAN while away).
     catalog.linked = [linked("http://100.64.1.20:3773")];
     const onRelay = vi.fn();
-    const stop = keepDesktopHubRouteUpgraded({
+    const { stop } = keepDesktopHubRouteUpgraded({
       hubEnvironmentId: HUB,
       readActiveRouteKey: () => environmentRouteKey(RELAY_ROUTE),
+      readLive: () => live(environmentRouteKey(RELAY_ROUTE)),
       mayUpgrade: () => true,
+      routesChanged: vi.fn(),
       withdrawDirectAccess: () => false,
+      upgrade: vi.fn(),
       reconnect: vi.fn(),
       onRelay,
     });
     try {
+      // Connected over the relay just now: the link is brought up to date at once.
+      expect(onRelay.mock.calls).toEqual([[{ fresh: true }]]);
+      onRelay.mockClear();
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       // Hidden: no probe for ten minutes (ten before), while the link's renewal still rides on
       // each minute.
@@ -370,5 +460,392 @@ describe("Desktop's routes to a Hub machine", () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+
+  describe("on the local network", () => {
+    const LAN = "https://192.168.1.20:3783";
+    const TAILNET = "http://100.64.1.20:3773";
+    const certificateSha256 = "c".repeat(43);
+    const machine = () => {
+      const record = linked(TAILNET);
+      return {
+        ...record,
+        hubLink: {
+          ...record.hubLink,
+          addresses: [
+            { httpBaseUrl: TAILNET, wsBaseUrl: "ws://100.64.1.20:3773" },
+            { httpBaseUrl: LAN, wsBaseUrl: "wss://192.168.1.20:3783", certificateSha256 },
+          ],
+        },
+      };
+    };
+
+    it("goes there first, once main accepts the machine's certificate and no other", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      await expect(createDesktopHubLinkedRoutes(HUB).resolve(signal())).resolves.toMatchObject({
+        routeKey: LAN,
+        url: "wss://192.168.1.20:3783/ws?wsToken=linked-bearer-token",
+      });
+      expect(main.told.at(-1)).toEqual([{ address: "192.168.1.20", certificateSha256 }]);
+
+      // Direct connections are turned off: main is told to accept it no longer.
+      await forgetDesktopHubLinkedDirectAccess(HUB);
+      await vi.waitFor(() => expect(main.told.at(-1)).toEqual([]));
+    });
+
+    it("takes the next way when an address answers and then refuses the socket", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      main.refusing.add("192.168.1.20:3783");
+      try {
+        const routes = createDesktopHubLinkedRoutes(HUB);
+        await expect(routes.resolve(signal())).resolves.toMatchObject({ routeKey: TAILNET });
+        // Left alone for a while: the next attempt does not ask it again.
+        remote.proofs = [];
+        await expect(routes.resolve(signal())).resolves.toMatchObject({ routeKey: TAILNET });
+        expect(remote.proofs).toEqual([TAILNET]);
+      } finally {
+        main.refusing.clear();
+      }
+    });
+
+    it("follows the person's order for every machine, and for this one", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      const taken = async () =>
+        (await createDesktopHubLinkedRoutes(HUB).resolve(signal()))?.routeKey ?? "relay";
+      const order = (settings: object) =>
+        replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...settings });
+      order({ nodeRouteOrder: ["tailscale"] });
+      expect(await taken()).toBe(TAILNET);
+      order({ nodeRouteOrder: ["hub"] });
+      expect(await taken()).toBe("relay");
+      order({ nodeRouteOrder: ["hub"], nodeRouteOrderByEnvironment: { [HUB]: ["lan"] } });
+      expect(await taken()).toBe(LAN);
+    });
+
+    describe("a connection whose ways are reordered", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** The machine's connection, with a transport that answers a second reconnect with the first. */
+      async function connect() {
+        catalog.linked = [machine()];
+        machineAt(LAN);
+        machineAt(TAILNET);
+        let transports = 0;
+        let emit: (event: DesktopWorkspaceTransportEvent) => void = () => undefined;
+        let hold: Promise<void> = Promise.resolve();
+        let underWay: Promise<void> | null = null;
+        let relayAnswers = true;
+        let relayRefuses = false;
+        const closed: string[] = [];
+        const reportDirect = vi.fn(async (_report: { readonly direct: boolean }) => undefined);
+        const bridge = {
+          reportDesktopWorkspaceDirectRoute: reportDirect,
+          prepareDesktopWorkspaceTransport: async () => ({ transportId: String(++transports) }),
+          activateDesktopWorkspaceTransport: async (transportId: string) => {
+            if (relayRefuses) {
+              const refusal = { code: 4401, reason: "Relay unavailable", retryable: false };
+              emit({ type: "close", transportId, ...refusal });
+            } else if (relayAnswers) emit({ type: "open", transportId });
+            return { ok: true } as const;
+          },
+          sendDesktopWorkspaceTransport: () => undefined,
+          closeDesktopWorkspaceTransport: (transportId: string) => void closed.push(transportId),
+          onDesktopWorkspaceTransportEvent: (listener: typeof emit) => {
+            emit = listener;
+            return () => undefined;
+          },
+        };
+        const session = async () => {
+          const on = walk.socketFactory.lifecycleHandlers;
+          on.onSessionStart?.();
+          const socket = walk.socketFactory.createSocket(await walk.socketFactory.nextUrl());
+          await vi.waitFor(() => expect(socket.readyState).toBe(1));
+          on.onOpen?.();
+        };
+        const walk = createRouteWalk({
+          machine: { environmentId: HUB, label: "Studio" },
+          bridge,
+          forgetFolded: async () => undefined,
+          reconnect: () =>
+            (underWay ??= (async () => {
+              await session();
+              // The old session is still being closed.
+              await hold;
+            })().finally(() => {
+              underWay = null;
+            })),
+        });
+        await session();
+        walk.keep();
+        return {
+          route: () => useNodeRoutesStore.getState().byEnvironmentId[HUB]?.inUse,
+          walk,
+          closed,
+          reportDirect,
+          /** The Hub withdrew this account's access. */
+          refuseRelay: () => {
+            relayRefuses = true;
+          },
+          /** The relay opens a channel only once told to: the machine itself hangs. */
+          holdRelay: () => {
+            relayAnswers = false;
+            return () => emit({ type: "open", transportId: String(transports) });
+          },
+          holdReplacement: () => {
+            let release: () => void = () => undefined;
+            hold = new Promise((resolve) => {
+              release = () => resolve();
+            });
+            return () => release();
+          },
+        };
+      }
+      const order = (nodeRouteOrder?: ReadonlyArray<"lan" | "tailscale" | "public" | "hub">) =>
+        replaceClientSettingsSnapshot({
+          ...DEFAULT_CLIENT_SETTINGS,
+          ...(nodeRouteOrder === undefined ? {} : { nodeRouteOrder }),
+        });
+
+      it("goes back when the order is reset while the switch to the Hub still runs", async () => {
+        const { route, walk, holdReplacement } = await connect();
+        try {
+          expect(route()).toBe("lan");
+          const release = holdReplacement();
+          order(["hub"]);
+          await vi.waitFor(() => expect(route()).toBe("hub"));
+          const reads = remote.descriptorReads;
+          order();
+          await vi.advanceTimersByTimeAsync(20);
+          // A switch now would be lost in the one under way: it waits its turn.
+          expect(remote.descriptorReads).toBe(reads);
+          expect(route()).toBe("hub");
+          release();
+          await vi.waitFor(() => expect(route()).toBe("lan"));
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("never makes a switch that was reordered away before it began", async () => {
+        const { route, walk } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        try {
+          // A request under way holds the switch back meanwhile.
+          on.onRequestStart?.({ id: "1", tag: "git.commit", stream: false });
+          order(["hub"]);
+          await vi.advanceTimersByTimeAsync(20);
+          order();
+          on.onRequestExit?.({ id: "1", tag: "git.commit", stream: false });
+          await vi.advanceTimersByTimeAsync(200);
+          expect(route()).toBe("lan");
+          expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      const request = { id: "1", tag: "git.status", stream: false };
+      /** The network drops packets: the machine's addresses answer nothing, and nothing closes. */
+      const goSilent = () => remote.descriptors.clear();
+      let relayGivesUp: AbortController;
+      beforeEach(() => {
+        vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+          relayGivesUp = new AbortController();
+          return relayGivesUp.signal;
+        });
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it("leaves a local network that went silent for the Hub", async () => {
+        const { route, walk, reportDirect } = await connect();
+        try {
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: true });
+          goSilent();
+          walk.socketFactory.lifecycleHandlers.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS - 1);
+          expect(route()).toBe("lan");
+          await vi.advanceTimersByTimeAsync(1);
+          await vi.waitFor(() => expect(route()).toBe("hub"));
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: false });
+          // The network is back: tried again as soon as the wait after the loss is over.
+          machineAt(LAN);
+          await vi.advanceTimersByTimeAsync(29_000);
+          expect(route()).toBe("hub");
+          const later = Date.now() + 30_000;
+          vi.spyOn(Date, "now").mockImplementation(() => later);
+          await vi.advanceTimersByTimeAsync(1_500);
+          await vi.waitFor(() => expect(route()).toBe("lan"));
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("ends the direct connection when the Hub refuses the machine meanwhile", async () => {
+        const { walk, refuseRelay } = await connect();
+        const { lifecycleHandlers: on } = walk.socketFactory;
+        const socket = main.opened.at(-1)! as WebSocket;
+        const close = vi.spyOn(socket, "close");
+        refuseRelay();
+        try {
+          goSilent();
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(close).toHaveBeenCalled());
+          expect(on.shouldReconnect?.()).toBe(false);
+          await expect(walk.socketFactory.nextUrl()).rejects.toThrow("requires attention");
+          expect(walk.socketFactory.mayUpgrade).toBe(false);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("stays while the machine answers and only a request takes its time", async () => {
+        const { walk } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        try {
+          const reads = remote.descriptorReads;
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(remote.descriptorReads).toBe(reads + 1));
+          await vi.waitFor(() => expect(walk.socketFactory.silentSince).toBeNull());
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("keeps the connection to a machine that hangs itself, on the Hub too", async () => {
+        const { route, walk, holdRelay, closed } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        const socket = main.opened.at(-1)!;
+        const openRelay = holdRelay();
+        try {
+          goSilent();
+          on.onHeartbeatPing?.();
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS + 1_000);
+          expect(route()).toBe("lan");
+          // It is back before the relay reaches it: nothing is worth a switch any more.
+          socket.dispatchEvent(new Event("message"));
+          openRelay();
+          await vi.waitFor(() => expect(closed).toHaveLength(1));
+          expect(walk.socketFactory.live).toBe(before);
+          // Heard since, so a request that takes its time is only that again.
+          machineAt(LAN);
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(walk.socketFactory.silentSince).toBeNull());
+          expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("opens a new connection once the network is back and the old one stays silent", async () => {
+        const { route, walk, holdRelay } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        holdRelay();
+        try {
+          // This computer is off the network: no way to the machine opens.
+          goSilent();
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS + 1_000);
+          expect(walk.socketFactory.live).toBe(before);
+          machineAt(LAN);
+          // The attempt over the relay is given up, and the address asked again.
+          relayGivesUp.abort();
+          await vi.advanceTimersByTimeAsync(0);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(walk.socketFactory.live).not.toBe(before));
+          await vi.waitFor(() => expect(route()).toBe("lan"));
+          expect(main.opened.length).toBeGreaterThan(1);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("counts a lost direct connection as direct while the machine may just restart", async () => {
+        const { walk, reportDirect } = await connect();
+        try {
+          const lost = { code: 1006, reason: "" };
+          walk.socketFactory.lifecycleHandlers.onClose?.(lost, { intentional: false });
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(reportDirect).toHaveBeenCalledOnce();
+          await vi.advanceTimersByTimeAsync(10_000);
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: false });
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("tries the way the person chose at once, though it just failed", async () => {
+        const { route, walk } = await connect();
+        try {
+          // The local network's socket died: the Hub carries the machine, and holds the way back.
+          walk.socketFactory.lifecycleHandlers.onClose?.(
+            { code: 1006, reason: "" },
+            { intentional: false },
+          );
+          const socket = walk.socketFactory.createSocket(await walk.socketFactory.nextUrl());
+          await vi.waitFor(() => expect(socket.readyState).toBe(1));
+          walk.socketFactory.lifecycleHandlers.onOpen?.();
+          expect(route()).toBe("hub");
+          expect(walk.socketFactory.mayUpgrade).toBe(false);
+          order(["tailscale", "lan", "hub"]);
+          await vi.waitFor(() => expect(route()).toBe("tailscale"));
+        } finally {
+          walk.stop();
+        }
+      });
+    });
+
+    it("publishes how the machine is reached, and moves when the person reorders the ways", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      let active = live(TAILNET, { connectedAt: 5, roundTripMs: 12 });
+      const upgrade = vi.fn();
+      const kept = keepDesktopHubRouteUpgraded({
+        hubEnvironmentId: HUB,
+        readActiveRouteKey: () => active.routeKey,
+        readLive: () => active,
+        mayUpgrade: () => true,
+        routesChanged: vi.fn(),
+        withdrawDirectAccess: () => false,
+        upgrade,
+        reconnect: vi.fn(),
+      });
+      const status = () => useNodeRoutesStore.getState().byEnvironmentId[HUB];
+      expect(status()).toMatchObject({ inUse: "tailscale", connectedAt: 5, roundTripMs: 12 });
+      expect(status()?.routes.map((route) => [route.kind, route.address])).toEqual([
+        ["lan", "192.168.1.20:3783"],
+        ["tailscale", "100.64.1.20:3773"],
+        ["hub", null],
+      ]);
+
+      replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, nodeRouteOrder: ["lan", "hub"] });
+      expect(status()?.routes.map((route) => route.kind)).toEqual(["lan", "hub", "tailscale"]);
+      await vi.waitFor(() => expect(upgrade).toHaveBeenCalledOnce());
+      active = live(LAN, { connectedAt: 9 });
+      kept.liveChanged();
+      expect(status()).toMatchObject({ inUse: "lan", connectedAt: 9, roundTripMs: null });
+      expect(status()?.routes[0]).toMatchObject({ kind: "lan", state: "in-use" });
+
+      kept.stop();
+      expect(status()).toBeUndefined();
+    });
   });
 });

@@ -16,6 +16,9 @@ import {
   serverConfigAtom,
 } from "@ryco/client-runtime/rpc";
 import { useNotesStore } from "@ryco/client-runtime/state/notes";
+import { useRef, useState } from "react";
+import { WorkspaceMiniPlayerFrame } from "../../../deviceWorkspace/WorkspaceMiniPlayerFrame";
+import type { WorkspaceMiniPlayerPosition } from "../../../deviceWorkspace/workspaceMiniPlayerStore";
 import { createPortal } from "react-dom";
 import { page, userEvent } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -260,6 +263,33 @@ const railKeys = (rail: HTMLElement) =>
 const currentFlyoutLayer = (flyout: HTMLElement) =>
   flyout.querySelector<HTMLElement>('[data-slot="crown-flyout-layer"]:not([data-phase="leave"])');
 
+function ChatWithPreview({ repo }: { repo: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<WorkspaceMiniPlayerPosition | null>(null);
+  return (
+    <AppAtomRegistryProvider>
+      <div className="flex" style={{ width: 900, height: 750 }}>
+        <div ref={host} className="relative flex-1">
+          <WorkspaceMiniPlayerFrame
+            label="Computer preview"
+            containerRef={host}
+            width={280}
+            aspect={1.6}
+            position={position}
+            onPlace={(frame) => setPosition(frame.position)}
+            actions={(button) => <div className="absolute top-2 right-2">{button}</div>}
+          >
+            <div className="size-full bg-muted" />
+          </WorkspaceMiniPlayerFrame>
+        </div>
+        <div data-slot="crown-rail-slot" className="relative w-[72px]">
+          <CrownOverview {...crownProps({ isGitRepo: repo })} />
+        </div>
+      </div>
+    </AppAtomRegistryProvider>
+  );
+}
+
 describe("CrownOverview", () => {
   beforeEach(async () => {
     notesNode.reset();
@@ -281,6 +311,26 @@ describe("CrownOverview", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     useNotesStore.setState({ byKey: {} });
     __resetEnvironmentApiOverridesForTests();
+  });
+
+  it("aligns a floating preview with the bottom and right edges of the live rail", async () => {
+    const view = await render(<ChatWithPreview repo />);
+    const preview = () =>
+      page.getByRole("region", { name: "Computer preview" }).element().getBoundingClientRect();
+    const rail = () =>
+      page
+        .getByRole("navigation", { name: "Overview", exact: true })
+        .element()
+        .getBoundingClientRect();
+    await page.getByRole("button", { name: "Place below sidebar" }).click();
+    await expect.poll(() => Math.abs(preview().right - rail().right)).toBeLessThan(1);
+    expect(preview().top).toBeCloseTo(rail().bottom + 12, 0);
+    const priorTop = preview().top;
+    await view.rerender(<ChatWithPreview repo={false} />);
+    await expect.poll(() => preview().top).toBeLessThan(priorTop);
+    expect(preview().top).toBeCloseTo(rail().bottom + 12, 0);
+    await page.getByRole("button", { name: "Return to chat" }).click();
+    await expect.poll(() => preview().right).toBeLessThan(rail().left);
   });
 
   it("renders the rail icons in order and hides the git group outside a repository", async () => {

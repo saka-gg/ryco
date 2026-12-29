@@ -5,7 +5,7 @@
  * the card leaves every client and a second answer is refused. While the question's turn still
  * runs, `thread.user-input.respond` steers that turn through the provider's process-local
  * delivery authority instead. Thread windows carry every open question along, however much the
- * agent did since.
+ * agent did since (`openThreadRequests.ts`).
  *
  * Loaded on demand (`import()`): it imports no runtime values, so it stays off the boot path.
  *
@@ -15,11 +15,9 @@ import type {
   EventId,
   OptionalQuestionTurnAnswer,
   OrchestrationEvent,
-  OrchestrationThreadActivity,
   ThreadId,
   ThreadTurnStartCommand,
 } from "@ryco/contracts";
-import type { SqlClient } from "effect/sql/SqlClient";
 
 import type { ProjectionThreadUserInputRequest } from "../persistence/Services/ProjectionThreadUserInputRequests.ts";
 
@@ -93,58 +91,4 @@ export function optionalAnswerResolvedEvent(
       },
     },
   };
-}
-
-interface OpenQuestionRow {
-  readonly activityId: string;
-  readonly turnId: string | null;
-  readonly tone: OrchestrationThreadActivity["tone"];
-  readonly kind: string;
-  readonly summary: string;
-  readonly payload: string;
-  readonly sequence: number | null;
-  readonly createdAt: string;
-}
-
-/**
- * The request activity of each optional question still open on the thread: from the ledger's
- * pending rows (thread-prefixed key) to the activity by its id.
- */
-export function readOpenOptionalQuestions(sql: SqlClient, threadId: ThreadId) {
-  return sql<OpenQuestionRow>`
-    SELECT a.activity_id AS "activityId", a.turn_id AS "turnId", a.tone, a.kind, a.summary,
-      a.payload_json AS "payload", a.sequence, a.created_at AS "createdAt"
-    FROM projection_thread_user_input_requests q
-    JOIN projection_thread_activities a
-      ON a.activity_id = json_extract(q.identity_json, '$.requestEventId')
-      AND a.thread_id = q.thread_id
-    WHERE q.thread_id = ${threadId} AND q.is_pending = 1 AND q.non_blocking = 1
-      AND a.kind = 'user-input.requested'
-    ORDER BY a.sequence, a.created_at, a.activity_id
-    LIMIT 50
-  `;
-}
-
-/**
- * The window with the open questions it does not hold put in front: they are older than its
- * newest activities, and history paging never reaches past its first row.
- */
-export function withOpenOptionalQuestions<
-  T extends { readonly activities: ReadonlyArray<OrchestrationThreadActivity> },
->(thread: T, rows: ReadonlyArray<OpenQuestionRow>): T {
-  const missing = rows.filter(
-    (row) => !thread.activities.some((entry) => entry.id === row.activityId),
-  );
-  if (missing.length === 0) return thread;
-  const questions = missing.map((row): OrchestrationThreadActivity => ({
-    id: row.activityId as EventId,
-    tone: row.tone,
-    kind: row.kind,
-    summary: row.summary,
-    payload: JSON.parse(row.payload) as unknown,
-    turnId: row.turnId as OrchestrationThreadActivity["turnId"],
-    createdAt: row.createdAt,
-    ...(row.sequence === null ? {} : { sequence: row.sequence }),
-  }));
-  return { ...thread, activities: [...questions, ...thread.activities] };
 }

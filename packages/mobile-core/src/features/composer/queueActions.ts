@@ -196,7 +196,6 @@ export function createQueueActions(
           messageId,
           text: composeOutgoingPrompt({ prompt: message.text }) || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
           attachments: buildDispatchAttachments(message.attachments),
-          createdAt: message.createdAt,
           requestedAt: new Date().toISOString(),
         }),
       );

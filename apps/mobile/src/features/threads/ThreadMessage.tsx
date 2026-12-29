@@ -26,13 +26,17 @@ import {
   type ChatMessage,
   type ChatUnknownAttachment,
 } from "@ryco/client-runtime/state/threads";
+import {
+  INTER_THREAD_COPY,
+  startingIntegrationOf,
+} from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import { formatAttachmentBytes } from "@ryco/shared/attachmentPreview";
 import { quoteCitationsToPlainText } from "@ryco/shared/quoteCitations";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEvent } from "expo";
 import { useMemo, useState, type ReactNode } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
@@ -102,12 +106,6 @@ interface AttachmentMessageContext {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
-}
-
-function shareAttachmentFile(reference: AttachmentFileReference): void {
-  void shareAttachment(reference).catch(() =>
-    Alert.alert("Could not share the file", "Ryco could not load it from the machine."),
-  );
 }
 
 function ImageAttachment(props: {
@@ -250,7 +248,7 @@ function VideoAttachmentRow(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${props.attachment.name}`}
-        onPress={() => shareAttachmentFile(props.reference)}
+        onPress={() => shareAttachment(props.reference)}
         className="flex-row items-center justify-between px-3 py-2"
       >
         <Text className="text-xs text-foreground-muted" numberOfLines={1}>
@@ -323,7 +321,7 @@ function AudioAttachmentRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Share ${attachment.name}`}
-        onPress={() => shareAttachmentFile(reference)}
+        onPress={() => shareAttachment(reference)}
         className="min-h-11 justify-center"
       >
         <Text className="text-xs text-foreground-muted">Share audio</Text>
@@ -434,6 +432,7 @@ export function ThreadMessage(props: {
   const isUser = props.message.role === "user";
   // A delegated result or another agent's message reads as one line until opened.
   const agentFold = agentMessageFoldOf(props.message);
+  const startedBy = startingIntegrationOf(props.message);
   const [agentFoldOpen, setAgentFoldOpen] = useState(false);
   const sentAt = isUser ? Date.parse(props.message.createdAt) : Number.NaN;
   const sentLabel = Number.isFinite(sentAt) ? sentTimeFormatter.format(sentAt) : null;
@@ -545,6 +544,14 @@ export function ThreadMessage(props: {
             type="monochrome"
           />
         </Pressable>
+      ) : null}
+      {startedBy ? (
+        <Text
+          className="mb-1 max-w-[88%] pr-1 text-2xs font-ryco-medium text-foreground-muted"
+          numberOfLines={1}
+        >
+          {INTER_THREAD_COPY.startedBy} {startedBy.name}
+        </Text>
       ) : null}
       <View
         className={
@@ -679,7 +686,7 @@ export function ThreadMessage(props: {
                             mimeType: attachment.mimeType,
                             sizeBytes: attachment.sizeBytes,
                           })
-                        : shareAttachmentFile(attachmentReference(attachmentContext, attachment))
+                        : shareAttachment(attachmentReference(attachmentContext, attachment))
                     }
                     className="min-h-20 w-44 justify-center rounded-2xl bg-subtle px-3 py-2"
                   >

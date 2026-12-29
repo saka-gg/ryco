@@ -70,6 +70,137 @@ describe("a Hub machine's linked routes", () => {
     });
   });
 
+  describe("with a local network address of its own", () => {
+    const certificateSha256 = "c".repeat(43);
+    const LAN_URL = "https://192.168.1.20:3783";
+    const TAILNET_URL = "https://studio.tail1.ts.net";
+    const machine: SavedEnvironmentRecord = {
+      ...record(TAILNET_URL),
+      hubLink: {
+        ...record(TAILNET_URL).hubLink!,
+        addresses: [
+          { httpBaseUrl: TAILNET_URL, wsBaseUrl: "wss://studio.tail1.ts.net" },
+          { httpBaseUrl: LAN_URL, wsBaseUrl: "wss://192.168.1.20:3783", certificateSha256 },
+        ],
+      },
+    };
+    const listLinkedRecords = () => [machine];
+
+    it("takes it first, with its certificate pinned before anything is sent", async () => {
+      const events: string[] = [];
+      const routes = createHubLinkedRoutes(
+        ports({
+          listLinkedRecords,
+          pinCertificates: async (pinned) => {
+            events.push(`pin ${pinned.map((route) => route.certificateSha256).join()}`);
+          },
+          fetchDescriptorId: async (httpBaseUrl) => {
+            events.push(httpBaseUrl);
+            return DIRECT;
+          },
+        }),
+      );
+      await expect(routes.resolve(HUB, signal())).resolves.toMatchObject({ routeKey: LAN_URL });
+      expect(events).toEqual([`pin ${certificateSha256}`, LAN_URL, TAILNET_URL]);
+      expect(routes.statusFor(HUB)).toMatchObject([
+        { route: { httpBaseUrl: LAN_URL }, state: "available", checkedAt: NOW },
+        { route: { httpBaseUrl: TAILNET_URL }, state: "available" },
+      ]);
+    });
+
+    it("is not held up by it away from home, and never asks it on a client that cannot pin", async () => {
+      const away = createHubLinkedRoutes(
+        ports({
+          listLinkedRecords,
+          pinCertificates: async () => undefined,
+          fetchDescriptorId: (httpBaseUrl) =>
+            httpBaseUrl === LAN_URL ? new Promise(() => undefined) : Promise.resolve(DIRECT),
+          attemptCheckTimeoutMs: 60_000,
+        }),
+      );
+      await expect(away.resolve(HUB, signal())).resolves.toMatchObject({ routeKey: TAILNET_URL });
+      const asked: string[] = [];
+      const phone = createHubLinkedRoutes(
+        ports({
+          listLinkedRecords,
+          fetchDescriptorId: async (httpBaseUrl) => {
+            asked.push(httpBaseUrl);
+            return DIRECT;
+          },
+        }),
+      );
+      await expect(phone.resolve(HUB, signal())).resolves.toMatchObject({ routeKey: TAILNET_URL });
+      expect(asked).toEqual([TAILNET_URL]);
+    });
+
+    it("leaves the attempt to the Hub when the person put it first, until the Hub fails", async () => {
+      const routes = createHubLinkedRoutes(
+        ports({
+          listLinkedRecords,
+          pinCertificates: async () => undefined,
+          readOrder: () => ["tailscale", "hub", "lan", "public"],
+          fetchDescriptorId: async (httpBaseUrl) => {
+            if (httpBaseUrl === TAILNET_URL) throw new Error("unreachable");
+            return DIRECT;
+          },
+        }),
+      );
+      await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+      expect(routes.statusFor(HUB)).toMatchObject([
+        { route: { httpBaseUrl: TAILNET_URL }, state: "unreachable" },
+        { route: { httpBaseUrl: LAN_URL }, state: "unchecked", checkedAt: null },
+      ]);
+      await expect(
+        routes.resolve(HUB, signal(), undefined, { relayFailed: true }),
+      ).resolves.toMatchObject({ routeKey: LAN_URL });
+    });
+  });
+
+  it("asks an address that did not answer again once the Hub fails too", async () => {
+    let answers = false;
+    const routes = createHubLinkedRoutes(
+      ports({
+        fetchDescriptorId: async () => {
+          if (!answers) throw new Error("unreachable");
+          return DIRECT;
+        },
+      }),
+    );
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    answers = true;
+    // The Hub carries the machine meanwhile: the address waits for the upgrader's check.
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    routes.clearUnanswered("https://elsewhere.example");
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    await expect(
+      routes.resolve(HUB, signal(), undefined, { relayFailed: true }),
+    ).resolves.not.toBeNull();
+  });
+
+  it("hands over an open socket, and leaves an address that refuses one alone for a while", async () => {
+    let now = NOW;
+    let refuses = true;
+    const fetchDescriptorId = vi.fn(async () => DIRECT);
+    const routes = createHubLinkedRoutes<string>(
+      ports({
+        fetchDescriptorId,
+        nowMs: () => now,
+        openSocket: async (url) => (refuses ? null : `open ${url}`),
+      } as Partial<HubLinkedRoutesPorts>) as HubLinkedRoutesPorts<string>,
+    );
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    expect(routes.statusFor(HUB)).toMatchObject([{ state: "refused" }]);
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    expect(fetchDescriptorId).toHaveBeenCalledTimes(1);
+
+    refuses = false;
+    now += LINKED_ROUTE_UNANSWERED_SKIP_MS;
+    await expect(routes.resolve(HUB, signal())).resolves.toMatchObject({
+      socket: "open wss://studio.tail1.ts.net/ws?wsToken=linked-bearer-token",
+    });
+    expect(routes.statusFor(HUB)).toMatchObject([{ state: "available" }]);
+  });
+
   it("adds the linked role when the ports read one, and takes no route without one", async () => {
     let role: "owner" | null = "owner";
     const routes = createHubLinkedRoutes(ports({ readRole: async () => role }));

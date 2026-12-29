@@ -584,7 +584,7 @@ export function ExternalIntegrationsSettings() {
   }, []);
 
   const create = async () => {
-    if (!api) return;
+    if (!api || !state.topology.available) return;
     try {
       setBusyId("new");
       const result = await api.createIntegration({
@@ -621,7 +621,7 @@ export function ExternalIntegrationsSettings() {
   };
 
   const resume = async (detail: AgentControlExternalIntegrationDetail) => {
-    if (!api) return;
+    if (!api || !state.topology.available) return;
     const integrationId = detail.integration.integrationId;
     try {
       setBusyId(integrationId);
@@ -718,6 +718,7 @@ export function ExternalIntegrationsSettings() {
             {t("integration.unavailableDetail", {
               reason: state.topology.reason ?? t("topology.unproven"),
             })}
+            <p className="mt-2">{t("integration.reviewSavedGrants")}</p>
           </SettingsNotice>
         </SettingsBlock>
       ) : null}
@@ -738,7 +739,11 @@ export function ExternalIntegrationsSettings() {
             <Button size="sm" variant="ghost" onClick={() => setCreating(false)}>
               {t("common.cancel")}
             </Button>
-            <Button size="sm" disabled={busyId === "new"} onClick={() => void create()}>
+            <Button
+              size="sm"
+              disabled={!state.topology.available || busyId === "new"}
+              onClick={() => void create()}
+            >
               <KeyRoundIcon />
               {t("integration.createAndPair")}
             </Button>
@@ -880,7 +885,7 @@ export function ExternalIntegrationsSettings() {
                 </dl>
               )}
 
-              {integration.pairingState === "pending" ? (
+              {state.topology.available && integration.pairingState === "pending" ? (
                 <div className="grid min-w-0 gap-4 rounded-[min(var(--radius-lg),0.625rem)] bg-muted/40 p-4">
                   <div>
                     <p className="text-[13px] font-medium text-foreground">{t("pairing.title")}</p>
@@ -925,7 +930,7 @@ export function ExternalIntegrationsSettings() {
                   </div>
                 </div>
               ) : null}
-              {status.key === "paired" || status.key === "pairing" ? (
+              {state.topology.available && (status.key === "paired" || status.key === "pairing") ? (
                 <ClientSetup
                   detail={detail}
                   copy={copy}

@@ -175,6 +175,10 @@ export function createRowWriter() {
           return { id, content: { kind: "show-more", label: showMoreLabel(item.remaining) } };
         case "thread":
           return chat(item.row, item.nested === true);
+        case "work-group":
+        case "work-group-more":
+          // `list.ts` asks for no groups.
+          throw new Error("This list shows no work groups.");
       }
     });
     written = next;

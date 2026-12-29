@@ -70,6 +70,7 @@ describe("Desktop workspace IPC boundary", () => {
       "sendTransport",
       "closeTransport",
       "reportConnection",
+      "reportDirectRoute",
       "transportEvent",
       "networkOnline",
     ]);
@@ -191,12 +192,14 @@ describe("Desktop workspace state projections", () => {
     overrides: Partial<DesktopWorkspaceClientSnapshot> = {},
   ): DesktopWorkspaceClientSnapshot => ({
     status: "ready",
+    sessionKnown: true,
     accountId: "account-projection",
     localEnvironmentId: environmentId,
     catalog: [machine],
     snapshots: [metadata],
     demand: createWorkspaceConnectionDemandState(3),
     queuedEnvironmentIds: [],
+    offHubEnvironmentIds: [],
     accountE2ee: "ready",
     ...overrides,
   });

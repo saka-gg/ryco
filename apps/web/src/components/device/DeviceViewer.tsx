@@ -25,11 +25,20 @@ import {
   Volume1Icon,
   Volume2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { isHostedHubMode } from "../../env";
 import { readEnvironmentApi } from "../../environmentApi";
 import { readEnvironmentConnection } from "../../environments/runtime";
+import { reveal } from "../../deviceWorkspace/miniPlayerStyles";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -124,6 +133,8 @@ export interface DeviceViewerProps {
   readonly attachment: ThreadDeviceAttachment | null;
   /** The floating window draws a smaller device with fewer controls. */
   readonly variant: "panel" | "floating";
+  /** Keep a floating window fitted to the live pixels as the device turns. */
+  readonly onScreenAspectChange?: (aspect: number) => void;
   /** Connection generation; a new one resets keyboard state. */
   readonly generation: number;
   /** Extra controls at the end of the rail. */
@@ -398,6 +409,10 @@ export function DeviceViewer(props: DeviceViewerProps) {
   }, [api, device.udid, recording]);
 
   const frame = deviceFrameMetrics(device, dimensions);
+  const { onScreenAspectChange } = props;
+  useLayoutEffect(() => {
+    onScreenAspectChange?.(frame.screenAspect);
+  }, [frame.screenAspect, onScreenAspectChange]);
   const turn3d = deviceTurn3d(rotationDegrees, dimensions);
   const aspect3d =
     frame.pixelWidth && frame.pixelHeight
@@ -417,7 +432,8 @@ export function DeviceViewer(props: DeviceViewerProps) {
     >
       <div className="relative flex min-h-0 flex-1">
         <DeviceScreen
-          className={cn("min-h-0 w-full flex-1", floating && "p-2", view3dActive && "invisible")}
+          className={cn("min-h-0 w-full flex-1", view3dActive && "invisible")}
+          screenOnly={floating}
           kind={frame.kind}
           pixelWidth={frame.pixelWidth}
           pixelHeight={frame.pixelHeight}
@@ -504,8 +520,13 @@ export function DeviceViewer(props: DeviceViewerProps) {
         role="toolbar"
         aria-label={`${device.name} controls`}
         className={cn(
-          "relative z-10 flex shrink-0 items-center justify-center gap-0.5 px-2",
-          floating ? "min-h-9" : "min-h-12 bg-muted/25",
+          "z-10 flex shrink-0 items-center justify-center gap-0.5",
+          floating
+            ? [
+                "absolute bottom-1.5 left-1/2 max-w-[calc(100%-12px)] -translate-x-1/2 justify-center-safe overflow-x-auto rounded-full bg-black/60 p-1 text-white shadow-md backdrop-blur-md [&_button]:size-6 [&_button]:rounded-full [&_button]:text-white [&_button:hover]:bg-white/20",
+                reveal,
+              ]
+            : "relative min-h-12 bg-muted/25 px-2",
         )}
       >
         {device.platform === "android-emulator" ? (
@@ -583,7 +604,7 @@ export function DeviceViewer(props: DeviceViewerProps) {
             />
           </>
         ) : null}
-        <span className="mx-1 h-5 w-px bg-border" />
+        {floating ? null : <span className="mx-1 h-5 w-px bg-border" />}
         <Control
           icon={CameraIcon}
           label="Screenshot"

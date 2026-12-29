@@ -4,6 +4,7 @@ import type {
   WorkspaceMetadataCacheNamespace,
   WorkspaceMetadataCacheRecord,
   WorkspaceMetadataSnapshot,
+  WorkspaceThreadMetadata,
 } from "./types.js";
 import { WORKSPACE_METADATA_SNAPSHOT_SCHEMA_VERSION } from "./types.js";
 import { isObjectLike } from "@ryco/shared/unknownValue";
@@ -12,6 +13,27 @@ export const MAX_WORKSPACE_SNAPSHOT_THREADS_PER_ENVIRONMENT = 400;
 export const MAX_WORKSPACE_SNAPSHOT_BYTES_PER_ENVIRONMENT = 2 * 1024 * 1024;
 export const MAX_WORKSPACE_SNAPSHOT_ENVIRONMENTS = 32;
 export const MAX_WORKSPACE_SNAPSHOT_TOTAL_BYTES = 16 * 1024 * 1024;
+
+const keptThreads = new WeakMap<
+  ReadonlyArray<WorkspaceThreadMetadata>,
+  ReadonlyArray<WorkspaceThreadMetadata>
+>();
+
+/**
+ * A snapshot as a device may store it: without the temporary chats, whose node deletes them (a
+ * copy here would outlive them). The same thread array gives the same result again.
+ */
+export function withoutTemporaryThreads(
+  snapshot: WorkspaceMetadataSnapshot,
+): WorkspaceMetadataSnapshot {
+  if (!snapshot.threads.some((thread) => thread.temporary !== undefined)) return snapshot;
+  let threads = keptThreads.get(snapshot.threads);
+  if (threads === undefined) {
+    threads = snapshot.threads.filter((thread) => thread.temporary === undefined);
+    keptThreads.set(snapshot.threads, threads);
+  }
+  return { ...snapshot, threads };
+}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;

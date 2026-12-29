@@ -6,6 +6,7 @@ import {
   hostedFixtureOptions,
   hostedProbeBaseOptions,
   hostedSwitchOptions,
+  mobileLabOptions,
   parseArgs,
   scenarioFromArgs,
 } from "./cli.ts";
@@ -236,5 +237,48 @@ it("defaults to a cold browser and validates warm runs", () => {
   assert.throws(
     () => scenarioFromArgs(parseArgs(["run", "--browser-cache", "maybe"])),
     /--browser-cache/u,
+  );
+});
+
+it("builds mobile lab options with slow-link defaults", () => {
+  const defaults = mobileLabOptions(parseArgs(["mobile-lab", "--base-dir", "/tmp/lab"]));
+  assert.deepStrictEqual(defaults.children, [0, 50]);
+  assert.equal(defaults.turns, 150);
+  assert.equal(defaults.portBase, 39110);
+  assert.equal(defaults.delayMs, 100);
+  assert.equal(defaults.downKbps, 500);
+  assert.equal(defaults.upKbps, 200);
+  assert.equal(defaults.pairRole, "client");
+
+  const custom = mobileLabOptions(
+    parseArgs([
+      "mobile-lab",
+      "--base-dir",
+      "/tmp/lab",
+      "--children",
+      "0,10,200",
+      "--delay-ms",
+      "0",
+      "--down-kbps",
+      "2000",
+      "--pair-role",
+      "owner",
+    ]),
+  );
+  assert.deepStrictEqual(custom.children, [0, 10, 200]);
+  assert.equal(custom.delayMs, 0);
+  assert.equal(custom.downKbps, 2000);
+  assert.equal(custom.pairRole, "owner");
+
+  assert.throws(() => mobileLabOptions(parseArgs(["mobile-lab"])), /--base-dir/u);
+  assert.throws(
+    () =>
+      mobileLabOptions(parseArgs(["mobile-lab", "--base-dir", "/tmp/lab", "--children", "5,5"])),
+    /duplicate/u,
+  );
+  assert.throws(
+    () =>
+      mobileLabOptions(parseArgs(["mobile-lab", "--base-dir", "/tmp/lab", "--pair-role", "admin"])),
+    /--pair-role/u,
   );
 });

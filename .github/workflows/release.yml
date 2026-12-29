@@ -47,9 +47,14 @@ cache-mode: none
 jobs:
   resolve:
     name: Resolve release
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      preview_archive: ${{ steps.preview.outputs.archive }}
+      preview_sha256: ${{ steps.preview.outputs.archive_sha256 }}
       release_channel: ${{ steps.release_meta.outputs.release_channel }}
       version: ${{ steps.release_meta.outputs.version }}
       tag: ${{ steps.release_meta.outputs.tag }}
@@ -146,6 +151,24 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release_meta.outputs.version }}
         run: node scripts/release-notes.ts check --version "$RELEASE_VERSION"
+
+      # A separate, reviewed pin opts in exactly one CLI version. Resolve it
+      # before any publish gate. Never rebuild a signed executable here.
+      - id: preview
+        name: Verify the approved Mac preview candidate, if pinned
+        if: steps.release_meta.outputs.release_channel == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release_meta.outputs.version }}
+        run: node apps/server/scripts/macPreviewRelease.ts prepare "$VERSION" "$RUNNER_TEMP/preview"
+      - name: Stage only the approved archive for the draft
+        if: steps.preview.outputs.archive != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-mac-preview
+          path: ${{ runner.temp }}/preview/${{ steps.preview.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 7
 
       - id: previous_tag
         name: Resolve previous release tag
@@ -810,6 +833,23 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      - name: Check preview ZIP selection and digest before drafting
+        shell: bash
+        env:
+          ARCHIVE: ${{ needs.resolve.outputs.preview_archive }}
+          SHA256: ${{ needs.resolve.outputs.preview_sha256 }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          previews=(release-assets/ryco-preview-*.zip)
+          if [[ -z "$ARCHIVE" ]]; then
+            test "${#previews[@]}" -eq 0
+          else
+            test "${#previews[@]}" -eq 1
+            test "${previews[0]}" = "release-assets/$ARCHIVE"
+            printf '%s  %s\n' "$SHA256" "release-assets/$ARCHIVE" | sha256sum --check --strict
+          fi
+
       - name: Merge Windows updater manifests
         run: |
           shopt -s nullglob
@@ -847,6 +887,8 @@ jobs:
         env:
           RELEASE_CHANNEL: ${{ needs.resolve.outputs.release_channel }}
           RELEASE_VERSION: ${{ needs.resolve.outputs.version }}
+          PREVIEW_ARCHIVE: ${{ needs.resolve.outputs.preview_archive }}
+          PREVIEW_SHA256: ${{ needs.resolve.outputs.preview_sha256 }}
         run: |
           : > release-assets/release-body.md
           if [[ "$RELEASE_CHANNEL" == "stable" ]] && node scripts/release-notes.ts check --version "$RELEASE_VERSION" > /dev/null 2>&1; then
@@ -860,6 +902,13 @@ jobs:
 
           Official macOS releases are signed with Developer ID and notarized by Apple.
           EOF
+          if [[ -n "$PREVIEW_ARCHIVE" ]]; then
+            {
+              printf '\n## Optional CLI window preview (macOS arm64, 15.2+)\n\n'
+              printf 'Use `%s` with the matching CLI for attended, view-only preview.\n\n' "$PREVIEW_ARCHIVE"
+              printf 'Archive SHA-256 `%s`\n' "$PREVIEW_SHA256"
+            } >> release-assets/release-body.md
+          fi
 
       # A rerun, or an earlier failed run for the same version, leaves a draft
       # behind. The tag lookup API cannot see drafts, so list them, and replace

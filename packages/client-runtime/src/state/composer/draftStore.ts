@@ -58,6 +58,7 @@ import {
   forgetThreadBootstrapSend,
 } from "./threadBootstrapSends.ts";
 import type { UnifiedSettings } from "@ryco/contracts/settings";
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import { resolveAppModelSelection, resolveAppModelSelectionForInstance } from "./modelSelection.ts";
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
@@ -194,6 +195,11 @@ export interface DraftSessionState {
    * switches were not chosen against.
    */
   toolOverrides?: AgentToolOverrides;
+  /**
+   * The chat will be temporary: its node deletes it by this rule. Stays with the draft wherever it
+   * moves, since it is about what the person writes, not about the project.
+   */
+  temporary?: TemporaryThreadRule;
   branch: string | null;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
@@ -352,6 +358,8 @@ export interface ComposerDraftStoreState<TImage extends ComposerDraftImage = Com
       tokenMode?: AgentTokenMode;
       /** `null` clears the switches: the thread inherits. */
       toolOverrides?: AgentToolOverrides | null;
+      /** `null` makes it an ordinary chat again. */
+      temporary?: TemporaryThreadRule | null;
     },
   ) => void;
   /**
@@ -838,6 +846,19 @@ const CHAT_DRAFT_LOCATION = {
   "branch" | "worktreePath" | "worktreeSource" | "worktreeBranchName" | "envMode"
 >;
 
+/** A temporary draft can use a checkout that already exists, never create one on send. */
+function restrictTemporaryDraftLocation(draft: DraftThreadState): DraftThreadState {
+  if (!draft.temporary) return draft;
+  return {
+    ...draft,
+    envMode: "local",
+    // A branch chosen as a base for a new checkout isn't the branch at the project root.
+    branch: draft.envMode === "worktree" && !draft.worktreePath ? null : draft.branch,
+    worktreeSource: null,
+    worktreeBranchName: null,
+  };
+}
+
 function createDraftThreadState(
   projectRef: ScopedProjectRef,
   threadId: ThreadId,
@@ -878,6 +899,7 @@ function createDraftThreadState(
         options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
       tokenMode: options?.tokenMode ?? existingThread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
       ...draftToolOverridesField(projectChanged ? undefined : existingThread?.toolOverrides),
+      ...draftTemporaryField(existingThread?.temporary),
       fetchOrigin: existingThread?.fetchOrigin ?? true,
       ...CHAT_DRAFT_LOCATION,
       promotedTo: null,
@@ -896,7 +918,7 @@ function createDraftThreadState(
         ? null
         : (existingThread?.branch ?? null)
       : (options.branch ?? null);
-  return {
+  return restrictTemporaryDraftLocation({
     threadId,
     environmentId: projectRef.environmentId,
     projectId: projectRef.projectId,
@@ -907,6 +929,7 @@ function createDraftThreadState(
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
     tokenMode: options?.tokenMode ?? existingThread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
     ...draftToolOverridesField(projectChanged ? undefined : existingThread?.toolOverrides),
+    ...draftTemporaryField(existingThread?.temporary),
     fetchOrigin: options?.fetchOrigin ?? existingThread?.fetchOrigin ?? true,
     worktreeBranchName: projectChanged
       ? null
@@ -936,7 +959,7 @@ function createDraftThreadState(
           ? "local"
           : (existingThread?.envMode ?? "local")),
     promotedTo: null,
-  };
+  });
 }
 
 /** Switches kept only when there are some, so an empty set reads as absent everywhere. */
@@ -945,6 +968,12 @@ function draftToolOverridesField(overrides: AgentToolOverrides | undefined): {
 } {
   const normalized = normalizeAgentToolOverrides(overrides);
   return normalized === undefined ? {} : { toolOverrides: normalized };
+}
+
+function draftTemporaryField(rule: TemporaryThreadRule | undefined): {
+  temporary?: TemporaryThreadRule;
+} {
+  return rule === undefined ? {} : { temporary: rule };
 }
 
 function scopedThreadRefsEqual(
@@ -973,6 +1002,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.interactionMode === right.interactionMode &&
     left.tokenMode === right.tokenMode &&
     agentToolOverridesEqual(left.toolOverrides, right.toolOverrides) &&
+    Equal.equals(left.temporary, right.temporary) &&
     left.branch === right.branch &&
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
@@ -1359,7 +1389,7 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
               // A chat keeps its plain local folder; retargeting it at another
               // project makes it an ordinary project draft.
               const staysChat = isPendingChatDraft(existing) && !projectChanged;
-              const nextDraftThread: DraftThreadState = {
+              const nextDraftThread = restrictTemporaryDraftLocation({
                 threadId: existing.threadId,
                 environmentId: nextProjectRef.environmentId,
                 projectId: nextProjectRef.projectId,
@@ -1377,6 +1407,11 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                     : projectChanged
                       ? undefined
                       : existing.toolOverrides,
+                ),
+                ...draftTemporaryField(
+                  options.temporary === undefined
+                    ? existing.temporary
+                    : (options.temporary ?? undefined),
                 ),
                 fetchOrigin: options.fetchOrigin ?? existing.fetchOrigin ?? true,
                 worktreeBranchName: projectChanged
@@ -1401,7 +1436,7 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                       : (existing.envMode ?? "local")),
                 promotedTo: existing.promotedTo ?? null,
                 ...(staysChat ? { ...CHAT_DRAFT_LOCATION, pendingChat: true } : {}),
-              };
+              });
               const isUnchanged =
                 nextDraftThread.environmentId === existing.environmentId &&
                 nextDraftThread.projectId === existing.projectId &&
@@ -1411,6 +1446,7 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                 nextDraftThread.interactionMode === existing.interactionMode &&
                 nextDraftThread.tokenMode === existing.tokenMode &&
                 agentToolOverridesEqual(nextDraftThread.toolOverrides, existing.toolOverrides) &&
+                Equal.equals(nextDraftThread.temporary, existing.temporary) &&
                 nextDraftThread.fetchOrigin === (existing.fetchOrigin ?? true) &&
                 nextDraftThread.worktreeBranchName === (existing.worktreeBranchName ?? null) &&
                 nextDraftThread.localTaskId === (existing.localTaskId ?? null) &&
@@ -2637,7 +2673,10 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
           );
           const draftThreadsByThreadKey = Object.fromEntries(
             Object.entries(normalizedPersisted.draftThreadsByThreadKey).map(
-              ([threadKey, draftThread]) => [threadKey, toHydratedDraftThreadState(draftThread)],
+              ([threadKey, draftThread]) => [
+                threadKey,
+                restrictTemporaryDraftLocation(toHydratedDraftThreadState(draftThread)),
+              ],
             ),
           ) as Record<string, DraftThreadState>;
           const merged: ComposerDraftStoreState<TImage> = {

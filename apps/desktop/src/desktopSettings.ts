@@ -44,6 +44,11 @@ export interface DesktopSettings {
   readonly hubOrigin: string | null;
   readonly hubNodeName: string | null;
   readonly hubAllowFileSecretStore: boolean;
+  /**
+   * Windows: the person allowed this PC to keep the account's keys without a
+   * security chip (docs/desktop-hub.md). Never set by Ryco itself.
+   */
+  readonly hubAccountKeysWithoutChip: boolean;
   readonly tailscaleServeEnabled: boolean;
   readonly tailscaleServePort: number;
   /**
@@ -129,6 +134,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   hubOrigin: DEFAULT_HOSTED_APP_ORIGIN,
   hubNodeName: null,
   hubAllowFileSecretStore: false,
+  hubAccountKeysWithoutChip: false,
   tailscaleServeEnabled: false,
   tailscaleServePort: DEFAULT_TAILSCALE_SERVE_PORT,
   keepAwakeMode: DEFAULT_DESKTOP_KEEP_AWAKE_MODE,
@@ -287,9 +293,11 @@ export function setDesktopHubPreference(
   settings: DesktopSettings,
   input: {
     readonly enabled?: boolean;
-    readonly origin?: string | null;
+    /** Drops an address saved by an earlier version. */
+    readonly resetOrigin?: boolean;
     readonly nodeName?: string | null;
     readonly allowFileSecretStore?: boolean;
+    readonly accountKeysWithoutChip?: boolean;
   },
 ): DesktopSettings {
   const nodeName =
@@ -298,31 +306,22 @@ export function setDesktopHubPreference(
       : input.nodeName === null
         ? null
         : normalizeHubNodeName(input.nodeName);
-  // A newly selected Hub is an onboarding action, not a dormant launch
-  // preference. Start its connector on the same relaunch so native account
-  // sign-in can claim the colocated node without a second Enable step.
-  // Callers can still preserve an intentionally disabled connector by
-  // passing `enabled: false` explicitly.
-  const choosesConnector =
-    input.enabled !== undefined || (input.origin !== undefined && input.origin !== null);
-  const hubConnectorEnabled =
-    input.enabled ??
-    (input.origin !== undefined && input.origin !== null ? true : settings.hubConnectorEnabled);
   const next = {
     ...settings,
-    hubConnectorEnabled,
-    hubConnectorDisabledByUser: choosesConnector
-      ? !hubConnectorEnabled
-      : settings.hubConnectorDisabledByUser,
-    hubOrigin: input.origin === undefined ? settings.hubOrigin : input.origin,
+    hubConnectorEnabled: input.enabled ?? settings.hubConnectorEnabled,
+    hubConnectorDisabledByUser:
+      input.enabled === undefined ? settings.hubConnectorDisabledByUser : !input.enabled,
+    hubOrigin: input.resetOrigin === true ? DEFAULT_HOSTED_APP_ORIGIN : settings.hubOrigin,
     hubNodeName: nodeName,
     hubAllowFileSecretStore: input.allowFileSecretStore ?? settings.hubAllowFileSecretStore,
+    hubAccountKeysWithoutChip: input.accountKeysWithoutChip ?? settings.hubAccountKeysWithoutChip,
   };
   return next.hubConnectorEnabled === settings.hubConnectorEnabled &&
     next.hubConnectorDisabledByUser === settings.hubConnectorDisabledByUser &&
     next.hubOrigin === settings.hubOrigin &&
     next.hubNodeName === settings.hubNodeName &&
-    next.hubAllowFileSecretStore === settings.hubAllowFileSecretStore
+    next.hubAllowFileSecretStore === settings.hubAllowFileSecretStore &&
+    next.hubAccountKeysWithoutChip === settings.hubAccountKeysWithoutChip
     ? settings
     : next;
 }
@@ -389,6 +388,9 @@ export function desktopHubAllowsBackgroundNodeClaim(settings: DesktopSettings): 
  * resolved its standby connector to off (an existing identity, or no usable
  * key store): then nothing runs the enable until a relaunch does.
  * `runningConnectorEnabled` is what the backend reports, `null` while unknown.
+ *
+ * Nor does turning off a connector the backend was launched with, or turning
+ * that one on again: it pauses and resumes in place (`/api/hub/pause`).
  */
 export function desktopHubLaunchNeedsRestart(
   persisted: DesktopHubConnectorLaunch,
@@ -396,7 +398,7 @@ export function desktopHubLaunchNeedsRestart(
   runningConnectorEnabled: boolean | null,
 ): boolean {
   return (
-    persisted.enabled !== running.enabled ||
+    (persisted.enabled && !running.enabled) ||
     persisted.origin !== running.origin ||
     persisted.nodeName !== running.nodeName ||
     persisted.allowFileSecretStore !== running.allowFileSecretStore ||
@@ -414,13 +416,15 @@ export function isDesktopHubFileSecretStoreSupported(platform: NodeJS.Platform):
 /**
  * Whether Desktop main can run native Ryco account sign-in.
  *
- * Native account setup needs the macOS hardware-backed security helper. Every
- * other shipped desktop enrols its node through the Hub's device-code ceremony
- * instead, so the settings panel must not wait on an account flow that can
- * never start there.
+ * Native account setup needs the security helper, which keeps the account's
+ * keys in the Secure Enclave or in a PC's TPM. A PC may have none
+ * (`checkDesktopAccountKeyHardware`) until the person allows it to do without
+ * (`hubAccountKeysWithoutChip`), and there is no helper for Linux: those
+ * enrol their node through the Hub's device-code ceremony instead, so the
+ * settings panel must not wait on an account flow that can never start there.
  */
 export function isDesktopHostedIdentitySupported(platform: NodeJS.Platform): boolean {
-  return platform === "darwin";
+  return platform === "darwin" || platform === "win32";
 }
 
 /** A settings file exists but could not be understood. */
@@ -463,6 +467,7 @@ export function readDesktopSettings(
       readonly hubOrigin?: unknown;
       readonly hubNodeName?: unknown;
       readonly hubAllowFileSecretStore?: unknown;
+      readonly hubAccountKeysWithoutChip?: unknown;
       readonly backendPort?: unknown;
       readonly appIcon?: unknown;
       readonly appIconVariant?: unknown;
@@ -510,6 +515,7 @@ export function readDesktopSettings(
           : defaultSettings.hubOrigin,
       hubNodeName,
       hubAllowFileSecretStore: parsed.hubAllowFileSecretStore === true,
+      hubAccountKeysWithoutChip: parsed.hubAccountKeysWithoutChip === true,
       backendPort: normalizeDesktopBackendPort(parsed.backendPort),
       appIconVariant: readStoredAppIconVariant(parsed),
     };

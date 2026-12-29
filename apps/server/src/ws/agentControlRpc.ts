@@ -97,6 +97,11 @@ export const proposalStreamForSubscriber = <E>(
   });
 };
 
+const disabledMessage = (error: { readonly feature?: "connected-apps" }): string =>
+  error.feature === undefined
+    ? "Agent Control is disabled."
+    : "Connected apps are off on this device. Turn them on to approve what an app asks for.";
+
 /**
  * Map internal lifecycle failures onto the bounded RPC error. A decision
  * conflict names the proposal's actual status so the client can render
@@ -121,7 +126,7 @@ export const toAgentControlRpcError = (
     case "AgentControlDisabledError":
       return new AgentControlRpcError({
         code: "disabled",
-        message: "Agent Control is disabled.",
+        message: disabledMessage(error),
       });
     case "AgentControlProposalNotFoundError":
       return new AgentControlRpcError({
@@ -179,7 +184,7 @@ export const toAgentControlExternalRpcError = (
   if (error._tag === "AgentControlDisabledError") {
     return new AgentControlExternalRpcError({
       code: "disabled",
-      message: "Agent Control is disabled.",
+      message: disabledMessage(error),
     });
   }
   if (error._tag === "AgentControlExternalIntegrationError") {
@@ -200,6 +205,11 @@ export const toAgentControlExternalRpcError = (
         return new AgentControlExternalRpcError({
           code: "conflict",
           message: "Integration update conflicts with active work.",
+        });
+      case "hub-managed":
+        return new AgentControlExternalRpcError({
+          code: "invalid",
+          message: "This app is connected through the Hub. Change its access there.",
         });
       default:
         return new AgentControlExternalRpcError({

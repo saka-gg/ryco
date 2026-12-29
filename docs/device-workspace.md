@@ -73,17 +73,26 @@ and releases the context and every GPU resource when the tab closes or switches.
 
 ## Floating device over chat
 
-**Float device over chat** in a device's toolbar (or its tab's menu) moves the live,
-interactive device into a small window over the chat, so the workspace panel can show
-something else. Drag the window by its handle; resize it from any edge or corner; it keeps
-the device's shape and stays clear of the composer. **Open in right panel** puts it back in
-its tab; the close button stops watching it.
+Choose **Float device over chat** in the device toolbar or tab menu. The iOS simulator or
+Android emulator fills the floating window. Hover or use keyboard focus to reveal the controls.
+They stay visible on touch-only devices.
 
-A device streams in one place at a time: while it floats, its tab shows a placeholder.
+Drag the grip at the top left to move the window, or focus it and use the arrow keys. Drag an
+edge or corner to resize it. The preview follows screen rotation and stays clear of the composer.
+Taps, swipes and typing on the screen go to the device.
 
-The window is the workspace mini-player (`apps/web/src/deviceWorkspace`): generic over what
-it shows, with a device as its first source. The browser preview can become another source
-once its native desktop view can follow a floating DOM slot.
+Choose **Place below sidebar** or drag the window to the far right below the sidebar icons.
+The device scales to fit above the composer. If space runs out, it floats in the chat until
+there’s room again. Choose **Return to chat** or drag it away to move it freely.
+
+![Sample phone preview aligned directly below the right sidebar](images/computer-use/sidebar.png)
+
+**Hide device** pauses the preview and leaves a phone icon in the chat. Select the icon to
+restore the window at its previous size and position. **Open in right panel** returns the device
+to its tab. **Close floating device** dismisses the window without shutting down the simulator.
+A device streams in one place at a time, so its tab shows a placeholder while it floats.
+
+![Floating iOS and Android previews with sample screens, at rest and on hover](images/computer-use/simulators.png)
 
 ## When an agent opens a device
 

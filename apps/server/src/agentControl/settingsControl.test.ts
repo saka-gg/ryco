@@ -45,6 +45,23 @@ describe("Agent Control settings allowlist", () => {
     expect(CHANGE_KINDS).toEqual(["legacyTokenStreaming", "providerUpdateChecks", "mcpServer"]);
   });
 
+  it("never lets an agent open the node to connected apps, or raise their ceilings", () => {
+    // Under its own name, or inside a change that is allowed.
+    for (const change of [
+      { kind: "hubApps", value: true },
+      { kind: "hubApps", value: { enabled: true } },
+      { kind: "providerUpdateChecks", value: true, hubApps: { enabled: true } },
+      { ...MCP_SERVER_CHANGE, hubApps: { maxRuntimeMode: "full-access" } },
+    ]) {
+      expect(() => decodeChange(change)).toThrow();
+    }
+    const summary = agentControlSettingsSummary({
+      ...DEFAULT_SERVER_SETTINGS,
+      hubApps: { enabled: true, maxRuntimeMode: "auto", approvals: "none" },
+    });
+    expect(summary).toEqual(agentControlSettingsSummary(DEFAULT_SERVER_SETTINGS));
+  });
+
   it("reads the legacy token switch from the response streaming mode", () => {
     for (const [responseStreamingMode, value] of [
       ["turn", false],

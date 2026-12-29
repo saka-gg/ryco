@@ -7,13 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import {
   createDesktopWindowStateStore,
+  DESKTOP_THREAD_WINDOW_DEFAULT_SIZE,
   DESKTOP_WINDOW_DEFAULT_SIZE,
+  DESKTOP_WINDOW_MIN_SIZE,
   type DesktopWindowBounds,
   type DesktopWindowStateTarget,
   isWindowPositionUnreported,
   parseDesktopWindowState,
   type PersistedDesktopWindowState,
   readDesktopWindowState,
+  resolveDefaultDesktopWindowState,
   resolveRestoredDesktopWindowState,
   resolveVisibleWindowBounds,
   writeDesktopWindowState,
@@ -92,6 +95,7 @@ describe("resolveVisibleWindowBounds", () => {
     const saved = { x: 100, y: 80, width: 1200, height: 800 };
     expect(resolveVisibleWindowBounds({ saved, workAreas: [primary] })).toEqual({
       bounds: saved,
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: false,
     });
   });
@@ -100,6 +104,7 @@ describe("resolveVisibleWindowBounds", () => {
     const saved = { x: 4000, y: 100, width: 1200, height: 800 };
     expect(resolveVisibleWindowBounds({ saved, workAreas: [primary] })).toEqual({
       bounds: { x: 120, y: 63, width: 1200, height: 800 },
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: true,
     });
   });
@@ -110,6 +115,7 @@ describe("resolveVisibleWindowBounds", () => {
     const saved = { x: 1140, y: 100, width: 1000, height: 800 };
     expect(resolveVisibleWindowBounds({ saved, workAreas: [primary, second] })).toEqual({
       bounds: { x: 1440, y: 100, width: 1000, height: 800 },
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: true,
     });
   });
@@ -120,13 +126,21 @@ describe("resolveVisibleWindowBounds", () => {
         saved: { x: 0, y: 0, width: 3000, height: 2000 },
         workAreas: [primary],
       }),
-    ).toEqual({ bounds: { x: 0, y: 25, width: 1440, height: 875 }, clamped: true });
+    ).toEqual({
+      bounds: { x: 0, y: 25, width: 1440, height: 875 },
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
+      clamped: true,
+    });
     expect(
       resolveVisibleWindowBounds({
         saved: { x: 10, y: 40, width: 300, height: 200 },
         workAreas: [primary],
       }),
-    ).toEqual({ bounds: { x: 10, y: 40, width: 840, height: 620 }, clamped: true });
+    ).toEqual({
+      bounds: { x: 10, y: 40, width: 840, height: 620 },
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
+      clamped: true,
+    });
   });
 
   it("keeps negative coordinates on a display left of the primary", () => {
@@ -134,6 +148,7 @@ describe("resolveVisibleWindowBounds", () => {
     const saved = { x: -1800, y: 50, width: 1200, height: 800 };
     expect(resolveVisibleWindowBounds({ saved, workAreas: [primary, left] })).toEqual({
       bounds: saved,
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: false,
     });
   });
@@ -142,7 +157,35 @@ describe("resolveVisibleWindowBounds", () => {
     const saved = { x: 4000, y: 100, width: 1200, height: 800 };
     expect(resolveVisibleWindowBounds({ saved, workAreas: [] })).toEqual({
       bounds: saved,
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: false,
+    });
+  });
+
+  it("lowers the minimum size on a display smaller than it, so the window stays on screen", () => {
+    const small = { x: 0, y: 0, width: 800, height: 580 };
+    expect(
+      resolveVisibleWindowBounds({
+        saved: { x: 100, y: 80, width: 1200, height: 800 },
+        workAreas: [small],
+      }),
+    ).toEqual({ bounds: small, minSize: { width: 800, height: 580 }, clamped: true });
+    // A second monitor that is gone.
+    expect(
+      resolveVisibleWindowBounds({
+        saved: { x: 4000, y: 100, width: 1200, height: 800 },
+        workAreas: [small],
+      }),
+    ).toEqual({ bounds: small, minSize: { width: 800, height: 580 }, clamped: true });
+  });
+
+  it("takes the minimum size from the display the window opens on", () => {
+    const small = { x: 1440, y: 0, width: 800, height: 580 };
+    const saved = { x: 1500, y: 20, width: 700, height: 500 };
+    expect(resolveVisibleWindowBounds({ saved, workAreas: [primary, small] })).toEqual({
+      bounds: small,
+      minSize: { width: 800, height: 580 },
+      clamped: true,
     });
   });
 });
@@ -155,6 +198,7 @@ describe("resolveRestoredDesktopWindowState", () => {
       bounds: DESKTOP_WINDOW_DEFAULT_SIZE,
       maximize: false,
       source: "default",
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: false,
     });
   });
@@ -166,6 +210,7 @@ describe("resolveRestoredDesktopWindowState", () => {
       bounds: DESKTOP_WINDOW_DEFAULT_SIZE,
       maximize: false,
       source: "unreadable",
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       clamped: false,
     });
   });
@@ -177,7 +222,67 @@ describe("resolveRestoredDesktopWindowState", () => {
         read: { kind: "saved", state: savedState(bounds, true) },
         workAreas: [primary],
       }),
-    ).toEqual({ bounds, maximize: true, source: "saved", clamped: false });
+    ).toEqual({
+      bounds,
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
+      maximize: true,
+      source: "saved",
+      clamped: false,
+    });
+  });
+
+  it.each(["missing", "unreadable"] as const)(
+    "fits the default size into a small primary work area when the file is %s",
+    (kind) => {
+      const restore = (workArea: DesktopWindowBounds) =>
+        resolveRestoredDesktopWindowState({ read: { kind }, workAreas: [workArea, primary] });
+
+      expect(restore({ x: 0, y: 30, width: 1024, height: 700 })).toEqual({
+        bounds: { x: 0, y: 30, width: 1024, height: 700 },
+        minSize: DESKTOP_WINDOW_MIN_SIZE,
+        maximize: false,
+        source: kind === "missing" ? "default" : "unreadable",
+        clamped: true,
+      });
+      expect(restore({ x: 0, y: 30, width: 800, height: 580 })).toMatchObject({
+        bounds: { x: 0, y: 30, width: 800, height: 580 },
+        minSize: { width: 800, height: 580 },
+      });
+      // Only the height is short: centred horizontally in the work area.
+      expect(restore({ x: 0, y: 0, width: 1300, height: 700 }).bounds).toEqual({
+        x: 100,
+        y: 0,
+        width: 1100,
+        height: 700,
+      });
+    },
+  );
+});
+
+describe("resolveDefaultDesktopWindowState", () => {
+  it("fits a thread window into the primary work area", () => {
+    const size = DESKTOP_THREAD_WINDOW_DEFAULT_SIZE;
+    expect(resolveDefaultDesktopWindowState({ size, workAreas: [primary] })).toMatchObject({
+      bounds: size,
+      clamped: false,
+    });
+    expect(
+      resolveDefaultDesktopWindowState({
+        size,
+        workAreas: [{ x: 0, y: 0, width: 1024, height: 700 }],
+      }),
+    ).toMatchObject({ bounds: { x: 0, y: 0, width: 1024, height: 700 }, clamped: true });
+  });
+
+  it("keeps the requested size without display information", () => {
+    const size = DESKTOP_THREAD_WINDOW_DEFAULT_SIZE;
+    expect(resolveDefaultDesktopWindowState({ size, workAreas: [] })).toEqual({
+      bounds: size,
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
+      maximize: false,
+      source: "default",
+      clamped: false,
+    });
   });
 });
 
@@ -400,6 +505,7 @@ describe("createDesktopWindowStateStore", () => {
     const reopened = createStore().restore([primary]);
     expect(reopened).toEqual({
       bounds: { x: 200, y: 100, width: 1100, height: 780 },
+      minSize: DESKTOP_WINDOW_MIN_SIZE,
       maximize: true,
       source: "saved",
       clamped: false,

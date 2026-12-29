@@ -524,6 +524,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepStrictEqual(mac.extendInfo, {
         CFBundleIconName: "AppIcon",
         NSMicrophoneUsageDescription: "Ryco uses the microphone when you dictate into a message.",
+        NSLocalNetworkUsageDescription:
+          "Ryco finds your other computers on this network and connects to them directly.",
+        NSBonjourServices: ["_ryco._tcp"],
       });
       assert.deepInclude(stable.extraResources as ReadonlyArray<unknown>, catalog);
       assert.ok(DESKTOP_BUILD_FILES.includes("!apps/desktop/resources/Assets.car"));
@@ -541,6 +544,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       // Only the icon name goes; dictation still explains the microphone.
       assert.deepStrictEqual((nightly.mac as { readonly extendInfo?: unknown }).extendInfo, {
         NSMicrophoneUsageDescription: "Ryco uses the microphone when you dictate into a message.",
+        NSLocalNetworkUsageDescription:
+          "Ryco finds your other computers on this network and connects to them directly.",
+        NSBonjourServices: ["_ryco._tcp"],
       });
       assert.notDeepInclude(nightly.extraResources as ReadonlyArray<unknown>, catalog);
     }),
@@ -631,6 +637,25 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         signAndEditExecutable: false,
       });
       assert.equal(config.npmRebuild, false);
+      assert.deepStrictEqual(config.extraResources, [
+        {
+          from: "apps/desktop/resources/ryco-computer-use-helper.exe",
+          to: "ryco-computer-use-helper.exe",
+        },
+        { from: "apps/desktop/resources/browser-extension", to: "browser-extension" },
+        { from: "apps/desktop/resources/computer-use-licenses", to: "computer-use-licenses" },
+        {
+          from: "apps/desktop/resources/ryco-desktop-security-helper.exe",
+          to: "ryco-desktop-security-helper.exe",
+        },
+        {
+          from: "apps/desktop/resources/ryco-windows-firewall.exe",
+          to: "ryco-windows-firewall.exe",
+        },
+      ]);
+      assert.deepStrictEqual(config.nsis, {
+        include: "apps/desktop/resources/windows-installer.nsh",
+      });
     }),
   );
   it.effect(
@@ -654,6 +679,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             CFBundleIconName: "AppIcon",
             NSMicrophoneUsageDescription:
               "Ryco uses the microphone when you dictate into a message.",
+            NSLocalNetworkUsageDescription:
+              "Ryco finds your other computers on this network and connects to them directly.",
+            NSBonjourServices: ["_ryco._tcp"],
           },
           category: "public.app-category.developer-tools",
           identity: "-",
@@ -663,6 +691,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           binaries: [
             "Contents/Resources/ryco-computer-ui-helper",
             "Contents/Resources/cua-driver/cua-driver",
+            "Contents/Resources/cua-driver/cua-observer",
             "Contents/Resources/ryco-computer-use-helper",
             "Contents/Resources/ryco-desktop-security-helper",
             "Contents/Resources/ryco-desktop-speech-helper",
@@ -807,6 +836,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "!apps/desktop/prod-resources/ryco-computer-use-app",
       "!apps/desktop/resources/ryco-desktop-security-helper",
       "!apps/desktop/prod-resources/ryco-desktop-security-helper",
+      "!apps/desktop/resources/ryco-desktop-security-helper.exe",
+      "!apps/desktop/prod-resources/ryco-desktop-security-helper.exe",
+      "!apps/desktop/resources/ryco-windows-firewall.exe",
+      "!apps/desktop/prod-resources/ryco-windows-firewall.exe",
+      "!apps/desktop/resources/windows-installer.nsh",
+      "!apps/desktop/prod-resources/windows-installer.nsh",
       "!apps/desktop/resources/ryco-desktop-speech-helper",
       "!apps/desktop/prod-resources/ryco-desktop-speech-helper",
       "!apps/desktop/resources/entitlements.mac.plist",

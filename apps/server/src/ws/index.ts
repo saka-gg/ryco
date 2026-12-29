@@ -46,6 +46,7 @@ import { makeStatisticsHandlers } from "./statisticsRpc.ts";
 import { makeCliProxyHandlers } from "./cliProxyRpc.ts";
 import { makeContextHandoffHandlers } from "./contextHandoffRpc.ts";
 import { makeDeviceHandlers } from "./deviceRpc.ts";
+import { containHandlerThrows } from "./rpcServerOptions.ts";
 import { DeviceService } from "../device/Services/DeviceService.ts";
 import { authorizeRpcPrincipal, type WsRpcAccess } from "../auth/wsAuthorization.ts";
 
@@ -159,9 +160,9 @@ const makeDeviceRpcHandlers = (principal: RpcPrincipal) =>
   });
 
 export const makeDeviceWsRpcLayer = (principal: RpcPrincipal) =>
-  WsDeviceRpcGroup.toLayer(makeDeviceRpcHandlers(principal)).pipe(
-    Layer.provideMerge(RpcSerialization.layerJson),
-  );
+  WsDeviceRpcGroup.toLayer(
+    makeDeviceRpcHandlers(principal).pipe(Effect.map(containHandlerThrows)),
+  ).pipe(Layer.provideMerge(RpcSerialization.layerJson));
 
 type HandlerResultServices<Result> =
   Result extends Rpc.Wrapper<infer Inner>
@@ -200,7 +201,7 @@ type WsRpcLayer = Layer.Layer<
 >;
 
 export const makeWsRpcLayer = (principal: RpcPrincipal): WsRpcLayer => {
-  const build = makeWsRpcHandlers(principal);
+  const build = makeWsRpcHandlers(principal).pipe(Effect.map(containHandlerThrows));
   // `WsApplicationRpcGroup.of` in `makeWsRpcHandlers` already checks every RPC has its handler.
   const toLayer = WsApplicationRpcGroup.toLayer as unknown as (
     handlers: WsRpcHandlersBuild,

@@ -10,6 +10,7 @@
  */
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 import { ThreadLineage } from "@ryco/contracts/orchestration";
+import { ThreadWorkGroup } from "@ryco/contracts/thread-work-group";
 import * as Schema from "effect/Schema";
 
 import { scopedThreadKey, scopeThreadRef } from "../../scoped.ts";
@@ -22,6 +23,12 @@ const MAX_LINEAGE_WALK = 64;
 
 /** Validates untrusted cached lineage before it is reused. */
 export const isThreadLineage = Schema.is(ThreadLineage);
+
+/**
+ * Validates an untrusted cached work group before it is reused. Kept out of `workGroups.ts`: boot
+ * reads the cache, the planner there loads with the sidebar.
+ */
+export const isThreadWorkGroup = Schema.is(ThreadWorkGroup);
 
 export function isDelegatedThreadLineage(
   lineage: ThreadLineage | null | undefined,

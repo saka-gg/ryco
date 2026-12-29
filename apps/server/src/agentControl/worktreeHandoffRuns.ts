@@ -45,6 +45,7 @@ import {
   type TurnId,
   type WorktreeId,
 } from "@ryco/contracts";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import path from "node:path";
 
 import { Cause, Effect, Option } from "effect";
@@ -166,12 +167,14 @@ export const worksInOwnCheckout = (
 export const worktreeHandoffBlocker = (
   thread: OrchestrationThreadShell,
   project: { readonly workspaceRoot: string } | undefined,
-): string | null =>
-  thread.archivedAt !== null || thread.settledAt !== null
-    ? "This chat is archived or settled, so it cannot move into a worktree."
-    : worksInOwnCheckout(thread, project)
-      ? "This chat already works in its own worktree. Keep working there, or ask for a new chat in another worktree (ryco_create_threads with envMode worktree)."
-      : null;
+): string | null => {
+  if (thread.temporary) return TEMPORARY_THREAD_WORKTREE_BLOCKED;
+  if (thread.archivedAt !== null || thread.settledAt !== null)
+    return "This chat is archived or settled, so it cannot move into a worktree.";
+  if (worksInOwnCheckout(thread, project))
+    return "This chat already works in its own worktree. Keep working there, or ask for a new chat in another worktree (ryco_create_threads with envMode worktree).";
+  return null;
+};
 
 /**
  * Printable ASCII only. Anything else may read differently from what Git stores (invisible and

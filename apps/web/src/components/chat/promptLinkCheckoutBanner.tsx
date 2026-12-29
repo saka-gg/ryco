@@ -25,7 +25,7 @@ export function usePromptLinkCheckoutBannerItem(input: {
   readonly draftId: DraftId | null;
   readonly draftSession: Pick<
     DraftSessionState,
-    "environmentId" | "projectId" | "worktreeSource"
+    "environmentId" | "projectId" | "worktreeSource" | "temporary"
   > | null;
 }): ComposerBannerStackItem | null {
   const { draftId, draftSession } = input;
@@ -37,6 +37,7 @@ export function usePromptLinkCheckoutBannerItem(input: {
     draftId !== null &&
     offer !== null &&
     draftSession !== null &&
+    !draftSession.temporary &&
     draftSession.environmentId === offer.environmentId &&
     draftSession.projectId === offer.projectId &&
     // Picked by hand already.

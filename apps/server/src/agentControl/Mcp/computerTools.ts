@@ -18,7 +18,7 @@ import type {
 import type { BrowserUploadBudget } from "./browserUploadStaging.ts";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { WorkspaceAccessPolicyShape } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
-import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
+import type { AgentControlSessionPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { AgentControlSessionRegistryShape } from "../Services/AgentControlSessionRegistry.ts";
 import { registerUserActionSurfaceHook } from "../../userActionRequests/surfaceHooks.ts";
 import { registerHandoffTabSource, type HandoffTabSource } from "../../nodeBrowser/handoffTabs.ts";
@@ -191,7 +191,7 @@ export function withComputerUseTools(
   base: AgentControlMcpTools,
   deps: {
     config?: ComputerUseBridgeConfig;
-    policy: AgentControlPolicyShape;
+    policy: AgentControlSessionPolicyShape;
     registry: Pick<AgentControlSessionRegistryShape, "getTurnAuthority">;
     fetch?: typeof globalThis.fetch;
     /** Resolve the calling thread's workspace for browser uploads. */

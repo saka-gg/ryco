@@ -8,7 +8,8 @@ import {
   type RelayFrame,
   type RelayNodeAuthHandshake,
 } from "@ryco/contracts/relay";
-import { decodeRelayFrame, encodeRelayFrame } from "@ryco/shared/relayCodec";
+import type { HubAppNodePolicy } from "@ryco/contracts/hub-app-calls";
+import { decodeRelayFrame } from "@ryco/shared/relayCodec";
 import { e2eeSha256 } from "@ryco/shared/relayE2eeKeys";
 import { stripRelayChunkCapabilityPrelude } from "@ryco/shared/relayMessageChunks";
 
@@ -17,62 +18,18 @@ import type {
   NodeE2eeAdvertisement,
   NodeE2eeAdvertisementResult,
 } from "../hubIdentity/NodeE2eeCapabilityStatement.ts";
-import { NODE_E2EE_FAIL_CLOSED_POLICY } from "../hubIdentity/NodeE2eePolicyStore.ts";
 import {
   HubIdentityRuntimeError,
   HubRelayAuthenticationError,
   type HubIdentityRuntimeShape,
 } from "./HubIdentityRuntime.ts";
-import {
-  stubCrossDeviceApprovalService,
-  stubIdentityE2eeAdmin,
-  stubNativeNodeClaimService,
-} from "./testUtils/e2eeOperatorStub.ts";
-import type { HubRelaySocket, HubRelaySocketEventMap } from "./HubRelayTransport.ts";
+import { encoded, FakeSocket, identity } from "./testUtils/relayFakes.ts";
 import {
   HubConnector,
   type HubConnectorScheduler,
   RelayInboundFrameOrder,
 } from "./HubConnector.ts";
 import type { RelayChannelSendHandle, RelayRpcChannelSession } from "./RelayChannelRegistry.ts";
-
-class FakeSocket implements HubRelaySocket {
-  bufferedAmount = 0;
-  readyState = 0;
-  readonly sent: Uint8Array[] = [];
-  readonly listeners = new Map<string, Set<(event: never) => void>>();
-  closeCalls = 0;
-
-  send(bytes: Uint8Array): void {
-    this.sent.push(Uint8Array.from(bytes));
-  }
-  close(): void {
-    this.closeCalls += 1;
-  }
-  addEventListener<K extends keyof HubRelaySocketEventMap>(
-    type: K,
-    listener: (event: HubRelaySocketEventMap[K]) => void,
-  ): void {
-    const set = this.listeners.get(type) ?? new Set();
-    set.add(listener as (event: never) => void);
-    this.listeners.set(type, set);
-  }
-  removeEventListener<K extends keyof HubRelaySocketEventMap>(
-    type: K,
-    listener: (event: HubRelaySocketEventMap[K]) => void,
-  ): void {
-    this.listeners.get(type)?.delete(listener as (event: never) => void);
-  }
-  emit<K extends keyof HubRelaySocketEventMap>(type: K, event: HubRelaySocketEventMap[K]): void {
-    for (const listener of this.listeners.get(type) ?? []) listener(event as never);
-  }
-}
-
-function encoded(frame: RelayFrame): Uint8Array {
-  const result = encodeRelayFrame(frame);
-  if (!result.ok) throw new Error(result.error.code);
-  return result.value;
-}
 
 function ed25519PublicKey(): Uint8Array {
   const key = generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" });
@@ -87,141 +44,6 @@ function e2eeAdvertisement(statementByte: number, expiresAt: number): NodeE2eeAd
     statementDigest: e2eeSha256(statement),
     expiresAt,
   } as NodeE2eeAdvertisement;
-}
-
-function identity(overrides: Partial<HubIdentityRuntimeShape> = {}): HubIdentityRuntimeShape {
-  return {
-    backend: "keytar",
-    localIntroduction: {
-      descriptor: async () => {
-        throw new Error("unused");
-      },
-      complete: async () => {
-        throw new Error("unused");
-      },
-    },
-    nativeNodeClaim: stubNativeNodeClaimService(),
-    proveDirectRouteIdentity: async () => undefined,
-    crossDeviceApproval: stubCrossDeviceApprovalService(),
-    readPendingEnrollment: async () => null,
-    leave: async () => undefined,
-    readState: async () => ({
-      version: 1,
-      revision: 1,
-      environmentId: `env_${"E".repeat(22)}`,
-      protectedStoreBackend: "os" as const,
-      pendingEnrollment: null,
-      activeNode: {
-        hubOrigin: "https://relay.example",
-        nodeId: `node_${"N".repeat(22)}`,
-        activeKeyId: `nkey_${"K".repeat(22)}`,
-        activeKeySecretName: "node-key.fixture",
-        cleanupPollingSecretName: null,
-        enrolledAt: 1,
-      },
-      stagedRotation: null,
-      pendingTeardown: null,
-    }),
-    startEnrollment: async () => {
-      throw new Error("unused");
-    },
-    pollEnrollment: async () => {
-      throw new Error("unused");
-    },
-    cancelEnrollment: async () => undefined,
-    createRelayAuthenticationFrame: async () =>
-      ({
-        type: "auth",
-        peer: "node",
-        protocolMajor: 1,
-        protocolMinor: 2,
-        nodeId: `node_${"N".repeat(22)}`,
-        nonce: new Uint8Array(32).fill(1),
-        signature: new Uint8Array(64).fill(2),
-      }) as RelayNodeAuthHandshake,
-    stageKeyRotation: async () => ({ status: "awaiting_owner" }),
-    resumeKeyRotation: async () => ({ status: "awaiting_owner" }),
-    confirmAuthenticatedKey: async () => ({ continuityBreak: null }),
-    readE2eePrekeyCertificate: async () => {
-      throw new Error("unused");
-    },
-    readStoredE2eePrekey: async () => null,
-    rotateE2eePrekey: async () => {
-      throw new Error("unused");
-    },
-    withE2eePrekeySecret: async () => {
-      throw new Error("unused");
-    },
-    readE2eeContinuity: async () => {
-      throw new Error("unused");
-    },
-    breakE2eeContinuity: async () => undefined,
-    adoptE2eeContinuityId: async () => {
-      throw new Error("unused");
-    },
-    remintE2eeContinuityId: async () => {
-      throw new Error("unused");
-    },
-    e2eePolicy: () => NODE_E2EE_FAIL_CLOSED_POLICY,
-    e2eeAuthorizationAdmin: stubIdentityE2eeAdmin(),
-    e2eeGeneration: () => 0,
-    applyE2eePolicy: async () => {
-      throw new Error("unused");
-    },
-    previewE2eePolicy: () => ({
-      policy: NODE_E2EE_FAIL_CLOSED_POLICY,
-      withdrawal: false,
-      changed: false,
-      counts: { legacy: 0, nxE2ee: 0, suiteWithdrawn: 0, abortedHandshakes: 0 },
-    }),
-    recoverE2eeGeneration: async () => {
-      throw new Error("unused");
-    },
-    resetE2eeFallbackState: async () => {
-      throw new Error("unused");
-    },
-    readE2eeAdvertisement: async () => ({
-      kind: "unavailable" as const,
-      reason: "identity_unavailable" as const,
-    }),
-    recordE2eeFallback: async () => undefined,
-    stopE2eeInstrumentation: async () => undefined,
-    readE2eeFallbackState: () => ({
-      windowStartedAt: undefined,
-      classes: {
-        "peer-legacy": { occurrences: 0, ringOverflows: 0, lastOccurrenceAt: undefined },
-        "advertisement-unavailable": {
-          occurrences: 0,
-          ringOverflows: 0,
-          lastOccurrenceAt: undefined,
-        },
-      },
-      ring: [],
-    }),
-    registerE2eeChannel: () => ({
-      selectHandshake: () => ({
-        establish: () => ({ kind: "entered" as const, established: () => undefined }),
-      }),
-      lockLegacy: () => ({ kind: "entered" as const }),
-      release: () => undefined,
-    }),
-    e2eeClientAuthorization: {
-      lookupClientAuthorization: () => undefined,
-      reReadAuthorization: () => undefined,
-      registerInFlightHandshake: () => ({
-        establish: () => ({ kind: "refused" as const, reason: "authorization_withdrawn" as const }),
-        release: () => undefined,
-      }),
-      // No record set, so §13.2 step 3 has no slot to admit one into.
-      evaluatePairingAdmission: () => ({
-        kind: "refused" as const,
-        reason: "pending_cap_global" as const,
-        spentPairingWindow: undefined,
-      }),
-      commitPairingAdmission: async () => undefined,
-    },
-    ...overrides,
-  };
 }
 
 const enrollmentMetadata = {
@@ -859,6 +681,173 @@ describe("HubConnector", () => {
     expect(connector.status().state).toBe("online");
     await connector.stop();
     expect(connector.e2eeSnapshot().accountGrantReady).toBe(false);
+  });
+
+  describe("connected apps", () => {
+    const POLICY = { enabled: true, maxRuntimeMode: "auto", approvals: "none" } as const;
+
+    async function appsConnector(input: {
+      readonly acknowledged: ReadonlyArray<string> | undefined;
+      readonly listed?: boolean;
+      readonly minor?: 2 | 3;
+    }) {
+      const protocolMinor = input.minor ?? 3;
+      const clock = scheduler();
+      const sockets: Array<FakeSocket> = [];
+      const calls: Array<string> = [];
+      const node = { policy: { ...POLICY } as HubAppNodePolicy, reads: 0 };
+      const activeIdentity = identity();
+      const connector = new HubConnector({
+        config: enabledConfig,
+        identity: identity({
+          createRelayAuthenticationFrame: async () => {
+            const frame = await activeIdentity.createRelayAuthenticationFrame(
+              "https://relay.example",
+              { protocolMajor: 1, protocolMinor },
+            );
+            return { ...frame, protocolMinor } as RelayNodeAuthHandshake;
+          },
+        }),
+        transport: {
+          open: () => {
+            const socket = new FakeSocket();
+            sockets.push(socket);
+            return socket;
+          },
+        },
+        channels: { open: async () => Promise.reject(new Error("unused")) },
+        enrollmentMetadata,
+        livenessWatch: false,
+        scheduler: clock.value,
+        ...(input.listed === false
+          ? {}
+          : {
+              hubApps: {
+                readPolicy: async () => {
+                  node.reads += 1;
+                  return node.policy;
+                },
+                onCall: (call) => {
+                  calls.push(new TextDecoder().decode(call));
+                },
+              },
+            }),
+      });
+      const starting = connector.start();
+      await settle();
+      const socket = sockets[0]!;
+      socket.emit("open", {} as Event);
+      socket.emit("message", {
+        data: encoded({
+          type: "ready",
+          protocolMajor: 1,
+          protocolMinor,
+          limits: RELAY_INITIAL_LIMITS,
+          ...(input.acknowledged === undefined ? {} : { features: input.acknowledged }),
+        } as RelayFrame),
+      } as MessageEvent);
+      await starting;
+      await settle();
+      const frames = () =>
+        socket.sent.flatMap((sent) => {
+          const decoded = decodeRelayFrame(sent);
+          return decoded.ok ? [decoded.value] : [];
+        });
+      return {
+        connector,
+        node,
+        calls,
+        frames,
+        policies: () =>
+          frames().flatMap((frame) =>
+            frame.type === "node.hub-apps.policy"
+              ? [
+                  {
+                    enabled: frame.enabled,
+                    maxRuntimeMode: frame.maxRuntimeMode,
+                    approvals: frame.approvals,
+                  },
+                ]
+              : [],
+          ),
+        call: (text: string) =>
+          socket.emit("message", {
+            data: encoded({
+              type: "node.hub-apps.call",
+              protocolMajor: 1,
+              protocolMinor: 3,
+              call: new TextEncoder().encode(text),
+            }),
+          } as MessageEvent),
+      };
+    }
+
+    it("says what this node allows once its Hub serves apps, and again when that changes", async () => {
+      const { connector, node, frames, policies } = await appsConnector({
+        acknowledged: ["hub-apps"],
+      });
+      expect(frames()[0]).toMatchObject({ type: "auth", features: ["hub-apps"] });
+      expect(policies()).toEqual([POLICY]);
+
+      // A settings change that leaves the policy as it is says nothing.
+      connector.refreshHubAppsPolicy();
+      await settle();
+      expect(policies()).toEqual([POLICY]);
+
+      node.policy = { enabled: true, maxRuntimeMode: "approval-required", approvals: "device" };
+      connector.refreshHubAppsPolicy();
+      node.policy = { enabled: false, maxRuntimeMode: "approval-required", approvals: "device" };
+      connector.refreshHubAppsPolicy();
+      await settle();
+      // The latest settings, never an older answer after them.
+      expect(policies()).toEqual([POLICY, node.policy]);
+      await connector.stop();
+      connector.refreshHubAppsPolicy();
+      await settle();
+      expect(policies()).toHaveLength(2);
+    });
+
+    it("sends nothing to a Hub that did not acknowledge apps", async () => {
+      for (const acknowledged of [undefined, [], ["linked-access-check"]]) {
+        const { connector, node, policies } = await appsConnector({ acknowledged });
+        connector.refreshHubAppsPolicy();
+        await settle();
+        expect(connector.status().state).toBe("online");
+        expect(policies()).toEqual([]);
+        expect(node.reads).toBe(0);
+        await connector.stop();
+      }
+      const older = await appsConnector({ acknowledged: ["hub-apps"], minor: 2 });
+      expect(older.policies()).toEqual([]);
+      await older.connector.stop();
+    });
+
+    it("hands a request over at once and keeps the connection", async () => {
+      const { connector, calls, call } = await appsConnector({ acknowledged: ["hub-apps"] });
+      call('{"callId":"1"}');
+      expect(calls).toEqual(['{"callId":"1"}']);
+      await settle();
+      expect(connector.status().state).toBe("online");
+      await connector.stop();
+      call('{"callId":"2"}');
+      expect(calls).toHaveLength(1);
+    });
+
+    it("refuses requests on a connection that never offered to take them", async () => {
+      const { connector, calls, call } = await appsConnector({ acknowledged: [] });
+      call('{"callId":"1"}');
+      await settle();
+      expect(calls).toEqual([]);
+      expect(connector.status().state).not.toBe("online");
+      await connector.stop();
+
+      const without = await appsConnector({ acknowledged: undefined, listed: false });
+      expect(without.frames()[0]).not.toHaveProperty("features");
+      without.call('{"callId":"1"}');
+      await settle();
+      expect(without.connector.status().state).not.toBe("online");
+      await without.connector.stop();
+    });
   });
 
   describe("E2EE statement republication", () => {
@@ -2056,6 +2045,126 @@ describe("HubConnector", () => {
       await connector.stop();
     });
 
+    it("starts the backoff over when the socket turns out dead after a wake", async () => {
+      const { clock, sockets, connector } = await onlineConnector();
+      const authenticate = () => {
+        sockets.at(-1)!.emit("open", {} as Event);
+        sockets.at(-1)!.emit("message", {
+          data: encoded({
+            type: "ready",
+            protocolMajor: 1,
+            protocolMinor: 2,
+            limits: RELAY_INITIAL_LIMITS,
+          }),
+        } as MessageEvent);
+      };
+      // Trouble shortly before the sleep, then online for less than the stable interval.
+      sockets[0]!.emit("close", {} as CloseEvent);
+      await settle();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await clock.advance(60_000);
+        await settle();
+        if (attempt < 4) sockets.at(-1)!.emit("close", {} as CloseEvent);
+        await settle();
+      }
+      authenticate();
+      await settle();
+      expect(connector.status().state).toBe("online");
+
+      clock.sleep(10 * 60_000);
+      await clock.advance(5_000);
+      await settle();
+      // The Hub had given the sleeping machine up; its close arrives right after the wake.
+      const attemptsBefore = sockets.length;
+      sockets.at(-1)!.emit("close", {} as CloseEvent);
+      await settle();
+      await clock.advance(1_000);
+      await settle();
+      expect(sockets).toHaveLength(attemptsBefore + 1);
+      await connector.stop();
+    });
+
+    it("stays off once the owner turned it off, whatever the machine or the network does", async () => {
+      let network = "192.168.1.2";
+      const { clock, sockets, connector } = await onlineConnector({ network: () => network });
+
+      const status = await connector.pause();
+      expect(status).toMatchObject({ state: "disabled", paused: true });
+      expect(sockets[0]!.closeCalls).toBe(1);
+      expect(clock.timers.size).toBe(0);
+
+      // A late close of that socket, a wake, a new network and a nudge change nothing.
+      sockets[0]!.emit("close", {} as CloseEvent);
+      clock.sleep(10 * 60_000);
+      network = "10.0.0.7";
+      connector.nudge();
+      await clock.advance(120_000);
+      await settle();
+      expect(sockets).toHaveLength(1);
+      expect(connector.status()).toMatchObject({ state: "disabled", paused: true });
+
+      const resuming = connector.resume();
+      await settle();
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.emit("open", {} as Event);
+      sockets[1]!.emit("message", {
+        data: encoded({
+          type: "ready",
+          protocolMajor: 1,
+          protocolMinor: 2,
+          limits: RELAY_INITIAL_LIMITS,
+        }),
+      } as MessageEvent);
+      await resuming;
+      expect(connector.status().state).toBe("online");
+      expect(connector.status().paused).toBeUndefined();
+
+      // The watch is back too: a wake proves this socket again.
+      clock.sleep(10 * 60_000);
+      await clock.advance(5_000);
+      await settle();
+      expect(sentFrames(sockets[1]!).some((frame) => frame.type === "ping")).toBe(true);
+      await connector.stop();
+      expect(clock.timers.size).toBe(0);
+    });
+
+    it("drops the retry it was waiting for when it is turned off", async () => {
+      const { clock, sockets, connector } = await onlineConnector();
+      sockets[0]!.emit("close", {} as CloseEvent);
+      await settle();
+      expect(connector.status()).toMatchObject({ degradedMode: "backing_off" });
+
+      await connector.pause();
+      expect(clock.timers.size).toBe(0);
+      await clock.advance(10 * 60_000);
+      await settle();
+      expect(sockets).toHaveLength(1);
+      expect(connector.status()).toEqual(
+        expect.objectContaining({ state: "disabled", paused: true }),
+      );
+      expect(connector.status().nextRetryAt).toBeUndefined();
+      await connector.stop();
+    });
+
+    it("lets go of an attempt that is under way when it is turned off", async () => {
+      const { clock, sockets, connector } = await onlineConnector();
+      sockets[0]!.emit("close", {} as CloseEvent);
+      await settle();
+      await clock.advance(1_000);
+      await settle();
+      expect(sockets).toHaveLength(2);
+
+      const paused = connector.pause();
+      sockets[1]!.emit("open", {} as Event);
+      await paused;
+      await settle();
+      expect(connector.status()).toMatchObject({ state: "disabled", paused: true });
+      expect(sockets[1]!.closeCalls).toBeGreaterThan(0);
+      expect(clock.timers.size).toBe(0);
+      await expect(connector.enroll()).rejects.toThrow("unavailable");
+      await connector.stop();
+    });
+
     it("retries immediately when the network changes while backing off", async () => {
       let network = "192.168.1.2";
       const { clock, sockets, connector } = await onlineConnector({ network: () => network });
@@ -2361,6 +2470,143 @@ describe("HubConnector", () => {
       failure: "identity_store_unavailable",
     });
     expect(clock.timers.size).toBe(0);
+    await connector.stop();
+  });
+
+  it("does not wait for an approval of a sign-in that broke off", async () => {
+    const clock = scheduler();
+    let polls = 0;
+    const activeIdentity = identity();
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: {
+        ...activeIdentity,
+        readState: async () => ({
+          ...(await activeIdentity.readState()),
+          activeNode: null,
+          pendingEnrollment: {
+            kind: "native-claim" as const,
+            hubOrigin: "https://relay.example",
+            keySecretName: "node-key.native-claim.fixture",
+            pollingSecretName: "native-claim.marker.fixture",
+            label: null,
+            deviceCode: null,
+            createdAt: 1,
+            expiresAt: null,
+            pollIntervalMs: null,
+            cleanupRequested: false,
+          },
+        }),
+        pollEnrollment: async () => {
+          polls += 1;
+          throw new Error("not resumable");
+        },
+      },
+      transport: {
+        open: () => {
+          throw new Error("unused");
+        },
+      },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+    });
+    await connector.start();
+    await clock.advance(10 * 60_000);
+    await settle();
+    // Ready for a sign-in or an enrollment, not "reconnecting" for good.
+    expect(connector.status().state).toBe("enrolling");
+    expect(polls).toBe(0);
+    expect(clock.timers.size).toBe(0);
+    expect(await connector.identitySummary()).toEqual({ enrolled: "none" });
+    await connector.stop();
+  });
+
+  it("leaves the identity to another local copy while it is turned off", async () => {
+    const clock = scheduler();
+    const lockCalls: string[] = [];
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: identity(),
+      transport: { open: () => new FakeSocket() },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+      processLock: {
+        acquire: async () => {
+          lockCalls.push("acquire");
+          return "acquired";
+        },
+        release: async () => {
+          lockCalls.push("release");
+        },
+      },
+    });
+    void connector.start();
+    await settle();
+    expect(lockCalls).toEqual(["acquire"]);
+
+    // An operation that is running keeps the identity until it is done.
+    let finish: () => void = () => undefined;
+    const operation = connector.asIdentityOwner(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await settle();
+    await connector.pause();
+    expect(lockCalls).toEqual(["acquire"]);
+    finish();
+    await operation;
+    expect(lockCalls).toEqual(["acquire", "release"]);
+
+    // Leaving works while it is off, and does not turn it on.
+    expect(await connector.leave()).toMatchObject({ state: "disabled", paused: true });
+    expect(lockCalls).toEqual(["acquire", "release", "acquire", "release"]);
+    void connector.resume();
+    await settle();
+    expect(connector.status().paused).toBeUndefined();
+    expect(connector.status().state).not.toBe("disabled");
+    await connector.stop();
+  });
+
+  it("leaves the identity to a running operation when it is turned off while both still claim it", async () => {
+    const clock = scheduler();
+    const lockCalls: string[] = [];
+    const answers: Array<() => void> = [];
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: identity(),
+      transport: { open: () => new FakeSocket() },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+      processLock: {
+        acquire: () => {
+          lockCalls.push("acquire");
+          return new Promise((resolve) => answers.push(() => resolve("acquired")));
+        },
+        release: async () => {
+          lockCalls.push("release");
+        },
+      },
+    });
+    void connector.start();
+    let finish: () => void = () => undefined;
+    const operation = connector.asIdentityOwner(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await settle();
+    expect(answers).toHaveLength(2);
+    const paused = connector.pause();
+    for (const answer of answers) answer();
+    await paused;
+    await settle();
+    expect(lockCalls).toEqual(["acquire", "acquire"]);
+    finish();
+    await operation;
+    expect(lockCalls).toEqual(["acquire", "acquire", "release"]);
     await connector.stop();
   });
 

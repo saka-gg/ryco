@@ -3,6 +3,7 @@
  *
  *   node apps/server/scripts/generate-fixture-home.ts --out /tmp/ryco-fixture-home \
  *     [--projects 30] [--threads 2000] [--turns 4] [--archived 0.6] [--usage-per-turn 6] [--seed 1]
+ *     [--delegated-children 50] # exact parent turns, settled child transcripts; requires a new output directory
  *     [--progress-ticks-per-turn 0] [--reasoning-flushes-per-turn 0] [--subagent-flushes-per-turn 0]
  *
  * Every row is written the way a running server writes it: commands are dispatched through the
@@ -51,6 +52,7 @@ export interface FixtureHomeOptions {
   readonly out: string;
   readonly projects: number;
   readonly threads: number;
+  readonly delegatedChildren?: number;
   /** Average turns per thread; each thread gets 1..2*turns-1. */
   readonly turns: number;
   readonly archivedShare: number;
@@ -133,7 +135,27 @@ export async function generateFixtureHome(
 ): Promise<FixtureHomeSummary> {
   const startedAt = performance.now();
   const out = resolve(options.out);
-  if (existsSync(out)) rmSync(out, { recursive: true, force: true });
+  const fanOut = options.delegatedChildren !== undefined;
+  const delegatedChildren = options.delegatedChildren ?? 0;
+  if (fanOut) {
+    if (
+      !Number.isSafeInteger(delegatedChildren) ||
+      delegatedChildren < 0 ||
+      delegatedChildren > 500 ||
+      ![options.projects, options.threads, options.turns].every(
+        (count) => Number.isSafeInteger(count) && count > 0,
+      )
+    ) {
+      throw new Error(
+        "Fan-out fixtures require 0–500 children and positive project/thread/turn counts.",
+      );
+    }
+    // Reserve a new path exclusively; never reuse an existing Ryco home.
+    mkdirSync(out);
+  } else if (existsSync(out)) {
+    rmSync(out, { recursive: true, force: true });
+  }
+  const totalThreads = options.threads + delegatedChildren;
   const stateDir = join(out, "userdata");
   const workspacesDir = join(out, "workspaces");
   mkdirSync(stateDir, { recursive: true });
@@ -220,18 +242,27 @@ export async function generateFixtureHome(
 
   let archivedThreads = 0;
   let turnCount = 0;
-  for (let index = 0; index < options.threads; index += 1) {
-    clockMs = Math.max(clockMs, historyStartMs + index * perThreadSpanMs);
-    const project = projects[index % projects.length]!;
+  for (let index = 0; index < totalThreads; index += 1) {
+    const child = index >= options.threads;
+    const parent = fanOut && index === 0;
+    if (!child) clockMs = Math.max(clockMs, historyStartMs + index * perThreadSpanMs);
+    const project = projects[child ? 0 : index % projects.length]!;
     const threadId = ThreadId.make(`fixture-thread-${index + 1}`);
     const model = random.pick(MODELS);
     const workspace =
       project.worktrees.length > 0 && random.next() < 0.4 ? random.pick(project.worktrees) : null;
+    const title = sentence(random, random.int(3, 8)).slice(0, -1);
     await dispatch({
-      type: "thread.create",
+      ...(child
+        ? { type: "thread.delegated.create", parentThreadId: ThreadId.make("fixture-thread-1") }
+        : { type: "thread.create" }),
       threadId,
       projectId: project.id,
-      title: sentence(random, random.int(3, 8)).slice(0, -1),
+      title: parent
+        ? "Mobile fan-out parent"
+        : child
+          ? `Delegated fixture child ${index - options.threads + 1}`
+          : title,
       modelSelection: model,
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -248,7 +279,8 @@ export async function generateFixtureHome(
       });
     }
     const runtimeSessionId = RuntimeSessionId.make(`fixture-runtime-${index + 1}`);
-    const turns = random.int(1, Math.max(1, options.turns * 2 - 1));
+    const sampledTurns = random.int(1, Math.max(1, options.turns * 2 - 1));
+    const turns = parent ? options.turns : child ? 1 : sampledTurns;
     for (let turn = 0; turn < turns; turn += 1) {
       turnCount += 1;
       const turnId = TurnId.make(`fixture-turn-${index + 1}-${turn + 1}`);
@@ -487,7 +519,7 @@ export async function generateFixtureHome(
         });
       }
     }
-    if (random.next() < options.archivedShare) {
+    if (random.next() < options.archivedShare && !parent && !child) {
       archivedThreads += 1;
       await dispatch({ type: "thread.archive", threadId });
     }
@@ -500,7 +532,7 @@ export async function generateFixtureHome(
   return {
     dbPath,
     projects: options.projects,
-    threads: options.threads,
+    threads: totalThreads,
     archivedThreads,
     worktrees: worktreeRow?.count ?? 0,
     turns: turnCount,
@@ -524,6 +556,7 @@ if (isMain) {
       archived: { type: "string", default: "0.6" },
       "usage-per-turn": { type: "string", default: "6" },
       seed: { type: "string", default: "1" },
+      "delegated-children": { type: "string" },
       "progress-ticks-per-turn": { type: "string", default: "0" },
       "reasoning-flushes-per-turn": { type: "string", default: "0" },
       "subagent-flushes-per-turn": { type: "string", default: "0" },
@@ -539,6 +572,9 @@ if (isMain) {
     threads: Number(values.threads),
     turns: Number(values.turns),
     archivedShare: Number(values.archived),
+    ...(values["delegated-children"] === undefined
+      ? {}
+      : { delegatedChildren: Number(values["delegated-children"]) }),
     usageReportsPerTurn: Number(values["usage-per-turn"]),
     seed: Number(values.seed),
     progressTicksPerTurn: Number(values["progress-ticks-per-turn"]),

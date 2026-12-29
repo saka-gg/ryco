@@ -177,6 +177,7 @@ function fixture(
   const disconnect = vi.fn(async () => undefined);
   const connectCalls: Array<{ environmentId: EnvironmentId; delayMs: number }> = [];
   const releaseCalls: EnvironmentId[] = [];
+  const resumeAnswer = vi.fn(async (): Promise<DesktopWorkspaceIdentityStatus> => identityStatus);
   const signIn = vi.fn(async () => identityStatus);
   const listNodes = vi.fn(async () => directory);
   const readTrust = vi.fn(async (_origin: string, _account: string, nodeId: string) => {
@@ -189,7 +190,7 @@ function fixture(
   const client = new DesktopWorkspaceClient({
     hubOrigin: "https://hub.example",
     identity: {
-      resume: vi.fn(async () => identityStatus),
+      resume: resumeAnswer,
       connect: signIn,
       disconnect,
       listNodes,
@@ -223,6 +224,7 @@ function fixture(
     releaseCalls,
     disconnect,
     renameNode,
+    resumeAnswer,
     setDirectory: (next: HostedHubNode[]) => {
       directory = next;
     },
@@ -582,6 +584,64 @@ describe("overlapping desktop workspace refreshes", () => {
       connectionState: "connected",
     });
     expect(f.releaseCalls).toEqual([]);
+  });
+
+  it("keeps a machine it reaches directly when the Hub reports it offline", async () => {
+    const f = fixture();
+    f.client.attachRenderer();
+    await f.client.resume();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    const published: DesktopWorkspaceClientSnapshot[] = [];
+    f.client.subscribe((state) => published.push(state));
+    f.client.reportDirectRoute(environmentId, true);
+    f.setDirectory([node(1), node(2, { online: false })]);
+
+    const state = await f.client.refreshCatalog();
+    expect(f.releaseCalls).toEqual([]);
+    expect(state.catalog[1]).toMatchObject({
+      canConnect: true,
+      canMutate: true,
+      connectionState: "connected",
+      presence: { online: true },
+    });
+    expect(projectDesktopWorkspaceState(state).machines[1]).toMatchObject({
+      online: true,
+      offHub: true,
+    });
+
+    // The direct way is gone too: now nothing reaches it.
+    f.client.reportDirectRoute(environmentId, false);
+    await vi.waitFor(() => expect(f.releaseCalls).toEqual([environmentId]));
+    expect(published.at(-1)?.catalog[1]).toMatchObject({
+      canConnect: false,
+      connectionState: "disconnected",
+    });
+    expect(projectDesktopWorkspaceState(f.client.snapshot()).machines[1]?.offHub).toBeUndefined();
+  });
+
+  it("never keeps a machine whose access was withdrawn, however it is reached", async () => {
+    const f = fixture();
+    await f.client.resume();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    f.client.reportDirectRoute(environmentId, true);
+    f.setDirectory([node(1), { ...node(2), revokedAt: 5 } as HostedHubNode]);
+    await f.client.refreshCatalog();
+    expect(f.releaseCalls).toEqual([environmentId]);
+  });
+
+  it("keeps the machines of a session the Hub could not be asked about", async () => {
+    const f = fixture();
+    await f.client.resume();
+    await f.client.retainScope({ environmentId, scope: { type: "interactive" } });
+    // The app's own backend restarted while the Hub was down.
+    f.resumeAnswer.mockResolvedValueOnce({ status: "unavailable" });
+    const state = await f.client.resume();
+    expect(state).toMatchObject({ status: "ready", accountId: "account-a" });
+    expect(state.catalog[1]?.connectionState).toBe("connected");
+    expect(f.releaseCalls).toEqual([]);
+
+    f.resumeAnswer.mockResolvedValueOnce({ status: "signed-out" });
+    expect(await f.client.resume()).toMatchObject({ status: "signed-out", catalog: [] });
   });
 
   it("accepts a good pending directory if a newer request failed", async () => {

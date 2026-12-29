@@ -303,7 +303,8 @@ export const runLinkedNodeAction = (
           }),
           createdAt,
         });
-        yield* dispatch(client, step, command);
+        // The target records this chat as the one that started the thread.
+        yield* dispatch(client, step, { ...command, linkedAgentThreadId: ctx.callerThreadId });
       }
     });
 
@@ -340,6 +341,7 @@ export const runLinkedNodeAction = (
             yield* ctx.revalidate;
             yield* dispatch(client, "linked-turn-steer-requested", {
               type: "thread.turn.steer",
+              linkedAgentThreadId: ctx.callerThreadId,
               commandId: linkedNodeIds.command(ctx.operationId, "turn-steer"),
               threadId,
               expectedTurnId: expected,

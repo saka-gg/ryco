@@ -929,25 +929,6 @@ export const AZURE_FILE_THREAD_CREATED = {
   },
 } as const;
 
-/** Pull Request Thread Comments - Create sample response (reply to thread 148).
- * https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-thread-comments/create?view=azure-devops-rest-7.1 */
-export const AZURE_COMMENT_CREATED = {
-  id: 2,
-  parentCommentId: 1,
-  author: {
-    id: "d6245f20-2af8-44f4-9451-8107cb2767db",
-    displayName: "Normal Paulk",
-    uniqueName: "fabrikamfiber16@hotmail.com",
-    url: "https://dev.azure.com/fabrikam/_apis/Identities/d6245f20-2af8-44f4-9451-8107cb2767db",
-    imageUrl:
-      "https://dev.azure.com/fabrikam/_api/_common/identityImage?id=d6245f20-2af8-44f4-9451-8107cb2767db",
-  },
-  content: "Good idea",
-  publishedDate: "2016-11-01T16:30:51.383Z",
-  lastUpdatedDate: "2016-11-01T16:30:51.383Z",
-  commentType: "text",
-} as const;
-
 /** Pull Request Iteration Changes - Get sample response (iteration 2).
  * https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-iteration-changes/get?view=azure-devops-rest-7.1 */
 export const AZURE_ITERATION_CHANGES_22 = {

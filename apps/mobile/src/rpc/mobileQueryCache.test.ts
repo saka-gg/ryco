@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { KEY_SEP } from "@ryco/client-runtime/rpc";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMobileQueryCache } from "./mobileQueryCache";
 import {
@@ -24,10 +24,12 @@ function flush(): Promise<void> {
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((settle) => {
+  let reject: (error: Error) => void = () => {};
+  const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const cache = createMobileQueryCache("test-cache");
@@ -117,6 +119,81 @@ describe("saved answers", () => {
     await store.flush();
     expect(store.rows.size).toBe(0);
     release();
+  });
+});
+
+describe("live pushes", () => {
+  it.each(["resolves", "rejects"] as const)(
+    "settle the read they supersede, also once it %s",
+    async (outcome) => {
+      const key = query.keyOf({ id: "pushed" });
+      const release = query.watch({ id: "pushed" });
+      expect(query.getSnapshot(key).isFetching).toBe(true);
+      query.writeData(key, () => ({ value: 9 }), { live: true });
+      const settled = { data: { value: 9 }, isLoading: false, isFetching: false, error: null };
+      expect(query.getSnapshot(key)).toMatchObject(settled);
+      if (outcome === "resolves") answer.resolve({ value: 1 });
+      else answer.reject(new Error("The connection closed."));
+      await flush();
+      expect(query.getSnapshot(key)).toMatchObject(settled);
+      release();
+    },
+  );
+
+  it("leave a newer read fetching until it answers", async () => {
+    const key = query.keyOf({ id: "reconnected" });
+    const release = query.watch({ id: "reconnected" });
+    query.writeData(key, () => ({ value: 9 }), { live: true });
+    const superseded = answer;
+    answer = deferred();
+    query.refresh(key);
+    superseded.resolve({ value: 1 });
+    await flush();
+    expect(query.getSnapshot(key)).toMatchObject({ data: { value: 9 }, isFetching: true });
+    answer.resolve({ value: 10 });
+    await flush();
+    expect(query.getSnapshot(key)).toMatchObject({ data: { value: 10 }, isFetching: false });
+    release();
+  });
+});
+
+describe("retained-key eviction", () => {
+  const GC_TIME = 5 * 60_000;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("lets a re-read entry live to its own deadline, not its evicted predecessor's", async () => {
+    vi.useFakeTimers();
+    const evicting = createMobileQueryCache("test-eviction", { storage: "own" });
+    let reads = 0;
+    const search = evicting.defineQuery<string, string>({
+      label: "search",
+      staleTime: 60_000,
+      retainedKeyLimit: 1,
+      isEnabled: () => true,
+      buildKey: (term) => `${ENV}${KEY_SEP}${term}`,
+      resolveEnvironmentId: () => ENV,
+      run: (term) => Promise.resolve(`${term}-${++reads}`),
+    });
+    const openAndRelease = async (term: string) => {
+      const release = search.watch(term);
+      await vi.advanceTimersByTimeAsync(1_000);
+      release();
+    };
+    const dataOf = (term: string) => search.getSnapshot(search.keyOf(term)).data;
+
+    await openAndRelease("A");
+    await openAndRelease("B"); // The budget of one drops the first A.
+    await openAndRelease("A");
+    expect(dataOf("A")).toBe("A-3");
+
+    await vi.advanceTimersByTimeAsync(GC_TIME - 1);
+    expect(dataOf("A")).toBe("A-3");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dataOf("A")).toBeNull();
+    evicting.resetForTests();
   });
 });
 

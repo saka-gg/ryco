@@ -28,6 +28,8 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadFollowUpQueue,
+  ThreadTemporary,
+  ThreadWorkGroup,
   WorktreeId,
 } from "@ryco/contracts";
 import { isProviderDriverKind, ProviderDriverKind } from "@ryco/contracts/provider-instance";
@@ -499,6 +501,8 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -545,6 +549,8 @@ function mapThreadShell(
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -593,6 +599,8 @@ function mapThreadSummary(
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -656,6 +664,8 @@ function mapArchivedThreadStub(
     worktreeId: stub.worktreeId ?? null,
     latestUserMessageAt: stub.latestUserMessageAt,
     lineage: stub.lineage ?? null,
+    ...threadWorkGroupField(stub.workGroup),
+    ...threadTemporaryField(stub.temporary),
   };
 }
 
@@ -676,6 +686,8 @@ function archivedThreadStubsEqual(
     left.worktreePath === right.worktreePath &&
     left.worktreeId === right.worktreeId &&
     left.latestUserMessageAt === right.latestUserMessageAt &&
+    plainDataEqual(left.workGroup, right.workGroup) &&
+    plainDataEqual(left.temporary, right.temporary) &&
     threadLineagesEqual(left.lineage, right.lineage)
   );
 }
@@ -708,6 +720,8 @@ function fullEntriesMatchStub(
     summary.updatedAt === stub.updatedAt &&
     summary.archivedAt === stub.archivedAt &&
     summary.latestUserMessageAt === stub.latestUserMessageAt &&
+    plainDataEqual(shell.workGroup, stub.workGroup) &&
+    plainDataEqual(shell.temporary, stub.temporary) &&
     threadLineagesEqual(shell.lineage, stub.lineage)
   );
 }
@@ -734,6 +748,8 @@ function toThreadShell(thread: Thread): ThreadShell {
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -855,6 +871,8 @@ function sidebarThreadSummariesEqual(
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
     threadTagsEqual(left.tags, right.tags) &&
+    plainDataEqual(left.workGroup, right.workGroup) &&
+    plainDataEqual(left.temporary, right.temporary) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     latestTurnsEqual(left.latestTurn, right.latestTurn) &&
@@ -886,6 +904,20 @@ function threadTagsField(tags: ReadonlyArray<string> | undefined): {
   readonly tags?: ReadonlyArray<string>;
 } {
   return tags && tags.length > 0 ? { tags } : {};
+}
+
+/** A record's `workGroup` key: left out while the thread records nothing. */
+function threadWorkGroupField(workGroup: ThreadWorkGroup | undefined): {
+  readonly workGroup?: ThreadWorkGroup;
+} {
+  return workGroup && Object.keys(workGroup).length > 0 ? { workGroup } : {};
+}
+
+/** A record's `temporary` key: left out on an ordinary thread. */
+function threadTemporaryField(temporary: ThreadTemporary | undefined): {
+  readonly temporary?: ThreadTemporary;
+} {
+  return temporary ? { temporary } : {};
 }
 
 function threadTagsEqual(
@@ -944,6 +976,8 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
     threadTagsEqual(left.tags, right.tags) &&
+    plainDataEqual(left.workGroup, right.workGroup) &&
+    plainDataEqual(left.temporary, right.temporary) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     left.branch === right.branch &&
@@ -1058,13 +1092,15 @@ function buildKeyedSlice<K extends string, V>(
   previous: KeyedSlice<K, V> | undefined,
 ): KeyedSlice<K, V> {
   const ids = items.map(keyOf);
-  const byId = Object.fromEntries(
-    items.map((item, index) => {
-      const id = ids[index]!;
-      const stored = previous !== undefined ? ownValue(previous.byId, id) : undefined;
-      return [id, stored !== undefined && plainDataEqual(stored, item) ? stored : item] as const;
-    }),
-  ) as Record<K, V>;
+  // Without a prototype V8 fills it as a dictionary. An object literal or `Object.fromEntries`
+  // builds a hidden class per key: 0.7 ms for 500 activity ids against 0.02 ms, on every event
+  // of a thread at the activity cap.
+  const byId = Object.create(null) as Record<K, V>;
+  for (const [index, item] of items.entries()) {
+    const id = ids[index]!;
+    const stored = previous !== undefined ? ownValue(previous.byId, id) : undefined;
+    byId[id] = stored !== undefined && plainDataEqual(stored, item) ? stored : item;
+  }
   if (previous === undefined) return { ids, byId };
   return {
     ids: reuseUnchangedIds(previous.ids, ids),
@@ -1952,39 +1988,41 @@ type ThreadSidebarStatePatch = Partial<
 };
 
 /**
- * Replaces the tags of a shell and its summary. Tags are not activity: `updatedAt` stays, so the
- * thread keeps its place in recency-ordered lists.
+ * Replaces one field of a shell and its summary that is not activity (its tags, its work group,
+ * what makes it temporary): `updatedAt` stays, so the thread keeps its place in recency-ordered
+ * lists. The key is left out where `value` is undefined, as on a shell that never had it.
  */
-function updateThreadTags(
+function updateThreadOrganisation<K extends "tags" | "workGroup" | "temporary">(
   state: EnvironmentState,
   threadId: ThreadId,
-  tags: ReadonlyArray<string>,
+  key: K,
+  value: ThreadShell[K],
 ): EnvironmentState {
-  // A stub carries no tags; the full upsert that follows replaces it.
+  const patch = <T extends Partial<Record<K, unknown>>>(record: T): T => {
+    if (plainDataEqual(record[key], value)) return record;
+    const next = { ...record, [key]: value };
+    if (value === undefined) delete next[key];
+    return next;
+  };
+  // A stub is replaced by the full upsert that follows.
   const storedShell = state.threadShellById[threadId];
   const storedSummary = state.sidebarThreadSummaryById[threadId];
   const shell = isArchivedThreadStub(storedShell) ? undefined : storedShell;
   const summary = isArchivedThreadStub(storedSummary) ? undefined : storedSummary;
-  const withTags = <T extends { readonly tags?: ReadonlyArray<string> | undefined }>(
-    record: T,
-  ): T => {
-    const { tags: _previous, ...rest } = record;
-    return { ...rest, ...threadTagsField(tags) } as T;
-  };
-  const shellChanged = shell !== undefined && !threadTagsEqual(shell.tags, tags);
-  const summaryChanged = summary !== undefined && !threadTagsEqual(summary.tags, tags);
-  if (!shellChanged && !summaryChanged) return state;
-  if (shellChanged) retireDerivedThread(shell, undefined);
+  const nextShell = shell && patch(shell);
+  const nextSummary = summary && patch(summary);
+  if (nextShell === shell && nextSummary === summary) return state;
+  if (shell && nextShell !== shell) retireDerivedThread(shell, undefined);
   return {
     ...state,
-    ...(shellChanged
-      ? { threadShellById: { ...state.threadShellById, [threadId]: withTags(shell) } }
+    ...(nextShell && nextShell !== shell
+      ? { threadShellById: { ...state.threadShellById, [threadId]: nextShell } }
       : {}),
-    ...(summaryChanged
+    ...(nextSummary && nextSummary !== summary
       ? {
           sidebarThreadSummaryById: {
             ...state.sidebarThreadSummaryById,
-            [threadId]: withTags(summary),
+            [threadId]: nextSummary,
           },
         }
       : {}),
@@ -2305,10 +2343,13 @@ function applyThreadActivityAppendedEvent(
     (existingActivity.createdAt !== activity.createdAt ||
       existingActivity.sequence !== activity.sequence);
   let nextIds = currentIds;
-  let nextById: Record<string, OrchestrationThreadActivity> = writeRecordEntry<
-    string,
-    OrchestrationThreadActivity
-  >(currentById, activity.id, activity, owned);
+  let nextById: Record<string, OrchestrationThreadActivity> = owned?.has(currentById)
+    ? currentById
+    : Object.assign(
+        Object.create(null) as Record<string, OrchestrationThreadActivity>,
+        currentById,
+      );
+  nextById[activity.id] = activity;
 
   if (!existingActivity) {
     nextIds = insertActivityIdByOrder(currentIds, currentById, activity);
@@ -3188,7 +3229,28 @@ function applyEnvironmentOrchestrationEvent(
       });
 
     case "thread.tags-updated":
-      return updateThreadTags(state, event.payload.threadId, event.payload.tags);
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "tags",
+        threadTagsField(event.payload.tags).tags,
+      );
+
+    case "thread.work-group-updated":
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "workGroup",
+        threadWorkGroupField(event.payload.workGroup).workGroup,
+      );
+
+    case "thread.temporary-updated":
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "temporary",
+        event.payload.temporary ?? undefined,
+      );
 
     case "thread.meta-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

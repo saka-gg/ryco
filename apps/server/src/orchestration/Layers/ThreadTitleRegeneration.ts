@@ -15,8 +15,10 @@ import {
   type ServerSettings,
   type ServerSettingsError,
   type ThreadId,
+  type ThreadLineage,
   ThreadTitleRegenerationError,
   type ThreadTitleRegenerationErrorReason,
+  type ThreadWorkGroup,
 } from "@ryco/contracts";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 
@@ -49,6 +51,8 @@ export interface ThreadTitleRegenerationDeps {
       readonly title: string;
       readonly projectId: ProjectId;
       readonly worktreePath: string | null;
+      readonly lineage?: ThreadLineage | null | undefined;
+      readonly workGroup?: ThreadWorkGroup | undefined;
     }>,
     ProjectionRepositoryError
   >;
@@ -151,7 +155,11 @@ export function makeThreadTitleRegeneration(
       return generate(threadId).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
     });
 
-  return { regenerate };
+  // Group labels are display metadata. Do not read conversation text or send group
+  // context to a provider automatically. The client already has a title fallback.
+  const nameWorkGroup: ThreadTitleRegenerationShape["nameWorkGroup"] = () => Effect.void;
+
+  return { regenerate, nameWorkGroup };
 }
 
 export const make = Effect.gen(function* () {

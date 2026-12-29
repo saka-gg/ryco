@@ -6,6 +6,10 @@ import {
   type ThreadActivityKind,
 } from "@ryco/contracts/orchestration";
 import {
+  ApprovalResponseIdentity,
+  ApprovalResponseState,
+} from "@ryco/contracts/approval-responses";
+import {
   THREAD_FILES_ARRIVED_ACTIVITY_KIND,
   THREAD_FILES_ARRIVING_ACTIVITY_KIND,
   THREAD_FORKED_ACTIVITY_KIND,
@@ -16,6 +20,7 @@ import {
   SECRET_RESOLVED_ACTIVITY_KIND,
 } from "@ryco/contracts/secret-request";
 import {
+  USER_ACTION_HINT_ACTIVITY_KIND,
   USER_ACTION_REQUESTED_ACTIVITY_KIND,
   USER_ACTION_RESOLVED_ACTIVITY_KIND,
 } from "@ryco/contracts/user-action-request";
@@ -28,6 +33,8 @@ import {
 import { isForkBaseItemId } from "./threadFork.ts";
 import {
   hasActivityKind,
+  isApprovalActivity,
+  isUserInputActivity,
   readApprovalActivityPayload,
   readUserInputActivityPayload,
   type ActivityPayloadView,
@@ -108,67 +115,204 @@ export function isThreadActivityMilestone(
     // A moved thread's files arriving, then arrived: whether it may run turns (`threadFilesArriving`).
     hasActivityKind(activity, THREAD_FILES_ARRIVING_ACTIVITY_KIND) ||
     hasActivityKind(activity, THREAD_FILES_ARRIVED_ACTIVITY_KIND) ||
-    // Rare, small and long-lived (a request waits up to a day): the cap never drops a pending
-    // secret request's card or the answer that closed it.
+    isNodeRequestActivity(activity)
+  );
+}
+
+/**
+ * The node's own requests: a secret, or a hand-off of a browser tab or terminal. Rare, small and
+ * long-lived (one waits up to a day), so the cap never drops a card or the answer that closed it.
+ */
+function isNodeRequestActivity(activity: Pick<OrchestrationThreadActivity, "kind">): boolean {
+  return (
     hasActivityKind(activity, SECRET_REQUESTED_ACTIVITY_KIND) ||
     hasActivityKind(activity, SECRET_RESOLVED_ACTIVITY_KIND) ||
-    // The same for a hand-off of a browser tab or terminal (up to an hour).
     hasActivityKind(activity, USER_ACTION_REQUESTED_ACTIVITY_KIND) ||
     hasActivityKind(activity, USER_ACTION_RESOLVED_ACTIVITY_KIND)
   );
 }
 
 /**
- * Input must already be sorted in display order. Keeps the recent activity cap
- * predictable while preserving long-lived timeline milestones.
+ * Whether an activity tells a request's story: one that waits for the user, an answer to it, or
+ * how it ended. These carry an orchestration sequence, which sorts them after every activity
+ * without one, so an agent's work (which has none) never follows them in display order.
+ */
+export function isRequestActivity(activity: Pick<OrchestrationThreadActivity, "kind">): boolean {
+  return (
+    isApprovalActivity(activity) || isUserInputActivity(activity) || isNodeRequestActivity(activity)
+  );
+}
+
+/**
+ * The newest `limit` of a thread's work and request activities together, newest first by
+ * creation time. Display order cannot pick them: it puts every request after all work, so
+ * answered requests would crowd out the work done since. Both lists come in display order, and
+ * what is taken is the end of each, so a request is never taken without its outcome.
+ */
+export function newestActivitiesFirst<T extends { readonly createdAt: string }>(
+  work: ReadonlyArray<T>,
+  requests: ReadonlyArray<T>,
+  limit: number,
+): T[] {
+  const newest: T[] = [];
+  let nextWork = work.length - 1;
+  let nextRequest = requests.length - 1;
+  while (newest.length < limit && (nextWork >= 0 || nextRequest >= 0)) {
+    const takeRequest =
+      nextWork < 0 ||
+      (nextRequest >= 0 && requests[nextRequest]!.createdAt >= work[nextWork]!.createdAt);
+    newest.push(takeRequest ? requests[nextRequest--]! : work[nextWork--]!);
+  }
+  return newest;
+}
+
+/**
+ * Input must already be sorted in display order, and the result is too. Keeps the recent activity
+ * cap predictable while preserving long-lived timeline milestones and every open request.
  */
 export function capThreadActivitiesPreservingMilestones<
-  T extends Pick<OrchestrationThreadActivity, "id" | "kind" | "payload">,
+  T extends Pick<OrchestrationThreadActivity, "id" | "kind" | "payload" | "createdAt">,
 >(activities: ReadonlyArray<T>, limit: number): T[] {
   if (activities.length <= limit) {
     return [...activities];
   }
 
-  const recent = activities.slice(-limit);
+  const work: T[] = [];
+  const requests: T[] = [];
+  for (const activity of activities) {
+    (isRequestActivity(activity) ? requests : work).push(activity);
+  }
+  const recentIds = new Set<string>();
+  let recentWork = 0;
+  let hasCheckpoint = false;
+  for (const activity of newestActivitiesFirst(work, requests, limit)) {
+    recentIds.add(activity.id);
+    if (!isRequestActivity(activity)) recentWork += 1;
+    if (activity.kind === BACKGROUND_WORK_CHECKPOINT) hasCheckpoint = true;
+  }
+  const droppedWork = work.slice(0, work.length - recentWork);
   // A newer snapshot checkpoint already covers the older page being merged.
-  const checkpoint = recent.some((activity) => activity.kind === BACKGROUND_WORK_CHECKPOINT)
-    ? undefined
-    : backgroundWorkCheckpoint(activities.slice(0, -limit));
-  const recentIds = new Set(recent.map((activity) => activity.id));
-  const openQuestions = openOptionalQuestionActivityIds(activities);
-  const preserved = activities.filter(
-    (activity) =>
-      (isThreadActivityMilestone(activity) || openQuestions.has(activity.id)) &&
-      !recentIds.has(activity.id),
-  );
+  const checkpoint = hasCheckpoint ? undefined : backgroundWorkCheckpoint(droppedWork);
+  const lastDroppedWork = droppedWork.at(-1);
+  const open = openRequestActivityIds(activities);
 
-  return [...preserved, ...(checkpoint ? [checkpoint] : []), ...recent];
+  const kept: T[] = [];
+  for (const activity of activities) {
+    if (
+      recentIds.has(activity.id) ||
+      open.has(activity.id) ||
+      isThreadActivityMilestone(activity)
+    ) {
+      kept.push(activity);
+    }
+    // It stands for the work dropped up to here, and sorts where that work ended.
+    if (activity === lastDroppedWork && checkpoint) kept.push(checkpoint);
+  }
+  return kept;
 }
 
 /**
- * The `user-input.requested` activities of optional questions nobody answered or dismissed
- * yet, and the node did not clear. They stay answerable after their turn (an answer then starts
- * the next turn), so the activity cap keeps them however much came after. Input in order.
+ * The activities that make up the requests still waiting for the user: the request, any answer
+ * under way or failed, and a hand-off's newest link or code. The thread cannot go on, or loses
+ * the user's place in it, without them, so the activity cap and thread windows keep them however
+ * much came after. Input in display order.
  */
-function openOptionalQuestionActivityIds(
+export function openRequestActivityIds(
   activities: ReadonlyArray<Pick<OrchestrationThreadActivity, "id" | "kind" | "payload">>,
 ): Set<string> {
-  const open = new Map<string, string>();
+  const open = new Map<string, OpenRequest & { readonly ids: ReadonlyArray<string> }>();
+  // Hints are the hand-off's own work rows, so they sort before its request.
+  const hints = new Map<string, string>();
   for (const activity of activities) {
-    const payload = readUserInputActivityPayload(activity);
-    const requestId = nonEmptyRequestId(payload);
-    if (payload === undefined || requestId === null) continue;
-    if (hasActivityKind(activity, "user-input.requested") && payload.nonBlocking === true)
-      open.set(requestId, activity.id);
-    else if (
-      hasActivityKind(activity, "user-input.requested") ||
-      hasActivityKind(activity, "user-input.resolved") ||
-      (hasActivityKind(activity, "provider.user-input.respond.failed") &&
-        payload.responseState === "invalidated")
-    )
-      open.delete(requestId);
+    const isHint = hasActivityKind(activity, USER_ACTION_HINT_ACTIVITY_KIND);
+    if (!isHint && !isRequestActivity(activity)) continue;
+    const requestId = payloadRequestId(activity.payload);
+    if (requestId === null) continue;
+    if (isHint) {
+      hints.set(requestId, activity.id);
+      continue;
+    }
+    const approval = readApprovalActivityPayload(activity);
+    const input = readUserInputActivityPayload(activity);
+    const identity = approval?.approvalIdentity ?? input?.userInputIdentity;
+    const payload = approval ?? input;
+    const key = `${approval !== undefined}:${requestId}`;
+    if (activity.kind.endsWith(".requested")) {
+      open.set(key, {
+        identity: isResponseIdentity(identity) ? identity : undefined,
+        ids: [activity.id],
+      });
+      continue;
+    }
+    const request = open.get(key);
+    if (request === undefined) continue;
+    // The node's own requests end with their one resolution.
+    const outcome = payload ? requestOutcome(request, activity.kind, payload, identity) : "settled";
+    if (outcome === "settled") open.delete(key);
+    else if (outcome !== null) {
+      open.set(key, { ...request, ...outcome, ids: [...request.ids, activity.id] });
+    }
   }
-  return new Set(open.values());
+  const ids = new Set([...open.values()].flatMap((request) => request.ids));
+  for (const [requestId, hintId] of hints) if (open.has(`false:${requestId}`)) ids.add(hintId);
+  return ids;
+}
+
+interface OpenRequest {
+  readonly identity?: ApprovalResponseIdentity | undefined;
+  readonly responseAttemptId?: string | undefined;
+}
+
+const isResponseIdentity = Schema.is(ApprovalResponseIdentity);
+const isResponseState = Schema.is(ApprovalResponseState);
+
+/**
+ * What an answer, failure or resolution of an open approval or question does to it: settles it,
+ * changes its answer's state, or nothing (`null`) when it belongs to another callback, session or
+ * answer attempt that used the same request id. Cards and the activity cap both read it, so the
+ * cap never drops a request whose card is still open.
+ */
+export function requestOutcome(
+  request: OpenRequest,
+  kind: string,
+  payload: ActivityPayloadView<RequestActivityPayload>,
+  identity: unknown,
+): "settled" | { responseState: ApprovalResponseState; responseAttemptId?: string } | null {
+  const { responseAttemptId, responseState } = payload;
+  const named = isResponseIdentity(identity) ? identity : undefined;
+  const sameRequest = named?.requestEventId === request.identity?.requestEventId;
+  const sameAttempt = responseAttemptId === request.responseAttemptId;
+  if (kind.endsWith(".resolved")) {
+    return request.identity?.runtimeSessionId === payload.runtimeSessionId &&
+      (named === undefined || sameRequest) &&
+      (responseAttemptId === undefined || sameAttempt)
+      ? "settled"
+      : null;
+  }
+  const failed = kind.endsWith(".failed");
+  if (named !== undefined && isResponseState(responseState)) {
+    if (
+      !sameRequest ||
+      named.runtimeSessionId !== request.identity?.runtimeSessionId ||
+      (failed && !sameAttempt)
+    ) {
+      return null;
+    }
+    return responseState === "invalidated"
+      ? "settled"
+      : { responseState, ...(responseAttemptId === undefined ? {} : { responseAttemptId }) };
+  }
+  return failed &&
+    /(stale|unknown) pending (approval|user-input) request|unknown pending permission request/i.test(
+      payload.detail ?? "",
+    )
+    ? "settled"
+    : null;
+}
+
+function payloadRequestId(payload: unknown): string | null {
+  const requestId = (payload as { readonly requestId?: unknown } | null | undefined)?.requestId;
+  return typeof requestId === "string" && requestId !== "" ? requestId : null;
 }
 
 /**
@@ -289,16 +433,7 @@ export function pendingRequestActivityInOrchestrationOrder(
   activity: OrchestrationThreadActivity,
   sequence: number,
 ): OrchestrationThreadActivity {
-  return activity.kind.startsWith("approval.") ||
-    hasActivityKind(activity, "provider.approval.respond.failed") ||
-    activity.kind.startsWith("user-input.") ||
-    hasActivityKind(activity, "provider.user-input.respond.failed") ||
-    hasActivityKind(activity, SECRET_REQUESTED_ACTIVITY_KIND) ||
-    hasActivityKind(activity, SECRET_RESOLVED_ACTIVITY_KIND) ||
-    hasActivityKind(activity, USER_ACTION_REQUESTED_ACTIVITY_KIND) ||
-    hasActivityKind(activity, USER_ACTION_RESOLVED_ACTIVITY_KIND)
-    ? { ...activity, sequence }
-    : activity;
+  return isRequestActivity(activity) ? { ...activity, sequence } : activity;
 }
 
 interface ThreadActivityOrderKey {

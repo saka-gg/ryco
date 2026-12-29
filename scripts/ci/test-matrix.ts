@@ -138,6 +138,16 @@ function isUnitTest(path: string): boolean {
   return /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path);
 }
 
+/**
+ * The standalone site has its own lockfile outside the workspaces, so no Turbo plan lists it. The
+ * release notes are the one repo file it imports from outside its directory.
+ */
+const MARKETING_SITE_SOURCE = /^(?:marketing\/|packages\/shared\/src\/releaseNotes\.ts$)/u;
+
+/** What the Windows helpers are built from, and what keeps their keys. */
+const WINDOWS_HELPER_SOURCE =
+  /^(?:apps\/desktop\/(?:native\/(?:security-helper|windows-firewall)\/|scripts\/(?:build-windows-|build-native-security-helper|rust-tools)|src\/(?:desktopAccountKeys|protectedRecordStore)\.)|\.github\/workflows\/_validation\.yml$)/u;
+
 export function validationScope(paths: readonly string[], packages: readonly string[]) {
   const runtimeChanges = paths.filter((path) => !isDocumentation(path) && !isUnitTest(path));
   const infrastructure = runtimeChanges.some(
@@ -173,7 +183,12 @@ export function validationScope(paths: readonly string[], packages: readonly str
     infrastructure ||
     runtimeChanges.some((path) => path.startsWith("apps/mobile/")) ||
     (runtimeChanges.length > 0 && packages.includes("@ryco/mobile"));
-  return { browser, desktop, release, mobile };
+  // Only Windows compiles these, so nothing else would notice before a release.
+  const windows = runtimeChanges.some((path) => WINDOWS_HELPER_SOURCE.test(path));
+  const marketing = paths.some(
+    (path) => MARKETING_SITE_SOURCE.test(path) && !isDocumentation(path),
+  );
+  return { browser, desktop, release, mobile, windows, marketing };
 }
 
 function main(): void {
@@ -196,7 +211,7 @@ function main(): void {
     : [];
   const scope = affected
     ? validationScope(paths, packages)
-    : { browser: true, desktop: true, release: true, mobile: true };
+    : { browser: true, desktop: true, release: true, mobile: true, windows: true, marketing: true };
   const outputs = {
     include: JSON.stringify(include),
     "has-tests": String(include.length > 0),
@@ -204,6 +219,8 @@ function main(): void {
     desktop: String(scope.desktop),
     release: String(scope.release),
     mobile: String(scope.mobile),
+    windows: String(scope.windows),
+    marketing: String(scope.marketing),
   };
   const output = Object.entries(outputs)
     .map(([name, value]) => `${name}=${value}\n`)

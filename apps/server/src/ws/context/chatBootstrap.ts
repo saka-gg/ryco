@@ -6,6 +6,7 @@ import {
   type ThreadTurnStartBootstrap,
 } from "@ryco/contracts";
 import { isChatProject } from "@ryco/shared/projectKind";
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { Effect, Option, Schema } from "effect";
 
 import { type ChatFoldersShape, chatProjectTitle } from "../../project/chatFolders.ts";
@@ -124,7 +125,7 @@ export const prepareChatProject = (
   deps: ChatBootstrapDependencies,
   input: {
     readonly chat: BootstrapCreateChatProject;
-    readonly createThread: Pick<BootstrapCreateThread, "worktreePath" | "createdAt">;
+    readonly createThread: Pick<BootstrapCreateThread, "worktreePath" | "createdAt" | "temporary">;
   },
 ): Effect.Effect<PreparedChatProject, OrchestrationDispatchCommandError> =>
   Effect.gen(function* () {
@@ -137,7 +138,10 @@ export const prepareChatProject = (
         "A chat without a project runs in its own folder and cannot use a worktree.",
       );
     }
-    const { projectId, titleSeed } = input.chat;
+    const { projectId } = input.chat;
+    // A folder and a project outlive the chat, so they are never named after a temporary one.
+    const titleSeed =
+      input.createThread.temporary === undefined ? input.chat.titleSeed : TEMPORARY_THREAD_TITLE;
     const existing = yield* deps.projects
       .getProjectShellById(projectId)
       .pipe(Effect.mapError((cause) => toDispatchError(cause, "Failed to read the chat.")));

@@ -9,7 +9,7 @@ import {
   LocalIntroductionCompleteRequest,
   type LocalIntroductionErrorResponse,
 } from "@ryco/contracts/local-introduction";
-import { Data, Effect, Layer } from "effect";
+import { Data, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { ServerConfig } from "../config.ts";
@@ -20,7 +20,6 @@ import {
 import { awaitHubConnector } from "./HubConnectorService.ts";
 
 const CONTROL_TOKEN = /^[A-Za-z0-9_-]{43}$/;
-const LOOPBACK_BIND_HOSTS = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
 export const DESKTOP_LOCAL_NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -42,14 +41,28 @@ export function isLoopbackRemoteAddress(value: string | undefined): boolean {
   return normalized === "127.0.0.1" || normalized === "::1";
 }
 
-function readRemoteAddress(source: unknown): string | undefined {
-  if (typeof source !== "object" || source === null) return undefined;
-  const candidate = source as {
-    readonly remoteAddress?: unknown;
-    readonly socket?: { readonly remoteAddress?: unknown };
-  };
-  const value = candidate.socket?.remoteAddress ?? candidate.remoteAddress;
-  return typeof value === "string" ? value : undefined;
+/**
+ * The peer address of the request's own connection.
+ *
+ * Effect's Node adapter hands out the `IncomingMessage`, whose socket has it.
+ * Its Bun adapter hands out a web `Request`, which has none, and asks the Bun
+ * server for it (`requestIP`) behind `request.remoteAddress`. That getter can be
+ * overridden (`HttpMiddleware.xForwardedHeaders` puts a header's value there),
+ * so the socket is preferred wherever there is one, and this server must never
+ * run that middleware in front of these routes.
+ */
+export function readPeerAddress(request: {
+  readonly source: unknown;
+  readonly remoteAddress: Option.Option<string>;
+}): string | undefined {
+  const source = request.source;
+  if (typeof source === "object" && source !== null && "socket" in source) {
+    const socket = (source as { readonly socket?: { readonly remoteAddress?: unknown } | null })
+      .socket;
+    const value = socket?.remoteAddress;
+    return typeof value === "string" ? value : undefined;
+  }
+  return Option.getOrUndefined(request.remoteAddress);
 }
 
 function exactControlToken(expected: string, presented: string): boolean {
@@ -57,22 +70,24 @@ function exactControlToken(expected: string, presented: string): boolean {
   return Crypto.timingSafeEqual(Buffer.from(expected, "ascii"), Buffer.from(presented, "ascii"));
 }
 
+/**
+ * Desktop's main process calling its own backend child: Desktop mode, no
+ * browser `Origin`, the exact per-child control secret, and a connection from
+ * this computer. The listener may be open to the network (Desktop's network
+ * access binds `0.0.0.0`), so what counts is the peer address of the request,
+ * and only one the runtime reports: a missing address is refused.
+ */
 export function desktopLocalControlIsAuthorized(input: {
   readonly mode: string;
-  readonly bindHost: string | undefined;
   readonly configuredToken: string | undefined;
   readonly presentedToken: string | undefined;
   readonly origin: string | undefined;
   readonly remoteAddress: string | undefined;
-  readonly allowMissingRemoteAddress?: boolean;
 }): boolean {
   return (
     input.mode === "desktop" &&
-    input.bindHost !== undefined &&
-    LOOPBACK_BIND_HOSTS.has(input.bindHost.trim().toLowerCase()) &&
     input.origin === undefined &&
-    (isLoopbackRemoteAddress(input.remoteAddress) ||
-      (input.allowMissingRemoteAddress === true && input.remoteAddress === undefined)) &&
+    isLoopbackRemoteAddress(input.remoteAddress) &&
     input.configuredToken !== undefined &&
     input.presentedToken !== undefined &&
     exactControlToken(input.configuredToken, input.presentedToken)
@@ -82,21 +97,13 @@ export function desktopLocalControlIsAuthorized(input: {
 export const requireDesktopLocalControl = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const config = yield* ServerConfig;
-  const remoteAddress = readRemoteAddress(request.source);
   if (
     !desktopLocalControlIsAuthorized({
       mode: config.mode,
-      bindHost: config.host,
       configuredToken: config.desktopControlToken,
       presentedToken: request.headers[LOCAL_INTRODUCTION_CONTROL_HEADER],
       origin: request.headers.origin,
-      remoteAddress,
-      // Effect's Node HTTP adapter exposes the peer address. Under Bun 1.4,
-      // the same adapter currently supplies an empty request source. The
-      // listener is still bound exclusively to loopback and the request must
-      // present the exact 256-bit per-child control credential with no Origin.
-      allowMissingRemoteAddress:
-        (process.versions as Readonly<Record<string, string | undefined>>).bun !== undefined,
+      remoteAddress: readPeerAddress(request),
     })
   ) {
     return yield* new DesktopLocalControlRefused({ reason: "authentication" });

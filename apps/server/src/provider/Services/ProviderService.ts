@@ -111,6 +111,16 @@ export interface ProviderSessionStartOptions {
 
 export interface ProviderServiceShape {
   /**
+   * Delete what a provider itself keeps of a conversation that no session runs any more, for a
+   * temporary chat that is gone. A provider that cannot delete keeps its copy.
+   */
+  readonly deleteConversation?: (input: {
+    readonly instanceId: ProviderInstanceId;
+    readonly resumeCursor: unknown;
+    readonly cwd?: string;
+  }) => Effect.Effect<void, ProviderServiceError>;
+
+  /**
    * Read-only history recovery, stamped with the binding that authorized the read.
    *
    * A move (a chat turned into a project, a relocated worktree) leaves the binding's recorded

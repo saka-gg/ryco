@@ -133,6 +133,26 @@ it.layer(layer)("bounded background snapshot evidence", (it) => {
       }),
   );
 
+  it.effect("reports the scan bound for a long thread that never recorded a task", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      for (let i = 1; i <= 1024; i++) yield* insert(i, "tool.completed", {});
+      assert.deepEqual(deriveBackgroundWork((yield* window).thread.activities), {
+        tasks: [],
+        detailsOmitted: false,
+      });
+      yield* insert(1025, "tool.completed", {});
+      assert.deepEqual(deriveBackgroundWork((yield* window).thread.activities), {
+        tasks: [],
+        detailsOmitted: true,
+      });
+      // Without a session there is no runtime epoch the evidence could belong to.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM projection_thread_sessions WHERE thread_id = ${threadId}`;
+      assert.isFalse(deriveBackgroundWork((yield* window).thread.activities).detailsOmitted);
+    }),
+  );
+
   it.effect(
     "bounds oversized payloads and uses the existing history index for the input scan",
     () =>

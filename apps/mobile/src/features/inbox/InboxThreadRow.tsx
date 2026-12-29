@@ -18,7 +18,7 @@ import type {
 } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { inboxRowText } from "@ryco/mobile-core/features/chats/model/inboxRowText";
 
-function statusDotClassName(state: InboxThreadState): string {
+export function statusDotClassName(state: InboxThreadState): string {
   switch (state) {
     case "needs-input":
     case "limited":
@@ -39,7 +39,7 @@ function statusDotClassName(state: InboxThreadState): string {
   }
 }
 
-function statusTextClassName(state: InboxThreadState): string {
+export function statusTextClassName(state: InboxThreadState): string {
   switch (state) {
     case "needs-input":
     case "reconnecting":
@@ -163,7 +163,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           </Text>
         </View>
       </View>
-      {status || woke || row.roleLabel || row.followUpQueue || snoozed ? (
+      {status || woke || row.roleLabel || row.followUpQueue || snoozed || row.temporary ? (
         <View className="flex-row flex-wrap items-center gap-2">
           {woke ? <Text className="text-xs font-ryco-medium text-warning">Woke</Text> : null}
           {status ? (
@@ -173,6 +173,17 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           ) : null}
           {row.roleLabel ? (
             <Text className="text-xs text-foreground-tertiary">{row.roleLabel}</Text>
+          ) : null}
+          {row.temporary ? (
+            <View className="flex-row items-center gap-1">
+              <SymbolView
+                name="timer"
+                size={11}
+                tintColor={iconColor as string}
+                type="monochrome"
+              />
+              <Text className="text-xs text-foreground-tertiary">Temporary</Text>
+            </View>
           ) : null}
           {row.followUpQueue ? <FollowUpQueueMark badge={row.followUpQueue} /> : null}
           {snoozed ? <Text className="text-xs text-foreground-tertiary">{snoozed}</Text> : null}

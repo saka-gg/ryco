@@ -142,6 +142,7 @@ Invalid imports are rejected without changing local preferences. The same shared
 - `chat.new`: create a new chat thread preserving the active thread's branch/worktree state
 - `chat.newLocal`: create a new chat thread for the active project in a new environment (local/worktree determined by app settings (default `local`))
 - `chat.newWithoutProject`: start a chat without a project, in its own Ryco-managed folder (see [docs/chats.md](docs/chats.md)). It defaults to `mod+alt+n` outside the terminal. The default lives in the app, not on the node, so older apps have no key for it. It does nothing when the node does not offer chats, and the key goes to the focused control instead.
+- `chat.newTemporary`: start a chat that deletes itself, by the rule under Settings → Inbox & threads (see [docs/temporary-chats.md](docs/temporary-chats.md)). It defaults to `mod+alt+shift+n` outside the terminal, and like the one above it lives in the app.
 - `composer.stash`: stash prompt text and images, or open the stash picker when the composer is empty
 
 The three new-chat commands work on every page, such as Tasks, Settings or Pull requests, not only
@@ -262,18 +263,6 @@ browser tab keeps `mod+w` and `mod+shift+t` for itself and never passes them to 
 
 This default lives in the app, not on the node, so older apps have no key for it.
 
-#### Chat tabs
-
-- `threadTab.next` / `threadTab.previous`: show the next or previous open chat tab in the chat
-  header, wrapping at either end like a browser. On macOS they default to `mod+ctrl+arrowright` /
-  `mod+ctrl+arrowleft` (⌃⌘→ / ⌃⌘←), which also work from the terminal; elsewhere to
-  `ctrl+pagedown` / `ctrl+pageup` outside the terminal. A regular browser tab on Windows and Linux
-  keeps Ctrl+PageUp/PageDown for its own tabs, so there bind other keys or use the desktop app.
-  They also work while you type in the composer. With the tabs turned off (Settings > Appearance >
-  Open chat tabs) or no other tab open, the keys do nothing.
-
-These defaults live in the app, not on the node, so older apps have no keys for them.
-
 #### Send and go to the next thread
 
 - `composer.sendAndNextThread`: in an idle thread, send the message, then open the next thread of
@@ -293,7 +282,7 @@ This default lives in the app, not on the node, so older apps have no key for it
 
 - `sharingMode.toggle`: turn [sharing mode](docs/sharing-mode.md) on or off. While it is on,
   threads with a tag you hide while sharing leave the sidebar, the Inbox, the command palette,
-  search and chat tabs, and their titles leave notifications. It defaults to `mod+alt+shift+h`,
+  search, and their titles leave notifications. It defaults to `mod+alt+shift+h`,
   also from the terminal. This default lives in the app, not on the node.
 
 #### Scripts

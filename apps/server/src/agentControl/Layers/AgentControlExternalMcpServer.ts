@@ -11,11 +11,9 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import { CheckpointDiffQuery } from "../../checkpointing/Services/CheckpointDiffQuery.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import { WorkspaceFileSystem } from "../../workspace/Services/WorkspaceFileSystem.ts";
-import {
-  clearExternalRuntimeDescriptor,
-  writeExternalRuntimeDescriptor,
-} from "../ExternalMcp/runtimeFiles.ts";
+import { clearExternalRuntimeDescriptor } from "../ExternalMcp/runtimeFiles.ts";
 import type { ExternalMcpTools } from "../ExternalMcp/tools.ts";
+import { AgentControlExternalRepository } from "../../persistence/Services/AgentControlExternal.ts";
 import { AgentControlExternalIntegrationService } from "../Services/AgentControlExternalIntegration.ts";
 import { AgentControlExternalTopologyService } from "../Services/AgentControlExternalTopology.ts";
 import { AgentControlExternalTaskService } from "../Services/AgentControlExternalTask.ts";
@@ -74,44 +72,38 @@ const makeAgentControlExternalMcpServer = Effect.gen(function* () {
       return tools;
     }),
   );
+  const repository = yield* Effect.serviceOption(AgentControlExternalRepository);
+  if (Option.isSome(proposalEvents) && Option.isSome(repository)) {
+    yield* Effect.forkScoped(
+      Effect.promise(() => import("../integrationRecorder.ts")).pipe(
+        Effect.flatMap(({ runIntegrationRecorder }) =>
+          runIntegrationRecorder({
+            proposalEvents: proposalEvents.value,
+            repository: repository.value,
+            integrations,
+            settings,
+            engine,
+          }),
+        ),
+      ),
+    );
+  }
   const transitions = yield* Semaphore.make(1);
   let listenerScope: Scope.Closeable | null = null;
   let shuttingDown = false;
 
   const start = Effect.gen(function* () {
     if (shuttingDown || listenerScope !== null || !topology.current().available) return;
-    const [{ makeAgentControlExternalListener }, externalTools] = yield* Effect.all([
-      Effect.promise(() => import("../ExternalMcp/listener.ts")),
+    const [{ startExternalListener }, externalTools] = yield* Effect.all([
+      Effect.promise(() => import("../ExternalMcp/startExternalListener.ts")),
       loadTools,
     ]);
-    const scope = yield* Scope.make("sequential");
-    const started = yield* makeAgentControlExternalListener({
+    listenerScope = yield* startExternalListener({
       integrations,
       tools: externalTools,
-    }).pipe(Scope.provide(scope), Effect.exit);
-    if (Exit.isFailure(started)) {
-      yield* Scope.close(scope, Exit.void);
-      yield* Effect.logWarning("External Agent Control listener failed to start");
-      return;
-    }
-    const descriptor = {
-      version: 1 as const,
-      pid: process.pid,
-      instanceId: crypto.randomUUID(),
-      mcpUrl: started.value.url,
-      pairingUrl: started.value.pairingUrl,
-      startedAt: new Date().toISOString(),
-    };
-    const written = yield* Effect.tryPromise(() =>
-      writeExternalRuntimeDescriptor(config.stateDir, descriptor),
-    ).pipe(Effect.orDie, Effect.exit);
-    if (Exit.isFailure(written)) {
-      yield* Scope.close(scope, Exit.void);
-      yield* Effect.logWarning("External Agent Control descriptor failed closed");
-      return;
-    }
-    listenerScope = scope;
-    yield* Effect.logInfo("External Agent Control listener started", { port: started.value.port });
+      projections,
+      stateDir: config.stateDir,
+    });
   });
 
   const stop = Effect.gen(function* () {

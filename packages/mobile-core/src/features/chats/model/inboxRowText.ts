@@ -1,3 +1,5 @@
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
+
 import type { InboxThreadRow } from "./inboxModel.ts";
 
 /** What an inbox row says beyond its own fields. */
@@ -34,6 +36,7 @@ export function inboxRowText(
       row.isChat ? null : row.isWorktree ? "Worktree" : "Original directory",
       row.woke === true ? "Woke from snooze" : row.statusLabel,
       row.roleLabel,
+      row.temporary ? TEMPORARY_THREAD_TITLE : null,
       // The queue's sentence, not its short mark: "2 queued follow-ups: Paused after an error".
       row.followUpQueue?.title,
       row.changeRequest?.accessibilityLabel,

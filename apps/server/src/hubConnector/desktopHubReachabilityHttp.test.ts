@@ -77,6 +77,7 @@ function connector(
   return {
     connectorEnabled,
     status: () => current,
+    pause: async () => current,
     resume: async () => undefined,
     enroll: async () => {
       throw new Error("unused");

@@ -69,6 +69,17 @@ vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../components/EmptyState", () => ({ EmptyState: "EmptyState" }));
 vi.mock("./InboxThreadRow", () => ({ InboxThreadRow: "InboxThreadRow" }));
+vi.mock("./InboxWorkGroupRows", () => ({
+  InboxWorkGroupHeader: "InboxWorkGroupHeader",
+  InboxGroupMemberRow: "InboxGroupMemberRow",
+}));
+const groupActions = vi.hoisted(() => ({
+  restoreGeneratedGroupTitle: vi.fn(),
+  saveWorkGroupTitle: vi.fn(),
+  settleFinishedGroupThreads: vi.fn(),
+}));
+vi.mock("./inboxWorkGroupActions", () => groupActions);
+vi.mock("../nodes/DeviceRenameSheet", () => ({ DeviceRenameSheet: "DeviceRenameSheet" }));
 vi.mock("./customSnoozeModel", () => ({ requestCustomSnooze: rpc.customSnooze }));
 vi.mock("../home/WorkspaceConnectionStatus", () => ({
   WorkspaceConnectionStatus: "WorkspaceConnectionStatus",
@@ -130,7 +141,9 @@ function menuOf(swipe: SwipeProps): MenuProps {
 function listOf(element: ReactElement): ReactElement<{
   renderItem: (props: unknown) => ReactElement;
 }> {
-  return (element as ReactElement<{ children: ReactElement }>).props.children as ReactElement<{
+  const { children } = (element as ReactElement<{ children: ReadonlyArray<ReactElement | null> }>)
+    .props;
+  return children.find((child) => child?.type === "LegendList") as ReactElement<{
     renderItem: (props: unknown) => ReactElement;
   }>;
 }
@@ -302,5 +315,53 @@ describe("inbox thread jumps", () => {
     });
     for (const cleanup of effectCleanups.splice(0)) cleanup();
     expect(dispatchHardwareKeyboardCommand("thread.jump.1")).toBe(false);
+  });
+});
+
+describe("work groups in the list", () => {
+  const renderItem = (item: object, onOpenThread = vi.fn()) =>
+    listOf(
+      render(InboxScreen, {
+        sections: [],
+        emptyState: null,
+        nowMs: Date.UTC(2026, 9, 12, 9),
+        onOpenThread,
+        onEmptyAction: vi.fn(),
+      }),
+    ).props.renderItem({ item });
+
+  it("runs a group's menu actions on that group", () => {
+    const group = { title: "Release", rows: [baseRow] };
+    const header = renderItem({ kind: "work-group", hostKey: "node:task", group, expanded: true });
+    expect(header.type).toBe("InboxWorkGroupHeader");
+    const { onAction } = header.props as { onAction: (action: string) => void };
+    onAction("settle-finished");
+    expect(groupActions.settleFinishedGroupThreads).toHaveBeenCalledExactlyOnceWith(group);
+    onAction("generated-title");
+    expect(groupActions.restoreGeneratedGroupTitle).toHaveBeenCalledExactlyOnceWith(group);
+  });
+
+  it("gives a member the compact row with the same swipes and menu", () => {
+    const member = { nested: true, linked: true, namesProject: false, namesMachine: true };
+    const item = renderItem({ kind: "thread", row: baseRow, member });
+    const swipe = render(InboxThreadMenuRow, item.props) as ReactElement<SwipeProps>;
+    expect(swipe.props.primaryAction?.label).toBe("Archive");
+    const content = (menuOf(swipe.props) as MenuProps & { children: ReactElement }).children;
+    expect(content.type).toBe("InboxGroupMemberRow");
+    expect(content.props).toMatchObject({ linked: true, namesProject: false, namesMachine: true });
+  });
+
+  it.each([true, false])("opens a waiting thread for review (mutation ready: %s)", (ready) => {
+    const onOpenThread = vi.fn();
+    const row: InboxThreadRow = { ...baseRow, state: "needs-input", mutationEnabled: ready };
+    const item = renderItem({ kind: "thread", row }, onOpenThread);
+    expect(item.type).toBe(InboxThreadMenuRow);
+    const swipe = render(InboxThreadMenuRow, item.props) as ReactElement<SwipeProps>;
+    const content = (menuOf(swipe.props) as MenuProps & { children: ReactElement }).children;
+    expect(content.type).toBe("InboxThreadRow");
+    const { onPress } = content.props as { onPress: () => void };
+    onPress();
+    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(row);
+    expect(rpc.dispatch).not.toHaveBeenCalled();
   });
 });

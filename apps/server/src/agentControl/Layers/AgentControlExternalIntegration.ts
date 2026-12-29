@@ -5,6 +5,7 @@ import {
   type AgentControlCapability,
   type AgentControlExternalIntegration,
   AgentControlIntegrationId,
+  type HubAppsSettings,
   type ProjectId,
 } from "@ryco/contracts";
 import { Effect, Layer, Option, PubSub, Redacted } from "effect";
@@ -19,6 +20,7 @@ import {
   removeExternalCredentialFile,
   writeExternalCredentialFile,
 } from "../ExternalMcp/runtimeFiles.ts";
+import { withinNodeCeilings } from "../connectedApps.ts";
 import { AgentControlExternalIntegrationError } from "../Errors.ts";
 import {
   generateAgentControlExternalCredential,
@@ -81,7 +83,19 @@ const toPublicIntegration = (
   createdAt: stored.createdAt,
   updatedAt: stored.updatedAt,
   lastUsedAt: stored.lastUsedAt,
+  ...(stored.hubConnectionId === null ? {} : { hubConnectionId: stored.hubConnectionId }),
 });
+
+/** A connected app's access within the node's ceilings; a standalone integration as it is. */
+const toEffectiveIntegration = (
+  stored: StoredAgentControlExternalIntegration,
+  hubApps: HubAppsSettings,
+): AgentControlExternalIntegration => {
+  const integration = toPublicIntegration(stored);
+  return stored.hubConnectionId === null
+    ? integration
+    : { ...integration, capabilities: withinNodeCeilings(integration.capabilities, hubApps) };
+};
 
 const projectAllowed = (
   integration: Pick<AgentControlExternalIntegration, "projectScope">,
@@ -105,8 +119,13 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     if (!topology.current().available) return yield* fail("topology-unavailable");
   });
 
-  const detailFor: AgentControlExternalIntegrationServiceShape["detailFor"] = (stored) => ({
-    integration: toPublicIntegration(stored),
+  const requireConnectedApps = policy.requireHubApps("connected app request");
+
+  const detailFor = (
+    stored: StoredAgentControlExternalIntegration,
+    integration = toPublicIntegration(stored),
+  ) => ({
+    integration,
     setup: makeExternalIntegrationSetup({
       integrationId: stored.integrationId,
       clientKind: stored.clientKind,
@@ -149,9 +168,15 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
 
   const list: AgentControlExternalIntegrationServiceShape["list"] = () =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("external integration list");
+      yield* policy.requirePipelineEnabled("external integration list");
       const integrations = yield* repository.listIntegrations();
-      return { integrations: integrations.map(detailFor), topology: topology.current() };
+      const hubApps = yield* policy.hubApps;
+      return {
+        integrations: integrations.map((stored) =>
+          detailFor(stored, toEffectiveIntegration(stored, hubApps)),
+        ),
+        topology: topology.current(),
+      };
     });
 
   const create: AgentControlExternalIntegrationServiceShape["create"] = (input) =>
@@ -186,6 +211,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
         lastUsedAt: null,
+        hubConnectionId: null,
       };
       const inserted = yield* repository.insertIntegration(stored);
       if (!inserted) return yield* fail("storage");
@@ -223,6 +249,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
         lastUsedAt: null,
+        hubConnectionId: null,
       };
       const inserted = yield* repository.insertIntegration(stored);
       if (!inserted) return yield* fail("storage");
@@ -246,6 +273,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* policy.requireEnabled("external integration update");
       const current = yield* getStored(input.integrationId);
+      if (current.hubConnectionId !== null) return yield* fail("hub-managed");
       const next: StoredAgentControlExternalIntegration = {
         ...current,
         ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
@@ -288,6 +316,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* requireSetupAvailable;
       const current = yield* getStored(integrationId);
+      if (current.hubConnectionId !== null) return yield* fail("hub-managed");
       if (current.revokedAt !== null) return yield* fail("revoked");
       if (current.expiresAt !== null && current.expiresAt <= new Date().toISOString()) {
         return yield* fail("expired");
@@ -309,7 +338,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
 
   const revoke: AgentControlExternalIntegrationServiceShape["revoke"] = (integrationId) =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("external integration revoke");
+      yield* policy.requirePipelineEnabled("external integration revoke");
       const current = yield* getStored(integrationId);
       if (current.revokedAt !== null) return { integration: toPublicIntegration(current) };
       const revoked = yield* repository.revokeIntegration({
@@ -325,7 +354,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     integrationId,
   ) =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("external integration delete");
+      yield* policy.requirePipelineEnabled("external integration delete");
       const current = yield* getStored(integrationId);
       if (current.activeTaskCount > 0) return yield* fail("capacity-exhausted");
       const deleted = yield* repository.deleteIntegration(integrationId);
@@ -357,6 +386,14 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
         return detail;
       }),
     );
+
+  /** Connected apps on, and this one not blocked here: neither topology nor a credential. */
+  const validateConnectedApp = (stored: StoredAgentControlExternalIntegration) =>
+    Effect.gen(function* () {
+      const hubApps = yield* requireConnectedApps;
+      if (stored.revokedAt !== null) return yield* fail("revoked");
+      return toEffectiveIntegration(stored, hubApps);
+    });
 
   const validateStored = (stored: StoredAgentControlExternalIntegration) =>
     Effect.gen(function* () {
@@ -395,6 +432,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* requireSetupAvailable;
       const current = yield* getStored(integrationId);
+      if (current.hubConnectionId !== null) return yield* fail("hub-managed");
       if (current.revokedAt !== null) return yield* fail("revoked");
       if (current.expiresAt !== null && current.expiresAt <= new Date().toISOString()) {
         return yield* fail("expired");
@@ -418,6 +456,8 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
         hashAgentControlExternalSecret(credential),
       );
       if (Option.isNone(found)) return yield* fail("credential-refused");
+      // A connected app never signs in here, whatever a row claims.
+      if (found.value.hubConnectionId !== null) return yield* fail("credential-refused");
       const stored = yield* validateStored(found.value);
       const now = new Date().toISOString();
       yield* repository.touchLastUsed({ integrationId: stored.integrationId, now });
@@ -425,7 +465,31 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     });
 
   const revalidate: AgentControlExternalIntegrationServiceShape["revalidate"] = (integrationId) =>
-    getStored(integrationId).pipe(Effect.flatMap(validateStored), Effect.map(toPublicIntegration));
+    getStored(integrationId).pipe(
+      Effect.flatMap((stored) =>
+        stored.hubConnectionId === null
+          ? Effect.map(validateStored(stored), toPublicIntegration)
+          : validateConnectedApp(stored),
+      ),
+    );
+
+  /** Loaded with an app's first request: most nodes never have one. */
+  const admitConnectedApp: AgentControlExternalIntegrationServiceShape["admitConnectedApp"] = (
+    input,
+  ) =>
+    Effect.promise(() => import("../../hubApps/admitConnectedApp.ts")).pipe(
+      Effect.flatMap((admission) =>
+        admission.admitConnectedApp(
+          {
+            repository,
+            requireOn: requireConnectedApps,
+            validate: validateConnectedApp,
+            changed: (integrationId) => PubSub.publish(changes, integrationId),
+          },
+          input,
+        ),
+      ),
+    );
 
   const appendAudit: AgentControlExternalIntegrationServiceShape["appendAudit"] = (record) => {
     const now = new Date();
@@ -510,10 +574,11 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
     exchangePairing,
     rotateCredential,
     authenticate,
+    admitConnectedApp,
     revalidate,
     authorizeTool,
     appendAudit,
-    detailFor,
+    detailFor: (stored) => detailFor(stored),
     subscribeChanges: PubSub.subscribe(changes),
   } satisfies AgentControlExternalIntegrationServiceShape;
 });

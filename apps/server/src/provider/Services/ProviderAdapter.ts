@@ -287,6 +287,16 @@ export interface ProviderAdapterShape<TError> {
   }) => Effect.Effect<ProviderThreadHistory, TError>;
 
   /**
+   * Delete what the provider itself keeps of a conversation (its transcript), for a temporary chat
+   * that is gone. Only called once no session runs it. `false`: it held nothing of it. Optional:
+   * a provider without it keeps its own copy.
+   */
+  readonly deleteConversation?: (input: {
+    readonly resumeCursor: unknown;
+    readonly cwd?: string;
+  }) => Effect.Effect<boolean, TError>;
+
+  /**
    * Make the provider conversation forget the newest turns. Only called when
    * `capabilities.conversationRollback === "native"`.
    */

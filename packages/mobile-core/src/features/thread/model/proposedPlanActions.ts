@@ -2,6 +2,7 @@
 // and Implement in a new chat (a fresh thread in the same place, whose first turn does). The
 // prompt, title and file name are web's (`@ryco/client-runtime/state/composer` plan helpers), and
 // both turns name the plan they implement, so the node marks it implemented.
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import {
   buildPlanImplementationPrompt,
   buildPlanImplementationThreadTitle,
@@ -75,6 +76,8 @@ export function buildImplementationThreadCreate(input: {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly settings: PlanTurnSettings;
+  /** The rule of the temporary chat the plan is from: the new one holds it too. */
+  readonly temporary?: TemporaryThreadRule | undefined;
   readonly commandId: CommandId;
   readonly createdAt: string;
 }): ThreadCreate {
@@ -91,6 +94,7 @@ export function buildImplementationThreadCreate(input: {
     tokenMode: input.settings.tokenMode,
     branch: input.branch,
     worktreePath: input.worktreePath,
+    ...(input.temporary ? { temporary: input.temporary } : {}),
     createdAt: input.createdAt,
   };
 }
@@ -145,6 +149,7 @@ export async function implementPlanInNewThread(input: {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly settings: PlanTurnSettings;
+  readonly temporary?: TemporaryThreadRule | undefined;
   readonly ids: PlanIds;
 }): Promise<void> {
   const createdAt = new Date().toISOString();
@@ -155,6 +160,7 @@ export async function implementPlanInNewThread(input: {
     branch: input.branch,
     worktreePath: input.worktreePath,
     settings: input.settings,
+    temporary: input.temporary,
     commandId: input.ids.newCommandId(),
     createdAt,
   });

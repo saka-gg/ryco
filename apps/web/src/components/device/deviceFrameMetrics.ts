@@ -1,6 +1,7 @@
 import type { DeviceDescriptor } from "@ryco/contracts";
 
-import { deviceKindFor, RESOLUTION_SCALE, screenGeometry } from "./DeviceFrame";
+import { CHASSIS_SPECS } from "./deviceChassis";
+import { deviceKindFor, RESOLUTION_SCALE } from "./DeviceFrame";
 
 /** The pixel size the chassis is drawn for, from discovery geometry or the stream. */
 export function deviceFrameMetrics(
@@ -15,10 +16,14 @@ export function deviceFrameMetrics(
   const pixelHeight = device.geometry
     ? Math.round(device.geometry.pointHeight * scale)
     : dimensions?.height;
-  const { aspect } = screenGeometry(kind, pixelWidth, pixelHeight);
+  // A floating viewer follows the actual framebuffer, including Android
+  // streams that rotate before the inventory geometry catches up.
+  const aspect =
+    dimensions && dimensions.width > 0 && dimensions.height > 0
+      ? dimensions.width / dimensions.height
+      : (pixelWidth ?? CHASSIS_SPECS[kind].pixelW) / (pixelHeight ?? CHASSIS_SPECS[kind].pixelH);
   const orientation = device.orientation ?? "portrait";
   const sideways = orientation === "landscape-left" || orientation === "landscape-right";
-  /** Width over height of the device as drawn, turned with the device. */
-  const drawnAspect = sideways ? 1 / aspect : aspect;
-  return { kind, pixelWidth, pixelHeight, drawnAspect };
+  const screenAspect = sideways ? 1 / aspect : aspect;
+  return { kind, pixelWidth, pixelHeight, screenAspect };
 }

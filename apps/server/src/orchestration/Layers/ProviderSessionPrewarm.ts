@@ -11,6 +11,7 @@ import {
   type ThreadId,
 } from "@ryco/contracts";
 import { isProviderKnownUnusable } from "@ryco/shared/providerCapabilities";
+import { effectiveTokenMode, tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { Cause, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 
 import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
@@ -281,9 +282,14 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       return "resume target differs";
     }
     let agentTools = NO_SESSION_AGENT_TOOLS;
+    const storedTokenMode = input.tokenMode ?? thread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
+    let tokenMode = storedTokenMode;
+    let tokenSaving = true;
     if (Option.isSome(serverSettings)) {
       const settings = yield* serverSettings.value.getSettings.pipe(Effect.option);
       if (Option.isNone(settings)) return "settings unavailable";
+      tokenSaving = tokenSavingOn(settings.value);
+      tokenMode = effectiveTokenMode(settings.value, storedTokenMode);
       agentTools = yield* sessionAgentToolsForStart({
         settings: settings.value,
         threadId: input.threadId,
@@ -299,7 +305,8 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       cwd,
       modelSelection,
       runtimeMode,
-      tokenMode: input.tokenMode ?? thread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+      tokenMode,
+      tokenSaving,
       customSystemPrompt: projectStartSystemPrompt(project),
       computerTurn: computerTurnPlan(input.threadId) !== undefined,
       agentTools: agentTools.tools,

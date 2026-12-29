@@ -169,6 +169,28 @@ describe("createEnvironmentFallbackThreadRefSelector", () => {
     expect(selector(state)).toEqual({ environmentId, threadId: threadA });
   });
 
+  it("passes over temporary chats, which opening would keep from closing", () => {
+    const temporary = {
+      rule: { afterMinutes: null, onClose: true, onSettle: false },
+      since: "2026-06-12T10:00:00.000Z",
+    };
+    const state = makeState(
+      makeEnvironmentState({
+        threadIds: [threadA, threadB],
+        sidebarThreadSummaryById: {
+          [threadA]: makeSummary(threadA),
+          [threadB]: makeSummary(threadB, {
+            latestUserMessageAt: "2026-06-12T11:00:00.000Z",
+            temporary,
+          }),
+        },
+      }),
+    );
+    const selector = createEnvironmentFallbackThreadRefSelector(environmentId, "updated_at");
+
+    expect(selector(state)).toEqual({ environmentId, threadId: threadA });
+  });
+
   it("falls back to thread shell data when the sidebar summary has not arrived yet", () => {
     const state = makeState(
       makeEnvironmentState({

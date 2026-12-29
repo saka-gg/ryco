@@ -14,6 +14,14 @@ import { setPrivateThreadTag } from "./privateThreadTags.ts";
 const work = { id: "work", title: "Quarterly plan", tags: ["Work"] };
 const personal = { id: "personal", title: "Doctor appointment", tags: ["home", "Personal"] };
 const untagged = { id: "untagged", title: "Refactor" };
+const temporary = {
+  id: "temporary",
+  title: "Gift ideas",
+  temporary: {
+    rule: { afterMinutes: 60, onClose: false, onSettle: false },
+    since: "2026-10-02T10:00:00.000Z",
+  },
+};
 
 describe("sharing privacy", () => {
   it("is on with the manual toggle or a reported capture", () => {
@@ -40,6 +48,13 @@ describe("sharing privacy", () => {
     expect(visibleThreadsWhileSharing(threads, noPrivateTags)).toBe(threads);
     const unrelated = createSharingPrivacy({ active: true, privateTags: ["secret"] });
     expect(visibleThreadsWhileSharing(threads, unrelated)).toBe(threads);
+  });
+
+  it("hides temporary chats too, without any private tag", () => {
+    const sharing = createSharingPrivacy({ active: true, privateTags: [] });
+    expect(visibleThreadsWhileSharing([work, temporary], sharing)).toEqual([work]);
+    expect(threadTitleWhileSharing(temporary, sharing)).toBe(PRIVATE_THREAD_TITLE);
+    expect(isThreadHiddenWhileSharing(temporary, SHARING_PRIVACY_OFF)).toBe(false);
   });
 
   it("masks a hidden thread's title", () => {

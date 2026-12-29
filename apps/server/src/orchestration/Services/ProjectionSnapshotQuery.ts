@@ -66,6 +66,8 @@ export const toArchivedThreadStub = (
   archivedAt: thread.archivedAt,
   latestUserMessageAt: thread.latestUserMessageAt,
   lineage: thread.lineage ?? null,
+  ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
+  ...(thread.temporary ? { temporary: thread.temporary } : {}),
 });
 
 /** Splits a full shell snapshot into the stubbed form; the fallback for test doubles. */
@@ -563,6 +565,18 @@ export interface ProjectionSnapshotQueryShape {
     readonly threadId: ThreadId;
     readonly messageId: MessageId;
   }) => Effect.Effect<Option.Option<OrchestrationMessage>, ProjectionRepositoryError>;
+
+  /**
+   * The text of a thread's newest finished assistant message created at or after `createdFrom`
+   * and before `createdBefore`, without hydrating the thread: what a follow-up computer-use
+   * request answers. Optional so existing test doubles stay valid; callers fall back to
+   * `getThreadDetailById`.
+   */
+  readonly getThreadAssistantTextWithin?: (input: {
+    readonly threadId: ThreadId;
+    readonly createdFrom: string;
+    readonly createdBefore: string;
+  }) => Effect.Effect<Option.Option<string>, ProjectionRepositoryError>;
 
   /**
    * The newest messages of a thread that may carry artifacts (newest first, up to `limit`):

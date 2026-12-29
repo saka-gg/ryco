@@ -6,6 +6,7 @@ import {
   NATIVE_E2EE_CURRENT_DEVICE_PATH,
   NATIVE_E2EE_GRANT_KEYS_PATH,
 } from "@ryco/contracts/native-e2ee";
+import { HUB_APPS_CONNECT_PATHNAME, HUB_APPS_MCP_PATH } from "@ryco/contracts/hub-app-primitives";
 
 import { findBootFontAsset } from "../viteBuild/bootFontPreload";
 import {
@@ -80,7 +81,22 @@ const CACHE_NAME_PREFIX = "ryco-pwa-shell-";
 const FNV_OFFSET_BASIS = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x100000001b3n;
 const UINT64_MASK = 0xffffffffffffffffn;
-const NETWORK_ONLY_PATH_PREFIXES = ["/.well-known", "/api", "/attachments", "/v1/relay"];
+/**
+ * Paths the Hub itself answers, also for a page navigation. An app's sign-in
+ * navigates to the Hub's `/api/oauth/authorize`, so without `/api` here the
+ * worker would answer it with the boot document and no app could ever connect.
+ */
+const NETWORK_ONLY_PATH_PREFIXES = [
+  "/.well-known",
+  "/api",
+  "/attachments",
+  // The boot document would do, but not its headers: an assistant may open its
+  // sign-in in a popup and wait for it, and only the Hub's own answer for this
+  // page (`Cross-Origin-Opener-Policy: unsafe-none`) keeps the two connected.
+  HUB_APPS_CONNECT_PATHNAME,
+  HUB_APPS_MCP_PATH,
+  "/v1/relay",
+];
 
 /**
  * Security-sensitive native E2EE routes called out independently of the `/api`

@@ -54,6 +54,7 @@ function makeSecretStorage(available: boolean): DesktopSecretStorage {
 const clientSettings: ClientSettings = {
   confirmThreadArchive: true,
   confirmThreadDelete: false,
+  temporaryChatRule: { afterMinutes: 60, onClose: false, onSettle: false },
   confirmThreadUnpin: false,
   diffIgnoreWhitespace: true,
   diffWordWrap: true,
@@ -64,7 +65,6 @@ const clientSettings: ClientSettings = {
   usageLimitWarnings: true,
   privateThreadTags: [],
   chatWidth: "comfortable",
-  openChatTabs: true,
   deviceAutoShowFloating: true,
   whatsNewAfterUpdate: true,
   favorites: [],

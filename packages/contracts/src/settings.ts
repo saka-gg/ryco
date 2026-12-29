@@ -1,3 +1,4 @@
+import { NodeRouteOrder } from "./nodeRoutes.ts";
 import {
   DEFAULT_STORAGE_RETENTION_POLICY,
   StorageRetentionPolicy,
@@ -30,6 +31,7 @@ import {
   VoiceCloudModelId,
 } from "./voice.ts";
 import { EnvironmentMachineKind, EnvironmentMachineHint } from "./environment.ts";
+import { HubAppApprovals } from "./hubAppPrimitives.ts";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
   DEFAULT_GIT_TEXT_GENERATION_OPTIONS,
@@ -37,6 +39,7 @@ import {
 } from "./model.ts";
 import { AgentTokenMode, DEFAULT_AGENT_TOKEN_MODE, ModelSelection } from "./orchestration.ts";
 import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.ts";
+import { RuntimeMode } from "./runtimeMode.ts";
 import {
   AgentMcpServerConfig,
   AgentMcpServerName,
@@ -49,6 +52,7 @@ import {
   SIDEBAR_AUTO_SETTLE_DAY_OPTIONS,
   SidebarAutoSettleAfterDays,
 } from "./threadAutoSettlement.ts";
+import { DEFAULT_TEMPORARY_THREAD_RULE, TemporaryThreadRule } from "./temporaryThread.ts";
 
 // ── Client Settings (local-only) ───────────────────────────────
 
@@ -162,6 +166,10 @@ export const ClientSettingsSchema = Schema.Struct({
   whatsNewAfterUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // What deletes a new temporary chat; each chat can have its own rule.
+  temporaryChatRule: TemporaryThreadRule.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_TEMPORARY_THREAD_RULE)),
+  ),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffWordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -185,9 +193,13 @@ export const ClientSettingsSchema = Schema.Struct({
   privateThreadTags: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  // Which way to reach another device first (docs/environment-routes.md): for every device, and
+  // for one by its Hub environment id. Unset is the default order, the local network first.
+  nodeRouteOrder: Schema.optionalKey(NodeRouteOrder),
+  nodeRouteOrderByEnvironment: Schema.optionalKey(Schema.Record(EnvironmentId, NodeRouteOrder)),
+  // Hub devices this app reaches only through the Hub, by their Hub environment id.
+  hubOnlyEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH))),
-  // Desktop and web: open chats as closable, reorderable tabs in the chat header.
-  openChatTabs: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // A simulator an agent boots or attaches in a chat floats over that chat; off opens it as a
   // device tab in the workspace panel instead.
   deviceAutoShowFloating: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -497,9 +509,32 @@ export const ClaudeSettings = makeProviderSettingsSchema(
           "100,000 to 1,000,000. Compaction treats the context window as this size. Empty uses the model's window.",
       }),
     ),
+    // Lenient like `autoCompact`: an unknown value is the default (`resolveClaudeSteerDelivery`
+    // on the node).
+    steerDelivery: makeLenientTextSetting("nextStep").pipe(
+      Schema.annotateKey({
+        title: "Steered messages",
+        description:
+          "When Claude reads a message steered into a running turn. At the next step, the reply or tool call in progress finishes first and Claude carries on with your message. Interrupting ends the request in progress and runs your message as a new one.",
+        providerSettingsForm: {
+          control: "select",
+          options: [
+            { value: "nextStep", label: "Join at the next step" },
+            { value: "now", label: "Interrupt the current step" },
+          ],
+        },
+      }),
+    ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompact", "autoCompactWindow", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "autoCompact",
+      "autoCompactWindow",
+      "steerDelivery",
+      "launchArgs",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
@@ -817,6 +852,21 @@ export const AgentControlDelegationLimits = Schema.Struct({
   maxConcurrentTasks: DelegationMaxConcurrentTasks,
 });
 export type AgentControlDelegationLimits = typeof AgentControlDelegationLimits.Type;
+
+/**
+ * Connected apps (`docs/hub-apps.md`): whether apps connected to this node's Hub may use it, and
+ * the most any of them may do here, whatever the Hub says. Off until the owner turns it on for
+ * this device: never shared between devices, and independent of `agentControl`, which is about
+ * agents running in Ryco.
+ */
+export const HubAppsSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  maxRuntimeMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
+  ),
+  approvals: HubAppApprovals.pipe(Schema.withDecodingDefault(Effect.succeed("none" as const))),
+});
+export type HubAppsSettings = typeof HubAppsSettings.Type;
 
 export const AgentControlSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1249,6 +1299,10 @@ export const ServerSettings = Schema.Struct({
   defaultAgentTokenMode: AgentTokenMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_TOKEN_MODE)),
   ),
+  // Token saving as a whole: token modes, their controls and the plugins Ryco offers for it. Off
+  // keeps every stored mode and applies none. Unset: nobody chose, so it is on only where a
+  // default mode was picked (`tokenSavingOn` in `@ryco/shared/tokenSaving`).
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
@@ -1318,6 +1372,13 @@ export const ServerSettings = Schema.Struct({
   statisticsOutsideSessions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Whether the account's own devices may reach this node over its local network, encrypted
+  // (docs/environment-routes.md). The node opens its addresses only once one of them asks.
+  localNetworkConnections: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Whether this node may answer an app on the local network that looks for devices to add, while
+  // it has no account (docs/adding-devices.md).
+  nearbyDiscovery: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Ryco's own MCP servers, added to every provider session that can take them per session
   // (`agentTools.ts`). Node-scoped: each is a command this node runs or an address it calls, so
   // never shared between devices. Sensitive values live in the secret store.
@@ -1486,6 +1547,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeDependencyReuse: Schema.optionalKey(Schema.Boolean),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   defaultAgentTokenMode: Schema.optionalKey(AgentTokenMode),
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: Schema.optionalKey(Schema.String),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   commitMessageInstructions: Schema.optionalKey(GitWritingInstructions),
@@ -1520,6 +1582,15 @@ export const ServerSettingsPatch = Schema.Struct({
           maxConcurrentTasks: DelegationMaxConcurrentTasks,
         }),
       ),
+    }),
+  ),
+  localNetworkConnections: Schema.optionalKey(Schema.Boolean),
+  nearbyDiscovery: Schema.optionalKey(Schema.Boolean),
+  hubApps: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+      approvals: Schema.optionalKey(HubAppApprovals),
     }),
   ),
   providers: Schema.optionalKey(
@@ -1573,6 +1644,7 @@ export const ClientSettingsPatch = Schema.Struct({
   whatsNewAfterUpdate: Schema.optionalKey(Schema.Boolean),
   confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
   confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
+  temporaryChatRule: Schema.optionalKey(TemporaryThreadRule),
   confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   diffWordWrap: Schema.optionalKey(Schema.Boolean),
@@ -1582,8 +1654,10 @@ export const ClientSettingsPatch = Schema.Struct({
   claudeResumeReview: Schema.optionalKey(Schema.Boolean),
   usageLimitWarnings: Schema.optionalKey(Schema.Boolean),
   privateThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
+  nodeRouteOrder: Schema.optionalKey(NodeRouteOrder),
+  nodeRouteOrderByEnvironment: Schema.optionalKey(Schema.Record(EnvironmentId, NodeRouteOrder)),
+  hubOnlyEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   chatWidth: Schema.optionalKey(ChatWidth),
-  openChatTabs: Schema.optionalKey(Schema.Boolean),
   deviceAutoShowFloating: Schema.optionalKey(Schema.Boolean),
   favorites: Schema.optionalKey(Schema.Array(ModelFavorite)),
   providerModelPreferences: Schema.optionalKey(

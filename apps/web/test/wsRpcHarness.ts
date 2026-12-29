@@ -27,14 +27,17 @@ interface BrowserWsRpcHarnessOptions {
   readonly resolveUnary?: (request: NormalizedWsRpcRequestBody) => UnaryResolverResult;
   readonly getInitialStreamValues?: (
     request: NormalizedWsRpcRequestBody,
-  ) => ReadonlyArray<unknown> | WsRpcUnservedStream | undefined;
+  ) => ReadonlyArray<unknown> | undefined;
+  /**
+   * Whether this node is from before the method. It answers as such a node
+   * does: that request alone fails ("Unknown request tag"), and the connection
+   * and its other requests carry on.
+   */
+  readonly isUnserved?: (method: string) => boolean;
 }
 
-// Every streaming method of the group, read from its success schema. A stream
-// the harness answered as unary makes the RpcServer fail the whole connection
-// with a defect, which fails every request then in flight on it: a stream left
-// off a hand-kept list once failed a first send's settings read whenever that
-// read was still out when the worktree setup feed subscribed.
+// Every streaming method of the group, read from its success schema: a stream
+// the harness answered as unary would fail its request with a defect.
 const STREAM_METHODS = new Set<string>(
   Array.from(WsApplicationRpcGroup.requests.values(), (rpc) =>
     RpcSchema.isStreamSchema(rpc.successSchema) ? rpc._tag : null,
@@ -61,14 +64,6 @@ export class WsRpcFailure {
   constructor(readonly error: WsRpcTaggedError) {}
 }
 
-/**
- * An initial stream result for a method this node does not serve. It is
- * answered as a node from before the method answers it: that request alone
- * fails ("Unknown request tag"), and the connection and its other requests
- * carry on.
- */
-export class WsRpcUnservedStream {}
-
 /** A schema-declared RPC error: a tagged error from `@ryco/contracts`. */
 type WsRpcTaggedError = { readonly _tag: string };
 
@@ -82,6 +77,9 @@ function asEffect(result: UnaryResolverResult): Effect.Effect<unknown, WsRpcTagg
   return Effect.succeed(result);
 }
 
+/** The RpcServer's answer to a tag its group does not have. */
+const refuseUnserved = (method: string) => Effect.die(`Unknown request tag: ${method}`);
+
 export class BrowserWsRpcHarness {
   readonly requests: Array<NormalizedWsRpcRequestBody> = [];
 
@@ -93,6 +91,7 @@ export class BrowserWsRpcHarness {
   private getInitialStreamValues: NonNullable<
     BrowserWsRpcHarnessOptions["getInitialStreamValues"]
   > = () => [];
+  private isUnserved: NonNullable<BrowserWsRpcHarnessOptions["isUnserved"]> = () => false;
   private streamQueues = new Map<string, Set<Queue.Queue<unknown>>>();
 
   async reset(options?: BrowserWsRpcHarnessOptions): Promise<void> {
@@ -100,6 +99,7 @@ export class BrowserWsRpcHarness {
     this.requests.length = 0;
     this.resolveUnary = options?.resolveUnary ?? (() => ({}));
     this.getInitialStreamValues = options?.getInitialStreamValues ?? (() => []);
+    this.isUnserved = options?.isUnserved ?? (() => false);
     this.initializeStreamQueues();
   }
 
@@ -143,7 +143,8 @@ export class BrowserWsRpcHarness {
       scope,
       serverReady: Effect.runPromise(
         Scope.provide(scope)(
-          RpcServer.make(WsApplicationRpcGroup).pipe(
+          // As the node serves it: a handler that dies fails its own request.
+          RpcServer.make(WsApplicationRpcGroup, { disableFatalDefects: true }).pipe(
             Effect.provideService(RpcServer.Protocol, protocol),
             Effect.provide(this.makeLayer()),
             Effect.forkScoped,
@@ -240,21 +241,19 @@ export class BrowserWsRpcHarness {
   private handleUnary(method: string, payload: unknown) {
     const request = normalizeRequest(method, payload);
     this.requests.push(request);
+    if (this.isUnserved(method)) return refuseUnserved(method);
     return asEffect(this.resolveUnary(request));
   }
 
   private handleStream(method: string, payload: unknown) {
     const request = normalizeRequest(method, payload);
     this.requests.push(request);
+    if (this.isUnserved(method)) return refuseUnserved(method);
     const queues = this.streamQueues.get(method);
     if (!queues) {
       throw new Error(`No stream registered for ${method}`);
     }
-    const initial = this.getInitialStreamValues(request);
-    if (initial instanceof WsRpcUnservedStream) {
-      return Effect.die(`Unknown request tag: ${method}`);
-    }
-    const initialValues = initial ?? [];
+    const initialValues = this.getInitialStreamValues(request) ?? [];
     return Effect.acquireRelease(
       Queue.unbounded<unknown>().pipe(
         Effect.tap((queue) => Queue.offerAll(queue, initialValues)),

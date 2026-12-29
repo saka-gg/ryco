@@ -140,6 +140,11 @@ function commandToAggregateRef(command: OrchestrationCommand): {
     case "thread.hide":
     case "thread.unhide":
     case "thread.tag.set":
+    case "thread.work-group.rename":
+    case "thread.work-group.record":
+    case "thread.temporary.set":
+    case "thread.temporary.close":
+    case "thread.temporary.delete":
     case "thread.settle-when-idle":
     case "thread.usage-limit.record":
     case "thread.usage-limit.configure":

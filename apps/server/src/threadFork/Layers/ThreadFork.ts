@@ -48,6 +48,7 @@ import {
 } from "@ryco/contracts";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { truncateUnicodeSafe } from "@ryco/shared/String";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import { worktreeSubmoduleSetupNotice } from "@ryco/shared/worktreeSubmodules";
 import {
   Cause,
@@ -1094,6 +1095,10 @@ export const makeThreadFork = (options: ThreadForkTestOptions = {}) =>
             boundary.detail,
             boundary.reason === "source-busy",
           );
+        }
+        // A local fork inherits the source's rule. Refuse before pinning Git refs.
+        if (source.temporary !== undefined && request.destination.kind === "new-worktree") {
+          return yield* forkError("destination-unavailable", TEMPORARY_THREAD_WORKTREE_BLOCKED);
         }
         const settings = yield* serverSettings.getSettings;
         const checkout = yield* planCheckout({

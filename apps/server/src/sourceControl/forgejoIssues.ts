@@ -1,6 +1,6 @@
 import { Cause, Exit, Option, Result, Schema } from "effect";
 import { PositiveInt, TrimmedNonEmptyString } from "@ryco/contracts";
-import { decodeJsonResult, formatSchemaError } from "@ryco/shared/schemaJson";
+import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
 export interface NormalizedForgejoLabel {
   readonly name: string;
@@ -72,8 +72,6 @@ export const ForgejoCommentSchema = Schema.Struct({
 
 export const ForgejoIssueListSchema = Schema.Array(ForgejoIssueSchema);
 export const ForgejoCommentListSchema = Schema.Array(ForgejoCommentSchema);
-
-export const formatForgejoIssueDecodeError = formatSchemaError;
 
 export function forgejoAuthorName(
   author:

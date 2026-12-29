@@ -48,15 +48,23 @@ export const makeServerLogFileLogger = (
     let timer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
 
+    /**
+     * One summary per backlog: held back until most of it is written (or the
+     * log closes), so the summaries cannot pile up behind blocked writes.
+     */
+    const canReportDropped = () =>
+      dropped > 0 &&
+      (closed || inFlightChars === 0 || bufferedChars + inFlightChars <= maxPendingChars / 2);
+
     const flush = (): Promise<void> => {
       if (timer !== undefined) {
         clearTimeout(timer);
         timer = undefined;
       }
-      if (dropped > 0) {
-        buffer.push(
-          `timestamp=${new Date().toISOString()} level=WARN message="server log dropped ${dropped} lines while writes were backed up"\n`,
-        );
+      if (canReportDropped()) {
+        const summary = `timestamp=${new Date().toISOString()} level=WARN message="server log dropped ${dropped} lines while writes were backed up"\n`;
+        buffer.push(summary);
+        bufferedChars += summary.length;
         dropped = 0;
       }
       if (buffer.length === 0) return sink.flush();
@@ -68,6 +76,8 @@ export const makeServerLogFileLogger = (
       // The sink serializes writes, so batches land in order.
       return sink.write(chunk).finally(() => {
         inFlightChars -= chars;
+        // No later line may come to carry the summary.
+        if (canReportDropped()) void flush();
       });
     };
 
@@ -91,7 +101,9 @@ export const makeServerLogFileLogger = (
     return Logger.make((logOptions) => {
       if (closed) return;
       const line = `${Logger.formatLogFmt.log(logOptions)}\n`;
-      if (bufferedChars + inFlightChars + line.length > maxPendingChars && bufferedChars > 0) {
+      const pendingChars = bufferedChars + inFlightChars;
+      // A single line over the cap still goes through while nothing is pending.
+      if (pendingChars > 0 && pendingChars + line.length > maxPendingChars) {
         dropped += 1;
         return;
       }

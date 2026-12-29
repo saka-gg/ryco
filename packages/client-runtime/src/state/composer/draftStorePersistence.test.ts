@@ -90,6 +90,108 @@ const localImage = (id: string): PersistedComposerImageAttachment => ({
   bytes: "local",
 });
 
+describe("a temporary draft", () => {
+  const rule = { afterMinutes: 30, onClose: true, onSettle: false };
+  const draftId = DraftId.make("temporary-draft");
+  const projectRef = (id: string) => ({ environmentId, projectId: ProjectId.make(id) });
+  const start = (storage: ComposerDraftStorage) => {
+    const { useComposerDraftStore } = makeStore(storage);
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId("project", projectRef("project"), draftId, {
+        threadId: ThreadId.make("temporary-thread"),
+      });
+    useComposerDraftStore.getState().setDraftThreadContext(draftId, { temporary: rule });
+    return useComposerDraftStore;
+  };
+
+  it("drops a new worktree and its source when a draft becomes temporary", () => {
+    const { storage } = makeStorage();
+    const drafts = start(storage).getState();
+    drafts.setDraftThreadContext(draftId, {
+      temporary: null,
+      envMode: "worktree",
+      branch: "base",
+      worktreeBranchName: "feature",
+      worktreeSource: { kind: "pr", number: 42, label: "#42" },
+    });
+    drafts.setDraftThreadContext(draftId, { temporary: rule });
+    expect(drafts.getDraftSession(draftId)).toMatchObject({
+      temporary: rule,
+      envMode: "local",
+      branch: null,
+      worktreePath: null,
+      worktreeBranchName: null,
+      worktreeSource: null,
+    });
+    drafts.setLogicalProjectDraftThreadId("project", projectRef("project"), draftId, {
+      envMode: "worktree",
+    });
+    expect(drafts.getDraftSession(draftId)?.envMode).toBe("local");
+  });
+
+  it("preserves an existing worktree and its branch", () => {
+    const { storage } = makeStorage();
+    const drafts = start(storage).getState();
+    const checkout = { worktreePath: "/repo/feature", branch: "feature" };
+    drafts.setDraftThreadContext(draftId, { temporary: null, ...checkout });
+    drafts.setDraftThreadContext(draftId, { temporary: rule });
+    expect(drafts.getDraftSession(draftId)).toMatchObject({ ...checkout, temporary: rule });
+    drafts.setDraftThreadContext(draftId, { worktreePath: null, branch: "main" });
+    expect(drafts.getDraftSession(draftId)).toMatchObject({
+      worktreePath: null,
+      branch: "main",
+      envMode: "local",
+      temporary: rule,
+    });
+  });
+
+  it("restores old temporary drafts set to create a worktree at the project root instead", () => {
+    const { storage, values } = makeStorage();
+    start(storage);
+    for (const [key, value] of values) {
+      values.set(key, value.replace('"envMode":"local"', '"envMode":"worktree"'));
+    }
+    const { useComposerDraftStore } = makeStore(storage);
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+      temporary: rule,
+      envMode: "local",
+      worktreePath: null,
+    });
+  });
+
+  it("keeps its rule over a restart and another project, until it is made ordinary", () => {
+    const { storage } = makeStorage();
+    start(storage);
+    const { useComposerDraftStore } = makeStore(storage);
+    const temporary = () => useComposerDraftStore.getState().getDraftSession(draftId)?.temporary;
+    expect(temporary()).toEqual(rule);
+    useComposerDraftStore
+      .getState()
+      .setDraftThreadContext(draftId, { projectRef: projectRef("other") });
+    expect(temporary()).toEqual(rule);
+    useComposerDraftStore.getState().setDraftThreadContext(draftId, { temporary: null });
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).not.toHaveProperty(
+      "temporary",
+    );
+  });
+
+  it("is an ordinary draft when its stored rule cannot be read", () => {
+    const { storage, values } = makeStorage();
+    start(storage);
+    for (const [key, value] of values) {
+      values.set(key, value.replace('"afterMinutes":30', '"afterMinutes":-1'));
+    }
+    const { useComposerDraftStore } = makeStore(storage);
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+      projectId: "project",
+    });
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).not.toHaveProperty(
+      "temporary",
+    );
+  });
+});
+
 describe("composer draft persistence", () => {
   it("serializes nothing while typing and only the changed draft when it flushes", () => {
     const { storage, values, setItem, flush } = makeStorage({ scheduled: true });

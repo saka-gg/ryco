@@ -9,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import {
   DESKTOP_NATIVE_NODE_CLAIM_COMMIT_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_DESCRIPTOR_PATH,
+  DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_SIGN_PATH,
 } from "@ryco/contracts/desktop-native-node-claim";
 import type {
@@ -72,6 +73,7 @@ const result = {
 function connector(
   nativeNodeClaim: NodeNativeClaimService,
   onResume: () => void = () => undefined,
+  overrides: Partial<HubConnectorServiceShape> = {},
 ): HubConnectorServiceShape {
   const status = {
     state: "online" as const,
@@ -82,6 +84,7 @@ function connector(
   return {
     connectorEnabled: true,
     status: () => status,
+    pause: async () => status,
     resume: async () => onResume(),
     enroll: async () => {
       throw new Error("unused");
@@ -95,6 +98,7 @@ function connector(
     nativeNodeClaim,
     proveDirectRouteIdentity: async () => undefined,
     e2ee: stubE2eeOperator(),
+    ...overrides,
   };
 }
 
@@ -114,6 +118,7 @@ const withRoutes = <A, E, R>(
   run: (origin: string) => Effect.Effect<A, E, R>,
   onResume?: () => void,
   hubConnectorOverrides?: Partial<Record<string, unknown>>,
+  connectorOverrides?: Partial<HubConnectorServiceShape>,
 ) =>
   Effect.gen(function* () {
     const baseDir = mkdtempSync(join(tmpdir(), "ryco-native-node-claim-http-"));
@@ -140,7 +145,9 @@ const withRoutes = <A, E, R>(
       disableListenLog: true,
       disableLogger: true,
     }).pipe(
-      Layer.provide(hubConnectorReadyLayer(connector(nativeNodeClaim, onResume))),
+      Layer.provide(
+        hubConnectorReadyLayer(connector(nativeNodeClaim, onResume, connectorOverrides)),
+      ),
       Layer.provide(Layer.succeed(ServerEnvironment, environment)),
       Layer.provide(Layer.succeed(ServerConfig, config)),
       Layer.provideMerge(
@@ -320,11 +327,12 @@ it.layer(NodeServices.layer)("Desktop automatic native node-claim HTTP control",
       },
     });
 
-  const assertUnavailable = (response: Response) =>
+  const assertUnavailable = (response: Response, detail?: "connection-off" | "key-store") =>
     Effect.gen(function* () {
       assert.equal(response.status, 503);
       assert.deepEqual(yield* Effect.promise(() => response.json()), {
         error: "native_node_claim_unavailable",
+        ...(detail === undefined ? {} : { detail }),
       });
       assert.equal(response.headers.get("cache-control"), "no-store");
     });
@@ -334,12 +342,18 @@ it.layer(NodeServices.layer)("Desktop automatic native node-claim HTTP control",
       throwing(),
       (origin) =>
         Effect.gen(function* () {
-          yield* assertUnavailable(yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_DESCRIPTOR_PATH));
+          // Said as such, so Desktop can tell the person that a restart turns it on.
+          yield* assertUnavailable(
+            yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_DESCRIPTOR_PATH),
+            "connection-off",
+          );
           yield* assertUnavailable(
             yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_SIGN_PATH, { claim }),
+            "connection-off",
           );
           yield* assertUnavailable(
             yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_COMMIT_PATH, { claim, result }),
+            "connection-off",
           );
         }),
       undefined,
@@ -356,6 +370,139 @@ it.layer(NodeServices.layer)("Desktop automatic native node-claim HTTP control",
         }),
       undefined,
       { configurationIssue: "bad origin" },
+    ),
+  );
+
+  const connectorIn = (state: "online" | "revoked" | "enrolling" | "awaiting_approval") => ({
+    state,
+    transitionedAt: "1970-01-01T00:00:00.000Z",
+    activeChannels: 0,
+    queuedBytes: 0,
+  });
+
+  it.effect("forgets the identity of a node the Hub no longer serves", () => {
+    const calls: Array<string> = [];
+    return withRoutes(
+      throwing(),
+      (origin) =>
+        Effect.gen(function* () {
+          const response = yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH, {
+            what: "identity",
+          });
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get("cache-control"), "no-store");
+          assert.deepEqual(yield* Effect.promise(() => response.json()), {
+            protocolVersion: 1,
+            status: "reset",
+          });
+          assert.deepEqual(calls, ["leave"]);
+          // Only Desktop's own control token, and only the two things it may clear.
+          assert.equal(
+            (yield* post(
+              origin,
+              DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH,
+              { what: "identity" },
+              "B".repeat(43),
+            )).status,
+            404,
+          );
+          assert.equal(
+            (yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH, { what: "everything" }))
+              .status,
+            400,
+          );
+          assert.deepEqual(calls, ["leave"]);
+        }),
+      undefined,
+      undefined,
+      {
+        status: () => connectorIn("revoked"),
+        leave: async () => {
+          calls.push("leave");
+          return connectorIn("enrolling");
+        },
+      },
+    );
+  });
+
+  it.effect("cancels only a code that still waits for approval", () => {
+    let state: "awaiting_approval" | "enrolling" = "awaiting_approval";
+    let cancelled = 0;
+    return withRoutes(
+      throwing(),
+      (origin) =>
+        Effect.gen(function* () {
+          const first = yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH, {
+            what: "pending-enrollment",
+          });
+          assert.equal(first.status, 200);
+          assert.equal(cancelled, 1);
+          const second = yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH, {
+            what: "pending-enrollment",
+          });
+          assert.equal(second.status, 409);
+          assert.equal(cancelled, 1);
+        }),
+      undefined,
+      undefined,
+      {
+        status: () => connectorIn(state),
+        cancelEnrollment: async () => {
+          cancelled += 1;
+          state = "enrolling";
+          return connectorIn(state);
+        },
+        leave: async () => {
+          throw new Error("leave must not be called");
+        },
+      },
+    );
+  });
+
+  it.effect("clears nothing while the Hub connector is disabled", () =>
+    withRoutes(
+      throwing(),
+      (origin) =>
+        Effect.gen(function* () {
+          yield* assertUnavailable(
+            yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH, { what: "identity" }),
+            "connection-off",
+          );
+        }),
+      undefined,
+      { enabled: false },
+      {
+        leave: async () => {
+          throw new Error("leave must not be called");
+        },
+      },
+    ),
+  );
+
+  it.effect("says when the key store is why it cannot take part", () =>
+    withRoutes(
+      stubNativeNodeClaimService({
+        prepare: async () => {
+          throw new Error("identity unavailable");
+        },
+      }),
+      (origin) =>
+        Effect.gen(function* () {
+          yield* assertUnavailable(
+            yield* post(origin, DESKTOP_NATIVE_NODE_CLAIM_DESCRIPTOR_PATH),
+            "key-store",
+          );
+        }),
+      undefined,
+      undefined,
+      {
+        status: () => ({
+          ...connectorIn("enrolling"),
+          state: "degraded" as const,
+          degradedMode: "operator_action_required" as const,
+          failure: "identity_store_unavailable" as const,
+        }),
+      },
     ),
   );
 });

@@ -1,12 +1,24 @@
 import type { AgentControlActionPlan, AgentControlPrincipal } from "@ryco/contracts";
 
+import { changesOnlyProjectMetadata, isRoutineConnectedAppPlan } from "./connectedApps.ts";
 import { isRoutineLinkedNodeWrite, linkedNodeOfPlan } from "./linkedNodes.ts";
 
-/** Only the private, validated provider-session path can use routine authorization. */
+/**
+ * Only the private, validated provider-session path can use routine authorization, and a connected
+ * app whose validated principal says that both its access and this node allow it
+ * (`docs/hub-apps.md`). A standalone integration never does.
+ */
 export const isRoutineAgentControlAction = (
   principal: AgentControlPrincipal,
   plan: AgentControlActionPlan,
 ): boolean => {
+  if (principal.kind === "external-integration") {
+    return (
+      principal.hubConnectionId !== undefined &&
+      principal.routine === true &&
+      isRoutineConnectedAppPlan(plan)
+    );
+  }
   if (principal.kind !== "provider-session") return false;
   // On a linked node, the owner's per-link setting decides: `auto` runs like here, `ask` asks.
   const node = linkedNodeOfPlan(plan);
@@ -32,12 +44,7 @@ export const isRoutineAgentControlAction = (
     case "updateThread":
       return plan.runtimeMode === undefined && plan.archived !== true;
     case "updateProject":
-      // Workspace changes and executable startup scripts remain reviewable.
-      return (
-        plan.after.workspaceRoot === plan.before.workspaceRoot &&
-        JSON.stringify(plan.after.scripts) === JSON.stringify(plan.before.scripts) &&
-        plan.after.customSystemPrompt === plan.before.customSystemPrompt
-      );
+      return changesOnlyProjectMetadata(plan);
     case "deviceBoot":
     case "deviceAttach":
     case "deviceDetach":

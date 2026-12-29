@@ -20,6 +20,8 @@ import {
 // shared module here splits the boot chunks.
 import * as Equal from "effect/Equal";
 
+import { tokenSavingOn } from "./tokenSaving.ts";
+
 export type SettingSharingClass = "shareable" | "device-only";
 
 /**
@@ -75,6 +77,7 @@ export const SERVER_SETTING_SHARING = {
   worktreeDependencyReuse: "shareable",
   defaultThreadEnvMode: "shareable",
   defaultAgentTokenMode: "shareable",
+  tokenSaving: "shareable",
   addProjectBaseDirectory: "shareable",
   // Names a provider instance, which is per device.
   textGenerationModelSelection: "device-only",
@@ -95,6 +98,12 @@ export const SERVER_SETTING_SHARING = {
   observability: "device-only",
   // On/off and delegation limits.
   agentControl: "shareable",
+  // Lets the Hub start work on this machine: each device's owner opts in there.
+  hubApps: "device-only",
+  // Opens this machine's own network addresses.
+  localNetworkConnections: "device-only",
+  // Whether this machine can be found on the network it is on.
+  nearbyDiscovery: "device-only",
   // Commands this machine runs, addresses it calls and their secrets; the project map is keyed
   // by node-local ids.
   mcpServers: "device-only",
@@ -160,6 +169,7 @@ export const SHAREABLE_SETTING_SINCE_VERSION = {
   handOffLimitedThreads: 3,
   newThreadsAvoidLimitedAccounts: 3,
   newThreadsProviderFallback: 4,
+  tokenSaving: 5,
 } as const satisfies Record<ShareableServerSettingKey, number>;
 
 /** This build's sharing version: the highest version of any key it shares. */
@@ -213,11 +223,13 @@ export function readSharingEntry(
 export type ShareableSettingValue<K extends ShareableServerSettingKey> =
   K extends "threadAutoSettleAfterDays"
     ? NonNullable<ServerSettings["threadAutoSettleAfterDays"]> | null
-    : ServerSettings[K];
+    : K extends "tokenSaving"
+      ? boolean
+      : ServerSettings[K];
 
 /**
- * A key's effective value on a device. The auto-settle rule reads its default while unset, as
- * the node applies it.
+ * A key's effective value on a device. The auto-settle rule and token saving read what the node
+ * applies while they are unset.
  */
 export function readShareableSettingValue<K extends ShareableServerSettingKey>(
   settings: ServerSettings,
@@ -230,6 +242,7 @@ export function readShareableSettingValue<K extends ShareableServerSettingKey>(
         ? DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS
         : settings.threadAutoSettleAfterDays
     ) as ShareableSettingValue<K>;
+  if (key === "tokenSaving") return tokenSavingOn(settings) as ShareableSettingValue<K>;
   return settings[key] as ShareableSettingValue<K>;
 }
 

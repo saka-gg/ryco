@@ -18,6 +18,7 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import {
   isWorkspaceMetadataSnapshot,
+  withoutTemporaryThreads,
   type WorkspaceMetadataSnapshot,
 } from "@ryco/client-runtime/state/workspace";
 import { useSyncExternalStore } from "react";
@@ -590,16 +591,18 @@ async function save() {
     };
     const saved = savedInputs.get(node.environmentId);
     if (saved && sameEnvironmentInputs(saved, inputs)) continue;
-    const metadata =
+    const current =
       readWorkspaceMetadataSnapshot(node.environmentId, Date.now(), false, appState) ??
       environments.get(node.environmentId)?.metadata;
-    if (!metadata) continue;
+    if (!current) continue;
+    const metadata = withoutTemporaryThreads(current);
     const captured = threadContentCapture.capture(
       node.environmentId,
       state,
       selectThreadsForContentCache({
         threadIds: state.threadIds,
         hasMessages: (id) => (state.messageIdsByThreadId[id]?.length ?? 0) > 0,
+        isTemporary: (id) => state.sidebarThreadSummaryById[id]?.temporary !== undefined,
         routedThreadId,
         lastVisitedAt: (id) =>
           visits[scopedThreadKey({ environmentId: node.environmentId, threadId: id })],

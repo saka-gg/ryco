@@ -12,6 +12,7 @@ import {
   resolveMarkdownFontSizes,
   resolveMobileCodeSurface,
   resolveNativeMarkdownTypography,
+  resolveComposerFieldMetrics,
   resolveTextScaleVariables,
   stepBaseFontSize,
   stepCodeFontSize,
@@ -130,6 +131,49 @@ describe("appearancePreferences", () => {
     expect(smaller["--text-base"]).toBe(11);
     expect(smaller["--text-3xs"]).toBeGreaterThanOrEqual(8);
     expect(smaller["--text-3xs--line-height"]).toBeGreaterThanOrEqual(10);
+  });
+
+  it("scales a composer field's text and heights with the base size, insets aside", () => {
+    const thread = {
+      fontSize: 14,
+      lineHeight: 22.75,
+      minHeight: 70,
+      maxHeight: 22.75 * 7,
+      insetVertical: 0,
+    };
+    expect(resolveComposerFieldMetrics(thread, DEFAULT_BASE_FONT_SIZE)).toEqual({
+      textStyle: { fontSize: 14, lineHeight: 22.75 },
+      minHeight: 70,
+      maxHeight: 159.25,
+    });
+    expect(resolveComposerFieldMetrics(thread, 11)).toEqual({
+      textStyle: { fontSize: 9.75, lineHeight: 15.75 },
+      minHeight: 48.25,
+      maxHeight: 109.5,
+    });
+    expect(resolveComposerFieldMetrics(thread, 22)).toEqual({
+      textStyle: { fontSize: 19.25, lineHeight: 31.25 },
+      minHeight: 96.25,
+      maxHeight: 219,
+    });
+
+    const newTask = {
+      fontSize: 18,
+      lineHeight: 26,
+      minHeight: 96,
+      maxHeight: 144,
+      insetVertical: 12,
+    };
+    expect(resolveComposerFieldMetrics(newTask, DEFAULT_BASE_FONT_SIZE)).toEqual({
+      textStyle: { fontSize: 18, lineHeight: 26 },
+      minHeight: 96,
+      maxHeight: 144,
+    });
+    expect(resolveComposerFieldMetrics(newTask, 22)).toEqual({
+      textStyle: { fontSize: 24.75, lineHeight: 35.75 },
+      minHeight: 123,
+      maxHeight: 189,
+    });
   });
 
   it("derives native markdown typography from the base size", () => {

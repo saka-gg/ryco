@@ -22,6 +22,7 @@
  * @module nodeLinkChannel
  */
 import { nodeLinkE2eeAccountId } from "@ryco/contracts/node-link-relay";
+import type { EnvironmentId } from "@ryco/contracts/base-schemas";
 import type { NodeLinkId, NodeLinkInbound } from "@ryco/contracts/node-links";
 import type { RelayCapability, RelayEffectiveRole } from "@ryco/contracts/relay";
 import type { NativeE2eeTrustSource } from "@ryco/contracts/native-e2ee";
@@ -166,6 +167,7 @@ export function nodeLinkRelayPrincipal(input: {
   readonly channelId: string;
   readonly linkId: NodeLinkId;
   readonly peerLabel: string;
+  readonly peerEnvironmentId: EnvironmentId;
   readonly effectiveRole: RelayEffectiveRole;
   readonly inbound: () => NodeLinkInbound | null;
   readonly verified: () => boolean;
@@ -187,6 +189,7 @@ export function nodeLinkRelayPrincipal(input: {
     nodeLink: {
       linkId: input.linkId,
       peerLabel: input.peerLabel,
+      peerEnvironmentId: input.peerEnvironmentId,
       admitted: () => role() !== null,
     },
     relayAuthority: () => ({ trustSource: "none" }),

@@ -66,7 +66,7 @@ describe("node catalog store", () => {
         },
       } satisfies Pick<LocalApi, "persistence">,
     });
-    const { __resetLocalApiForTests } = await import("../localApi");
+    const { __resetLocalApiForTests } = await import("../localApi.testSupport");
     await __resetLocalApiForTests();
     resetPrimaryEnvironmentDescriptorForTests();
     resetPrimarySessionRoleForTests();
@@ -80,7 +80,7 @@ describe("node catalog store", () => {
     resetPrimaryEnvironmentDescriptorForTests();
     resetPrimarySessionRoleForTests();
     resetWsConnectionStateForTests();
-    const { __resetLocalApiForTests } = await import("../localApi");
+    const { __resetLocalApiForTests } = await import("../localApi.testSupport");
     await __resetLocalApiForTests();
     vi.unstubAllGlobals();
   });

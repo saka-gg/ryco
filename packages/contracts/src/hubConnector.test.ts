@@ -74,6 +74,7 @@ describe("HubConnectorStatus", () => {
       "degradedMode",
       "failure",
       "nextRetryAt",
+      "paused",
       "protocolMajor",
       "protocolMinor",
       "queuedBytes",
@@ -81,6 +82,12 @@ describe("HubConnectorStatus", () => {
       "state",
       "transitionedAt",
     ]);
+  });
+
+  it("is paused only while it is off", () => {
+    expect(decode({ ...disabled, paused: true })).toEqual({ ...disabled, paused: true });
+    expect(() => decode({ ...disabled, state: "connecting", paused: true })).toThrow();
+    expect(() => decode({ ...disabled, paused: false })).toThrow();
   });
 
   it("does not admit URLs, identifiers, raw errors, or arbitrary failure text", () => {

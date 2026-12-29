@@ -4,7 +4,7 @@ import {
   type AgentControlExternalIntegration,
 } from "@ryco/contracts";
 import { assert, it } from "@effect/vitest";
-import { Effect, Redacted, Ref } from "effect";
+import { Effect, Logger, Redacted, Ref } from "effect";
 
 import { AgentControlExternalIntegrationError } from "../Errors.ts";
 import type { AgentControlExternalIntegrationServiceShape } from "../Services/AgentControlExternalIntegration.ts";
@@ -35,6 +35,10 @@ const integration: AgentControlExternalIntegration = {
   lastUsedAt: null,
 };
 
+/** Only what the listener calls in a case; anything else would throw. */
+const integrationsWith = (methods: object) =>
+  methods as unknown as AgentControlExternalIntegrationServiceShape;
+
 const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
   Effect.promise(async () => {
     const response = await fetch(url, {
@@ -45,12 +49,80 @@ const post = (url: string, body: unknown, headers: Record<string, string> = {}) 
     return { status: response.status, body: await response.text(), headers: response.headers };
   });
 
+// First: a refused sign-in is logged once in a while per process, and the next case has several.
+it.live("logs who called which tool and how it went, never what was said", () => {
+  const canary = "canary-91c0";
+  const lines: Array<unknown> = [];
+  const captured = Logger.layer([Logger.make(({ message }) => void lines.push(message))]);
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const listener = yield* makeAgentControlExternalListener({
+        integrations: integrationsWith({
+          authenticate: (authorization: string | undefined) =>
+            authorization === `Bearer ${credential}`
+              ? Effect.succeed({ integration })
+              : Effect.fail(
+                  new AgentControlExternalIntegrationError({ reason: "credential-refused" }),
+                ),
+        }),
+        tools: {
+          descriptorsFor: () => [],
+          hasTool: () => true,
+          callTool: (_id, name) =>
+            Effect.succeed({
+              content: [{ type: "text", text: canary }],
+              ...(name === "ryco_send_message" ? { isError: true } : {}),
+            }),
+        },
+        targetsOf: () => Effect.succeed({ threadId: "thread-1" }),
+      });
+      const call = (name: string, authorization = `Bearer ${credential}`) =>
+        post(
+          listener.url,
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: { text: canary } },
+          },
+          { authorization },
+        );
+      yield* call("ryco_read_thread");
+      yield* call("ryco_send_message");
+      yield* call("ryco_read_thread", `Bearer ${canary}`);
+
+      const requests = lines.filter(
+        (line) => Array.isArray(line) && line[0] === "integration.request",
+      );
+      assert.deepStrictEqual(
+        requests.map((line) => {
+          const { durationMs, ...fields } = (line as ReadonlyArray<Record<string, unknown>>)[1]!;
+          assert.isNumber(durationMs);
+          return fields;
+        }),
+        [
+          { operation: "ryco_read_thread", outcome: "ok" },
+          { operation: "ryco_send_message", outcome: "error" },
+        ].map((line) => ({
+          via: "mcp",
+          name: "Listener client",
+          integrationId,
+          ...line,
+          threadId: "thread-1",
+        })),
+      );
+      assert.include(JSON.stringify(lines), "integration.sign-in-refused");
+      assert.notInclude(JSON.stringify(lines), canary);
+    }),
+  ).pipe(Effect.provide(captured));
+});
+
 it.live("serves pairing and MCP only on its private loopback listener", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const paired = yield* Ref.make(false);
       const revoked = yield* Ref.make(false);
-      const integrations = {
+      const integrations = integrationsWith({
         exchangePairing: (input: {
           readonly integrationId: string;
           readonly pairingCode: string;
@@ -89,7 +161,7 @@ it.live("serves pairing and MCP only on its private loopback listener", () =>
                 : Effect.succeed(integration),
             ),
           ),
-      } as unknown as AgentControlExternalIntegrationServiceShape;
+      });
       const tools: ExternalMcpTools = {
         descriptorsFor: () => [],
         hasTool: () => false,

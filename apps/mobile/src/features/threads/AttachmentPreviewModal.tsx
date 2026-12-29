@@ -7,15 +7,7 @@ import {
 } from "@ryco/shared/attachmentPreview";
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { WebView } from "react-native-webview";
 
 import { AppText as Text } from "../../components/AppText";
@@ -203,9 +195,7 @@ export function AttachmentPreviewModal(props: {
                 attachmentId: attachment.attachmentId,
                 name: attachment.name,
                 sizeBytes: attachment.sizeBytes,
-              }).catch(() =>
-                Alert.alert("Could not share the file", "Ryco could not load it from the machine."),
-              );
+              });
             }}
             className="h-11 justify-center rounded-full px-1 active:opacity-60"
           >

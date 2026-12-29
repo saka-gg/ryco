@@ -15,8 +15,9 @@ control operations, not browser or WebSocket RPC.
 
 The trust anchor is the authenticated process-private relationship from
 `relay-e2ee-local-introduction-protocol.md` §2: a fresh per-child control secret passed through the
-inherited bootstrap pipe, a Desktop-mode backend, and a loopback-only listener and source. The
-secret never reaches preload or renderer code.
+inherited bootstrap pipe, a Desktop-mode backend, and a request from the same computer (a loopback
+peer address; the listener itself may be open to the network). The secret never reaches preload or
+renderer code.
 
 Hub login authorizes the owner to create the Hub directory record. It does not prove which local
 backend holds the node private key. The child therefore generates or resumes its own Ed25519 key,
@@ -43,6 +44,13 @@ and only the child signs the Hub claim transcript. Desktop never receives that p
 8. The child issues its E2EE prekey and authenticates a fresh relay connection. Desktop may then
    perform Local Trusted Introduction; application RPC remains blocked until the subsequent fresh
    E2EE IK channel proves both introduced keys.
+
+## A node that is already in the account
+
+The Hub never turns a node enrolled with a device code, or added by another device, into a claimed one:
+the claim is refused. Desktop then asks its own child which node it is (`localIntroductionDescriptor`,
+over the same process-private channel). When the account's directory lists that node id and environment
+id with the owner role, Desktop knows the node as this computer. Nothing is introduced or pinned for it.
 
 ## Crash and replay behavior
 

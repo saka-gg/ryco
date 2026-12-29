@@ -1,4 +1,4 @@
-import { AGENT_CONTROL_ACTION_CAPABILITIES } from "@ryco/contracts";
+import { AGENT_CONTROL_ACTION_CAPABILITIES, type HubAppsSettings } from "@ryco/contracts";
 import { Effect, Layer } from "effect";
 
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -11,6 +11,12 @@ import {
   AgentControlPolicy,
   type AgentControlPolicyShape,
 } from "../Services/AgentControlPolicy.ts";
+
+const HUB_APPS_OFF: HubAppsSettings = {
+  enabled: false,
+  maxRuntimeMode: "approval-required",
+  approvals: "device",
+};
 
 const makeAgentControlPolicy = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
@@ -35,6 +41,30 @@ const makeAgentControlPolicy = Effect.gen(function* () {
       ),
     );
 
+  const hubApps: AgentControlPolicyShape["hubApps"] = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.hubApps),
+    Effect.catch(() => Effect.succeed(HUB_APPS_OFF)),
+  );
+
+  const requireHubApps: AgentControlPolicyShape["requireHubApps"] = (operation) =>
+    hubApps.pipe(
+      Effect.flatMap((settings) =>
+        settings.enabled
+          ? Effect.succeed(settings)
+          : Effect.fail(new AgentControlDisabledError({ operation, feature: "connected-apps" })),
+      ),
+    );
+
+  const requirePipelineEnabled: AgentControlPolicyShape["requirePipelineEnabled"] = (operation) =>
+    hubApps.pipe(
+      Effect.flatMap(({ enabled }) => (enabled ? Effect.void : requireEnabled(operation))),
+    );
+
+  const requireEnabledFor: AgentControlPolicyShape["requireEnabledFor"] = (principal, operation) =>
+    principal.kind === "external-integration" && principal.hubConnectionId !== undefined
+      ? Effect.asVoid(requireHubApps(operation))
+      : requireEnabled(operation);
+
   const requiredCapabilityForAction: AgentControlPolicyShape["requiredCapabilityForAction"] = (
     kind,
   ) => AGENT_CONTROL_ACTION_CAPABILITIES[kind];
@@ -57,6 +87,10 @@ const makeAgentControlPolicy = Effect.gen(function* () {
     isEnabled,
     delegationLimits,
     requireEnabled,
+    hubApps,
+    requireHubApps,
+    requirePipelineEnabled,
+    requireEnabledFor,
     requiredCapabilityForAction,
     authorize,
   } satisfies AgentControlPolicyShape;

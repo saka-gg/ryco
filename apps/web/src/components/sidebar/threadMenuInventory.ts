@@ -15,6 +15,7 @@ export type ThreadMenuActionId =
   | "rename"
   | "regenerate-title"
   | "tags"
+  | "keep-temporary"
   | "mark-unread"
   | "project-settings"
   | "copy-project-path"
@@ -78,6 +79,8 @@ export interface ThreadMenuInventoryInput {
   readonly windowAvailable?: boolean;
   /** "Tags…": the thread's node supports tags and the presenter is not the frozen phone tier. */
   readonly offerTags?: boolean;
+  /** "Keep this chat": the thread is temporary, and the presenter is not the frozen phone tier. */
+  readonly offerKeep?: boolean;
   /** Full project section (sidebar and Inbox) versus the plain "Copy Path" fallback. */
   readonly projectActions: { readonly memberProject: boolean } | null;
   /**
@@ -147,6 +150,7 @@ export function buildThreadMenuInventory(input: ThreadMenuInventoryInput): Threa
     );
   }
   if (input.offerTags) items.push({ id: "tags", label: "Tags…" });
+  if (input.offerKeep) items.push({ id: "keep-temporary", label: "Keep this chat" });
   items.push({ id: "mark-unread", label: "Mark unread" });
   if (chat) {
     if (chat.localFolder) {

@@ -1,4 +1,5 @@
 import { runInNewContext } from "node:vm";
+import { HUB_APPS_CONNECT_ENTRY_PATH } from "@ryco/contracts/hub-apps";
 import { HTML_RENDER_FRAME_PATH } from "@ryco/shared/htmlRenderFrame";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -573,6 +574,28 @@ describe("hosted PWA build artifacts", () => {
           headers: { accept: "text/event-stream" },
         }),
       ).toBe("network-only");
+    });
+
+    // Connected apps (docs/hub-apps.md) sign in by sending the browser to the Hub's OAuth
+    // endpoint. Were the boot document answered there, the sign-in would never reach the Hub in
+    // any browser that has used it before.
+    it("lets an app's sign-in and its address reach the Hub", async () => {
+      for (const path of [
+        "/api/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fapp.example%2Fclient.json",
+        "/mcp",
+        // Its Hub answer keeps the page connected to the assistant's window that opened it as a
+        // popup; the cached boot document's headers would cut them apart.
+        "/connect?request=har_example",
+        `${HUB_APPS_CONNECT_ENTRY_PATH}?request=har_example`,
+      ]) {
+        expect(await classify({ url: `${origin}${path}`, mode: "navigate" }), path).toBe(
+          "network-only",
+        );
+      }
+    });
+
+    it("answers the page about connected apps with the boot document", async () => {
+      expect(await classify({ url: `${origin}/apps`, mode: "navigate" })).toBe("navigation");
     });
 
     it("keeps native enrollment, grant, ticket, and device-management routes out of caches", async () => {

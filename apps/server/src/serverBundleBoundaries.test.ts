@@ -262,6 +262,20 @@ describe("server boot import boundaries", () => {
     ]);
   });
 
+  it("loads connected apps' operations with an app's first request", () => {
+    // The Hub connector (itself loaded after the router serves) hands each request to them
+    // through import(); boot carries only the capability rules the validator shares.
+    const operations = /^apps\/server\/src\/hubApps\//u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => operations.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/agentControl/connectedApps.ts");
+    const connector = staticGraph("src/hubConnector/HubConnectorLive.ts").files;
+    expect(connector.filter((file) => operations.test(file))).toEqual([]);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/hubApps/handleHubAppCall.ts",
+    );
+  });
+
   it("loads the native fork copies with the first native fork", () => {
     // Acceptance needs only the configuration fingerprint; the Codex and Claude copy code loads
     // with the first native fork, pin or cleanup.
@@ -298,13 +312,15 @@ describe("server boot import boundaries", () => {
         /\/(?:testUtils|testFixtures)\//u.test(file),
       ),
     ).toEqual([]);
-    // Native Computer use loads only when Desktop hands over a native bridge; the turn
-    // lifecycle and the tool guidance the provider reactor reads stay eager.
+    // Only the turn lifecycle stays eager. Load guidance with a Computer turn
+    // and the native tools when Desktop supplies a native bridge.
     expect(reached(/^apps\/server\/src\/computer\//u).toSorted()).toEqual([
       "apps/server/src/computer/computerTurnLifecycle.ts",
       "apps/server/src/computer/computerVisibleUse.ts",
-      "apps/server/src/computer/tools/computerGuidance.ts",
     ]);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/computer/tools/computerGuidance.ts",
+    );
     // The Hub connector, key custody and relay E2EE build after the router serves.
     expect(
       reached(
@@ -522,6 +538,24 @@ describe("server boot import boundaries", () => {
     expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(watch);
   });
 
+  it("loads the thread window trimming with the first window over the size limit", () => {
+    const trimming = "apps/server/src/ws/threadWindowByteBudget.ts";
+    expect(staticGraph("src/cliMain.ts").files).not.toContain(trimming);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(trimming);
+  });
+
+  it("loads the background task evidence with the first thread window, the index refresh with the first new worktree", () => {
+    const lazy = [
+      "apps/server/src/orchestration/backgroundTaskEvidence.ts",
+      "apps/server/src/vcs/worktreeIndexRefresh.ts",
+    ];
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(lazy.filter((file) => boot.includes(file))).toEqual([]);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toEqual(
+      expect.arrayContaining(lazy),
+    );
+  });
+
   it("loads the thread local server monitor with its first subscription or stop", () => {
     // `threads.subscribeLocalServers` and `threads.stopLocalServer` import it with import(); the
     // spawn sites load only the marker helper.
@@ -562,6 +596,14 @@ describe("server boot import boundaries", () => {
     expect(userActionRequests.filter((file) => reachable.includes(file))).toEqual(
       userActionRequests,
     );
+  });
+
+  it("loads the token-saving plugins' catalogue, checks and installers on first use, never at boot", () => {
+    const plugins = ["apps/server/src/opinionatedPlugins.ts"];
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(plugins.filter((file) => boot.includes(file))).toEqual([]);
+    const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
+    expect(plugins.filter((file) => reachable.includes(file))).toEqual(plugins);
   });
 
   it("loads secret requests (tool, answer, dotenv writer) on first use, never at boot", () => {
@@ -1180,7 +1222,17 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // event loop monitor slows down when quiet, the read cache backstop and the database's idle
     // reclaim and memory release got their timers, the simulator helper its idle stop, and the
     // Grok status check reads the CLI's sign-in state before it asks the CLI.
-    expect(bytes).toBeLessThan(7_081_000);
+    // 7.096 MB on 2026-12-27 for connected apps (+14.2 KB, both sides built on one machine): what
+    // the settings, the relay frames and Agent Control's validator, integrations and executor
+    // decode or check for an app. The contract the settings and principals name (4.3 KB), its
+    // access and ceilings as capabilities with its admission as an integration (6 KB), its
+    // project plans and evidence in the validator and executor, migration 113 and its repair
+    // check. The operations load with an app's first request, the requests' runner with the Hub
+    // connector.
+    // 7.100 MB on 2026-12-29 for the review fixes (CI measured 7,096,119): a log sink that
+    // reports a failed setup and retries, pending-log limits that hold under load, per-thread
+    // flushes of live assistant text, and a message search snippet that contains its match.
+    expect(bytes).toBeLessThan(7_100_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

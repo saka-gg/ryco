@@ -1,10 +1,11 @@
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserWindow } from "electron";
 const mocks = vi.hoisted(() => ({
   showMessageBox: vi.fn(async () => ({ response: 1 })),
+  originalCall: vi.fn(async () => ({ content: [] })),
   stopTask: vi.fn(async () => {}),
   send: vi.fn(),
   startPermissionSetup: vi.fn(async (_kinds: readonly string[]) => {}),
@@ -40,6 +41,13 @@ const mocks = vi.hoisted(() => ({
     message: null,
     appDisplayName: "Ryco",
   },
+}));
+vi.mock("./originalCua.ts", () => ({
+  OriginalCua: class {
+    catalog = Promise.resolve([{ name: "click" }]);
+    call = mocks.originalCall;
+  },
+  originalPreview: () => null,
 }));
 vi.mock("electron", () => ({
   app: { getPath: () => "/usr/bin/ryco", getName: () => "Ryco", getVersion: () => mocks.version },
@@ -677,4 +685,155 @@ it("reads the bundle identifier from an XML Info.plist without spawning PlistBud
       throw new Error("ENOENT");
     }),
   ).toBeNull();
+});
+
+describe("original Cua access", () => {
+  beforeEach(() => {
+    const saved = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...saved, value: "darwin" });
+    return () => {
+      Object.defineProperty(process, "platform", saved);
+    };
+  });
+
+  async function begin(
+    runtime: DesktopComputerBeta,
+    turnId: string,
+    runtimeMode: "full-access" | "auto",
+    threadId = "original",
+    temporary = false,
+  ) {
+    const identity = { threadId, turnId };
+    const request = {
+      operation: "begin",
+      original: true,
+      runtimeMode,
+      temporary,
+      ...identity,
+      intent: await runtime.prepare(threadId, true),
+    };
+    await runtime.request(request);
+    const call = () =>
+      runtime.request({ operation: "originalCall", ...identity, name: "click", args: {} });
+    return { request, call };
+  }
+
+  it("requires desktop eligibility and an authorized mode, remembers a decline and fences Background only", async () => {
+    const runtime = await fixture();
+    runtime.update({ ...runtime.state().preferences, originalCua: false, defaultEnabled: true });
+    const identity = { threadId: "original", turnId: "turn-1" };
+    const request = { operation: "begin", original: true, runtimeMode: "auto", ...identity };
+    const chat = await runtime.prepare("original", false);
+    expect(runtime.state().preferences).not.toHaveProperty("originalCua");
+    expect(chat?.originalCua).toBe(true);
+    await expect(
+      runtime.request({ ...request, intent: { mode: "chat", generation: chat?.generation } }),
+    ).rejects.toThrow("eligible");
+    const intent = await runtime.prepare("original", true);
+    expect(intent?.originalCua).toBe(true);
+    for (const runtimeMode of [undefined, "approval-required", "auto-accept-edits"]) {
+      await expect(runtime.request({ ...request, runtimeMode, intent: chat })).rejects.toThrow(
+        "eligible",
+      );
+    }
+    await runtime.request({ ...request, intent: chat });
+    await expect(
+      runtime.request({ ...request, runtimeMode: "full-access", intent: chat }),
+    ).rejects.toThrow("driver changed");
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    const call = { operation: "originalCall", ...identity, name: "click", args: {} };
+    await expect(runtime.request(call)).rejects.toThrow("declined");
+    await expect(runtime.request(call)).rejects.toThrow("declined");
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+    runtime.update({ ...runtime.state().preferences, backgroundOnly: true });
+    await expect(runtime.request(call)).rejects.toThrow("no longer active");
+    await expect(runtime.request({ ...request, intent })).rejects.toThrow("expired");
+    expect((await runtime.prepare("original", true))?.originalCua).toBeUndefined();
+  });
+
+  it("skips the dialog for Full Access without granting Auto or overriding Mac permissions", async () => {
+    const runtime = await fixture();
+    await (await begin(runtime, "one", "full-access")).call();
+    expect(mocks.originalCall).toHaveBeenCalledOnce();
+    expect(mocks.showMessageBox).not.toHaveBeenCalled();
+    expect(runtime.state().approvedCuaThreadIds).toEqual([]);
+    const another = await begin(runtime, "two", "full-access");
+    mocks.permissions.screenRecordingPermission = "denied";
+    await expect(another.call()).rejects.toThrow("permissions");
+    expect(mocks.originalCall).toHaveBeenCalledOnce();
+    mocks.permissions.screenRecordingPermission = "granted";
+    await (await begin(runtime, "three", "auto")).call();
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+  });
+
+  it("shares one Auto decision for concurrent calls and asks again next task", async () => {
+    const runtime = await fixture();
+    const first = await begin(runtime, "one", "auto");
+    expect(mocks.showMessageBox).not.toHaveBeenCalled();
+    await Promise.all([first.call(), first.call()]);
+    expect(mocks.originalCall).toHaveBeenCalledTimes(2);
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+    expect(mocks.showMessageBox).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        buttons: ["Cancel", "Allow for this task", "Always allow in this chat"],
+        defaultId: 0,
+        cancelId: 0,
+      }),
+    );
+    await (await begin(runtime, "two", "auto")).call();
+    expect(mocks.showMessageBox).toHaveBeenCalledTimes(2);
+    expect(runtime.state().approvedCuaThreadIds).toEqual([]);
+  });
+
+  it("persists only the chosen chat, and revocation immediately stops its Auto task", async () => {
+    let runtime = await fixture();
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 2 });
+    await (await begin(runtime, "one", "auto")).call();
+    expect(runtime.state().approvedCuaThreadIds).toEqual(["original"]);
+    await runtime.dispose();
+    runtime = await fixture(undefined, true);
+    const second = await begin(runtime, "two", "auto");
+    await second.call();
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+    await runtime.stopTask("original");
+    runtime.update({ ...runtime.state().preferences, approvedCuaThreadIds: ["other"] });
+    await (await begin(runtime, "three", "auto", "other")).call();
+    expect(mocks.showMessageBox).toHaveBeenCalledTimes(2);
+    await runtime.stopTask("other");
+    const active = await begin(runtime, "four", "auto");
+    await active.call();
+    expect(mocks.showMessageBox).toHaveBeenCalledTimes(2);
+    expect((await runtime.revokeCuaThread("original")).approvedCuaThreadIds).toEqual([]);
+    await expect(active.call()).rejects.toThrow("no longer active");
+    await expect(runtime.request(active.request)).rejects.toThrow("expired");
+    await runtime.dispose();
+    runtime = await fixture(undefined, true);
+    await (await begin(runtime, "five", "auto")).call();
+    expect(mocks.showMessageBox).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a temporary chat approval in memory only", async () => {
+    const runtime = await fixture();
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 2 });
+    await (await begin(runtime, "one", "auto", "temp", true)).call();
+    await (await begin(runtime, "two", "auto", "temp", true)).call();
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+    expect(runtime.state().approvedCuaThreadIds).toEqual(["temp"]);
+    await runtime.dispose();
+    expect((await fixture(undefined, true)).state().approvedCuaThreadIds).toEqual([]);
+  });
+
+  it("discards a late Always allow answer after Stop", async () => {
+    const runtime = await fixture();
+    const answer = Promise.withResolvers<{ response: number }>();
+    mocks.showMessageBox.mockReturnValueOnce(answer.promise);
+    const pending = (await begin(runtime, "one", "auto")).call();
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+    await runtime.stopTask("original");
+    answer.resolve({ response: 2 });
+    await expect(pending).rejects.toThrow();
+    expect(runtime.state().approvedCuaThreadIds).toEqual([]);
+    expect(mocks.originalCall).not.toHaveBeenCalled();
+  });
 });

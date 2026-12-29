@@ -35,6 +35,7 @@ import {
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
   resolveTimelineMinimapTopPercent,
+  stableTimelineMinimapItems,
   timelineRowItemType,
   type MessagesTimelineRow,
   type TimelineStableState,
@@ -42,8 +43,8 @@ import {
 } from "./MessagesTimeline.logic";
 
 // Spied on to count how often the timeline re-validates a page's metadata.
-vi.mock("@ryco/shared/htmlRender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@ryco/shared/htmlRender")>();
+vi.mock("@ryco/shared/htmlRenderMetadata", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ryco/shared/htmlRenderMetadata")>();
   return { ...actual, htmlRenderOfAttachment: vi.fn(actual.htmlRenderOfAttachment) };
 });
 
@@ -218,6 +219,64 @@ describe("timeline minimap", () => {
         assistantText: null,
       },
     ]);
+  });
+});
+
+describe("minimap previews", () => {
+  const createdAt = "2026-07-24T12:00:00.000Z";
+  const messageRow = (
+    id: string,
+    role: "user" | "assistant",
+    text: string,
+  ): MessagesTimelineRow => ({
+    kind: "message",
+    id,
+    createdAt,
+    message: { id: MessageId.make(id), role, text, createdAt, streaming: false },
+    durationStart: createdAt,
+    showAssistantCopyButton: false,
+  });
+  // What the preview was before it stopped at the part it shows.
+  const wholeTextPreview = (text: string) => {
+    const compact = text.replace(/\s+/g, " ").trim();
+    return compact.length === 0
+      ? null
+      : compact.length <= 240
+        ? compact
+        : `${compact.slice(0, 239)}…`;
+  };
+
+  it.each([
+    ["short text", "  Fix\n\n the   bug "],
+    ["only whitespace", " \n\t".repeat(1_000)],
+    ["exactly the limit", "a".repeat(240)],
+    ["one over the limit", "a".repeat(241)],
+    ["a long reply", "word\n\n".repeat(5_000)],
+    ["text behind a long gap", `${" ".repeat(3_000)}start${" ".repeat(3_000)}end`],
+    ["a gap at the scan's edge", `${"a".repeat(200)}${" ".repeat(400)}${"b".repeat(100)}`],
+  ])("previews %s as reading all of it would", (_, text) => {
+    const [item] = deriveTimelineMinimapItems([
+      messageRow("question", "user", "Question"),
+      messageRow("reply", "assistant", text),
+    ]);
+    expect(item?.assistantText).toBe(wholeTextPreview(text));
+  });
+
+  it("keeps the previous items until one of them changes", () => {
+    const question = messageRow("question", "user", "Question");
+    const reply = messageRow("reply", "assistant", "Answer");
+    const before = deriveTimelineMinimapItems([question, reply]);
+    const work: MessagesTimelineRow = { kind: "working", id: "working", createdAt: null };
+
+    // A row after the last one moves nothing.
+    const same = deriveTimelineMinimapItems([question, reply, work]);
+    expect(stableTimelineMinimapItems(before, same)).toBe(before);
+
+    const moved = deriveTimelineMinimapItems([work, question, reply]);
+    expect(stableTimelineMinimapItems(before, moved)).toBe(moved);
+    const longer = deriveTimelineMinimapItems([question, messageRow("reply", "assistant", "More")]);
+    expect(stableTimelineMinimapItems(before, longer)).toBe(longer);
+    expect(stableTimelineMinimapItems(before, [])).toEqual([]);
   });
 });
 
@@ -1514,6 +1573,159 @@ describe("chapter rows", () => {
     });
   });
 
+  describe("a message steered into a working turn", () => {
+    const steered = (createdAt: string, turn: TurnId | null = turnId) => ({
+      id: "steer-entry",
+      kind: "message" as const,
+      createdAt,
+      message: {
+        id: MessageId.make("steer-1"),
+        role: "user" as const,
+        text: "Cap the backoff at 30 seconds.",
+        turnId: turn,
+        createdAt,
+        completedAt: createdAt,
+        streaming: false,
+        dispatchMode: "steer" as const,
+      },
+    });
+    const running = {
+      ...baseInput,
+      isWorking: true,
+      activeTurnStartedAt: "2026-01-01T00:00:01Z",
+      runningTurnId: turnId,
+      latestTurn: {
+        turnId,
+        state: "running" as const,
+        startedAt: "2026-01-01T00:00:01Z",
+        completedAt: null,
+      },
+      foldEarlierChapters: true,
+      showSteerJoins: true,
+    };
+    const before = [
+      userEntry,
+      assistant("c1", "2026-01-01T00:00:02Z", "Looking at the client."),
+      work("w1", "2026-01-01T00:00:03Z"),
+    ];
+    const steerOf = (rows: ReturnType<typeof deriveMessagesTimelineRows>) => {
+      const row = rows.find((candidate) => candidate.id === "steer-entry");
+      return row?.kind === "message" ? row.steer : undefined;
+    };
+
+    it("joins the turn's rail and waits to be picked up while nothing has followed it", () => {
+      const rows = deriveMessagesTimelineRows({
+        ...running,
+        timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
+      });
+
+      expect(rows.map((row) => row.kind)).toEqual(["message", "turn-fold", "chapter", "message"]);
+      expect(steerOf(rows)).toEqual({ railAbove: true, railBelow: true, pickingUp: true });
+      // The step it interrupted is still the turn's live one.
+      expect(chapters(rows)[0]).toMatchObject({ status: "active" });
+    });
+
+    it("stops waiting at the turn's first output after it and stays on the rail", () => {
+      const rows = deriveMessagesTimelineRows({
+        ...running,
+        timelineEntries: [
+          ...before,
+          steered("2026-01-01T00:00:05Z"),
+          assistant("c2", "2026-01-01T00:00:07Z", "Capping it.", true),
+        ],
+      });
+
+      expect(rows.map((row) => row.kind)).toEqual([
+        "message",
+        "turn-fold",
+        "chapter",
+        "message",
+        "chapter",
+      ]);
+      expect(steerOf(rows)).toEqual({ railAbove: true, railBelow: true, pickingUp: false });
+    });
+
+    it("starts the rail where the earlier steps were folded away above it", () => {
+      const rows = deriveMessagesTimelineRows({
+        ...running,
+        timelineEntries: [
+          ...before,
+          assistant("c2", "2026-01-01T00:00:04Z", "Found it; editing."),
+          steered("2026-01-01T00:00:05Z"),
+          assistant("c3", "2026-01-01T00:00:07Z", "Capping it.", true),
+        ],
+      });
+
+      expect(rows.map((row) => row.id)).toEqual([
+        "user-entry",
+        "turn-fold:running:turn-ch",
+        "work-toggle:earlier-steps:turn-ch",
+        "steer-entry",
+        "chapter:c3",
+      ]);
+      expect(steerOf(rows)).toEqual({ railAbove: false, railBelow: true, pickingUp: false });
+    });
+
+    it("is picked up by nobody once the turn has ended", () => {
+      const rows = deriveMessagesTimelineRows({
+        ...running,
+        isWorking: false,
+        runningTurnId: null,
+        latestTurn: {
+          turnId,
+          state: "interrupted",
+          startedAt: "2026-01-01T00:00:01Z",
+          completedAt: "2026-01-01T00:00:06Z",
+        },
+        timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
+      });
+
+      expect(steerOf(rows)?.pickingUp).toBe(false);
+    });
+
+    it("stays a plain message where the join is not shown, and for a queued message", () => {
+      const phone = deriveMessagesTimelineRows({
+        ...running,
+        showSteerJoins: false,
+        timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
+      });
+      expect(steerOf(phone)).toBeUndefined();
+
+      const queued = deriveMessagesTimelineRows({ ...running, timelineEntries: [...before] });
+      expect(queued.every((row) => row.kind !== "message" || row.steer === undefined)).toBe(true);
+    });
+
+    it("re-renders the row only when its join changes", () => {
+      const waiting = deriveMessagesTimelineRows({
+        ...running,
+        timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
+      });
+      const first = computeStableMessagesTimelineRows(waiting, { byId: new Map(), result: [] });
+      const same = computeStableMessagesTimelineRows(
+        deriveMessagesTimelineRows({
+          ...running,
+          timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
+        }),
+        first,
+      );
+      expect(same.result.at(-1)).toBe(first.result.at(-1));
+
+      const pickedUp = computeStableMessagesTimelineRows(
+        deriveMessagesTimelineRows({
+          ...running,
+          timelineEntries: [
+            ...before,
+            steered("2026-01-01T00:00:05Z"),
+            assistant("c2", "2026-01-01T00:00:07Z", "Capping it.", true),
+          ],
+        }),
+        first,
+      );
+      const row = pickedUp.result.find((candidate) => candidate.id === "steer-entry");
+      expect(row).not.toBe(first.result.at(-1));
+    });
+  });
+
   it("moves thinking that precedes an update into that update's chapter", () => {
     const rows = deriveMessagesTimelineRows({
       ...baseInput,
@@ -2018,6 +2230,33 @@ describe("fork from here", () => {
       first,
     );
     expect(second).toBe(first);
+  });
+
+  it("gives what an integration did its own row, between the agent's tool calls", () => {
+    const work = (id: string, second: number, integration?: WorkLogEntry["integration"]) => ({
+      id,
+      kind: "work" as const,
+      createdAt: `2026-01-01T00:00:${second}Z`,
+      entry: {
+        id,
+        createdAt: `2026-01-01T00:00:${second}Z`,
+        label: integration ? "ChatGPT renamed this thread to “Cart”" : id,
+        tone: "info" as const,
+        ...(integration ? { integration } : {}),
+      },
+    });
+    const chatgpt = { via: "app", name: "ChatGPT", brand: "chatgpt" } as const;
+    const rows = derive({
+      timelineEntries: [work("a", 50), work("renamed", 52, chatgpt), work("b", 53)],
+    });
+    expect(rows.map((row) => row.kind)).toEqual(["work", "integration-action", "work"]);
+    expect(rows[1]).toEqual({
+      kind: "integration-action",
+      id: "renamed",
+      createdAt: "2026-01-01T00:00:52Z",
+      label: "ChatGPT renamed this thread to “Cart”",
+      integration: chatgpt,
+    });
   });
 
   it("renders a model switch only where it is described and visible", () => {

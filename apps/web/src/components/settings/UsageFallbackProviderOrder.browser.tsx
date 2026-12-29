@@ -12,7 +12,7 @@ import { page } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
-import { __resetLocalApiForTests } from "../../localApi";
+import { __resetLocalApiForTests } from "../../localApi.testSupport";
 import { AppAtomRegistryProvider, resetAppAtomRegistryForTests } from "../../rpc/atomRegistry";
 import { resetServerStateForTests } from "../../rpc/serverState";
 import { SettingsEditingScopeProvider, SettingsTargetProvider } from "../../settingsTarget";

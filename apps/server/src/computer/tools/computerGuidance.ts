@@ -69,11 +69,20 @@ export const COMPUTER_HELP_INDEX = [
 ].join("\n");
 
 /** Delivered only in an activated provider session, never through MCP initialize. */
-export function computerToolInstructions(): string {
+export function computerToolInstructions(originalCua = false): string {
+  const consent =
+    "Consent covers routine navigation and editing. Confirm with the user first for purchases or payments, deletions, messages or submissions to third parties, account or security changes, installing software, or sharing sensitive data. Hand authentication (passwords, Touch ID) back to the user. Stop when the user cancels or takes over.";
+  if (originalCua)
+    return [
+      "## Original Cua Driver",
+      "Use the native Cua MCP tools in the background. Start with list_windows and get_window_state. Prefer element_token or window-relative screenshot coordinates. Use click, scroll, type_text and press_key directly. Verify effects with fresh state. Do not retry an uncertain input without checking first.",
+      consent,
+      "Leave macOS security prompts and credential managers to the user. Never use another tool to get around a refusal.",
+    ].join("\n");
   return [
     "## Ryco Computer Use",
     "The computer_* tools are live on this session. Use them directly for the requested desktop or browser work. If your harness defers advertised tools, look them up by exact name; never list the whole catalog. Never substitute shell or AppleScript to get around a refusal. For Ryco's existing paired or embedded browser use ryco_browser.",
-    "Consent covers routine navigation and editing. Confirm with the user first for purchases or payments, deletions, messages or submissions to third parties, account or security changes, installing software, or sharing sensitive data. Hand authentication (passwords, Touch ID) back to the user. Stop when the user cancels or takes over.",
+    consent,
     "### Working loop",
     'Start with computer_launch_app or computer_list_windows({app}), then computer_get_state({window_id}). Act by ref (or exact label plus role); re-observe after navigation or layout changes. Use each action\'s observation; include_screenshot:false when elements suffice. set_value replaces a field; type_text with window_id alone inserts the whole string into its focused field. Never spell text through press_key; use writable refs for exact semantic insertion. Neither sends keydown/keyup; verify app reactions. press_key takes one key or a chord ("cmd+shift+n"); click takes count (1-3) and button.',
     "### Background first",

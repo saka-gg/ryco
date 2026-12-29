@@ -3,7 +3,7 @@
  * default dark theme, not translucent), built on a fixed 1280×800 design
  * canvas and scaled to fit its container. Every value follows the app's own
  * source (apps/web/src: SidebarChrome, SidebarOmnifield, InboxThreadRow,
- * ChatHeader, ContentTabStrip, the Crown, MessagesTimeline, WorkChapterRow,
+ * ChatHeader, the Crown, MessagesTimeline, WorkChapterRow,
  * ChatComposer, ComposerFooter, BranchToolbar, NewThreadHero, DiffPanel,
  * ThreadTerminalDrawer), so the film looks like the app, not like a mock.
  * Because every coordinate is known, the film (film.ts) can choreograph camera
@@ -436,43 +436,6 @@ function Sidebar() {
 
 /* --------------------------------- header ---------------------------------- */
 
-function Tab({ thread, active }: { thread: (typeof THREADS)[number]; active?: boolean }) {
-  const p = providerById(thread.provider);
-  return (
-    <span
-      className={cn(
-        "relative flex h-8 min-w-[108px] shrink basis-[216px] items-center gap-2 rounded-full pl-2.5 text-[12px]",
-        active
-          ? "bg-rw-bg pr-8 text-rw-fg shadow-[inset_0_0_0_0.5px_rgba(255,255,255,0.14)]"
-          : "pr-3 text-rw-muted",
-      )}
-    >
-      <span className="grid size-4 shrink-0 place-items-center">
-        <BrandIcon name={p.brand} className="size-3.5" style={{ color: p.accent }} />
-      </span>
-      {active ? (
-        <span className="relative h-4 min-w-0 flex-1 leading-4 [mask-image:linear-gradient(90deg,#000_calc(100%-1rem),transparent)]">
-          <span data-s="title-new" className="absolute inset-0 whitespace-nowrap opacity-0">
-            New thread
-          </span>
-          <span data-s="title-real" className="absolute inset-0 whitespace-nowrap">
-            {thread.title}
-          </span>
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(90deg,#000_calc(100%-1rem),transparent)]">
-          {thread.title}
-        </span>
-      )}
-      {active && (
-        <span className="absolute right-1 grid size-6 place-items-center text-rw-muted">
-          <X className="size-3.5" />
-        </span>
-      )}
-    </span>
-  );
-}
-
 function ChatHeader() {
   return (
     <header
@@ -484,13 +447,15 @@ function ChatHeader() {
         ryco
         <ChevronRight className="size-3 text-rw-muted/60" />
       </span>
-      <div className="flex min-w-0 flex-1 items-center overflow-hidden">
-        <Tab thread={THREADS[0]} active />
-        <span className="mx-1 h-5 w-px shrink-0 bg-white/[0.09]" />
-        <Tab thread={THREADS[1]} />
-        <span className="mx-1 h-5 w-px shrink-0 bg-white/[0.09]" />
-        <Tab thread={THREADS[2]} />
-      </div>
+      {/* The chat's title: "New thread" until the first message names it. */}
+      <span className="relative h-5 min-w-0 flex-1 text-[14px] font-medium leading-5 text-rw-fg/85">
+        <span data-s="title-new" className="absolute inset-0 truncate opacity-0">
+          New thread
+        </span>
+        <span data-s="title-real" className="absolute inset-0 truncate">
+          {THREADS[0].title}
+        </span>
+      </span>
       <div className="flex shrink-0 items-center gap-2 @min-[768px]:gap-3">
         {/* Overview toggle: pressed, the Crown is open */}
         <IconButton className="bg-rw-fg/10 text-rw-fg">

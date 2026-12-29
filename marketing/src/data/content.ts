@@ -115,7 +115,8 @@ export const PLATFORMS: Platform[] = [
     brand: "apple",
     format: ".dmg",
     arch: "Apple Silicon",
-    install: "Open the DMG and drag Ryco into Applications.",
+    install:
+      "Open the DMG and drag Ryco into Applications. On an Intel Mac, run npx ryco-cli instead.",
   },
   {
     id: "linux",
@@ -326,7 +327,6 @@ export const MOBILE: {
  *  user-facing names; the changelog carries the detail. */
 export const LATEST_MORE = [
   [
-    "Chat tabs",
     "⌘P quick open",
     "⇧⌘F search in files",
     "VS Code themes",

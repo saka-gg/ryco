@@ -1,8 +1,28 @@
 import "../../index.css";
+import { useRef } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 import type { ComputerBetaState, ComputerBetaUpdate, DesktopBridge } from "@ryco/contracts";
 import { ComputerBetaPreview } from "./ComputerBetaPreview";
+function Preview() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      ref={containerRef}
+      data-testid="chat"
+      className="relative"
+      style={{ width: 760, height: 600 }}
+    >
+      <ComputerBetaPreview
+        threadId="thread"
+        containerRef={containerRef}
+        composerRef={composerRef}
+      />
+      <div ref={composerRef} className="absolute inset-x-0 bottom-0" style={{ height: 80 }} />
+    </div>
+  );
+}
 const previous = window.desktopBridge;
 afterEach(() => {
   if (previous) window.desktopBridge = previous;
@@ -91,7 +111,7 @@ it("keeps preview close separate from Stop, clears replacement pixels and reject
   const f = fixture();
   const view = await render(
     <div className="relative h-[700px] w-[1000px]">
-      <ComputerBetaPreview threadId="thread" />
+      <Preview />
     </div>,
   );
   f.target();
@@ -117,7 +137,7 @@ it("keeps preview close separate from Stop, clears replacement pixels and reject
 });
 it("does not show another thread's pixels and respects automatic-preview preference", async () => {
   const f = fixture(false);
-  const view = await render(<ComputerBetaPreview threadId="thread" />);
+  const view = await render(<Preview />);
   await vi.waitFor(() => expect(f.setPreview).toHaveBeenCalled());
   f.send({
     type: "target",
@@ -135,12 +155,12 @@ it("does not show another thread's pixels and respects automatic-preview prefere
 });
 it("restores hidden and expanded presentation when returning to an active task", async () => {
   const f = fixture(true, "remount-turn");
-  const first = await render(<ComputerBetaPreview threadId="thread" />);
+  const first = await render(<Preview />);
   f.target();
   await first.getByRole("button", { name: "Expand preview" }).click();
   await first.getByRole("button", { name: "Hide preview" }).click();
   await first.unmount();
-  const second = await render(<ComputerBetaPreview threadId="thread" />);
+  const second = await render(<Preview />);
   await expect.element(second.getByRole("button", { name: "Show Computer" })).toBeVisible();
   await vi.waitFor(() => expect(f.setPreview).toHaveBeenLastCalledWith("thread", false));
   await second.getByRole("button", { name: "Show Computer" }).click();
@@ -149,23 +169,58 @@ it("restores hidden and expanded presentation when returning to an active task",
   f.send({ type: "ended", threadId: "thread", turnId: "remount-turn" });
 });
 
-it("renders a compact preview under Overview without floating controls", async () => {
-  const f = fixture(true, "inline-turn");
-  const view = await render(
-    <div style={{ width: 340 }}>
-      <ComputerBetaPreview threadId="thread" inline />
-    </div>,
-  );
+it("fits the frame edge to edge, moves and resizes inside the chat and keeps the composer clear", async () => {
+  const f = fixture(true, "floating-turn");
+  const view = await render(<Preview />);
   f.target();
   f.frame();
   const preview = view.getByRole("region", { name: "Computer preview" });
   await expect.element(preview).toBeVisible();
-  expect(getComputedStyle(preview.element()).position).toBe("relative");
-  await expect.element(view.getByRole("button", { name: "Move preview" })).not.toBeInTheDocument();
-  await expect.element(view.getByRole("button", { name: "Float preview" })).not.toBeInTheDocument();
-  await expect.element(view.getByRole("img")).toBeVisible();
+  const controls = view.getByRole("button", { name: "Hide preview" }).element().parentElement!;
+  const move = view.getByRole("button", { name: "Move preview" });
+  await move.hover();
+  await vi.waitFor(() => expect(getComputedStyle(controls).opacity).toBe("1"));
+  await view.getByTestId("chat").hover({ position: { x: 20, y: 20 } });
+  // Touch emulation in another browser test can leave Chromium reporting
+  // hover: none. Keep the controls reachable on those devices.
+  const restingOpacity = window.matchMedia("(hover: hover)").matches ? "0" : "1";
+  await vi.waitFor(() => expect(getComputedStyle(controls).opacity).toBe(restingOpacity));
+  const rect = () => preview.element().getBoundingClientRect();
+  const chat = view.getByTestId("chat").element();
+  const bounds = () => chat.getBoundingClientRect();
+  await vi.waitFor(() => expect(rect().width).toBe(rect().height));
+  expect(view.getByRole("img").element().getBoundingClientRect().toJSON()).toEqual(rect().toJSON());
+  const before = rect();
+  const drag = (element: Element, x: number, y: number) => {
+    for (const [type, clientX, clientY] of [
+      ["pointerdown", 0, 0],
+      ["pointermove", x, y],
+      ["pointerup", x, y],
+    ] as const) {
+      element.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: 23, clientX, clientY }),
+      );
+    }
+  };
+  drag(view.getByRole("button", { name: "Move preview" }).element(), -140, 50);
+  await vi.waitFor(() => expect(rect().left).toBe(before.left - 140));
+  expect(rect().top).toBe(before.top + 50);
+  drag(
+    view.getByRole("separator", { name: "Resize from the bottom right edge" }).element(),
+    70,
+    70,
+  );
+  await vi.waitFor(() => expect(rect().width).toBe(before.width + 70));
+  expect(rect().height).toBe(before.height + 70);
+  drag(view.getByRole("button", { name: "Move preview" }).element(), 900, 900);
+  await vi.waitFor(() => expect(rect().right).toBe(bounds().right - 12));
+  expect(rect().bottom).toBe(bounds().bottom - 80 - 12);
   await view.getByRole("button", { name: "Hide preview" }).click();
-  await expect.element(view.getByRole("button", { name: "Show Computer" })).toBeVisible();
+  await view.getByRole("button", { name: "Show Computer" }).click();
+  await vi.waitFor(() => expect(rect().width).toBe(before.width + 70));
+  expect(rect().right).toBe(bounds().right - 12);
+  if (chat instanceof HTMLElement) chat.style.width = "270px";
+  await vi.waitFor(() => expect(rect().right).toBeLessThanOrEqual(bounds().left + 270));
   expect(f.stopTask).not.toHaveBeenCalled();
   await view.unmount();
 });

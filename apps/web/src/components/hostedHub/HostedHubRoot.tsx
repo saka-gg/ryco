@@ -2,16 +2,14 @@ import {
   hostedDraftTargetController,
   useHostedDraftTargetSelection,
 } from "../../hooks/useHostedDraftExecutionTarget";
-import { DeviceIcon } from "../DeviceIcon";
-import { useNavigate } from "@tanstack/react-router";
 import {
   hostedBrowserRevalidated,
   hostedHubFailureExplanation,
 } from "@ryco/client-runtime/authorization";
 import type { EnvironmentId } from "@ryco/contracts";
 import type { ExternalIdentityPendingResponse } from "@ryco/contracts/hosted-identity";
+import { HUB_APPS_CONNECT_ENTRY_PATH } from "@ryco/contracts/hub-app-primitives";
 import {
-  ChevronRightIcon,
   CheckIcon,
   CopyIcon,
   KeyRoundIcon,
@@ -20,14 +18,13 @@ import {
   LogOutIcon,
   RefreshCwIcon,
   ServerIcon,
-  ShieldCheckIcon,
   TriangleAlertIcon,
   UserPlusIcon,
-  UserRoundIcon,
 } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -40,21 +37,13 @@ import {
   HostedThreadAlerts,
   preloadHostedRootAppShell,
 } from "./hostedRootAppShell";
+import { AppBootLoadingSurface } from "../AppBootLoadingSurface";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../ui/empty";
 import { Input, TOUCH_INPUT_CLASS_NAME } from "../ui/input";
 import { Label } from "../ui/label";
 import { Skeleton } from "../ui/skeleton";
 import { formatRecoveryCodesForClipboard } from "../settings/AccountSettings.logic";
-import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   HOSTED_SESSION_SYNC_FAILURE_MESSAGE,
@@ -69,23 +58,34 @@ import {
   type HostedIdentityLink,
 } from "../../hostedHub/hostedIdentityLinks";
 import {
+  getHubPathname,
+  holdHubSignInReturn,
   hubRoutePathname,
   hubRouteTitle,
+  isSignedOutHubRoute,
   navigateHub,
   navigateHubPathname,
+  releaseHubSignInReturn,
+  takeHubSignInReturn,
+  useHubConnectRequestId,
   useHubRoute,
 } from "../../hostedHub/hubRoutes";
 import { hubPageTitle } from "../../hubBranding";
 import {
-  selectHostedNodeRoute,
+  openHostedHome,
   parseHostedScopedThreadPath,
   useHostedNodeRouteNotice,
   useRoutedHostedNode,
 } from "../../hostedHub/nodeRouteOrchestrator";
 import type { HostedHubNode } from "../../hostedHub/types";
 import { useHostedWorkspaceOwners } from "../../hostedHub/hostedWorkspaceOwners";
-import { hostedNodeRequiresNativeClient } from "../../hostedHub/hostedConnectionCoordinator";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
+import {
+  preloadableLazy,
+  useLazyComponentReady,
+  type PreloadableLazyComponent,
+} from "../../lib/preloadableLazy";
+import { getPresentationTier } from "../../lib/presentationTier";
 import {
   selectEnvironmentState,
   selectThreadExistsByRef,
@@ -94,40 +94,20 @@ import {
 } from "../../store";
 import { PHONE_ANCHORED_ACTIONS_CLASS_NAME } from "../mobile/phoneAnchoredActions";
 import { GitHubIcon } from "../Icons";
-import {
-  HostedConnectionControl,
-  NodePresence,
-  useHostedConnectionActions,
-} from "./HostedConnectionControls";
-import { HostedNodeDetail } from "./HostedNodeDetail";
-import {
-  clearHubNodeDetailRequest,
-  peekHubNodeDetailRequest,
-} from "../../hostedHub/hubNodeDetailRequest";
+import { HostedNodeDirectory } from "./directory/HostedNodeDirectory";
+import { HubHomeOnDemand } from "./home/lazyHubHome";
+import { HostedConnectionControl, useHostedConnectionActions } from "./HostedConnectionControls";
 import { HubAccountPage } from "./HubAccountPage";
-import { HubNavLinks, HubUserMenu } from "./shell/HubNav";
+import { HubNavLinks } from "./shell/HubNav";
+import { HubUserMenu } from "./shell/HubUserMenu";
 import {
   normalizeUsernameInput,
-  useAccountIdentity,
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
 } from "../../hostedHub/accountProfile";
 import { HubGateway } from "./shell/HubGateway";
-import { HubPage, HubPanel } from "./shell/HubPage";
 import { HubShell } from "./shell/HubShell";
-import {
-  directoryCountLine,
-  lastSeenLabel,
-  nodeMetaLine,
-  nodeSelectionBlocked,
-  sortNodes,
-} from "./HostedNodeDisplay.logic";
 import { HostedNodeEnrollmentFlow } from "./HostedNodeEnrollment";
-import {
-  hostedNodeRevokedNotice,
-  HOSTED_NODE_REVOKE_REASON_CODE,
-} from "@ryco/client-runtime/machineAccess/hostedNodeRevoke";
-import { HostedPwaControls } from "./HostedPwaControls";
 import {
   ExternalIdentitySignupFlow,
   PasswordLoginFlow,
@@ -141,7 +121,6 @@ import {
   externalIdentityPendingErrorMessage,
   githubProviderPolicy,
 } from "./ExternalIdentityWeb.logic";
-import { HostedRelayTrustNotice } from "./HostedRelayTrustNotice";
 import { canShowHostedReadPreview, useHostedReadCache } from "../../hostedHub/readCache";
 
 type EmailVerificationLink = Extract<
@@ -225,15 +204,19 @@ export function HostedHubRoot() {
   );
 }
 
-/** Hub pages that only mean something without a session. */
-const SIGNED_OUT_ROUTE_KINDS: ReadonlySet<string> = new Set([
-  "sign-in",
-  "sign-in-password",
-  "sign-in-recovery-code",
-  "sign-up",
-  "invitation",
-  "setup",
-]);
+// Hub pages in chunks of their own: neither a boot onto the workspace nor a
+// sign-in needs them. They render synchronously once loaded.
+const HubAppsPage = preloadableLazy(() =>
+  import("./apps/HubAppsPage").then((module) => module.HubAppsPage),
+);
+const HubConnectPage = preloadableLazy(() =>
+  import("./apps/HubConnectPage").then((module) => module.HubConnectPage),
+);
+
+/** One of the pages above: nothing until its chunk lands, then the page. */
+function HubPageOnDemand({ page: Page }: { readonly page: PreloadableLazyComponent<object> }) {
+  return useLazyComponentReady(Page, true) ? <Page /> : <AppBootLoadingSurface />;
+}
 
 function HostedHubSurface() {
   const readCache = useHostedReadCache();
@@ -281,6 +264,8 @@ function HostedHubSurface() {
   useHostedWorkspaceOwners();
   useHubDocumentTitle();
   const hubRoute = useHubRoute();
+  const connectRequestId = useHubConnectRequestId();
+  const isPhoneTier = usePresentationTier() === "phone";
 
   useEffect(() => {
     // The workspace shell is loaded on demand; fetch it as soon as this
@@ -296,14 +281,32 @@ function HostedHubSurface() {
     // The same holds for every other signed-out page: once there is a session,
     // a sign-in or registration address names nothing, and leaving it in the
     // address bar makes a reload land on a form for an account already in use.
-    if (
-      accountStatus === "authenticated" &&
-      hubRoute &&
-      SIGNED_OUT_ROUTE_KINDS.has(hubRoute.kind)
-    ) {
-      navigateHubPathname("/", { replace: true });
+    // An app's sign-in that opened these pages goes on from its own address.
+    if (accountStatus !== "authenticated") return;
+    if (isSignedOutHubRoute(hubRoute)) {
+      navigateHubPathname(takeHubSignInReturn(), { replace: true });
+    } else if (hubRoute?.kind === "connect") {
+      releaseHubSignInReturn();
     }
   }, [accountStatus, hubRoute]);
+
+  useEffect(() => {
+    // `/connect` signed out shows the sign-in, whose other pages have addresses
+    // of their own: remember which app waits.
+    if (accountStatus !== "authenticated" && connectRequestId !== null) {
+      holdHubSignInReturn(connectRequestId);
+    }
+  }, [accountStatus, connectRequestId]);
+
+  // The devices are on home. `/nodes` stays the phone tier's list, and an old
+  // bookmark for everyone else; `/mcp` is the address apps use, opened by hand.
+  const devicesMovedHome = !isPhoneTier && hubRoute?.kind === "nodes";
+  const mcpAddressOpened = hubRoute?.kind === "apps" && getHubPathname() !== "/apps";
+  useLayoutEffect(() => {
+    if (accountStatus !== "authenticated") return;
+    if (devicesMovedHome) navigateHubPathname("/", { replace: true });
+    else if (mcpAddressOpened) navigateHub({ kind: "apps" }, { replace: true });
+  }, [accountStatus, devicesMovedHome, mcpAddressOpened]);
 
   if (
     emailVerificationLink?.kind === "email-verification" ||
@@ -374,7 +377,11 @@ function HostedHubSurface() {
     ) {
       return <RootAppShell authGateState={{ status: "hosted-cached" }} />;
     }
-    return <HostedAuthenticationSurface />;
+    return hubRoute?.kind === "connect" ? (
+      <HostedAuthenticationSurface context="app-connect" />
+    ) : (
+      <HostedAuthenticationSurface />
+    );
   }
   // The post-bootstrap "save your codes" step owns the viewport because at that
   // point there is no shell to show it inside. Once a surface within the running
@@ -393,17 +400,19 @@ function HostedHubSurface() {
   // account rather than any node, so it is reachable with none selected, with
   // one connecting, and from inside a node session.
   if (hubRoute?.kind === "account") return <HubAccountPage section={hubRoute.section} />;
-  if (hubRoute?.kind === "nodes" || hubRoute?.kind === "nodes-enroll") {
-    return <HostedNodeDirectory />;
-  }
+  if (hubRoute?.kind === "apps") return <HubPageOnDemand page={HubAppsPage} />;
+  if (hubRoute?.kind === "connect") return <HubPageOnDemand page={HubConnectPage} />;
+  if (hubRoute?.kind === "nodes-enroll") return <HostedNodeEnrollmentPage />;
+  // On its way home (above), before anything has painted.
+  if (devicesMovedHome) return null;
+  if (hubRoute?.kind === "nodes") return <HostedNodeDirectory />;
   // Every page but a thread or a draft is node-less: home, settings, projects,
   // tasks and the rest render here whichever node the cursor is on, with no
   // node chrome and no full-page connection surface. Home paints cached rows
   // immediately. The workspace coordinator discovers missing lists in the
-  // background through ordinary, disposable demand leases. Machine
-  // administration remains the explicit `/nodes` route handled above.
+  // background through ordinary, disposable demand leases.
   if (routedNode.nodeId === null) {
-    if (routeNotice || routedNode.malformed) return <HostedNodeDirectory />;
+    if (routeNotice || routedNode.malformed) return <HostedDevicesPage />;
     // An account with no machine has no workspace to open: home is the page
     // that says how to add the first one, not an empty project list.
     if (
@@ -412,7 +421,7 @@ function HostedHubSurface() {
       directoryStatus === "ready" &&
       directoryNodes.length === 0
     ) {
-      return <HostedNodeDirectory />;
+      return <HostedDevicesPage />;
     }
     if (selectedNode && sessionEstablished) {
       return <RootAppShell authGateState={{ status: "hosted-hub" }} />;
@@ -458,6 +467,36 @@ function HostedHubSurface() {
   // The hosted connection controls render inside the shell (workspace header
   // on desktop, app-bar pill on the phone tier) — never as a floating overlay.
   return <RootAppShell authGateState={{ status: "hosted-hub" }} />;
+}
+
+/**
+ * The Hub's home where there is no workspace beside it: an account without
+ * devices, or a link to one this account cannot open. Nothing connects until the
+ * person chooses. The frozen phone tier keeps its own list.
+ */
+function HostedDevicesPage() {
+  const isPhoneTier = usePresentationTier() === "phone";
+  if (isPhoneTier) return <HostedNodeDirectory />;
+  return (
+    <HubShell nav={<HubNavLinks current="home" />} trailing={<HubUserMenu />}>
+      <HubHomeOnDemand frame="hub" />
+    </HubShell>
+  );
+}
+
+/** `/nodes/enroll`: a page, so it survives a refresh and Back steps out of it. */
+function HostedNodeEnrollmentPage() {
+  return (
+    <HubShell measure="content" nav={<HubNavLinks current="home" />} trailing={<HubUserMenu />}>
+      <HostedNodeEnrollmentFlow onClose={openHostedDevicesPage} />
+    </HubShell>
+  );
+}
+
+/** The page that lists the account's devices: home, or the phone tier's own list. */
+function openHostedDevicesPage(): void {
+  if (getPresentationTier() === "phone") navigateHub({ kind: "nodes" });
+  else openHostedHome();
 }
 
 function HostedEmailVerificationSurface({
@@ -762,7 +801,12 @@ export function HostedAuthenticationSurface({
   context = "hub",
   autoExternalProvider = null,
 }: {
-  readonly context?: "hub" | "native-authorization";
+  /**
+   * What the sign-in is for. Anything but `hub` waits behind it on this same
+   * address, so GitHub returns here rather than to account completion, and an
+   * unlinked GitHub identity finishes its account here too.
+   */
+  readonly context?: "hub" | "native-authorization" | "app-connect";
   readonly autoExternalProvider?: "github" | null;
 } = {}) {
   // Uncompiled on purpose: Babel's React Compiler never compiled this function
@@ -854,7 +898,7 @@ export function HostedAuthenticationSurface({
   }, []);
 
   useEffect(() => {
-    if (registrationMode !== "public" && context !== "native-authorization") {
+    if (registrationMode !== "public" && context === "hub") {
       setExternalPending(undefined);
       return;
     }
@@ -879,9 +923,13 @@ export function HostedAuthenticationSurface({
       await beginGitHubAuthorization({
         intent: "authenticate",
         returnTo:
-          context === "native-authorization"
-            ? window.location.pathname
-            : hubRoutePathname({ kind: "sign-up" }),
+          context === "hub"
+            ? hubRoutePathname({ kind: "sign-up" })
+            : context === "app-connect"
+              ? // Back by the address the sign-in came by, which no older service
+                // worker answers with an app that lacks this page.
+                `${HUB_APPS_CONNECT_ENTRY_PATH}${window.location.search}`
+              : window.location.pathname,
         start: (request) => hostedHubApi.startExternalIdentityAuthorization(request),
         navigate: (authorizationUrl) => window.location.assign(authorizationUrl),
       });
@@ -1133,7 +1181,7 @@ export function HostedAuthenticationSurface({
   // as sign-in does.
   const externalSignup = externalPending?.status === "signup" ? externalPending : null;
   const externalFailure = externalPending?.status === "error" ? externalPending : null;
-  const nativeExternalSignup = context === "native-authorization" && registrationMode !== "public";
+  const nativeExternalSignup = context !== "hub" && registrationMode !== "public";
   if (
     registrationMode === "public" ||
     (nativeExternalSignup && (externalSignup !== null || externalFailure !== null))
@@ -1147,7 +1195,9 @@ export function HostedAuthenticationSurface({
         title="Create your account"
         description={
           nativeExternalSignup
-            ? "Choose your Ryco username, then return to approving this device."
+            ? context === "app-connect"
+              ? "Choose your Ryco username, then decide what the app may do."
+              : "Choose your Ryco username, then return to approving this device."
             : "Pick a username and confirm your email. You choose a passkey or a password at the end."
         }
         trailing={signInTrailing}
@@ -1278,16 +1328,20 @@ export function HostedAuthenticationSurface({
       title={
         context === "native-authorization"
           ? "Sign in to continue on your device"
-          : status === "session-expired"
-            ? "Your session expired"
-            : "Connect to your Ryco nodes"
+          : context === "app-connect"
+            ? "Sign in to connect an app"
+            : status === "session-expired"
+              ? "Your session expired"
+              : "Connect to your Ryco nodes"
       }
       description={
         context === "native-authorization"
           ? "Authenticate in this browser first. Ryco will ask again before it authorizes the mobile app."
-          : status === "session-expired"
-            ? "Sign in again to pick up where you left off."
-            : "Sign in to reach the machines shared with your account."
+          : context === "app-connect"
+            ? "Sign in to your Ryco account first. You then decide what the app may do, and where."
+            : status === "session-expired"
+              ? "Sign in again to pick up where you left off."
+              : "Sign in to reach the machines shared with your account."
       }
       actions={signInActions}
       trailing={signInTrailing}
@@ -1448,520 +1502,6 @@ function RecoveryCodesSurface() {
         ))}
       </ul>
     </HubGateway>
-  );
-}
-
-function NodeRow({
-  node,
-  nowMs,
-  disabled,
-  onConnect,
-  onOpenDetail,
-}: {
-  readonly node: HostedHubNode;
-  /**
-   * One ticking snapshot for the whole list rather than a timer per row: at
-   * twenty nodes the per-row hook was twenty intervals for a label that only
-   * changes once a minute.
-   */
-  readonly nowMs: number;
-  readonly disabled: boolean;
-  readonly onConnect: () => void;
-  readonly onOpenDetail: () => void;
-}) {
-  const lastSeen = lastSeenLabel(node, nowMs);
-  const nativeOnly = hostedNodeRequiresNativeClient(node);
-
-  return (
-    // Two sibling controls with a full-height divider — never a button inside a
-    // button, never an `absolute inset-0` overlay.
-    //
-    // `overflow-hidden` is what keeps the divider and the hover fill inside the
-    // radius, and it is also a clip on both children: an OUTSET ring is drawn
-    // outside the border box, so on a control that fills its parent's padding
-    // box three of its four sides land in the clipped region. Every focus
-    // indicator inside this row is therefore inset — the same rule the phone
-    // home's identical two-control rows follow.
-    <li className="flex items-stretch overflow-hidden rounded-xl border border-border bg-background">
-      <button
-        type="button"
-        disabled={disabled || nativeOnly}
-        onClick={onConnect}
-        className="flex min-h-16 min-w-0 flex-1 flex-wrap items-center gap-3 px-4 py-3 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60 disabled:hover:bg-transparent phone:min-h-18"
-      >
-        <span className="flex size-[36px] shrink-0 items-center justify-center rounded-lg bg-muted">
-          <DeviceIcon
-            environmentId={node.environmentId}
-            label={node.label}
-            platformOs={node.platformOs}
-            className="size-4"
-          />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{node.label}</span>
-          <span className="block truncate text-xs text-muted-foreground">{nodeMetaLine(node)}</span>
-          {nativeOnly ? (
-            <span className="block truncate text-xs font-medium text-muted-foreground">
-              Open in Desktop/Mobile
-            </span>
-          ) : null}
-        </span>
-        <span className="flex shrink-0 flex-col items-end gap-0.5">
-          {/* Revocation is stated exactly once, here, by the unmodified
-              presence component; the reason is folded into the meta line. */}
-          <NodePresence node={node} />
-          {lastSeen ? (
-            <span className="whitespace-nowrap text-[11px] text-muted-foreground max-sm:hidden phone:hidden">
-              {lastSeen}
-            </span>
-          ) : null}
-        </span>
-      </button>
-      <span aria-hidden className="w-px shrink-0 bg-border/60" />
-      {/* Never disabled — not for a revoked node, not while the directory is
-          stale. Being unable to connect is exactly when the metadata is needed;
-          disabling this would hide the explanation behind the symptom.
-
-          Node identity is in the NAME, not in an `aria-describedby`
-          description. A description is supplementary and is not what a
-          name-based interface addresses: with every row named "Node details",
-          "click Node details" was ambiguous on every directory with more than
-          one node, and voice control had no way to say which. The action leads
-          so a reader still hears what the control does first, and putting the
-          label after a prefix — rather than "Studio details" — keeps the row's
-          connect control the only accessible name that *starts* with the node's
-          own label. */}
-      <button
-        type="button"
-        aria-label={`Node details: ${node.label}`}
-        onClick={onOpenDetail}
-        className="flex w-[44px] shrink-0 items-center justify-center text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <ChevronRightIcon aria-hidden className="size-4" />
-      </button>
-    </li>
-  );
-}
-
-function HostedNodeDirectory() {
-  const nodes = useHostedHubStore((state) => state.nodes);
-  const status = useHostedHubStore((state) => state.directoryStatus);
-  const browserStatus = useHostedHubStore((state) => state.browserStatus);
-  const error = useHostedHubStore((state) => state.errorMessage);
-  const account = useHostedHubStore((state) => state.account);
-  const identity = useAccountIdentity();
-  const selection = useHostedHubStore((state) => state.selectionStatus);
-  const routeNotice = useHostedNodeRouteNotice();
-  const navigate = useNavigate();
-  const isPhoneTier = usePresentationTier() === "phone";
-  // Enrollment is a page, not a flag: `/nodes/enroll` survives a refresh and
-  // Back steps out of the wizard instead of leaving the Hub.
-  const enrolling = useHubRoute()?.kind === "nodes-enroll";
-  const setEnrolling = (next: boolean) =>
-    navigateHub(next ? { kind: "nodes-enroll" } : { kind: "nodes" });
-  // The *id*, never the node object. `listNodes` polls every 20 seconds and
-  // replaces every row, so a captured `HostedHubNode` is a snapshot of the
-  // moment the sheet was opened and stops tracking the machine it describes: a
-  // revocation that lands while the sheet is up would leave `Connect` enabled
-  // against a `revokedAt` the poll had already set, and the sheet would keep
-  // printing an "Online" status, a superseded client version, and a heartbeat
-  // age that grows for a node that is heartbeating the whole time.
-  const [detailNodeId, setDetailNodeId] = useState<string | null>(peekHubNodeDetailRequest);
-  // A device's Access tab in settings opened this list for its node: shown once.
-  useEffect(() => clearHubNodeDetailRequest(), []);
-  // Set when `revokeNode` RESOLVES, not when a row stops being rendered.
-  //
-  // A revocation is the one action here that cannot be taken back, and the only
-  // evidence it happened used to be the row disappearing — which is evidence the
-  // client is not entitled to. The re-read that removes the row settles its own
-  // failures into `directoryStatus` and leaves `nodes` exactly as it found them,
-  // so a Hub restart or a blip in the second after the commit leaves an
-  // unchanged list, a closed dialog, and nothing said: indistinguishable from
-  // having cancelled.
-  const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const nowMs = useRelativeTimeTick(60_000);
-
-  useEffect(() => {
-    // Returning from a node used to land focus at the document root. The
-    // heading, not the list: moving initial focus into the rows drops a screen
-    // reader user past the surface's own title.
-    headingRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  const select = async (node: HostedHubNode) => {
-    // With the hosted node history installed, selection opens home with the
-    // cursor on the node; home names no node, so the address carries none.
-    if (selectHostedNodeRoute(node.id)) return;
-    await navigate({ to: "/", replace: true });
-    await hostedHubController.selectNode(node.id);
-  };
-
-  if (enrolling) {
-    return (
-      <HubShell measure="content" nav={<HubNavLinks current="nodes" />} trailing={<HubUserMenu />}>
-        <HostedNodeEnrollmentFlow onClose={() => setEnrolling(false)} />
-      </HubShell>
-    );
-  }
-
-  const ordered = sortNodes(nodes);
-  // Re-resolved on every render, so the sheet reads the same store the rows
-  // under it read. A node that leaves the directory entirely closes the sheet
-  // rather than stranding it on a machine this account can no longer see.
-  const detailNode =
-    detailNodeId === null
-      ? null
-      : (nodes.find((candidate) => candidate.id === detailNodeId) ?? null);
-  const isOwner = account?.role === "owner";
-  const showEmptyState = status === "ready" && nodes.length === 0;
-  // Exactly one enroll control exists at all times: when the empty state owns
-  // it, the anchored group drops it.
-  const enrollInActions = isOwner && !showEmptyState;
-
-  const accountButton = (
-    <Button
-      variant="ghost"
-      className="min-h-11 flex-1"
-      onClick={() => {
-        navigateHub({ kind: "account", section: "security" });
-      }}
-    >
-      <UserRoundIcon aria-hidden /> Account
-    </Button>
-  );
-  const signOutButton = (
-    <Button
-      variant="ghost"
-      className="min-h-11 flex-1"
-      onClick={() => void hostedHubController.signOut()}
-    >
-      <LogOutIcon aria-hidden /> Sign out
-    </Button>
-  );
-  // `phone:w-full` is what makes the anchored group three stacked rows rather
-  // than inline-flex buttons flowing onto one line at 390px.
-  const enrollButton = (
-    <Button
-      className={isPhoneTier ? "mt-3 phone:min-h-11 phone:w-full" : undefined}
-      onClick={() => setEnrolling(true)}
-    >
-      <ServerIcon aria-hidden /> Enroll node
-    </Button>
-  );
-  const refreshButton = (
-    <Button
-      className={isPhoneTier ? "mt-3 phone:min-h-11 phone:w-full" : undefined}
-      variant="outline"
-      disabled={status === "loading"}
-      onClick={() => void hostedHubController.refreshDirectory()}
-    >
-      {status === "loading" ? (
-        // Not `ui/spinner.tsx`: its hardcoded `role="status"` would add a live
-        // region to a surface whose stale/loading announcements are already
-        // deliberate and singular. The label is retained either way.
-        <Loader2Icon aria-hidden className="animate-spin motion-reduce:animate-none" />
-      ) : (
-        <RefreshCwIcon aria-hidden />
-      )}
-      Refresh nodes
-    </Button>
-  );
-
-  return (
-    // The account and signing out belong to the Hub, not to the node list, so on
-    // desktop they live in the Hub bar's account menu. The phone tier has no bar
-    // and keeps them in the anchored action group below.
-    <HubShell nav={<HubNavLinks current="nodes" />} trailing={<HubUserMenu />}>
-      <HubPage
-        titleRef={headingRef}
-        title={nodes.length === 1 ? "Your node" : "Your nodes"}
-        description={
-          <>
-            {/* The Hub bar names the account on desktop; the phone tier has no
-                bar, so the page says it. */}
-            <p className="truncate">
-              {isPhoneTier
-                ? `Signed in as ${identity.handle}${
-                    account
-                      ? ` · ${account.role.charAt(0).toUpperCase()}${account.role.slice(1)}`
-                      : ""
-                  }`
-                : "The machines linked to your account."}
-            </p>
-            {nodes.length > 1 ? (
-              <p className="mt-0.5 truncate text-xs">{directoryCountLine(nodes)}</p>
-            ) : null}
-          </>
-        }
-        actions={
-          // Page-level actions sit with the page title on desktop. On the phone
-          // tier the page header carries none and they stay in the anchored
-          // group, which is what the fold assertions measure.
-          isPhoneTier ? undefined : (
-            <>
-              {refreshButton}
-              {enrollInActions ? enrollButton : null}
-            </>
-          )
-        }
-      >
-        {/* Advisory, and it explains why the rows are disabled — so `status`,
-          not the `Alert` default `alert`, which would interrupt. */}
-        {status === "stale" ? (
-          <div className="mt-4">
-            <Alert variant="warning" role="status">
-              <TriangleAlertIcon aria-hidden />
-              <AlertDescription>
-                {/* Names the action it actually describes. `nodeSelectionBlocked`
-                  gates CONNECTING and nothing else — details, Rename and Revoke
-                  are all live in this state, deliberately: a directory whose
-                  poll is failing is not the same thing as a Hub that cannot take
-                  an owner's revocation, and gating the one irreversible control
-                  on a stale read would disable it during exactly the incident it
-                  exists for. What could not stand was the banner saying
-                  otherwise directly above it. */}
-                Directory data is stale. Connecting is unavailable until it refreshes.
-              </AlertDescription>
-            </Alert>
-          </div>
-        ) : null}
-        {revokedNotice ? (
-          <div className="mt-4">
-            {/* `status`, not `alert`: the revocation succeeded, and an assertive
-              live region would interrupt a screen reader mid-sentence to say so.
-              It is not auto-dismissed — the next poll may not remove the row, and
-              a receipt that outlives the thing it is evidence for is the point. */}
-            <Alert variant="warning" role="status">
-              <TriangleAlertIcon aria-hidden />
-              <AlertDescription>{revokedNotice}</AlertDescription>
-            </Alert>
-          </div>
-        ) : null}
-        {/* One error region, first match wins. Three simultaneous red paragraphs
-          above a list of disabled rows read as breakage, and only the first is
-          ever actionable. The `status !== "stale"` suppression on the store's
-          own message is preserved exactly. */}
-        <DirectoryError
-          selection={selection}
-          routeNotice={routeNotice}
-          error={status === "stale" ? null : error}
-        />
-        {showEmptyState ? (
-          <DirectoryEmptyState isOwner={isOwner} onEnroll={() => setEnrolling(true)} />
-        ) : (
-          <>
-            <ul role="list" className="mt-5 space-y-2" aria-busy={status === "loading"}>
-              {ordered.map((node) => (
-                <NodeRow
-                  key={`${node.id}:${node.environmentId}`}
-                  node={node}
-                  nowMs={nowMs}
-                  disabled={nodeSelectionBlocked({ directoryStatus: status, browserStatus, node })}
-                  onConnect={() => void select(node)}
-                  onOpenDetail={() => setDetailNodeId(node.id)}
-                />
-              ))}
-              {status === "loading" && nodes.length === 0 ? (
-                <>
-                  {/* Skeletons only when there is nothing to keep: a refresh over
-                    a live list keeps the rows and reports itself on the control
-                    that was pressed. Skeletons carry no operable element. */}
-                  {[0, 1, 2].map((index) => (
-                    <li key={index}>
-                      <Skeleton className="h-16 w-full rounded-xl" />
-                    </li>
-                  ))}
-                </>
-              ) : null}
-            </ul>
-            {status === "loading" && nodes.length === 0 ? (
-              <p role="status" aria-live="polite" className="sr-only">
-                Loading authorized nodes…
-              </p>
-            ) : null}
-            {nodes.length > 0 ? (
-              // The honest counterweight to a green pill that can be 20 seconds
-              // stale — longer while the tab is backgrounded.
-              <p className="mt-2 px-1 text-[11px] text-muted-foreground">
-                Presence refreshes about every 20 seconds.
-              </p>
-            ) : null}
-          </>
-        )}
-        <div className="mt-5">
-          <HostedRelayTrustNotice />
-        </div>
-        <HostedPwaControls />
-        <HostedNodeDetail
-          node={detailNode}
-          directoryStatus={status}
-          browserStatus={browserStatus}
-          canRename={isOwner}
-          canRevoke={isOwner}
-          onOpenChange={(open) => {
-            if (!open) setDetailNodeId(null);
-          }}
-          onConnect={(node) => void select(node)}
-          onRename={async (node, label) => {
-            await hostedHubApi.renameNode(node.id, label);
-            await hostedHubController.refreshDirectory();
-          }}
-          onRevoke={async (node) => {
-            // The Hub answers first, and only then is the list re-read. Nothing
-            // here removes the row ahead of that answer: an optimistic removal
-            // that has to be undone is a worse report of a refused revocation than
-            // a control that stayed busy, and this is the one action in the
-            // directory that cannot be taken back if it did land.
-            //
-            // The row goes away because the node stops being in the directory at
-            // all — `authorizedDirectoryEntry` resolves to nothing once `revokedAt`
-            // is set — so this needs no removal of its own. `refreshDirectory`
-            // settles its own failures into `directoryStatus`, so only the
-            // mutation above can reject here, and only its failure reaches the
-            // confirmation.
-            //
-            // WHICH IS ALSO WHY THE ROW IS NOT THE RECEIPT. That same swallowed
-            // failure leaves `nodes` untouched, so the re-read below is allowed to
-            // return a list that still has this node on it. The acknowledgement is
-            // therefore taken from `revokeNode` resolving — the one fact the
-            // client actually has — and is set before the re-read is even
-            // attempted.
-            await hostedHubApi.revokeNode(node.id, HOSTED_NODE_REVOKE_REASON_CODE);
-            setRevokedNotice(hostedNodeRevokedNotice(node.label));
-            await hostedHubController.refreshDirectory();
-            // Load-bearing exactly when the refresh above failed or came back
-            // stale: `detailNode` is re-resolved from `nodes` every render, so on
-            // the happy path the sheet closes itself. On the unhappy one this is
-            // the only thing standing between the owner and a live Revoke button
-            // on a machine that has just been revoked.
-            setDetailNodeId(null);
-          }}
-        />
-      </HubPage>
-      {isPhoneTier ? (
-        // The phone tier's action group, unchanged in composition and order:
-        // three rows at most, primary last. That is what makes the fold
-        // assertion hold by construction rather than by a 15-pixel margin, and
-        // it puts the most-used control nearest the thumb. The group carries no
-        // margin of its own — all spacing lives on the children.
-        <div className={`mt-auto ${PHONE_ANCHORED_ACTIONS_CLASS_NAME}`}>
-          <div className="mt-5 flex flex-wrap gap-2">
-            {accountButton}
-            {signOutButton}
-          </div>
-          {enrollInActions ? enrollButton : null}
-          {refreshButton}
-        </div>
-      ) : null}
-    </HubShell>
-  );
-}
-
-function DirectoryError({
-  selection,
-  routeNotice,
-  error,
-}: {
-  readonly selection: string;
-  readonly routeNotice: string | null;
-  readonly error: string | null;
-}) {
-  const selectionMessage =
-    selection === "authorization-removed"
-      ? "Authorization for the previous node was removed."
-      : selection === "revoked"
-        ? "The previous node or grant was revoked."
-        : selection === "incompatible"
-          ? "The previous node uses an incompatible relay version."
-          : null;
-  const message = selectionMessage ?? routeNotice ?? error;
-  if (!message) return null;
-  return (
-    <div className="mt-4">
-      <Alert variant="error">
-        <TriangleAlertIcon aria-hidden />
-        <AlertDescription>{message}</AlertDescription>
-      </Alert>
-    </div>
-  );
-}
-
-const FIRST_NODE_STEPS: readonly { readonly title: string; readonly detail: string }[] = [
-  {
-    title: "Install Ryco on a machine",
-    detail: "The desktop app, or the CLI on a server you reach over SSH.",
-  },
-  {
-    title: "Link it to this account",
-    detail: "It shows a short code. Enter the code here and confirm the machine is yours.",
-  },
-  {
-    title: "Open it from any browser",
-    detail: "Its projects and agents appear here, wherever you sign in.",
-  },
-];
-
-function DirectoryEmptyState({
-  isOwner,
-  onEnroll,
-}: {
-  readonly isOwner: boolean;
-  readonly onEnroll: () => void;
-}) {
-  if (!isOwner) {
-    return (
-      <Empty className="min-h-64">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ShieldCheckIcon aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>No nodes yet</EmptyTitle>
-          <EmptyDescription>
-            A node appears here once an owner of this Hub authorizes your account for it.
-          </EmptyDescription>
-        </EmptyHeader>
-        {/* No disabled Enroll button for a non-owner: a greyed control implies
-            the capability is coming. */}
-      </Empty>
-    );
-  }
-  return (
-    <HubPanel className="mt-2">
-      <div className="flex flex-col gap-6 py-2 sm:flex-row sm:items-center sm:gap-10">
-        <div className="min-w-0 flex-1">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
-            <ServerIcon aria-hidden className="size-5" />
-          </span>
-          <h2 className="mt-4 font-semibold text-lg tracking-tight">Add your first machine</h2>
-          <p className="mt-1.5 max-w-md text-muted-foreground text-sm">
-            A node is a computer running Ryco. Link one and its projects and coding agents are
-            reachable from here.
-          </p>
-          <Button className="mt-5 phone:min-h-11" onClick={onEnroll}>
-            <ServerIcon aria-hidden /> Enroll node
-          </Button>
-        </div>
-        <ol className="min-w-0 flex-1 space-y-4">
-          {FIRST_NODE_STEPS.map((step, index) => (
-            <li key={step.title} className="flex gap-3">
-              <span
-                aria-hidden
-                className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border font-medium text-muted-foreground text-xs"
-              >
-                {index + 1}
-              </span>
-              <div className="min-w-0">
-                <p className="font-medium text-sm">{step.title}</p>
-                <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                  {step.detail}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </HubPanel>
   );
 }
 

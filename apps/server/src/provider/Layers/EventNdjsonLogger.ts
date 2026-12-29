@@ -143,6 +143,8 @@ export interface EventNdjsonLogger {
   readonly filePath: string;
   write: (event: unknown, threadId: ThreadId | null) => Effect.Effect<void>;
   close: () => Effect.Effect<void>;
+  /** Deletes everything this stream wrote about a thread; what is still queued for it is dropped. */
+  removeThread?: (threadId: ThreadId) => Effect.Effect<void>;
 }
 
 export interface EventNdjsonLoggerOptions {
@@ -188,6 +190,10 @@ interface ThreadWriter {
   run: DeltaRun | undefined;
   lastWriteAtMs: number;
   closed: boolean;
+  /** Set from the first failure until a batch lands, so an outage is reported once. */
+  failing: boolean;
+  /** Records lost since `failing` was set. */
+  lostRecords: number;
   /**
    * Close of the evicted writer this one replaced. Its first batch waits for
    * it, so this sink never rotates while the old one still compresses a
@@ -266,13 +272,40 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
   const closingWriters = new Map<string, Promise<void>>();
   const failedSegments = new Set<string>();
   let totalQueuedChars = 0;
+  // Since the queues of this stream were last empty.
+  let peakQueuedChars = 0;
+  let droppedSinceDrained = 0;
   let evictionTimer: ReturnType<typeof setInterval> | undefined;
   // Set by `close()`: later records are dropped instead of reopening files
   // nobody will close again.
   let loggerClosed = false;
 
+  const reportWriterFailure = (writer: ThreadWriter, message: string, error: unknown) => {
+    if (writer.failing) return;
+    writer.failing = true;
+    runDetached(logWarning(message, { filePath: writer.filePath, error }));
+  };
+
+  /** Gives characters back to the stream budget; once drained, sums up what it cost. */
+  const releaseQueuedChars = (chars: number) => {
+    totalQueuedChars -= chars;
+    if (totalQueuedChars > 0) return;
+    if (droppedSinceDrained > 0) {
+      runDetached(
+        logWarning("provider event log dropped records while its queue was full", {
+          stream,
+          droppedRecords: droppedSinceDrained,
+          peakQueuedChars,
+        }),
+      );
+    }
+    droppedSinceDrained = 0;
+    peakQueuedChars = 0;
+  };
+
   const createWriter = (threadSegment: string): ThreadWriter | undefined => {
     const writerPath = path.join(directory, providerEventLogFileName(threadSegment, stream));
+    let writer: ThreadWriter;
     let sink: AsyncRotatingFileSink;
     try {
       sink = new AsyncRotatingFileSink({
@@ -281,6 +314,9 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
         maxFiles,
         throwOnError: true,
         compressRotatedFiles: options.compressRotatedFiles ?? false,
+        // Always called asynchronously, after `writer` is assigned.
+        onInitializeError: (error) =>
+          reportWriterFailure(writer, "provider event log setup failed", error),
       });
     } catch (error) {
       failedSegments.add(threadSegment);
@@ -292,7 +328,7 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
       );
       return undefined;
     }
-    return {
+    writer = {
       filePath: writerPath,
       sink,
       buffer: [],
@@ -304,8 +340,11 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
       run: undefined,
       lastWriteAtMs: Date.now(),
       closed: false,
+      failing: false,
+      lostRecords: 0,
       predecessor: closingWriters.get(threadSegment),
     };
+    return writer;
   };
 
   const resolveWriter = (threadSegment: string): ThreadWriter | undefined => {
@@ -336,21 +375,21 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
     if (writer.closed) {
       return "queue_closed";
     }
-    const queuedRecords = writer.buffer.length + writer.activeRecords;
-    if (queuedRecords >= maxQueueSize) {
-      return "queue_full";
-    }
-    // A single line larger than a budget still goes through an empty queue.
+    const threadQueuedChars = writer.bufferedChars + writer.activeChars;
+    // Each budget on its own: a line larger than one still goes through while
+    // the queue that budget covers (this thread's, the whole stream's) is empty.
     if (
-      queuedRecords > 0 &&
-      (writer.bufferedChars + writer.activeChars + line.length > maxQueueChars ||
-        totalQueuedChars + line.length > maxTotalQueueChars)
+      writer.buffer.length + writer.activeRecords >= maxQueueSize ||
+      (threadQueuedChars > 0 && threadQueuedChars + line.length > maxQueueChars) ||
+      (totalQueuedChars > 0 && totalQueuedChars + line.length > maxTotalQueueChars)
     ) {
+      droppedSinceDrained += 1;
       return "queue_full";
     }
     writer.buffer.push(line);
     writer.bufferedChars += line.length;
     totalQueuedChars += line.length;
+    peakQueuedChars = Math.max(peakQueuedChars, totalQueuedChars);
     scheduleFlush(writer);
     return undefined;
   };
@@ -503,18 +542,24 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
             performance.now() - startedAt,
             lines.length,
           );
+          if (writer.failing) {
+            runDetached(
+              Effect.logInfo("provider event log recovered", {
+                filePath: writer.filePath,
+                lostRecords: writer.lostRecords,
+              }).pipe(Effect.annotateLogs({ scope: LOG_SCOPE })),
+            );
+            writer.failing = false;
+            writer.lostRecords = 0;
+          }
         },
         (error: unknown) => {
-          runDetached(
-            logWarning("provider event log batch flush failed", {
-              filePath: writer.filePath,
-              error,
-            }),
-          );
+          writer.lostRecords += lines.length;
+          reportWriterFailure(writer, "provider event log batch flush failed", error);
         },
       )
       .finally(() => {
-        totalQueuedChars -= chars;
+        releaseQueuedChars(chars);
         writer.activeChars = 0;
         writer.activeRecords = 0;
         writer.activeFlush = undefined;
@@ -604,6 +649,36 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
       return dropped === undefined ? Effect.void : recordDropped(dropped);
     });
 
+  const removeThread = (threadId: ThreadId): Effect.Effect<void> =>
+    Effect.tryPromise(async () => {
+      const segment = resolveThreadSegment(threadId);
+      // The file of records that name no thread.
+      if (segment === GLOBAL_THREAD_SEGMENT) return;
+      const writer = writers.get(segment);
+      if (writer !== undefined) {
+        writers.delete(segment);
+        writer.run = undefined;
+        releaseQueuedChars(writer.bufferedChars);
+        writer.bufferedChars = 0;
+        writer.buffer.length = 0;
+        await closeWriter(writer);
+      }
+      await closingWriters.get(segment);
+      const current = providerEventLogFileName(segment, stream);
+      for (const name of await fs.promises.readdir(directory)) {
+        // The live file and its rotated copies (`.1`, `.1.gz`), never another stream's.
+        if (name !== current && !/^\.\d+(\.gz)?(\.tmp)?$/.test(name.slice(current.length)))
+          continue;
+        if (name.startsWith(current)) {
+          await fs.promises.rm(path.join(directory, name), { force: true });
+        }
+      }
+    }).pipe(
+      Effect.catch((error) =>
+        logWarning("failed to remove provider thread log files", { threadId, error }),
+      ),
+    );
+
   const close = (): Effect.Effect<void> =>
     Effect.promise(async () => {
       loggerClosed = true;
@@ -617,6 +692,7 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
   return {
     filePath,
     write,
+    removeThread,
     close,
   } satisfies EventNdjsonLogger;
 });

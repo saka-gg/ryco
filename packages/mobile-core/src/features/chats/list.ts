@@ -17,10 +17,11 @@ import { isAwaitingHubMachines, settledHubNodes } from "../hub/hubMachines.ts";
 import type { Preferences } from "../../preferences/preferences.ts";
 import type { chatsContract } from "./contract.ts";
 import { countArchivedThreads } from "./model/archivedThreadsModel.ts";
+import { buildChatsFilterChips, buildChatsSections } from "./model/chatsListModel.ts";
 import { chatsHasScope, chatsListKey } from "./model/chatsState.ts";
 import { resolveHomeGroupingMode } from "./model/homeGrouping.ts";
 import { HOME_PREFETCH_TOP_ROWS } from "./model/homeThreadPrefetchModel.ts";
-import { buildChatsListing } from "./model/inboxDelegationModel.ts";
+import { nestDelegatedInboxRows } from "./model/inboxDelegationModel.ts";
 import { flattenInboxSections } from "./model/inboxListModel.ts";
 import {
   buildInboxSections,
@@ -125,10 +126,11 @@ export function createChatsList(session: ChatsSession) {
       readonly sections: ReadonlyArray<InboxSection>;
       readonly threads: Workspace["threads"];
       readonly filter: ChatsView["chats"]["filter"];
-    }) =>
-      buildChatsListing(
-        input.sections,
-        input.filter,
+    }) => ({
+      // The Swift list has no work groups yet, so All folds delegated children like the other
+      // chips. `buildChatsListing`, which the Expo app uses, puts the groups in.
+      sections: nestDelegatedInboxRows(
+        buildChatsSections(input.sections, input.filter),
         // Every thread's lineage, so a delegated child finds its host through
         // ancestors the list does not show.
         new Map(
@@ -138,6 +140,8 @@ export function createChatsList(session: ChatsSession) {
           ]),
         ),
       ),
+      chips: buildChatsFilterChips(input.sections, input.filter),
+    }),
   );
 
   let rowsById: ReadonlyMap<string, InboxThreadRow> = new Map();

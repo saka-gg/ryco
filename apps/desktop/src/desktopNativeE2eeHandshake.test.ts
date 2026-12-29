@@ -11,6 +11,7 @@ import {
   encodeNodeE2eePrekeyTranscript,
 } from "@ryco/shared/relayE2eeTranscripts";
 import { E2EE_SUITE_25519_CHACHAPOLY_SHA256 } from "@ryco/shared/relayE2eeWire";
+import type { NativeE2eeTrustResolution } from "@ryco/client-runtime/authorization/e2ee";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DesktopE2eeTrustStore } from "./desktopE2eeTrust.ts";
@@ -62,7 +63,7 @@ describe("Desktop native E2EE handshake service", () => {
     const agreement = generateE2eeAgreementKeyPair();
     const dispose = vi.fn();
     const resolve = vi.fn(
-      async () =>
+      async (): Promise<NativeE2eeTrustResolution> =>
         ({
           kind: "authorized",
           trustSource: "account-enrolled",
@@ -105,6 +106,7 @@ describe("Desktop native E2EE handshake service", () => {
       },
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => clientPublic,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -158,6 +160,23 @@ describe("Desktop native E2EE handshake service", () => {
     ).rejects.toBeInstanceOf(DesktopNativeE2eeHandshakeError);
     service.destroy(prepared.attemptHandle);
     expect(dispose).toHaveBeenCalledOnce();
+
+    // The machine is offline for the Hub, or the Hub restarts: worth another try, unlike a refusal.
+    const again = () => service.prepare({ accountId, nodeId, expectedTrust: "account-trusted" });
+    resolve.mockResolvedValueOnce({
+      kind: "recovery-required",
+      reason: "account-authorization-unavailable",
+      retryAfterMs: 4_000,
+    });
+    await expect(again()).resolves.toEqual({ kind: "unavailable", retryAfterMs: 4_000 });
+    for (const refusal of [
+      { kind: "blocked", reason: "policy-rollback" },
+      { kind: "recovery-required", reason: "account-authorization-unavailable", refused: true },
+      { kind: "recovery-required", reason: "enrollment-unavailable" },
+    ] as const) {
+      resolve.mockResolvedValueOnce(refusal);
+      await expect(again()).resolves.toEqual({ kind: "strict-unavailable" });
+    }
     agreement.secretKey.fill(0);
   });
 
@@ -196,6 +215,7 @@ describe("Desktop native E2EE handshake service", () => {
       }),
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => clientPublic,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -267,6 +287,7 @@ describe("Desktop native E2EE handshake service", () => {
       identityStatus: () => identity,
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => clientPublic,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -466,6 +487,7 @@ describe("Desktop native E2EE handshake service", () => {
       }),
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -514,6 +536,7 @@ describe("Desktop native E2EE handshake service", () => {
     const clientPublic = rawP256(generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey);
     const agreement = generateE2eeAgreementKeyPair();
     const security = {
+      custody: "secure-enclave" as const,
       getSigningPublicKey: async () => clientPublic,
       getSigningKey: async () => {
         throw new Error("unused");

@@ -14,6 +14,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
 import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
+import { LocalNetworkAccess } from "../localNetwork/LocalNetworkAccess.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { makeDirectRouteIdentityRouteLayer } from "./directRouteIdentityHttp.ts";
 import { makeProofPacer } from "./directRouteIdentityProof.ts";
@@ -72,6 +73,12 @@ const withRoute = <A, E, R>(
         }),
       ),
       Layer.provideMerge(
+        Layer.succeed(LocalNetworkAccess, {
+          open: Effect.succeed(null),
+          origins: Effect.succeed(["https://192.168.1.20:3783"]),
+        }),
+      ),
+      Layer.provideMerge(
         NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
       ),
       Layer.provideMerge(NodeServices.layer),
@@ -119,6 +126,19 @@ it.layer(NodeServices.layer)("direct route identity proof", (it) => {
         assert.strictEqual(calls[0]?.environmentId, DIRECT_ID);
         assert.strictEqual(calls[0]?.origin, ORIGIN);
         assert.deepStrictEqual([...(calls[0]?.challenge ?? [])], [...challenge]);
+      }),
+    );
+  });
+
+  it.effect("signs for the origins its local network is open at", () => {
+    const calls: ProofCall[] = [];
+    return withRoute(connector(calls), (origin) =>
+      Effect.gen(function* () {
+        const sign = (at: string) =>
+          post(origin, { challenge: Buffer.from(challenge).toString("base64url"), origin: at });
+        assert.strictEqual((yield* sign("https://192.168.1.20:3783")).status, 200);
+        assert.strictEqual((yield* sign("https://192.168.1.21:3783")).status, 404);
+        assert.strictEqual(calls.length, 1);
       }),
     );
   });

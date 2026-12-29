@@ -11,6 +11,7 @@ import {
 import {
   CLAUDE_CLI_CAPABILITY_INTERRUPT_CANCEL_QUEUED,
   CLAUDE_CLI_CAPABILITY_INTERRUPT_RECEIPT,
+  CLAUDE_STEER_CONTINUATION_GRACE_MS,
   claudeEchoNamesTurn,
   claudeEchoedPromptUuids,
   claudeResultBelongsToTurn,
@@ -19,11 +20,14 @@ import {
   decideClaudeTurnClose,
   decideClaudeTurnResult,
   isClaudeApiErrorReply,
+  isClaudeRequestStartFrame,
   isClaudeRootTurnFrame,
   parseClaudeCliCapabilities,
   readClaudeInterruptReceipt,
   rememberDiscardedSteer,
   type ClaudeTurnClose,
+  claudeSteerPriority,
+  resolveClaudeSteerDelivery,
 } from "../claudeSteering.ts";
 import {
   CLAUDE_GOAL_CLEAR_PROMPT,
@@ -166,6 +170,7 @@ import {
   type ClaudeTranscriptPresence,
   readClaudeTranscriptPresence,
 } from "../claudeTranscriptPresence.ts";
+import { deleteClaudeConversation } from "../claudeConversationFiles.ts";
 import { formatProjectCustomSystemPrompt } from "../ProjectCustomSystemPrompt.ts";
 import { ASSISTANT_ATTACHMENT_INSTRUCTIONS } from "../../assistantAttachments.ts";
 import { DEVICE_ROUTING_INSTRUCTIONS } from "../../providerTools/deviceToolRouting.ts";
@@ -203,6 +208,7 @@ import {
 import { makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import { requireRuntimeSessionId, stampRuntimeEvent } from "../runtimeSession.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
+import { CLAUDE_TOKEN_PLUGINS_OFF, withTokenSavingEnvironment } from "../../tokenReduction.ts";
 import { providerThreadSnapshotFromTurnIds } from "../providerThreadSnapshot.ts";
 import {
   AGENT_CONTROL_INTERNAL_SERVER_NAME,
@@ -356,6 +362,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   );
   // How this instance compacts. A value this node does not know falls back to the default, so a
   // typo never makes the instance unavailable.
+  // When a steered message reaches Claude; an unknown value is the default, like the keys below.
+  const steerPriority = claudeSteerPriority(
+    resolveClaudeSteerDelivery(claudeSettings.steerDelivery),
+  );
   const autoCompactMode = resolveClaudeAutoCompactMode(claudeSettings.autoCompact);
   const autoCompactWindow = parseClaudeAutoCompactWindow(claudeSettings.autoCompactWindow);
   const ignoredAutoCompactSettings = {
@@ -401,14 +411,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         ...(readOptions.dir !== undefined ? { dir: readOptions.dir } : {}),
         includeSystemMessages: readOptions.includeSystemMessages,
       }));
+  const claudeRoot = yield* resolveClaudeSourceRoot(claudeSettings, options?.environment).pipe(
+    Effect.provideService(Path.Path, path),
+  );
   const readTranscriptPresence =
     options?.readTranscriptPresence ??
-    (yield* resolveClaudeSourceRoot(claudeSettings, options?.environment).pipe(
-      Effect.provideService(Path.Path, path),
-      Effect.map(
-        (root) => (sessionId: string) => readClaudeTranscriptPresence({ root, sessionId }),
-      ),
-    ));
+    ((sessionId: string) => readClaudeTranscriptPresence({ root: claudeRoot, sessionId }));
   /** `readTranscriptPresence`; a failed or slow read is `unknown`. */
   const checkTranscriptPresence = (sessionId: string) =>
     Effect.tryPromise(() => readTranscriptPresence(sessionId)).pipe(
@@ -2306,6 +2314,36 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     yield* updateResumeCursor(context);
   });
 
+  /**
+   * Ends the wait for a steer whose request Claude Code neither announced nor started. The
+   * segment was sealed when the wait began, so the turn closes as the steer's abort always
+   * did: completed, or stopped when Stop was pressed meanwhile. A reply to the steer that still
+   * comes opens a background turn.
+   */
+  const closeUnansweredSteerWait = Effect.fn("closeUnansweredSteerWait")(function* (
+    context: ClaudeSessionContext,
+    turnState: ClaudeTurnState,
+    abortedResult: SDKResultMessage,
+  ) {
+    const close: ClaudeTurnClose = turnState.interruptRequested
+      ? { status: "interrupted", cause: "stopped" }
+      : { status: "completed", cause: "aborted-by-steer" };
+    yield* Effect.logInfo("claude.turn.closed-as", {
+      threadId: context.session.threadId,
+      turnId: turnState.turnId,
+      cause: close.cause,
+      status: close.status,
+      waitedMs: CLAUDE_STEER_CONTINUATION_GRACE_MS,
+    });
+    yield* completeTurn(
+      context,
+      close.status,
+      claudeTurnCloseErrorMessage(close.cause, abortedResult),
+      abortedResult,
+      { expectedTurnState: turnState },
+    );
+  });
+
   const handleResultMessage = Effect.fn("handleResultMessage")(function* (
     context: ClaudeSessionContext,
     message: SDKMessage,
@@ -2388,8 +2426,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       }
       unsettledSteerCount = decision.unsettled.length;
       if (decision.decision === "await-steer") {
-        // The CLI promised another result: this segment ended (a "now" steer aborted it, or the
-        // prompt finished first) and the steer runs next. Keep the Ryco turn open for it.
+        // This segment ended and the steer runs next: the CLI promised another result (the
+        // prompt finished first, or the steer still waits in its queue), or the steer aborted
+        // the segment after the CLI took it out of the queue. Keep the Ryco turn open for it.
         yield* sealTurnSegment(context, turnState, resultStatus, message);
         yield* emitTokenUsageSnapshot(
           context,
@@ -2397,17 +2436,39 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           turnState.turnId,
         );
         turnState.sealedSegmentCount += 1;
-        turnState.awaitingSteerContinuation = {
+        const waiting = {
           since: yield* nowIso,
           segmentStatus: resultStatus,
+          announced: !decision.abortedBySteer,
         };
+        turnState.awaitingSteerContinuation = waiting;
         yield* Effect.logInfo("claude.turn.awaiting-steer-continuation", {
           threadId: context.session.threadId,
           turnId: turnState.turnId,
           queuedTurnCount: message.queued_turn_count,
           unsettled: decision.unsettled.length,
           terminalReason: message.terminal_reason,
+          announced: waiting.announced,
         });
+        if (!waiting.announced) {
+          // Only the abort says the steer runs next, so this wait is bounded: a request the CLI
+          // starts replaces `waiting`, and a session that starts none completes the turn.
+          yield* Effect.sleep(Duration.millis(CLAUDE_STEER_CONTINUATION_GRACE_MS)).pipe(
+            Effect.andThen(
+              context.turnLock.withPermits(1)(
+                Effect.suspend(() =>
+                  context.turnState === turnState &&
+                  turnState.awaitingSteerContinuation === waiting &&
+                  !context.stopped
+                    ? closeUnansweredSteerWait(context, turnState, message)
+                    : Effect.void,
+                ),
+              ),
+            ),
+            Effect.ignoreCause({ log: true }),
+            Effect.forkDetach,
+          );
+        }
         return;
       }
       // Stop or a failed segment: the pending steers never reply. Recorded here, before the turn
@@ -3798,8 +3859,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       }
     }
     const waiting = context.turnState;
-    if (waiting?.awaitingSteerContinuation !== undefined && rootContent) {
-      waiting.awaitingSteerContinuation = undefined;
+    if (waiting?.awaitingSteerContinuation !== undefined) {
+      if (rootContent) {
+        waiting.awaitingSteerContinuation = undefined;
+      } else if (
+        !waiting.awaitingSteerContinuation.announced &&
+        isClaudeRequestStartFrame(message)
+      ) {
+        // Claude Code began the request the steer's abort made way for: nothing bounds the wait
+        // for its reply any more (a new object, so the grace timer no longer matches it).
+        waiting.awaitingSteerContinuation = {
+          ...waiting.awaitingSteerContinuation,
+          announced: true,
+        };
+      }
     }
     yield* routeSdkMessage(context, message);
     // After routing, so a turn opened by `status: compacting` is marked by its own trigger.
@@ -4705,6 +4778,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
           }
         : {}),
+      ...(input.tokenSaving === false ? { enabledPlugins: { ...CLAUDE_TOKEN_PLUGINS_OFF } } : {}),
     };
     const tokenMode = input.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
     const tokenReductionInstructions = yield* readTokenReductionInstructions(tokenMode);
@@ -4758,7 +4832,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     };
     // Claude Code and every job it starts carry the thread's id, so the servers it leaves running
     // stay listed under this thread (`localServers/threadAttributionEnv.ts`).
-    const sessionEnvironment = withThreadAttribution(claudeEnvironment, threadId);
+    const sessionEnvironment = withTokenSavingEnvironment(
+      withThreadAttribution(claudeEnvironment, threadId),
+      input.tokenSaving,
+    );
     // Only when agent priority changes the argv; otherwise the SDK spawns Claude Code itself.
     // Read per session: open sessions follow a change once they restart.
     const promptSuggestions =
@@ -4790,7 +4867,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
-      ...(Object.keys(settings).length > 0 ? { settings } : {}),
+      // Named with the settings, as the SDK asks of an app that starts its own Claude Code: on
+      // the command line they reach every Claude Code version, where `initialize` needs 2.1.327.
+      // They hold no secrets (thinking, fast mode, compaction window, plugin and skill switches).
+      ...(Object.keys(settings).length > 0 ? { settings, settingsDelivery: "argv" as const } : {}),
       ...(existingResumeSessionId ? { resume: existingResumeSessionId } : {}),
       // Only a rewind pins the resume point: a plain resume follows the newest leaf.
       ...(existingResumeSessionId && resumeState?.rewindAt
@@ -5665,9 +5745,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   });
 
   /**
-   * Adds a user message to the exact running turn: an SDK user message with `priority: "now"`
-   * and its own uuid. The Ryco turn keeps its id and absorbs the CLI segments the steer starts.
-   * Refusals are `ProviderTurnNotSteerableError`, so the message stays queued as the next turn.
+   * Adds a user message to the exact running turn: an SDK user message with its own uuid, at the
+   * priority the instance's steer delivery asks for (`claudeSteerPriority`). The Ryco turn keeps
+   * its id and absorbs the CLI segments the steer starts. Refusals are
+   * `ProviderTurnNotSteerableError`, so the message stays queued as the next turn.
    */
   const steerTurn: NonNullable<ClaudeAdapterShape["steerTurn"]> = Effect.fn("steerTurn")(
     function* (input) {
@@ -5740,7 +5821,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           turnState.steerPromptUuids.add(steerUuid);
           const offered = yield* Queue.offer(context.promptQueue, {
             type: "message",
-            message: { ...message, uuid: steerUuid, priority: "now" },
+            message: { ...message, uuid: steerUuid, priority: steerPriority },
           });
           if (!offered) turnState.steerPromptUuids.delete(steerUuid);
           return offered ? ("registered" as const) : ("turn-ended" as const);
@@ -5755,6 +5836,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       yield* Effect.logInfo("claude.turn.steered", {
         threadId: input.threadId,
         turnId: turnState.turnId,
+        priority: steerPriority,
         awaiting: turnState.awaitingSteerContinuation !== undefined,
       });
       return { threadId: context.session.threadId, turnId: turnState.turnId };
@@ -6377,6 +6459,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     listSessions,
     hasSession,
     stopAll,
+    deleteConversation: ({ resumeCursor }) => {
+      const sessionId = readClaudeResumeState(resumeCursor)?.resume;
+      return sessionId === undefined
+        ? Effect.succeed(false)
+        : Effect.tryPromise({
+            try: () => deleteClaudeConversation({ root: claudeRoot, sessionId }),
+            catch: (cause) =>
+              new ProviderAdapterRequestError({
+                provider: PROVIDER,
+                method: "session/delete",
+                detail: "Claude's transcript of this chat could not be removed.",
+                cause,
+              }),
+          });
+    },
     // The capabilities probe run in the directory: no prompt, nothing persisted, no MCP.
     // A failed or timed-out probe fails the read, so it never stands in for an empty list.
     readProjectCommands: (cwd) =>

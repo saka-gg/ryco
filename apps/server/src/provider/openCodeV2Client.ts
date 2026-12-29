@@ -598,6 +598,10 @@ export function makeOpenCodeV2Api(input: OpenCodeV2ApiInput): OpenCodeApi {
         );
         return getSession(params.sessionID, options);
       }),
+      delete: v1<OpenCodeApi["session"]["delete"]>(async ({ sessionID }, options) => {
+        await native.session.remove({ sessionID }, requestOptions(options));
+        return true;
+      }),
       children: v1<OpenCodeApi["session"]["children"]>(async ({ sessionID }, options) =>
         (
           await allPages("session", (cursor) =>

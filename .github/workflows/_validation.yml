@@ -109,6 +109,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run typecheck --summarize ${{ inputs['affected-base'] != '' && '--affected' || '' }}
 
+      # Root files like .mise.toml belong to no workspace, so no affected test
+      # run selects this check; it takes about a second here.
+      - name: Toolchain pins
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun run --cwd scripts test -- toolchain-pins.test.ts
+
       - name: Save Turbo cache
         if: ${{ !cancelled() && steps.setup.outputs['turbo-cache-key'] != '' }}
         uses: ./.github/actions/save-turbo-cache
@@ -132,6 +138,8 @@ jobs:
       # the same scope in-job so they can start without waiting here.
       release: ${{ steps.pick.outputs.release }}
       mobile: ${{ steps.pick.outputs.mobile }}
+      windows: ${{ steps.pick.outputs.windows }}
+      marketing: ${{ steps.pick.outputs.marketing }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -426,6 +434,9 @@ jobs:
         with:
           restore-turbo-cache: "false"
           install-resource-monitor-toolchain: "false"
+          # The root provides CI tooling; the web filter includes its workspace
+          # dependencies. Leave the shared install cache read-only for shards.
+          install-args: --filter=./ --filter=@ryco/web
 
       # No build step and no Turbo cache: browser tests run Vitest directly,
       # which serves the app through the Vite dev server, and every `@ryco/*`
@@ -433,15 +444,17 @@ jobs:
       # condition. So neither the `@ryco/web` bundle nor any dependency's
       # `dist/` is read.
       #
-      # The browser builds are pinned by the Playwright version, not by the rest
-      # of the lockfile, so key on that: unrelated dependency bumps keep the
-      # cache warm, and an exact key never carries old browser builds along.
+      # This job runs Vitest's default headless Chromium (no channel). Install
+      # the same pinned shell and FFmpeg, not the unused headed Chromium.
+      # Use a distinct directory/key so a full or older browser set cannot
+      # leak into the smaller archive on a persistent runner.
       - name: Resolve Playwright version
         if: ${{ steps.scope.outputs.browser == 'true' }}
         id: playwright
         working-directory: apps/web
         run: |
           version=$(node -p 'require("playwright/package.json").version')
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/ryco-playwright-$version-shell" >> "$GITHUB_ENV"
           {
             echo "version=${version}"
             # The runner image (GitHub-hosted runners export both variables).
@@ -453,8 +466,8 @@ jobs:
         id: playwright-cache
         uses: actions/cache/restore@v5
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-shell-${{ steps.playwright.outputs.version }}
 
       # Playwright's `--with-deps` installs nine font packages (21 MB) with apt
       # on every shard. That is about 10 seconds on a good day, but the Ubuntu
@@ -465,9 +478,9 @@ jobs:
       # too, since the image decides which packages are still missing. A
       # per-run key lets a successful mirror fallback replace a stale archive
       # on the next restore without trying to overwrite an immutable key.
-      # Prefer the newest archive from this image, then the old image-specific
-      # key, then any pack for the pinned Playwright version. A pack apt cannot
-      # install as is still falls back to the mirror.
+      # Only refreshed packs for this image end in a run/attempt suffix. The
+      # legacy unsuffixed pack can be incomplete even for the same image. A
+      # missing or unusable pack still falls back to the package mirror.
       - name: Restore Playwright system packages
         if: ${{ steps.scope.outputs.browser == 'true' }}
         id: playwright-debs
@@ -477,8 +490,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}-
-            ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
-            ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-
 
       # On a cold cache every shard downloads Chromium at once, and the
       # Playwright CDN occasionally fails a request (it once served the wrong
@@ -499,16 +510,21 @@ jobs:
           # file by file, stopped on `libasound2-data` breaking the installed
           # `libasound2t64`, and left dpkg half done, so every apt retry
           # below failed too (exit 100).
-          if [ "${#cached[@]}" -gt 0 ] && sudo DEBIAN_FRONTEND=noninteractive \
-            apt-get install --yes --no-download --no-install-recommends "${cached[@]}"; then
+          # APT can prefer a configured mirror for the same package version
+          # even when given a local .deb. Seed its normal archive first so
+          # --no-download can use those bytes; don't allow package removals.
+          if [ "${#cached[@]}" -gt 0 ] &&
+            sudo install -m 0644 -t /var/cache/apt/archives -- "${cached[@]}" &&
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-remove \
+              --no-download --no-install-recommends "${cached[@]}"; then
             echo "Installed ${#cached[@]} cached system packages."
             with_deps=false
-            install=(bun run --cwd apps/web playwright install chromium)
+            install=(bun run --cwd apps/web playwright install --only-shell chromium)
           else
             # Start from an empty apt archive so the saved set is exactly what
             # this install downloads, and make sure apt keeps it.
             with_deps=true
-            install=(bun run --cwd apps/web test:browser:install)
+            install=(bun run --cwd apps/web playwright install --with-deps --only-shell chromium)
             # Finish anything an earlier install left half configured, so apt
             # starts from a consistent dpkg state.
             sudo dpkg --configure --pending || true
@@ -540,7 +556,7 @@ jobs:
         if: ${{ steps.scope.outputs.browser == 'true' && steps.playwright-cache.outputs['cache-hit'] != 'true' }}
         uses: actions/cache/save@v5
         with:
-          path: ~/.cache/ms-playwright
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: ${{ steps.playwright-cache.outputs['cache-primary-key'] }}
 
       # Shard 1 is the sole writer for these identical runners. Save only
@@ -614,6 +630,65 @@ jobs:
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
 
+  # The account's keys on a PC and Ryco's firewall rules: Rust that only Windows
+  # compiles and whose calls only Windows answers. The runner may have no TPM;
+  # the key test then checks that the helper says so. Keys in Windows' own store,
+  # for a PC without one, are made, used and deleted for real. The firewall test writes and removes
+  # rules for programs that do not exist, which needs the runner's administrator.
+  windows-helpers:
+    name: Windows helpers
+    needs: test-matrix
+    if: ${{ needs.test-matrix.outputs.windows == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs['checkout-ref'] != '' && inputs['checkout-ref'] || github.ref }}
+          persist-credentials: false
+
+      - name: Setup project
+        uses: ./.github/actions/setup-ryco
+        with:
+          install-args: --filter=./ --filter=@ryco/desktop --filter=@ryco/scripts
+          bun-cache: none
+          restore-turbo-cache: "false"
+          install-resource-monitor-toolchain: "false"
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal --component clippy --component rustfmt --no-self-update
+
+      - name: Test the security helper
+        working-directory: apps/desktop/native/security-helper
+        shell: bash
+        run: |
+          cargo +1.98.1 fmt --check
+          cargo +1.98.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.98.1 test --locked -- --nocapture
+
+      - name: Test the firewall tool
+        working-directory: apps/desktop/native/windows-firewall
+        shell: bash
+        run: |
+          cargo +1.98.1 fmt --check
+          cargo +1.98.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.98.1 test --locked -- --include-ignored
+
+      - name: Build both as a release does
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          node scripts/build-native-security-helper.mjs
+          node scripts/build-windows-firewall-helper.mjs
+
+      - name: Test the records and the built helper on a real Windows profile
+        env:
+          RYCO_TEST_WINDOWS_HELPER: "1"
+        run: bun run --cwd apps/desktop test -- src/protectedRecordStore.test.ts src/desktopAccountKeys.test.ts src/desktopAccountKeys.windows.test.ts
+
   # Nothing else bundles apps/mobile, and its unit tests never run Metro. A
   # production export runs Metro resolution, Babel (React Compiler included),
   # minification and Hermes bytecode for iOS and Android: the JS half of every
@@ -685,3 +760,54 @@ jobs:
         with:
           path: ${{ runner.temp }}/metro/metro-cache
           key: ${{ steps.metro-key.outputs.key }}
+
+  # The standalone site has its own lockfile outside the workspace globs, so no
+  # Turbo task, bundle budget or browser shard above ever builds it. Its install
+  # is 52 packages and its build a few seconds: no project setup and no caches.
+  marketing:
+    name: Marketing site
+    needs: test-matrix
+    if: ${{ needs.test-matrix.outputs.marketing == 'true' }}
+    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: marketing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs['checkout-ref'] != '' && inputs['checkout-ref'] || github.ref }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck and build
+        run: bun run build
+
+      # Without --with-deps: the runner image already carries Chromium's
+      # libraries, and the packages it lacks are fonts, which these checks do
+      # not need. The Playwright CDN occasionally fails a request, so retry.
+      - name: Install Chromium
+        run: |
+          for attempt in 1 2 3; do
+            bun x --no-install playwright install --only-shell chromium && exit 0
+            echo "::warning::Chromium install failed (attempt ${attempt} of 3)."
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Check the built pages
+        run: bun run check:pages

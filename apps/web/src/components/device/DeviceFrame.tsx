@@ -298,6 +298,7 @@ export const DeviceScreen = memo(function DeviceScreen({
   pixelHeight,
   className,
   buttonsDisabled,
+  screenOnly = false,
   rotationDegrees = 0,
   onPressButton,
 }: {
@@ -307,6 +308,7 @@ export const DeviceScreen = memo(function DeviceScreen({
   pixelHeight?: number | undefined;
   className?: string;
   buttonsDisabled?: boolean;
+  screenOnly?: boolean;
   /**
    * Turn the whole device, clockwise in degrees (a multiple of 90). The guest
    * keeps drawing into its portrait framebuffer with the interface turned
@@ -336,6 +338,27 @@ export const DeviceScreen = memo(function DeviceScreen({
     }),
     [geo],
   );
+
+  // The floating player already fits the rotated screen. Swap the layout
+  // axes before turning the canvas so input still maps to device points.
+  if (screenOnly)
+    return (
+      <div
+        data-device-kind={kind}
+        className={cn(
+          "flex size-full items-center justify-center [container-type:size]",
+          className,
+        )}
+      >
+        <div
+          data-device-rotation={rotationDegrees}
+          className={cn("relative shrink-0", landscape ? "h-[100cqw] w-[100cqh]" : "size-full")}
+          style={{ transform: `rotate(${rotationDegrees}deg)` }}
+        >
+          {children}
+        </div>
+      </div>
+    );
 
   return (
     <div

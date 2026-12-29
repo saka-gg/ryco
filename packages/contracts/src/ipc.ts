@@ -30,6 +30,7 @@ import type {
 } from "./computerAudit.ts";
 import type {
   ComputerBetaPreferences,
+  MacProfileService,
   ComputerBetaState,
   ComputerBetaUpdate,
   ComputerTurnIntent,
@@ -103,6 +104,8 @@ import type {
 } from "./rpc.ts";
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
+import type { DesktopHubAccountRequest, DesktopHubAccountResult } from "./desktopHubAccount.ts";
+import type { DesktopNearbyDevices } from "./desktopNearbyDevices.ts";
 import type { DesktopHubNodeLinkResult, HubNodeLinkCreateInput } from "./nodeLinkRelay.ts";
 import type {
   ThreadForkCarriedArriveResult,
@@ -555,6 +558,44 @@ export interface PickFolderOptions {
   initialPath?: string | null;
 }
 
+/**
+ * What an account sign-in needs and this PC has not: a TPM 2.0 for the keys, or
+ * an answer about it from Windows.
+ */
+export type DesktopHostedIdentityMissing = "no-tpm" | "check-failed";
+
+/**
+ * The person allowed this PC to keep the account's keys without a security chip.
+ * `chip-available` once Windows offers one after all.
+ */
+export type DesktopHostedIdentityWithoutChip = "allowed" | "chip-available";
+
+/**
+ * Whether the account's other devices reach this PC directly, as Windows
+ * Firewall has it: `closed` is what Ryco's button changes, `managed` is above it.
+ */
+export type DesktopWindowsFirewallState =
+  | "open"
+  | "closed"
+  | "public-network"
+  | "managed"
+  | "unknown";
+/** The state after the press; `declined` when no administrator agreed. */
+export type DesktopWindowsFirewallAnswer = DesktopWindowsFirewallState | "declined";
+
+export interface DesktopWindowsFirewall {
+  readonly state: () => Promise<DesktopWindowsFirewallState>;
+  /** Windows asks for an administrator. Call it from the person's own press only. */
+  readonly allow: () => Promise<DesktopWindowsFirewallAnswer>;
+  readonly openNetworkSettings: () => Promise<void>;
+}
+
+/**
+ * Where the Hub address comes from: app.ryco.space, `RYCO_HUB_ORIGIN` in the
+ * environment Ryco was started with, or a settings field of earlier versions.
+ */
+export type DesktopHubOriginSource = "default" | "environment" | "saved";
+
 export interface DesktopHubLaunchConfig {
   /**
    * The operator (or account setup) explicitly turned the connector on. When
@@ -563,6 +604,8 @@ export interface DesktopHubLaunchConfig {
    */
   readonly enabled: boolean;
   readonly origin: string | null;
+  /** Absent means `default`. */
+  readonly originSource?: DesktopHubOriginSource;
   readonly nodeName: string | null;
   readonly allowFileSecretStore: boolean;
   /** Whether this host can use the hardened permissioned-file fallback. */
@@ -572,6 +615,10 @@ export interface DesktopHubLaunchConfig {
    * false the node enrols through the Hub's device-code ceremony instead.
    */
   readonly hostedIdentitySupported: boolean;
+  /** Why not, on a system where it could be. */
+  readonly hostedIdentityMissing?: DesktopHostedIdentityMissing;
+  /** Supported all the same, because the person allowed it. Windows only. */
+  readonly hostedIdentityWithoutChip?: DesktopHostedIdentityWithoutChip;
   /**
    * The saved launch configuration differs from what the running backend
    * serves, so it applies only after a relaunch. Absent means false.
@@ -621,9 +668,43 @@ export interface DesktopLaunchAtLoginState {
   readonly requiresApproval: boolean;
 }
 
+/** A device's own certificate (SHA-256, base64url) at one of its private IPv4 addresses. */
+export interface DesktopLocalNetworkCertificate {
+  readonly address: string;
+  readonly certificateSha256: string;
+}
+
+/**
+ * Why this computer is not in the account the app is signed in to. A closed set
+ * that main decides; never anything a Hub or the network said.
+ * - `unreachable`: the Hub did not answer.
+ * - `connection-off`: this computer's connection to the Hub is turned off.
+ * - `restart-needed`: the connection was turned on, and Ryco has to restart for it.
+ * - `key-store`: this computer's key store does not open.
+ * - `removed`: this computer was removed from the account; signing in adds it again.
+ * - `environment-taken`: another computer holds its identity; signing in gives it its own.
+ * - `other-setup`: it is still being added another way, or belongs to another Hub.
+ * - `refused`: the Hub said no and gave no reason.
+ * - `not-ready`: this computer's own part failed in a way none of the above names.
+ */
+export type DesktopComputerJoinProblem =
+  | "unreachable"
+  | "connection-off"
+  | "restart-needed"
+  | "key-store"
+  | "removed"
+  | "environment-taken"
+  | "other-setup"
+  | "refused"
+  | "not-ready";
+
 /** Secret-free projection of Desktop main's native Hub identity workflow. */
 export interface DesktopHostedIdentityState {
   readonly status: "signed-out" | "ready" | "unavailable";
+  /** Signed in, and this computer is in the account. Absent from older desktop builds. */
+  readonly computerJoined?: true;
+  /** Signed in, and this computer is not in the account, for this. */
+  readonly computerProblem?: DesktopComputerJoinProblem;
   /** Present only after a current Hub has returned strict external-identity policy and metadata. */
   readonly github?: {
     readonly linkAvailable: boolean;
@@ -656,6 +737,8 @@ export interface DesktopWorkspaceMachineProjection {
   /** As the Hub directory states it; absent when it does not. */
   readonly platformOs?: ExecutionEnvironmentPlatformOs;
   readonly online: boolean;
+  /** Online because this app is connected to it directly: the Hub does not reach it. */
+  readonly offHub?: true;
   readonly nativeTrust: DesktopWorkspaceNativeTrustState;
   readonly connectionState: "disconnected" | "connecting" | "connected" | "error";
   /** Hub metadata can be renamed while the device is offline; this grants no runtime access. */
@@ -683,6 +766,11 @@ export interface DesktopWorkspaceMetadataProjection {
 
 export interface DesktopWorkspaceStateProjection {
   readonly status: "signed-out" | "ready" | "unavailable";
+  /**
+   * Main has asked the Hub about its stored session, or has none. Until then `signed-out` only
+   * means not yet restored. Absent from older desktop builds.
+   */
+  readonly sessionKnown?: true;
   readonly accountId: string | null;
   readonly localEnvironmentId: EnvironmentId | null;
   readonly machines: ReadonlyArray<DesktopWorkspaceMachineProjection>;
@@ -850,23 +938,6 @@ export type DesktopNativeE2eeHandshakeFinishResult =
       readonly kind: "fatal";
       readonly row: string;
       readonly reason: string;
-    };
-
-export type DesktopHubOriginRejection =
-  | "empty"
-  | "too_long"
-  | "not_a_url"
-  | "insecure_scheme"
-  | "has_credentials"
-  | "has_path"
-  | "invalid";
-
-export type DesktopHubOriginValidation =
-  | { readonly ok: true; readonly origin: string; readonly normalized: boolean }
-  | {
-      readonly ok: false;
-      readonly reason: DesktopHubOriginRejection;
-      readonly suggestion?: string;
     };
 
 export type DesktopQuitShortcutMode = "press-twice" | "hold" | "immediately";
@@ -1179,6 +1250,11 @@ export interface DesktopBridge {
     ): Promise<ComputerBetaState>;
     /** Removes an app from the always-allowed list. */
     revokeApp(key: string): Promise<ComputerBetaState>;
+    /** Only the native approval dialog can add a chat. */
+    revokeCuaThread(threadId: string): Promise<ComputerBetaState>;
+    /** Export only. Apple requires a user-approved MDM server to install these policies. */
+    openPrivacyPane?(service: MacProfileService): Promise<void>;
+    exportPrivacyProfile?(services: readonly MacProfileService[]): Promise<string | null>;
     setPreferences(preferences: ComputerBetaPreferences): Promise<ComputerBetaState>;
     prepare(threadId: string, explicit: boolean): Promise<ComputerTurnIntent | null>;
     setPreview(threadId: string, visible: boolean): Promise<void>;
@@ -1319,6 +1395,20 @@ export interface DesktopBridge {
    */
   createHubNodeLink?: (input: HubNodeLinkCreateInput) => Promise<DesktopHubNodeLinkResult>;
   /**
+   * The certificates of the account's devices on the local network, each accepted at its address
+   * and nowhere else (`docs/environment-routes.md`). Replaces the ones named before. `false` when
+   * main refused the list; absent from older desktop builds, which then use no such address.
+   */
+  setLocalNetworkCertificates?: (
+    certificates: ReadonlyArray<DesktopLocalNetworkCertificate>,
+  ) => Promise<boolean>;
+  /** The Hub account's devices, apps and settings by Desktop's own Hub session. */
+  hubAccount?: (request: DesktopHubAccountRequest) => Promise<DesktopHubAccountResult>;
+  /** Finds computers to add to the account, and asks one. Absent from older desktop builds. */
+  nearbyDevices?: DesktopNearbyDevices;
+  /** Windows only. */
+  windowsFirewall?: DesktopWindowsFirewall;
+  /**
    * Secret-free native workspace client projection and scoped operations. Only
    * the state read carries snapshot bodies; the replies to commands are
    * summaries, and changed snapshots arrive through `onDesktopWorkspaceState`.
@@ -1425,15 +1515,22 @@ export interface DesktopBridge {
     readonly environmentId: EnvironmentId;
     readonly connected: boolean;
   }) => Promise<void>;
+  /** The connection to a machine took a direct route, which the Hub's presence says nothing about, or left it. */
+  reportDesktopWorkspaceDirectRoute?: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly direct: boolean;
+  }) => Promise<void>;
   onDesktopWorkspaceTransportEvent?: (
     listener: (event: DesktopWorkspaceTransportEvent) => void,
   ) => () => void;
   /**
    * Persist hub launch configuration and relaunch to apply it.
    *
-   * The connector is built during server startup, so a change cannot take effect
-   * in the running process — the same reason network access and Tailscale Serve
-   * relaunch. Callers must confirm with the operator first.
+   * The connector is built during server startup, so most changes cannot take
+   * effect in the running process — the same reason network access and Tailscale
+   * Serve relaunch. Callers must confirm with the operator first. `enabled` is
+   * the exception: a connector this backend was launched with pauses and resumes
+   * in place, over its own HTTP API, and then only the choice is saved here.
    *
    * `applyOnNextLaunch` is accepted only with `enabled: true` and nothing else,
    * and only while the running backend runs its connector in standby: it
@@ -1449,14 +1546,18 @@ export interface DesktopBridge {
    */
   setHubLaunchConfig: (input: {
     readonly enabled?: boolean;
-    readonly origin?: string | null;
+    /** Back to app.ryco.space, from an address an earlier version saved. */
+    readonly resetOrigin?: true;
     readonly nodeName?: string | null;
     readonly allowFileSecretStore?: boolean;
+    /**
+     * Whether this PC may keep the account's keys without a security chip, sent
+     * alone. Taking it back signs out, deletes those keys and relaunches.
+     */
+    readonly accountKeysWithoutChip?: boolean;
     readonly applyOnNextLaunch?: boolean;
     readonly deferRelaunch?: boolean;
   }) => Promise<DesktopHubLaunchConfigResult>;
-  /** Validate a typed Hub address without persisting it. */
-  validateHubOrigin: (raw: string) => Promise<DesktopHubOriginValidation>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;
   getPathForFile?: (file: File) => string;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;

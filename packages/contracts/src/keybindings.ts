@@ -93,9 +93,6 @@ export const SIDE_CHAT_KEYBINDING_COMMANDS = ["sideChat.toggle"] as const;
 // Step through the hunks of the diff panel.
 export const DIFF_HUNK_KEYBINDING_COMMANDS = ["diff.hunk.next", "diff.hunk.previous"] as const;
 
-// The next or previous open chat tab in the chat header.
-export const THREAD_TAB_KEYBINDING_COMMANDS = ["threadTab.next", "threadTab.previous"] as const;
-
 // Send the composer's message, then open the next thread of the sidebar's list.
 export const SEND_AND_NEXT_THREAD_KEYBINDING_COMMANDS = ["composer.sendAndNextThread"] as const;
 
@@ -128,6 +125,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   // Start a chat in its own Ryco-managed folder instead of a project. Its default key is
   // client-only, because nodes send their defaults to clients that cannot decode a newer command.
   "chat.newWithoutProject",
+  // Start a temporary chat, which deletes itself (docs/temporary-chats.md). Client-only too.
+  "chat.newTemporary",
   "composer.stash",
   "editor.openFavorite",
   "pane.split",
@@ -146,7 +145,6 @@ export const STATIC_KEYBINDING_COMMANDS = [
   ...VIEW_KEYBINDING_COMMANDS,
   ...SIDE_CHAT_KEYBINDING_COMMANDS,
   ...DIFF_HUNK_KEYBINDING_COMMANDS,
-  ...THREAD_TAB_KEYBINDING_COMMANDS,
   ...SEND_AND_NEXT_THREAD_KEYBINDING_COMMANDS,
   ...THREAD_TITLE_KEYBINDING_COMMANDS,
   ...SHARING_MODE_KEYBINDING_COMMANDS,

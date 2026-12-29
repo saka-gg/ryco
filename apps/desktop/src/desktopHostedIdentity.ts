@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type {
+  DesktopComputerJoinProblem,
   DesktopHostedIdentityActionResult,
   DesktopHostedIdentityState,
   DesktopWorkspaceStateProjection,
@@ -30,6 +31,10 @@ import type {
 } from "@ryco/client-runtime/platform";
 import { createDpopProofSigner } from "@ryco/client-runtime/relay";
 import type { HostedRelayTicket } from "@ryco/client-runtime/authorization";
+import {
+  DesktopHubAccountCall,
+  type DesktopHubAccountResult,
+} from "@ryco/contracts/desktop-hub-account";
 import { HUB_SESSION_PATH } from "@ryco/contracts/hub-session";
 import {
   HubNodeLinkCreateInput,
@@ -42,6 +47,7 @@ import {
   DesktopAutomaticNodeClaimError,
   runDesktopAutomaticNodeClaim,
 } from "./automaticNodeClaim.ts";
+import { runDesktopHubAccountCall } from "./desktopHubAccount.ts";
 import type { DesktopHubControlClient } from "./desktopHubControl.ts";
 import { DesktopE2eeTrustStore } from "./desktopE2eeTrust.ts";
 import type { DesktopHostedSessionCredentials } from "./hostedCredentials.ts";
@@ -114,10 +120,19 @@ export type DesktopHostedIdentityStatus =
       readonly accountId: string;
       readonly nodeId: string | null;
       readonly localNodeHandle: string | null;
+      /** Why the last try to add this computer to the account failed; absent when none did. */
+      readonly computerProblem?: DesktopComputerJoinProblem;
       readonly accountE2eeReady?: true;
       readonly github?: NonNullable<DesktopHostedIdentityState["github"]>;
     }
   | { readonly status: "unavailable" };
+
+/** What to tell the person about a setup that failed; `undefined` for one that was never tried. */
+export function desktopComputerJoinProblem(cause: unknown): DesktopComputerJoinProblem | undefined {
+  if (cause instanceof DesktopAutomaticNodeClaimError) return cause.problem ?? undefined;
+  // The claim went through and what follows it on this computer did not.
+  return "not-ready";
+}
 
 export type DesktopHostedIdentitySetup = (input: {
   readonly accountId: string;
@@ -125,7 +140,7 @@ export type DesktopHostedIdentitySetup = (input: {
   readonly interactive: boolean;
 }) => Promise<{
   readonly nodeId: string;
-  readonly localNodeHandle: string;
+  readonly localNodeHandle: string | null;
 }>;
 
 export interface DesktopHostedGitHubActionResult {
@@ -166,6 +181,9 @@ interface DesktopPreparedAccountWork {
   /** Every part has settled; never rejects. */
   readonly settled: Promise<void>;
 }
+
+/** How long signing out waits for the Hub before it goes on without it. */
+const DESKTOP_SIGN_OUT_TIMEOUT_MS = 5_000;
 
 export class DesktopHostedIdentityCoordinator {
   readonly #origin: string;
@@ -269,13 +287,7 @@ export class DesktopHostedIdentityCoordinator {
         }
         try {
           if (interactive) await this.#beforeInteractiveNodeClaim();
-          const claimed = await runDesktopAutomaticNodeClaim({
-            api: this.#api,
-            control: this.#control,
-            installationId: this.#installationId,
-            expectedHubOrigin: this.#origin,
-            expectedAccountId: accountId,
-          });
+          const claimed = await this.#claimNode(accountId, interactive);
           const pin = await runDesktopLocalTrustedIntroduction({
             control: this.#control,
             security: this.#security,
@@ -291,9 +303,83 @@ export class DesktopHostedIdentityCoordinator {
             localNodeHandle: pin.localNodeHandle,
           };
         } catch (cause) {
-          return this.#retainedLocalNode(accountId, cause);
+          // The Hub named this computer's identity as the problem: a node it
+          // removed, or another computer's. What was kept from before is that
+          // same identity, so it does not stand in.
+          if (cause instanceof DesktopAutomaticNodeClaimError && cause.hubReason !== null) {
+            throw cause;
+          }
+          return this.#retainedLocalNode(accountId, cause).catch(() =>
+            this.#enrolledLocalNode(accountId, cause),
+          );
         }
       });
+  }
+
+  /**
+   * Claim this computer's node. Where the claim says what is in the way and
+   * how to clear it, the person's own sign-in clears it and claims once more:
+   * it forgets an identity the Hub no longer takes, or cancels a code that
+   * still waits for approval. A background resume never changes what this
+   * computer is.
+   */
+  async #claimNode(accountId: string, interactive: boolean) {
+    const claim = () =>
+      runDesktopAutomaticNodeClaim({
+        api: this.#api,
+        control: this.#control,
+        installationId: this.#installationId,
+        expectedHubOrigin: this.#origin,
+        expectedAccountId: accountId,
+      });
+    try {
+      return await claim();
+    } catch (cause) {
+      if (
+        !interactive ||
+        !(cause instanceof DesktopAutomaticNodeClaimError) ||
+        cause.remedy === null
+      ) {
+        throw cause;
+      }
+      // The first failure is the one to report when the remedy itself fails.
+      await this.#control.resetNodeClaim(cause.remedy).catch(() => {
+        throw cause;
+      });
+      return claim();
+    }
+  }
+
+  /**
+   * A node added with a code, or by another device, belongs to the account
+   * without a claim, and the Hub refuses to turn it into a claimed one. This
+   * computer's own backend says which node it is; when the account owns that
+   * node, it is this computer and not another machine beside it.
+   */
+  async #enrolledLocalNode(
+    accountId: string,
+    cause: unknown,
+  ): Promise<{
+    readonly nodeId: string;
+    readonly localNodeHandle: string | null;
+  }> {
+    const local = await this.#control.localIntroductionDescriptor().catch(() => null);
+    if (local === null || local.hubOrigin !== this.#origin) throw cause;
+    const node = (await this.#api.listNodes()).find(
+      (candidate) =>
+        candidate.id === local.nodeId &&
+        candidate.environmentId === local.environmentId &&
+        candidate.effectiveRole === "owner" &&
+        candidate.revokedAt === null,
+    );
+    if (node === undefined) throw cause;
+    // A computer that joined more than once keeps a pin per node; this node's is the one.
+    const pin = (await this.#trust.list(this.#origin, accountId).catch(() => [])).find(
+      (candidate) =>
+        candidate.nodeId === node.id &&
+        candidate.verificationMethod === "local-trusted-introduction-v1",
+    );
+    return { nodeId: node.id, localNodeHandle: pin?.localNodeHandle ?? null };
   }
 
   /**
@@ -428,8 +514,20 @@ export class DesktopHostedIdentityCoordinator {
     return this.#api.hasSessionMaterial;
   }
 
+  /**
+   * Signs this installation out, at the Hub and here. Without an answer in time
+   * it is signed out here all the same: the Hub's session then ends by itself,
+   * and nothing is left that could use it (it is bound to this device's key).
+   * A key that no chip holds leaves the account as well, until the next sign-in.
+   */
   async disconnect(): Promise<void> {
     await this.#idle();
+    if (this.#security.custody === "windows") await this.#revokeOwnEnrollment();
+    if (this.#api.hasSessionMaterial) {
+      await this.#api
+        .signOut(AbortSignal.timeout(DESKTOP_SIGN_OUT_TIMEOUT_MS))
+        .catch(() => undefined);
+    }
     // A prepared restore answered for the credentials this clears; the next
     // resume must not adopt it (or its account work) as the signed-out
     // installation's session.
@@ -438,6 +536,26 @@ export class DesktopHostedIdentityCoordinator {
     this.#api.clearSessionMaterial();
     await this.#credentials.clear();
     await this.#nativeE2eeEnrollment?.invalidate("signed-out");
+  }
+
+  /**
+   * Takes this device out of the account at the Hub, which ends every sign-in of
+   * its key in the same step. The key may be deleted next, and nobody could
+   * remove its entry from the account's devices from here any more.
+   */
+  async #revokeOwnEnrollment(): Promise<void> {
+    const enrollment = this.#nativeE2eeEnrollment?.getState().ready?.enrollment;
+    if (enrollment === undefined) return;
+    await this.#api
+      .revokeE2eeDevice(
+        enrollment.enrollmentId,
+        {
+          expectedEnrollmentRevision: enrollment.enrollmentRevision,
+          reasonCode: "device_signed_out",
+        },
+        AbortSignal.timeout(DESKTOP_SIGN_OUT_TIMEOUT_MS),
+      )
+      .catch(() => undefined);
   }
 
   get nativeE2eeEnrollmentState(): NativeE2eeEnrollmentState | null {
@@ -626,6 +744,18 @@ export class DesktopHostedIdentityCoordinator {
     }
   }
 
+  /**
+   * One account request of the renderer (`DesktopBridge.hubAccount`), by this installation's own
+   * session. It crosses the preload, so it is decoded here; a failure answers by its code.
+   */
+  async callHubAccount(rawCall: unknown): Promise<DesktopHubAccountResult> {
+    const call = decodeDesktopHubAccountCall(rawCall);
+    if (Option.isNone(call)) return { ok: false, code: "invalid_request", status: 400 };
+    await this.#idle();
+    if (!this.#api.hasSessionMaterial) return { ok: false, code: "session_invalid", status: 401 };
+    return runDesktopHubAccountCall(this.#api, call.value);
+  }
+
   #serialize(interactive: boolean): Promise<DesktopHostedIdentityStatus> {
     const current = this.#operation;
     if (current !== undefined) {
@@ -697,6 +827,10 @@ export class DesktopHostedIdentityCoordinator {
       // device already has a valid account session. Remote trust still requires
       // successful native enrollment or an independently verified node pin.
       const setup = setupResult.status === "fulfilled" ? setupResult.value : null;
+      const computerProblem =
+        setupResult.status === "rejected"
+          ? desktopComputerJoinProblem(setupResult.reason)
+          : undefined;
       const accountE2eeReady =
         this.#nativeE2eeEnrollment !== undefined && enrollmentResult.status === "fulfilled";
       const github = await readingGitHub;
@@ -705,6 +839,7 @@ export class DesktopHostedIdentityCoordinator {
         accountId: session.account.id,
         nodeId: setup?.nodeId ?? null,
         localNodeHandle: setup?.localNodeHandle ?? null,
+        ...(computerProblem === undefined ? {} : { computerProblem }),
         ...(accountE2eeReady ? { accountE2eeReady: true as const } : {}),
         ...(github === undefined ? {} : { github }),
       };
@@ -731,6 +866,7 @@ export class DesktopHostedIdentityCoordinator {
   }
 }
 
+const decodeDesktopHubAccountCall = Schema.decodeUnknownOption(DesktopHubAccountCall);
 const decodeHubNodeLinkCreateInput = Schema.decodeUnknownOption(HubNodeLinkCreateInput);
 const isHubNodeLinkRefusal = Schema.is(HubNodeLinkRefusal);
 

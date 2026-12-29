@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import {
   ComputerEvent,
   ComputerTurnIntent,
+  ThreadId,
   type ComputerApprovedApp,
   type ComputerBetaPreferences,
   type ComputerBetaSetup,
@@ -24,6 +25,7 @@ import {
 import type { CuaPreviewTarget } from "@ryco/shared/cuaDriverProtocol";
 import { DesktopAppSnapManager } from "../appSnapManager.ts";
 import { CuaDriverHost } from "../cuaDriverHost.ts";
+import { OriginalCua, originalPreview } from "./originalCua.ts";
 import { ComputerFrameTapPool } from "../computerFrameTap.ts";
 import { EscapeKillSwitchMonitor } from "../escapeKillSwitchMonitor.ts";
 import { registerComputerDesktopLifecycle } from "../computerDesktopLifecycle.ts";
@@ -55,6 +57,7 @@ const SETUP_FILE = "computer-setup.json";
 const preferencesSchema = Schema.Struct({
   defaultEnabled: Schema.Boolean,
   autoPreview: Schema.Boolean,
+  backgroundOnly: Schema.optionalKey(Schema.Boolean),
   previewSize: Schema.Literals(["compact", "large"]),
   cursorColor: Schema.NullOr(Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i))),
 });
@@ -69,6 +72,10 @@ interface Task {
   turnId: string;
   controller: AbortController;
   consent: ComputerTaskConsent;
+  originalMode: "full-access" | "auto" | null;
+  temporary: boolean;
+  label: string;
+  driver?: Promise<OriginalCua>;
 }
 const taskKey = (task: { threadId: string; turnId: string }) =>
   JSON.stringify([task.threadId, task.turnId]);
@@ -78,6 +85,7 @@ const indicatorKey = (threadId: string) => `${INDICATOR_PREFIX}${threadId}`;
 /** Desktop ownership and presentation only. Tool authority remains server-owned. */
 export class DesktopComputerBeta {
   readonly host: CuaDriverHost;
+  private catalog?: Promise<Record<string, unknown>[]>;
   private readonly permissions: DesktopAppSnapManager;
   private readonly monitor: EscapeKillSwitchMonitor;
   private readonly taps: ComputerFrameTapPool;
@@ -89,6 +97,9 @@ export class DesktopComputerBeta {
   private readonly auditLogPath: string;
   private readonly approvalsPath: string;
   private approvedApps: readonly ComputerApprovedApp[] = [];
+  private readonly cuaApprovalsPath: string;
+  private approvedCuaThreads = new Set<string>();
+  private readonly temporaryCuaThreads = new Set<string>();
   /** The build that last had every required grant; a different build missing one is stale. */
   private grantedBuild: string | null = null;
   /** The bundle that had them. Another bundle now holding the grants means Computer Use moved. */
@@ -136,6 +147,16 @@ export class DesktopComputerBeta {
     this.auditLogPath = options.auditLogPath ?? join(options.stateDir, "computer-audit.jsonl");
     // The backend owns this file and writes it beside the audit log.
     this.approvalsPath = computerAppApprovalsPath(dirname(this.auditLogPath));
+    // Kept out of renderer-writable preferences. Only a native sheet can add a thread.
+    this.cuaApprovalsPath = join(options.stateDir, "computer-cua-approvals.json");
+    try {
+      const ids = Schema.decodeUnknownSync(Schema.Array(ThreadId.check(Schema.isMaxLength(256))))(
+        JSON.parse(readFileSync(this.cuaApprovalsPath, "utf8")),
+      );
+      this.approvedCuaThreads = new Set(ids);
+    } catch {
+      // Missing or malformed approvals grant nothing.
+    }
     this.setupPath = join(options.stateDir, SETUP_FILE);
     try {
       this.preferences = Schema.decodeUnknownSync(preferencesSchema)(
@@ -235,6 +256,7 @@ export class DesktopComputerBeta {
       helperPath,
       ...(spawn ? { spawn } : {}),
       onEscape: () => {
+        this.stopOriginal();
         this.host.emergencyStopInput();
       },
       onPhysicalInput: (event) => {
@@ -242,6 +264,8 @@ export class DesktopComputerBeta {
       },
       onStateChange: (state) => {
         // Without Input Monitoring the listener is not used, so its state stops nothing.
+        if (this.escapeStop() && !state.ready && state.error !== "input_monitor_starting")
+          this.stopOriginal();
         if (this.escapeStop()) this.host.inputMonitorStateChanged(state);
         this.publishState();
       },
@@ -252,6 +276,8 @@ export class DesktopComputerBeta {
     });
     this.hostOptions = {
       binaryPath: join(options.resourcesDir, "cua-driver", "cua-driver"),
+      observerPath: join(options.resourcesDir, "cua-driver", "cua-observer"),
+      backgroundOnly: () => this.preferences.backgroundOnly === true,
       // Advisory for the driver's permission report: the bundle that holds the grants.
       bundleId: target.bundleId,
       ...(grants.spawn ? { spawn: grants.spawn } : {}),
@@ -277,7 +303,8 @@ export class DesktopComputerBeta {
       // without the physical kill switch, and Stop in chat or the menu bar ends the task.
       inputMonitorState: () => (this.escapeStop() ? this.monitor.state : { ready: true }),
       activateInputMonitor: () => (this.escapeStop() ? this.monitor.activate() : Promise.resolve()),
-      onInputMonitorArmedChange: (armed) => this.monitor.setArmed(armed && this.escapeStop()),
+      onInputMonitorArmedChange: (armed) =>
+        this.monitor.setArmed((armed || this.hasOriginal()) && this.escapeStop()),
       cursorStyle: () =>
         this.preferences.cursorColor ? { fill: this.preferences.cursorColor } : null,
       frameTap: {
@@ -313,6 +340,7 @@ export class DesktopComputerBeta {
         // The backend clears chat approvals given before the interruption; answers here that
         // no request collected yet are dropped too.
         pauseDesktop: (reason) => {
+          this.stopOriginal();
           for (const task of this.tasks.values()) task.consent.discardUnclaimedAnswers();
           return this.host.pauseDesktop(reason);
         },
@@ -358,6 +386,7 @@ export class DesktopComputerBeta {
       inputMonitorReady: this.monitor.state.ready,
       setup: this.setupState(),
       approvedApps: this.approvedApps,
+      approvedCuaThreadIds: [...this.approvedCuaThreads, ...this.temporaryCuaThreads],
       error: this.error,
     };
   }
@@ -579,10 +608,31 @@ export class DesktopComputerBeta {
     this.publishState();
     return this.state();
   }
+  private saveCuaThreads(ids: Set<string>): void {
+    writeAtomically(this.cuaApprovalsPath, JSON.stringify([...ids]));
+    this.approvedCuaThreads = ids;
+  }
+  async revokeCuaThread(threadId: string): Promise<ComputerBetaState> {
+    if (this.approvedCuaThreads.has(threadId)) {
+      const next = new Set(this.approvedCuaThreads);
+      next.delete(threadId);
+      this.saveCuaThreads(next);
+    } else if (!this.temporaryCuaThreads.delete(threadId)) {
+      return this.state();
+    }
+    this.publishState();
+    if ([...this.tasks.values()].some((t) => t.threadId === threadId && t.originalMode === "auto"))
+      await this.stopTask(threadId);
+    return this.state();
+  }
   update(raw: unknown): ComputerBetaState {
     const next = Schema.decodeUnknownSync(preferencesSchema)(raw);
     writeAtomically(this.settingsPath, JSON.stringify(next));
-    if (this.preferences.defaultEnabled !== next.defaultEnabled) this.stop();
+    if (
+      this.preferences.defaultEnabled !== next.defaultEnabled ||
+      !!this.preferences.backgroundOnly !== !!next.backgroundOnly
+    )
+      this.stop();
     this.preferences = next;
     this.publishState();
     return this.state();
@@ -625,16 +675,107 @@ export class DesktopComputerBeta {
       // waits for it (the host fences input until it is ready). Only `/computer-use` reports it.
       if (!explicit) {
         void this.monitor.activate(true).catch(() => undefined);
-        return { mode: "chat", generation: this.generation(threadId) };
-      }
-      await this.monitor.activate(true);
-      if (!this.monitor.state.ready) {
-        throw new Error(
-          "The Escape listener is not ready. Check Computer Use in Settings and send again.",
-        );
+      } else {
+        await this.monitor.activate(true);
+        if (!this.monitor.state.ready) {
+          throw new Error(
+            "The Escape listener is not ready. Check Computer Use in Settings and send again.",
+          );
+        }
       }
     }
-    return { mode: explicit ? "request" : "chat", generation: this.generation(threadId) };
+    return {
+      mode: explicit ? "request" : "chat",
+      generation: this.generation(threadId),
+      ...(this.originalEnabled() ? { originalCua: true as const } : {}),
+    };
+  }
+  private originalEnabled() {
+    return process.platform === "darwin" && !this.preferences.backgroundOnly;
+  }
+  private hasOriginal() {
+    return [...this.tasks.values()].some(
+      (task) => task.originalMode && !task.controller.signal.aborted,
+    );
+  }
+  private stopOriginal() {
+    for (const task of this.tasks.values())
+      if (task.originalMode && !task.controller.signal.aborted) void this.stopTask(task.threadId);
+  }
+  private launchOriginal(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!this.originalEnabled() || !this.hostOptions.observerPath)
+      throw new Error("Original Cua is disabled.");
+    return new OriginalCua(
+      this.hostOptions.observerPath,
+      signal,
+      asNodeSpawn(this.hostOptions.spawn),
+    );
+  }
+  private async originalCatalog() {
+    const controller = new AbortController();
+    try {
+      return await this.launchOriginal(controller.signal).catalog;
+    } finally {
+      controller.abort();
+    }
+  }
+  private async approveOriginal(task: Task) {
+    const owner = this.getWindow();
+    if (!owner || owner.isDestroyed()) throw new Error("Ryco window unavailable.");
+    if (task.originalMode === "full-access") return;
+    if (task.originalMode !== "auto") throw new Error("Not an original Cua turn.");
+    if (this.approvedCuaThreads.has(task.threadId) || this.temporaryCuaThreads.has(task.threadId))
+      return;
+    const signal = task.controller.signal;
+    const answer = await dialog.showMessageBox(owner, {
+      type: "warning",
+      title: "Computer Use",
+      message: "Allow Cua Driver to control this Mac?",
+      detail: [
+        task.label ? `Requested by “${task.label}”` : "",
+        "The agent can control apps and browsers, read the clipboard and record the screen. Cua applies its own policy. Ryco’s app and clipboard prompts, target checks and input cleanup are unavailable. Stop ends the task but cannot undo actions.",
+        task.temporary
+          ? "Approval for this temporary chat lasts until Ryco quits."
+          : "You can revoke chat access in Settings → Computer Use.",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      buttons: [
+        "Cancel",
+        "Allow for this task",
+        task.temporary ? "Allow for this chat" : "Always allow in this chat",
+      ],
+      defaultId: 0,
+      cancelId: 0,
+      signal,
+    });
+    signal.throwIfAborted();
+    if (answer.response === 1) return;
+    if (answer.response !== 2) throw new Error("Cua task declined.");
+    if (task.temporary) this.temporaryCuaThreads.add(task.threadId);
+    else this.saveCuaThreads(new Set(this.approvedCuaThreads).add(task.threadId));
+    this.publishState();
+  }
+  private async startOriginal(task: Task) {
+    const signal = task.controller.signal;
+    await this.approveOriginal(task);
+    signal.throwIfAborted();
+    if (this.escapeStop()) await this.monitor.activate();
+    signal.throwIfAborted();
+    if (this.missingPermissions().length || (this.escapeStop() && !this.monitor.state.ready))
+      throw new Error("Check Computer Use permissions.");
+    signal.addEventListener(
+      "abort",
+      () => {
+        this.indicator?.end(indicatorKey(task.threadId));
+        if (![...this.tasks.values()].some((t) => t !== task)) this.monitor.setArmed(false);
+      },
+      { once: true },
+    );
+    const driver = this.launchOriginal(signal);
+    await driver.catalog;
+    return driver;
   }
   preview(threadId: string, visible: boolean): void {
     if (visible) this.visible.add(threadId);
@@ -673,10 +814,20 @@ export class DesktopComputerBeta {
       return {
         ...this.state(),
         visibleThreads: [...this.visible],
+        backgroundOnly: this.preferences.backgroundOnly === true,
         // The backend decides foreground use from this: it needs the Escape stop.
         escapeStop: { granted: this.escapeStop(), listener: this.monitor.state },
       };
     const threadId = textArg(input, "threadId", 256);
+    if (operation === "originalCatalog") {
+      if (!this.originalEnabled() || input.generation !== this.generation(threadId))
+        throw new Error("Cua task expired.");
+      this.catalog ??= this.originalCatalog().catch((error: unknown) => {
+        delete this.catalog;
+        throw error;
+      });
+      return { tools: await this.catalog };
+    }
     const turnId = textArg(input, "turnId", 256);
     const key = taskKey({ threadId, turnId });
     if (operation === "end") {
@@ -691,7 +842,25 @@ export class DesktopComputerBeta {
         (intent.mode === "chat" && !this.preferences.defaultEnabled)
       )
         throw new Error("Computer task expired or was stopped. Send a new request to resume.");
+      let originalMode: Task["originalMode"] = null;
+      if (input.original === true) {
+        if (
+          !this.originalEnabled() ||
+          !intent.originalCua ||
+          (input.runtimeMode !== "auto" && input.runtimeMode !== "full-access")
+        )
+          throw new Error("This task is not eligible for original Cua.");
+        originalMode = input.runtimeMode;
+      }
+      if (this.tasks.has(key) && this.tasks.get(key)?.originalMode !== originalMode)
+        throw new Error("Task driver changed.");
       if (!this.tasks.has(key)) {
+        if (
+          [...this.tasks.values()].some(
+            (task) => task.threadId !== threadId && (originalMode || task.originalMode),
+          )
+        )
+          throw new Error("Finish the current desktop task before using original Cua.");
         // A newer turn of the thread replaces the one before it, which would otherwise stay
         // until the task limit (and keep its menu-bar entry).
         const replaced = [...this.tasks].filter(([, live]) => live.threadId === threadId);
@@ -705,6 +874,12 @@ export class DesktopComputerBeta {
           threadId,
           turnId,
           controller,
+          originalMode,
+          temporary: input.temporary === true,
+          label:
+            typeof input.label === "string"
+              ? input.label.replace(/\s+/g, " ").trim().slice(0, 100)
+              : "",
           consent: new ComputerTaskConsent(this.consentSheets.prompt, controller.signal),
         });
         this.send({ type: "target", threadId, turnId, targetId: "pending", label: "Computer" });
@@ -719,6 +894,47 @@ export class DesktopComputerBeta {
       this.endTask(key, task);
       await this.stopEndedTask(task);
       return { ended: true };
+    }
+    if (operation === "originalCall") {
+      if (!task.originalMode || !this.originalEnabled())
+        throw new Error("Not an original Cua turn.");
+      const name = textArg(input, "name", 81);
+      const args = record(input.args);
+      task.driver ??= this.startOriginal(task);
+      const driver = await task.driver;
+      task.controller.signal.throwIfAborted();
+      if (this.escapeStop() && !this.monitor.state.ready)
+        throw new Error("Escape listener unavailable.");
+      this.indicator?.touch(indicatorKey(threadId), "Cua Driver", "background");
+      const result = await driver.call(name, args);
+      task.controller.signal.throwIfAborted();
+      const preview = originalPreview(name, result);
+      if (preview) {
+        const { window, targetId, label, frame } = preview;
+        if (window) {
+          this.hostOptions.frameTap?.update({ task: { threadId, turnId, label }, ...window });
+        } else {
+          // clear() detaches the old tap synchronously, before it waits for exit.
+          void this.taps.clear(threadId).catch(() => undefined);
+          this.send({ type: "target", threadId, turnId, targetId, label });
+        }
+        if (
+          frame &&
+          this.visible.has(threadId) &&
+          Date.now() - this.taps.frameAt(threadId) >= 1500
+        ) {
+          this.send({
+            type: "frame",
+            threadId,
+            turnId,
+            targetId,
+            sequence: 0,
+            mimeType: frame.mimeType,
+            bytes: Buffer.from(frame.data, "base64"),
+          });
+        }
+      }
+      return result;
     }
     if (operation === "consent") {
       const reply = await task.consent.request(consentRequest(input));

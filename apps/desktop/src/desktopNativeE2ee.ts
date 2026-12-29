@@ -15,7 +15,7 @@ import { encodeClientE2eePrekeyCertificateCarrier } from "@ryco/shared/relayE2ee
 
 import { DesktopE2eePrekeyIssuer } from "./desktopE2eePrekey.ts";
 import type { DesktopLocalIntroductionSecurity } from "./localTrustedIntroduction.ts";
-import type { DesktopNativeSecurityHelper } from "./nativeSecurityHelper.ts";
+import { type DesktopNativeSecurityHelper, reportedKeyBacking } from "./nativeSecurityHelper.ts";
 import type { DesktopProtectedRecordStore } from "./protectedRecordStore.ts";
 
 const ACCOUNT_TRUST_RECORD = "e2ee-account-trust";
@@ -174,8 +174,9 @@ export function createDesktopNativeE2eePlatform(input: {
   readonly records: DesktopProtectedRecordStore;
   readonly prekey?: DesktopE2eePrekeyIssuer;
   readonly randomBytes?: (length: number) => Uint8Array;
-  readonly platform?: "darwin" | "linux" | "windows";
+  readonly platform?: NodeJS.Platform;
 }): NativeE2eePlatformService {
+  const platform = input.platform ?? process.platform;
   const prekey =
     input.prekey ??
     new DesktopE2eePrekeyIssuer({
@@ -201,7 +202,7 @@ export function createDesktopNativeE2eePlatform(input: {
     .toString("base64url")}`;
 
   return {
-    platform: input.platform ?? (process.platform as "darwin" | "linux" | "windows"),
+    platform: platform === "win32" ? "windows" : (platform as "darwin" | "linux"),
     appVersion: input.appVersion,
     deviceLabel: input.deviceLabel,
     randomBytes: async (length) => Uint8Array.from(randomBytes(length)),
@@ -210,7 +211,7 @@ export function createDesktopNativeE2eePlatform(input: {
       return {
         publicKey,
         fingerprint: e2eeKeyFingerprint("client-identity", publicKey),
-        backing: "secure-enclave",
+        backing: reportedKeyBacking(input.security.custody),
       };
     },
     ensureClientPrekey: async (namespace) => {

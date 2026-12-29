@@ -387,6 +387,17 @@ describe("about and diagnostics", () => {
     expect(page.row("clear").isEnabled).toBe(false);
   });
 
+  it("says when the crash log could not be read, and clears a damaged one", async () => {
+    host.crashLog.text = "[{";
+    const page = host.openPage(DIAGNOSTICS);
+    await host.until(() => page.row("unreadable"));
+    const { control } = page.row("copy");
+    expect(control.kind === "copy" && control.text).toContain("could not be read");
+    await host.tap(DIAGNOSTICS, "clear");
+    await host.until(() => page.row("none"));
+    expect(host.crashLog.text).toBeNull();
+  });
+
   it("keeps two crashes recorded at once", async () => {
     const crash = (message: string) => ({ at: minutesAgo(1), message, stack: null });
     await Promise.all([

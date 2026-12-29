@@ -74,6 +74,14 @@ function renderRow(overrides: Partial<InboxThreadRowModel> = {}) {
   return elements(component.type({ row: { ...row, ...overrides }, onPress: () => undefined }));
 }
 
+describe("inbox thread row of a temporary chat", () => {
+  it("says so in words, on the row and to a screen reader", () => {
+    const nodes = renderRow({ temporary: true });
+    expect(texts(nodes)).toContain("Temporary");
+    expect(nodes[0]?.props.accessibilityLabel).toContain("Temporary chat");
+  });
+});
+
 describe("inbox thread row follow-up queue mark", () => {
   it("shows nothing for a thread without queued follow-ups", () => {
     const nodes = renderRow();

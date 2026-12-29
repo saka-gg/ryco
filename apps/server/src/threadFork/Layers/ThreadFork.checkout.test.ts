@@ -5,6 +5,7 @@ import path from "node:path";
 
 import {
   CommandId,
+  DEFAULT_TEMPORARY_THREAD_RULE,
   GitCommandError,
   ProjectId,
   ThreadForkError,
@@ -13,6 +14,7 @@ import {
   VcsProcessSpawnError,
   WorktreeId,
 } from "@ryco/contracts";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import { Effect, Option, PlatformError } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -109,6 +111,44 @@ const failure = (h: ForkHarness, request: ThreadForkInput) =>
   });
 
 describe("ThreadFork checkouts", () => {
+  it("keeps temporary forks on the current checkout without reserving new worktrees", async () => {
+    const { root, repo } = await repository("ryco-fork-temporary-");
+    const h = await harness(root);
+    await seedProject(h, { projectId, workspaceRoot: repo });
+    await seedThread(h, { threadId: sourceId, projectId, instance: "opencode" });
+    await h.run(
+      h.engine.dispatch({
+        type: "thread.temporary.set",
+        commandId: CommandId.make("mark-fork-source-temporary"),
+        threadId: sourceId,
+        rule: DEFAULT_TEMPORARY_THREAD_RULE,
+      }),
+    );
+    const turn = await seedCompletedTurn(h, { threadId: sourceId, index: 1, instance: "opencode" });
+    const before = repositoryState(repo);
+    for (const start of [{ kind: "base-ref", baseRef: "main" }, { kind: "checkpoint" }] as const) {
+      const request = input(`temporary-fork-${start.kind}`, turn.replyId, {
+        kind: "new-worktree",
+        start,
+      });
+      expect(await failure(h, request)).toMatchObject({
+        reason: "destination-unavailable",
+        message: TEMPORARY_THREAD_WORKTREE_BLOCKED,
+        retryable: false,
+        attempt: "none",
+      });
+    }
+    expect(await h.ledgerRows()).toEqual([]);
+    expect(repositoryState(repo)).toEqual(before);
+
+    const result = await h.run(
+      h.forks.fork(input("temporary-fork-current", turn.replyId, { kind: "current-checkout" })),
+    );
+    expect((await h.shell(result.threadId))?.temporary?.rule).toEqual(
+      DEFAULT_TEMPORARY_THREAD_RULE,
+    );
+  });
+
   it("shares the current checkout without touching dirty files or running Git mutations", async () => {
     const { root, repo } = await repository("ryco-fork-current-");
     const feature = path.join(root, "feature");

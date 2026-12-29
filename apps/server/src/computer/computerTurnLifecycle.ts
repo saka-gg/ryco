@@ -1,4 +1,5 @@
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
+import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
 import {
   computerForegroundAuthorizationForMessages,
   isRoutineComputerContinuation,
@@ -10,11 +11,26 @@ export interface ComputerTurnPlan {
   readonly text: string;
   readonly runtimeMode: RuntimeMode;
   readonly label: string;
+  readonly temporary?: boolean;
   /** The words of the task this turn belongs to; a routine continuation keeps the earlier one. */
   readonly taskText?: string;
   readonly foregroundAuthorized?: boolean;
   readonly createdAt?: string;
   readonly previousAssistantText?: string;
+}
+/** A mode change while a send is waiting may restrict its desktop access, never increase it. */
+export function computerTurnRuntimeMode(accepted: RuntimeMode, current: RuntimeMode): RuntimeMode {
+  return isRuntimeModeAbove(current, accepted) ? accepted : current;
+}
+
+/** Auto requires a native approval before the first call. Other restricted modes stay guarded. */
+export function usesOriginalCua(
+  plan: Pick<ComputerTurnPlan, "intent" | "runtimeMode"> | undefined,
+): boolean {
+  return (
+    plan?.intent.originalCua === true &&
+    (plan.runtimeMode === "full-access" || plan.runtimeMode === "auto")
+  );
 }
 // Private process-local staging, populated only from the accepted turn event.
 // Native authority is separately checked against the desktop generation and the

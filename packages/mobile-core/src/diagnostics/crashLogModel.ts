@@ -6,7 +6,7 @@
  * React-free.
  */
 import { redactCrashText } from "./crashTextRedaction.ts";
-import type { FatalErrorRecord } from "./fatalErrorRecorder.ts";
+import { parseFatalErrorRecords, type FatalErrorRecord } from "./fatalErrorRecorder.ts";
 
 /** The fields of an `Updates.readLogEntriesAsync` entry this model reads. */
 export interface UpdatesLogEntryLike {
@@ -115,9 +115,62 @@ export function mergeCrashRecords(
   return merged;
 }
 
+/** One crash log as it was found. A failed read is not an empty log. */
+export type CrashLog =
+  | { readonly status: "read"; readonly records: ReadonlyArray<CrashRecord> }
+  /** Over-the-air updates are off, so expo-updates keeps no log. */
+  | { readonly status: "disabled" }
+  | { readonly status: "unavailable" };
+
+export interface CrashHistory {
+  /** What could be read, merged, newest first. */
+  readonly records: ReadonlyArray<CrashRecord>;
+  readonly startup: CrashLog["status"];
+  readonly app: CrashLog["status"];
+}
+
+export async function readStartupCrashLog(updates: {
+  readonly enabled: boolean;
+  readonly readEntries: () => Promise<ReadonlyArray<UpdatesLogEntryLike>>;
+}): Promise<CrashLog> {
+  if (!updates.enabled) return { status: "disabled" };
+  try {
+    return { status: "read", records: parseStartupCrashRecords(await updates.readEntries()) };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+/** The app's own log. No file means no crash; a file that is not a list of records is damaged. */
+export function readAppCrashLog(read: () => string | null, nowMs: number): CrashLog {
+  try {
+    const text = read();
+    if (text !== null && !Array.isArray(JSON.parse(text))) return { status: "unavailable" };
+    return { status: "read", records: appCrashRecords(parseFatalErrorRecords(text, nowMs)) };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+export function combineCrashLogs(app: CrashLog, startup: CrashLog): CrashHistory {
+  const recordsOf = (log: CrashLog) => (log.status === "read" ? log.records : []);
+  return {
+    records: mergeCrashRecords(recordsOf(app), recordsOf(startup)),
+    startup: startup.status,
+    app: app.status,
+  };
+}
+
+/** Some log could not be read, so the history may be missing crashes. */
+export const isCrashHistoryIncomplete = (history: CrashHistory): boolean =>
+  history.app === "unavailable" || history.startup === "unavailable";
+
 export interface CrashReportContext {
   readonly version: string;
-  readonly build: string;
+  /** The app variant: development, preview or production. */
+  readonly variant: string;
+  /** The native build number; null where the platform does not report one. */
+  readonly buildNumber: string | null;
   readonly updateId: string | null;
   readonly channel: string | null;
   readonly runtimeVersion: string | null;
@@ -125,12 +178,10 @@ export interface CrashReportContext {
 }
 
 /** The text "Copy crash report" puts on the clipboard. */
-export function formatCrashReport(
-  records: ReadonlyArray<CrashRecord>,
-  context: CrashReportContext,
-): string {
+export function formatCrashReport(history: CrashHistory, context: CrashReportContext): string {
   const header = [
-    `Ryco ${context.version} (${context.build})`,
+    `Ryco ${context.version} (${context.variant})`,
+    `Build: ${context.buildNumber ?? "unknown"}`,
     ...(context.runtimeVersion === null ? [] : [`Runtime: ${context.runtimeVersion}`]),
     ...(context.channel === null ? [] : [`Channel: ${context.channel}`]),
     ...(context.updateId === null ? [] : [`Update: ${context.updateId}`]),
@@ -139,11 +190,23 @@ export function formatCrashReport(
       : [
           `This launch fell back to the bundled version: ${redactCrashText(context.emergencyLaunchReason)}`,
         ]),
+    ...(history.startup === "disabled" ? ["Startup crash log: off (updates are disabled)"] : []),
+    ...(history.startup === "unavailable" ? ["Startup crash log: could not be read"] : []),
+    ...(history.app === "unavailable" ? ["App crash log: could not be read"] : []),
   ];
-  if (records.length === 0) return [...header, "No crashes recorded."].join("\n");
+  if (history.records.length === 0) {
+    return [
+      ...header,
+      isCrashHistoryIncomplete(history)
+        ? history.startup !== "read" && history.app !== "read"
+          ? "Crash history unavailable."
+          : "Crash history incomplete: no crashes in the log that could be read."
+        : "No crashes recorded.",
+    ].join("\n");
+  }
   return [
     ...header,
-    ...records.map(
+    ...history.records.map(
       (record) =>
         `\n--- ${new Date(record.timestamp).toISOString()} (${record.source === "startup" ? "at startup" : "while running"}) ---\n${record.detail}`,
     ),

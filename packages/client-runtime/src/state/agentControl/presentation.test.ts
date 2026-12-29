@@ -3,6 +3,7 @@ import { NodeLinkId } from "@ryco/contracts/node-links";
 import * as Schema from "effect/Schema";
 import {
   AgentControlActionPlan,
+  AgentControlIntegrationId,
   AgentControlProposalId,
   AgentControlRequestId,
   AgentControlRiskTag,
@@ -364,7 +365,93 @@ describe("buildAgentControlProposalCardModel", () => {
       }),
     );
     expect(model.originLabel).toBe("External integration Local Codex CLI");
+    expect(model.fromConnectedApp).toBe(false);
     expect(model.originThreadId).toBeNull();
+  });
+
+  it("names a connected app as one, not as an integration set up here", () => {
+    const model = buildAgentControlProposalCardModel(
+      makeProposal({
+        principal: {
+          kind: "external-integration",
+          integrationId: AgentControlIntegrationId.make("integration-hub-app"),
+          label: "Claude",
+          hubConnectionId: `hac_${"a".repeat(22)}`,
+        },
+      }),
+    );
+    expect(model.originLabel).toBe("Connected app Claude");
+    expect(model.fromConnectedApp).toBe(true);
+    expect(model.originThreadId).toBeNull();
+  });
+
+  it("names the project a request is about, and keeps its exact id in the details", () => {
+    const proposal = makeProposal({
+      plan: {
+        kind: "removeProject",
+        projectId: ProjectId.make("project-0123456789"),
+        expected: {
+          title: "Storefront",
+          workspaceRoot: "/work/storefront",
+          repositoryIdentityKey: null,
+          updatedAt: "2026-12-27T09:00:00.000Z",
+        },
+        force: false,
+        expectedThreadIds: [],
+      },
+    });
+    const titled = buildAgentControlProposalCardModel(proposal, undefined, () => "Storefront");
+    expect(titled.targetLabel).toBe("project Storefront");
+    expect(JSON.stringify(titled.detailSections)).toContain("project-0123456789");
+    // A project this client does not know keeps its id.
+    expect(
+      buildAgentControlProposalCardModel(proposal, undefined, () => undefined).targetLabel,
+    ).toBe("project project-…");
+  });
+
+  it("shows a changed default model, and nothing about one that stays", () => {
+    const before = {
+      title: "Storefront",
+      workspaceRoot: "/work/storefront",
+      repositoryIdentityKey: null,
+      updatedAt: "2026-12-27T09:00:00.000Z",
+    };
+    const after = {
+      title: "Storefront",
+      workspaceRoot: "/work/storefront",
+      repositoryIdentityKey: null,
+    };
+    const lines = (
+      plan: Pick<
+        Extract<AgentControlProposal["plan"], { kind: "updateProject" }>,
+        "before" | "after"
+      >,
+    ) =>
+      buildAgentControlProposalCardModel(
+        makeProposal({
+          plan: { kind: "updateProject", projectId: ProjectId.make("project-1"), ...plan },
+        }),
+      ).detailSections.map((section) =>
+        section.lines.filter((line) => line.startsWith("Default model")),
+      );
+
+    expect(
+      lines({
+        before: { ...before, initialModelSelection: null },
+        after: {
+          ...after,
+          initialModelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-example",
+            options: [{ id: "effort", value: "high" }],
+          },
+        },
+      }),
+    ).toEqual([
+      ["Default model: none"],
+      ["Default model: claudeAgent · claude-example · effort high"],
+    ]);
+    expect(lines({ before, after })).toEqual([[], []]);
   });
 
   it("labels terminal outcomes from the result envelope", () => {

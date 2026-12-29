@@ -4,6 +4,8 @@ import type {
   AgentControlAutomationExecutionTemplate,
   AgentControlDeviceActionPlan,
   AgentControlDeviceControlConsentPlan,
+  AgentControlExternalIntegration,
+  AgentControlExternalIntegrationPrincipal,
   AgentControlProviderSessionPrincipal,
   AgentControlTerminalControlConsentPlan,
   AgentControlProposal,
@@ -20,6 +22,8 @@ import {
   isChatProject,
   isChatsAutomationScope,
 } from "@ryco/shared/projectKind";
+import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import { Effect, Layer, Option } from "effect";
 
 import { ServerEnvironment } from "../../environment/Services/ServerEnvironment.ts";
@@ -57,7 +61,10 @@ import {
 } from "../Services/AgentControlAutomation.ts";
 import type { AgentControlAutomationShape } from "../Services/AgentControlAutomation.ts";
 import { AgentControlProjectPlans } from "../Services/AgentControlProjectPlans.ts";
-import type { AgentControlProjectPlansShape } from "../Services/AgentControlProjectPlans.ts";
+import type {
+  AgentControlProjectPlan,
+  AgentControlProjectPlansShape,
+} from "../Services/AgentControlProjectPlans.ts";
 import {
   AgentControlExternalIntegrationService,
   type AgentControlExternalIntegrationServiceError,
@@ -82,6 +89,7 @@ import {
   isPendingCompletionReturn,
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
+import { isRoutineConnectedAppPlan, keepsThreadIdle } from "../connectedApps.ts";
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
 import { providerForSelection } from "../providerForSelection.ts";
 import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
@@ -351,12 +359,55 @@ const isProjectPlan = (
 > =>
   plan.kind === "createProject" || plan.kind === "updateProject" || plan.kind === "removeProject";
 
+/** What a connected app may do with projects: never remove one. */
+const isConnectedAppProjectPlan = (
+  plan: AgentControlActionPlan,
+): plan is Extract<AgentControlActionPlan, { kind: "createProject" | "updateProject" }> =>
+  plan.kind === "createProject" || plan.kind === "updateProject";
+
 const isThreadControlPlan = (
   plan: AgentControlActionPlan,
 ): plan is Extract<
   AgentControlActionPlan,
   { kind: "sendMessage" | "interruptThread" | "updateThread" }
 > => plan.kind === "sendMessage" || plan.kind === "interruptThread" || plan.kind === "updateThread";
+
+/**
+ * Stopping, naming, filing or re-modelling a thread gives its agent nothing to do, so a connected
+ * app may do it whatever mode the thread runs in; the person let it manage their threads. A
+ * message runs in the thread's own mode and stays within the app's ceiling.
+ */
+const reachesAnyRuntimeMode = (
+  integration: Pick<AgentControlExternalIntegration, "hubConnectionId"> | undefined,
+  plan: AgentControlActionPlan,
+): boolean =>
+  integration?.hubConnectionId !== undefined &&
+  (plan.kind === "interruptThread" || (plan.kind === "updateThread" && keepsThreadIdle(plan)));
+
+/** An external integration's evidence, with what a connected app adds to it. */
+const externalPrincipal = (
+  integration: AgentControlExternalIntegration,
+  plan: AgentControlActionPlan,
+  evidence: Pick<
+    AgentControlExternalIntegrationPrincipal,
+    "projectId" | "runtimeMode" | "envMode" | "targetSnapshots"
+  >,
+): AgentControlExternalIntegrationPrincipal => ({
+  kind: "external-integration",
+  integrationId: integration.integrationId,
+  label: integration.displayName,
+  ...evidence,
+  ...(integration.hubConnectionId === undefined
+    ? {}
+    : {
+        hubConnectionId: integration.hubConnectionId,
+        ...(integration.hubAppBrand === undefined ? {} : { hubAppBrand: integration.hubAppBrand }),
+        ...(integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine) &&
+        isRoutineConnectedAppPlan(plan)
+          ? { routine: true as const }
+          : {}),
+      }),
+});
 
 const isAutomationLifecyclePlan = (
   plan: AgentControlActionPlan,
@@ -481,6 +532,8 @@ const validatePlanAgainstSnapshot = (input: {
   readonly originProjectId: string;
   readonly originRuntimeMode: RuntimeMode;
   readonly originEnvMode: "local" | "worktree";
+  /** The target thread may run in any mode: see {@link reachesAnyRuntimeMode}. */
+  readonly anyTargetRuntimeMode?: boolean;
   readonly snapshot: OrchestrationShellSnapshot;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly requireBaseRef: (
@@ -492,8 +545,9 @@ const validatePlanAgainstSnapshot = (input: {
     const assertPrivilege = (target: OrchestrationThreadShell) =>
       Effect.gen(function* () {
         if (
+          input.anyTargetRuntimeMode !== true &&
           runtimeModePrivilegeRank[target.runtimeMode] >
-          runtimeModePrivilegeRank[input.originRuntimeMode]
+            runtimeModePrivilegeRank[input.originRuntimeMode]
         ) {
           return yield* fail(
             "privilege-escalation",
@@ -512,6 +566,10 @@ const validatePlanAgainstSnapshot = (input: {
       });
 
     if (input.plan.kind === "createThreads") {
+      // Delegated chats inherit their parent's temporary rule.
+      const temporary = input.snapshot.threads.find(
+        (thread) => thread.id === input.originThreadId,
+      )?.temporary;
       for (const entry of input.plan.entries) {
         if (entry.projectId !== input.originProjectId) {
           return yield* fail("project-scope", "The requested project is outside caller scope.");
@@ -529,6 +587,9 @@ const validatePlanAgainstSnapshot = (input: {
             "invalid-plan",
             "A chat without a project runs in its own folder and cannot use a worktree.",
           );
+        }
+        if (temporary && entry.envMode === "worktree") {
+          return yield* fail("invalid-plan", TEMPORARY_THREAD_WORKTREE_BLOCKED);
         }
         if (
           runtimeModePrivilegeRank[entry.runtimeMode] >
@@ -1113,6 +1174,18 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       Effect.andThen(refuseOverDelegationLimits(plan, callerThreadId, newTasks)),
     );
 
+  /** A project plan against the current projects, and its new default model against the providers. */
+  const validateProjectPlan = (plan: AgentControlProjectPlan) =>
+    Effect.gen(function* () {
+      if (deps.projectPlans === undefined) {
+        return yield* fail("project-unavailable", "Project proposal validation is unavailable.");
+      }
+      yield* deps.projectPlans.revalidate(plan);
+      if (plan.kind === "updateProject" && plan.after.initialModelSelection !== undefined) {
+        yield* providerForSelection(yield* deps.getProviders, plan.after.initialModelSelection);
+      }
+    });
+
   /**
    * A linked node's plan, checked as the caller's own: where it came from, its delegation rules,
    * then the link and the target (`linkedNodeValidation.ts`). The local checks run first, before
@@ -1297,13 +1370,10 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           return yield* fail("project-scope", "Workspace control unavailable in caller scope.");
         yield* deps.workspaces.revalidate(input.plan, caller.id);
       } else if (isProjectPlan(input.plan)) {
-        if (deps.projectPlans === undefined) {
-          return yield* fail("project-unavailable", "Project proposal validation is unavailable.");
-        }
         if (input.plan.kind !== "createProject" && input.plan.projectId !== caller.projectId) {
           return yield* fail("project-scope", "The requested project is outside caller scope.");
         }
-        yield* deps.projectPlans.revalidate(input.plan);
+        yield* validateProjectPlan(input.plan);
       } else {
         yield* validatePlanAgainstSnapshot({
           plan: input.plan,
@@ -1476,14 +1546,11 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
               requireBaseRef,
             });
           }
-          return {
-            kind: "external-integration",
-            integrationId: input.integration.integrationId,
-            label: input.integration.displayName,
+          return externalPrincipal(input.integration, input.plan, {
             projectId: definition.execution.projectId,
             runtimeMode: definition.execution.runtimeMode,
             envMode: definition.execution.envMode,
-          };
+          });
         }
         const scopeAllows = (projectId: string) =>
           input.integration.projectScope.kind === "all" ||
@@ -1512,19 +1579,17 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             originProjectId: target.projectId,
             originRuntimeMode: ceiling.runtimeMode,
             originEnvMode: ceiling.envMode,
+            anyTargetRuntimeMode: reachesAnyRuntimeMode(input.integration, plan),
             snapshot,
             providers,
             requireBaseRef,
           });
-          return {
-            kind: "external-integration",
-            integrationId: input.integration.integrationId,
-            label: input.integration.displayName,
+          return externalPrincipal(input.integration, input.plan, {
             projectId: target.projectId,
             runtimeMode: ceiling.runtimeMode,
             envMode: ceiling.envMode,
             targetSnapshots: [agentControlTargetSnapshotOf(target)],
-          };
+          });
         }
         if (input.plan.kind === "createWorktree") {
           if (
@@ -1539,14 +1604,11 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           }
           const { snapshot } = yield* loadState([]);
           yield* validateNewWorktree(input.plan, snapshot);
-          return {
-            kind: "external-integration",
-            integrationId: input.integration.integrationId,
-            label: input.integration.displayName,
+          return externalPrincipal(input.integration, input.plan, {
             projectId: input.plan.projectId,
             runtimeMode: "approval-required",
             envMode: "worktree",
-          };
+          });
         }
         if (input.plan.kind === "workspaceLifecycle") {
           if (
@@ -1564,14 +1626,33 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             return yield* fail("project-scope", "Workspace control unavailable in caller scope.");
           }
           yield* deps.workspaces.revalidate(input.plan, null);
-          return {
-            kind: "external-integration",
-            integrationId: input.integration.integrationId,
-            label: input.integration.displayName,
+          return externalPrincipal(input.integration, input.plan, {
             projectId: input.plan.projectId,
             runtimeMode: "approval-required",
             envMode: "worktree",
-          };
+          });
+        }
+        if (
+          input.integration.hubConnectionId !== undefined &&
+          isConnectedAppProjectPlan(input.plan)
+        ) {
+          const plan = input.plan;
+          if (
+            !input.integration.capabilities.includes(
+              AGENT_CONTROL_CAPABILITIES.externalManageProjects,
+            )
+          ) {
+            return yield* fail("privilege-escalation", "Project management is not granted.");
+          }
+          if (plan.kind === "updateProject" && !scopeAllows(plan.projectId)) {
+            return yield* fail("project-scope", "Project not found.");
+          }
+          yield* validateProjectPlan(plan);
+          return externalPrincipal(input.integration, plan, {
+            projectId: plan.projectId,
+            runtimeMode: "approval-required",
+            envMode: "worktree",
+          });
         }
         if (input.plan.kind !== "createThreads" || input.plan.entries.length !== 1) {
           return yield* fail("invalid-plan", "External integrations may request exactly one task.");
@@ -1587,14 +1668,11 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           providers,
           requireBaseRef,
         });
-        return {
-          kind: "external-integration",
-          integrationId: input.integration.integrationId,
-          label: input.integration.displayName,
+        return externalPrincipal(input.integration, input.plan, {
           projectId: entry.projectId,
           runtimeMode: entry.runtimeMode,
           envMode: entry.envMode,
-        };
+        });
       });
 
   const validateOwnerAutomation: AgentControlActionValidatorShape["validateOwnerAutomation"] = (
@@ -1684,6 +1762,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           : agentControlTargetSnapshots(principal).map((target) => target.threadId)),
       ]);
       let externalCeiling: ReturnType<typeof agentControlExternalCeiling> | undefined;
+      let externalIntegration: AgentControlExternalIntegration | undefined;
       if (principal.kind === "provider-session") {
         const origin = snapshot.threads.find((thread) => thread.id === principal.threadId);
         if (!origin || origin.projectId !== originProjectId) {
@@ -1744,8 +1823,13 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           return yield* fail("caller-stale", "The external integration is unavailable.");
         }
         const integration = checked.value;
+        externalIntegration = integration;
         externalCeiling = agentControlExternalCeiling(integration);
+        const connectedAppProjectPlan =
+          integration.hubConnectionId !== undefined && isConnectedAppProjectPlan(proposal.plan);
         const scopeAllowed =
+          // A project the app adds is in nobody's scope yet; a person approved this folder.
+          (connectedAppProjectPlan && proposal.plan.kind === "createProject") ||
           integration.projectScope.kind === "all" ||
           integration.projectScope.projectIds.includes(originProjectId);
         const externalCapability =
@@ -1757,7 +1841,9 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
                 ? AGENT_CONTROL_CAPABILITIES.externalCreateWorktree
                 : proposal.plan.kind === "workspaceLifecycle"
                   ? AGENT_CONTROL_CAPABILITIES.externalManageWorkspaces
-                  : AGENT_CONTROL_CAPABILITIES.externalCreateTask;
+                  : connectedAppProjectPlan
+                    ? AGENT_CONTROL_CAPABILITIES.externalManageProjects
+                    : AGENT_CONTROL_CAPABILITIES.externalCreateTask;
         const requiresTaskCapability =
           proposal.plan.kind === "automationRun" || isAutomationLifecyclePlan(proposal.plan);
         // A heartbeat queues into an existing chat: thread control.
@@ -1779,8 +1865,15 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             !integration.capabilities.includes(
               AGENT_CONTROL_CAPABILITIES.externalSharedCheckout,
             )) ||
-          (originRuntimeMode === "full-access" &&
-            !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalFullAccess))
+          (integration.hubConnectionId === undefined
+            ? originRuntimeMode === "full-access" &&
+              !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalFullAccess)
+            : // A thread's own mode is its evidence; thread control's is a ceiling, lowered below.
+              proposal.plan.kind === "createThreads" &&
+              isRuntimeModeAbove(originRuntimeMode, externalCeiling.runtimeMode)) ||
+          // Approved by nobody: the app and this node must both still let it run without asking.
+          (principal.routine === true &&
+            !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine))
         ) {
           return yield* fail("caller-stale", "External integration authority changed.");
         }
@@ -2013,25 +2106,34 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         return;
       }
       if (isProjectPlan(proposal.plan)) {
-        if (principal.kind !== "provider-session") {
+        if (
+          principal.kind !== "provider-session" &&
+          !(
+            externalIntegration?.hubConnectionId !== undefined &&
+            isConnectedAppProjectPlan(proposal.plan)
+          )
+        ) {
           return yield* fail("project-scope", "External integrations cannot manage projects.");
         }
         if (proposal.plan.kind !== "createProject" && proposal.plan.projectId !== originProjectId) {
           return yield* fail("project-scope", "The approved project is outside caller scope.");
         }
-        if (deps.projectPlans === undefined) {
-          return yield* fail("project-unavailable", "Project proposal validation is unavailable.");
-        }
-        yield* deps.projectPlans.revalidate(proposal.plan);
+        yield* validateProjectPlan(proposal.plan);
         return;
       }
 
+      // A connected app's ceiling may have been lowered since: the stricter one counts.
+      const origin =
+        externalIntegration?.hubConnectionId === undefined
+          ? { runtimeMode: originRuntimeMode, envMode: originEnvMode }
+          : senderCeiling;
       yield* validatePlanAgainstSnapshot({
         plan: proposal.plan,
         originThreadId: principal.kind === "provider-session" ? principal.threadId : undefined,
         originProjectId,
-        originRuntimeMode,
-        originEnvMode,
+        originRuntimeMode: origin.runtimeMode,
+        originEnvMode: origin.envMode,
+        anyTargetRuntimeMode: reachesAnyRuntimeMode(externalIntegration, proposal.plan),
         snapshot,
         providers,
         requireBaseRef,

@@ -1,6 +1,13 @@
-import type { ComputerGetAuditHistoryResult } from "@ryco/contracts";
+import {
+  MAC_PROFILE_SERVICES,
+  ThreadId,
+  type ComputerGetAuditHistoryResult,
+  type MacProfileService,
+} from "@ryco/contracts";
 import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
+import { isThreadHiddenWhileSharing } from "@ryco/client-runtime/state/threads";
 import { useCallback, useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type {
   ComputerBetaPreferences,
   ComputerBetaState,
@@ -10,6 +17,8 @@ import { useLocalComputerEnvironmentId } from "../../computerUse/localComputer";
 import { readEnvironmentApi } from "../../environmentApi";
 import { useTranslation } from "../../i18n";
 import { useLocaleFormatters } from "../../i18n/formatters";
+import { useSharingPrivacy } from "../../sharingMode";
+import { selectEnvironmentState, useStore } from "../../store";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -70,6 +79,186 @@ type ComputerBetaApi = NonNullable<NonNullable<typeof window.desktopBridge>["com
 export function ComputerBetaSettings() {
   const api = window.desktopBridge?.computerBeta;
   return api ? <ComputerBetaSettingsPanel api={api} /> : null;
+}
+
+function PersonalMacPermissions({
+  open,
+}: {
+  open: NonNullable<ComputerBetaApi["openPrivacyPane"]>;
+}) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const [failed, setFailed] = useState(false);
+  return (
+    <SettingsRow title={t("beta.personal")} description={t("beta.personalDescription")}>
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            "AppleEvents",
+            "AddressBook",
+            "Calendar",
+            "Reminders",
+            "SystemPolicyDesktopFolder",
+          ] as const
+        ).map((service) => (
+          <Button
+            key={service}
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              setFailed(false);
+              void open(service).catch(() => setFailed(true));
+            }}
+          >
+            {service === "SystemPolicyDesktopFolder"
+              ? t("beta.folders")
+              : t(`beta.profile.${service}`)}
+          </Button>
+        ))}
+      </div>
+      {failed ? (
+        <p role="alert" className="text-destructive">
+          {t("beta.privacyError")}
+        </p>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function ManagedMacProfile({
+  exportProfile,
+}: {
+  exportProfile: NonNullable<ComputerBetaApi["exportPrivacyProfile"]>;
+}) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const [selected, setSelected] = useState<readonly MacProfileService[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setSaved(null);
+    setError(null);
+    try {
+      setSaved(await exportProfile(selected));
+    } catch (cause) {
+      setError(errorMessage(cause, t("beta.profile.error")));
+    }
+    setBusy(false);
+  };
+  return (
+    <SettingsRow title={t("beta.profile.title")} description={t("beta.profile.description")}>
+      <details className="rounded-md border px-3 py-2 text-xs">
+        <summary className="cursor-pointer font-medium">{t("beta.profile.choose")}</summary>
+        <p className="mt-2 leading-5 text-muted-foreground">{t("beta.profile.scope")}</p>
+        <ul className="my-2 grid gap-x-6 sm:grid-cols-2">
+          {MAC_PROFILE_SERVICES.map((service) => {
+            const label = t(`beta.profile.${service}`);
+            return (
+              <li key={service} className="flex items-center justify-between gap-2 border-b py-2">
+                <span>{label}</span>
+                <Switch
+                  aria-label={label}
+                  disabled={busy}
+                  checked={selected.includes(service)}
+                  onCheckedChange={(checked) => {
+                    setSaved(null);
+                    setError(null);
+                    setSelected((current) =>
+                      checked ? [...current, service] : current.filter((item) => item !== service),
+                    );
+                  }}
+                />
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mb-3 leading-5 text-muted-foreground">
+          {t(selected.includes("AppleEvents") ? "beta.profile.receiver" : "beta.profile.requester")}
+        </p>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={busy || !selected.length}
+          onClick={() => void save()}
+        >
+          {t("beta.profile.export")}
+        </Button>
+        {saved ? (
+          <p className="mt-2" role="status">
+            {t("beta.profile.saved", { app: saved })}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="mt-2 text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </details>
+    </SettingsRow>
+  );
+}
+
+interface ApprovalActions {
+  busy: boolean;
+  onRemove: (key: string) => void;
+}
+
+function ApprovalList({
+  items,
+  busy,
+  onRemove,
+}: ApprovalActions & { items: readonly { key: string; name: string }[] }) {
+  const t = useTranslation(settingsComputerUseMessages);
+  return (
+    <ul className="divide-y divide-border/60 rounded-[min(var(--radius-md),0.5rem)] bg-muted/40 text-xs">
+      {items.map(({ key, name }) => (
+        <li key={key} className="flex items-center justify-between gap-3 px-3 py-1.5">
+          <span className="truncate text-foreground" title={name}>
+            {name}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            aria-label={t("beta.approval.removeLabel", { name })}
+            onClick={() => onRemove(key)}
+          >
+            {t("beta.approval.remove")}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ApprovedCuaChats({
+  threadIds,
+  ...actions
+}: ApprovalActions & { threadIds: readonly string[] }) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const environmentId = useLocalComputerEnvironmentId();
+  const privacy = useSharingPrivacy();
+  // Titles stay in the local thread store. Even a deleted chat's grant must remain revocable.
+  const titles = useStore(
+    useShallow((store) => {
+      const { sidebarThreadSummaryById } = selectEnvironmentState(store, environmentId);
+      return threadIds.map((id) => {
+        const chat = sidebarThreadSummaryById[ThreadId.make(id)];
+        return chat && !isThreadHiddenWhileSharing(chat, privacy) ? chat.title : undefined;
+      });
+    }),
+  );
+  return (
+    <SettingsRow title={t("beta.cua.title")} description={t("beta.cua.description")}>
+      <ApprovalList
+        {...actions}
+        items={threadIds.map((id, index) => ({
+          key: id,
+          name: titles[index] || t("beta.cua.unknown", { id }),
+        }))}
+      />
+    </SettingsRow>
+  );
 }
 
 function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
@@ -301,28 +490,40 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
           </SettingsNotice>
         </SettingsBlock>
       ) : null}
+      {api.openPrivacyPane ? <PersonalMacPermissions open={api.openPrivacyPane} /> : null}
+      {api.exportPrivacyProfile ? (
+        <ManagedMacProfile exportProfile={api.exportPrivacyProfile} />
+      ) : null}
       <SettingsRow title={t("beta.apps.title")} description={t("beta.apps.description")}>
         {state?.approvedApps.length ? (
-          <ul className="divide-y divide-border/60 rounded-[min(var(--radius-md),0.5rem)] bg-muted/40 text-xs">
-            {state.approvedApps.map((app) => (
-              <li key={app.key} className="flex items-center justify-between gap-3 px-3 py-1.5">
-                <span className="truncate text-foreground first-letter:uppercase">{app.name}</span>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label={t("beta.apps.removeLabel", { app: app.name })}
-                  onClick={() => void run(() => api.revokeApp(app.key))}
-                >
-                  {t("beta.apps.remove")}
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <ApprovalList
+            items={state.approvedApps}
+            busy={busy}
+            onRemove={(key) => void run(() => api.revokeApp(key))}
+          />
         ) : (
           <p className="text-xs text-muted-foreground">{t("beta.apps.empty")}</p>
         )}
       </SettingsRow>
+      {state?.approvedCuaThreadIds?.length ? (
+        <ApprovedCuaChats
+          threadIds={state.approvedCuaThreadIds}
+          busy={busy}
+          onRemove={(id) => void run(() => api.revokeCuaThread(id))}
+        />
+      ) : null}
+      <SettingsRow
+        title={t("beta.backgroundOnly")}
+        description={t("beta.backgroundOnlyDescription")}
+        control={
+          <Switch
+            aria-label={t("beta.backgroundOnly")}
+            disabled={!state || busy}
+            checked={state?.preferences.backgroundOnly ?? false}
+            onCheckedChange={(value) => change({ backgroundOnly: !!value })}
+          />
+        }
+      />
       <SettingsRow
         title={t("beta.preview.auto")}
         description={t("beta.preview.autoDescription")}

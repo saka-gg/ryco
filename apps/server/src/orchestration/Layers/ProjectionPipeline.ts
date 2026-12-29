@@ -154,6 +154,10 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.unhidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   // Only `tags_json`: tags are not thread activity, so `updated_at` stays.
   "thread.tags-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `work_group_json`, for the same reason.
+  "thread.work-group-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `temporary_json`, for the same reason.
+  "thread.temporary-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-cleared": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.goal-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -913,6 +917,15 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             // Always written so re-creating a soft-deleted id resets lineage.
             ...projectionLineageColumns(event.payload.lineage),
           });
+          // Recreating a soft-deleted id starts a new record; ordinary upserts preserve its group.
+          yield* projectionThreadRepository.setWorkGroup({
+            threadId: event.payload.threadId,
+            workGroup: null,
+          });
+          yield* projectionThreadRepository.setTemporary({
+            threadId: event.payload.threadId,
+            temporary: null,
+          });
           return;
 
         case "thread.usage-limit-set": {
@@ -1074,6 +1087,22 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           yield* projectionThreadRepository.setTags({
             threadId: event.payload.threadId,
             tags: event.payload.tags,
+          });
+          return;
+        }
+
+        case "thread.work-group-updated": {
+          yield* projectionThreadRepository.setWorkGroup({
+            threadId: event.payload.threadId,
+            workGroup: event.payload.workGroup,
+          });
+          return;
+        }
+
+        case "thread.temporary-updated": {
+          yield* projectionThreadRepository.setTemporary({
+            threadId: event.payload.threadId,
+            temporary: event.payload.temporary,
           });
           return;
         }

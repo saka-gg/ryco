@@ -20,9 +20,10 @@ interface ComposerPendingApprovalActionsProps {
   isResponding: boolean;
   /**
    * `compact`: Decline and Approve once, with the session-wide grant and Cancel turn in a menu.
-   * `inline`: all four as buttons (the frozen phone tier).
+   * `inline`: all four as buttons (the frozen phone tier). `card`: Decline and Allow, small, for a
+   * request answered outside its thread; the thread itself offers the rest.
    */
-  layout: "compact" | "inline";
+  layout: "compact" | "inline" | "card";
   /**
    * The provider allows "Always allow this session" for this request. The frozen inline layout
    * keeps its four buttons; the node answers a refused session grant as one approval.
@@ -55,9 +56,10 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const disabled = isResponding || !capability.allowed;
   const respond = (decision: ProviderApprovalDecision) =>
     void onRespondToApproval(requestId, decision, approvalIdentity);
+  const size = layout === "card" ? "xs" : "sm";
   const decline = (
     <Button
-      size="sm"
+      size={size}
       variant="destructive-outline"
       disabled={disabled}
       title={unavailableReason ?? undefined}
@@ -68,15 +70,24 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   );
   const approve = (
     <Button
-      size="sm"
+      size={size}
       variant="default"
       disabled={disabled}
       title={unavailableReason ?? undefined}
       onClick={() => respond("accept")}
     >
-      Approve once
+      {layout === "card" ? "Allow" : "Approve once"}
     </Button>
   );
+
+  if (layout === "card") {
+    return (
+      <>
+        {decline}
+        {approve}
+      </>
+    );
+  }
 
   if (layout === "compact") {
     return (

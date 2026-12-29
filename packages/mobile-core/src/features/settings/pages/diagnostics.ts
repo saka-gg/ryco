@@ -2,7 +2,11 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { localeFormatters } from "@ryco/client-runtime/i18n/format";
 import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
-import { appCrashRecords, formatCrashReport } from "../../../diagnostics/crashLogModel.ts";
+import {
+  combineCrashLogs,
+  formatCrashReport,
+  isCrashHistoryIncomplete,
+} from "../../../diagnostics/crashLogModel.ts";
 import {
   buttonRow,
   copyRow,
@@ -22,11 +26,17 @@ export function diagnosticsPage({ platform, settings }: SettingsCore): SettingsP
       const t = i18n.translator(snapshot, mobileSettingsMessages);
       const format = localeFormatters(snapshot.selection);
       const stored = crashLog.read();
-      const crashes = appCrashRecords(stored ?? []).toReversed();
+      // Nothing of this app updates itself, so there is no log of failed starts either.
+      const history = combineCrashLogs(stored ?? { status: "read", records: [] }, {
+        status: "disabled",
+      });
+      const crashes = history.records;
+      const incomplete = isCrashHistoryIncomplete(history);
       // Every record was redacted when it was written (`crashLog.ts`).
-      const report = formatCrashReport(crashes, {
+      const report = formatCrashReport(history, {
         version: appVersion,
-        build: variant,
+        variant,
+        buildNumber: null,
         // Nothing of this app updates itself between releases.
         updateId: null,
         channel: null,
@@ -43,17 +53,25 @@ export function diagnosticsPage({ platform, settings }: SettingsCore): SettingsP
             rows:
               stored === null
                 ? [noteRow("reading", t("diagnostics.reading"), { isBusy: true })]
-                : crashes.length === 0
-                  ? [plainRow({ id: "none", label: t("diagnostics.noCrashes") })]
-                  : crashes.map((crash, index) =>
+                : incomplete
+                  ? [
                       plainRow({
-                        id: `crash.${crash.timestamp}.${index}`,
-                        label: crash.description,
-                        detail: t("diagnostics.crashWhileRunning", {
-                          when: format.date(crash.timestamp, "dateTime"),
-                        }),
+                        id: "unreadable",
+                        label: t("diagnostics.appLogUnreadable"),
+                        detail: t("diagnostics.unreadableDetail"),
                       }),
-                    ),
+                    ]
+                  : crashes.length === 0
+                    ? [plainRow({ id: "none", label: t("diagnostics.noCrashes") })]
+                    : crashes.map((crash, index) =>
+                        plainRow({
+                          id: `crash.${crash.timestamp}.${index}`,
+                          label: crash.description,
+                          detail: t("diagnostics.crashWhileRunning", {
+                            when: format.date(crash.timestamp, "dateTime"),
+                          }),
+                        }),
+                      ),
           },
           {
             id: "report",
@@ -70,7 +88,8 @@ export function diagnosticsPage({ platform, settings }: SettingsCore): SettingsP
                 id: "clear",
                 label: t("diagnostics.clear"),
                 isDestructive: true,
-                isEnabled: crashes.length > 0,
+                // A damaged file can still be cleared.
+                isEnabled: crashes.length > 0 || incomplete,
                 act: crashLog.clear,
               }),
             ],

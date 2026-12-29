@@ -7,6 +7,12 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@ryco/contracts";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@ryco/client-runtime/scoped";
 import type { CurrentThreadLifecycle } from "../commandPaletteStore";
 import type { Thread } from "../types";
 import {
@@ -33,6 +39,13 @@ import {
 
 const LOCAL_ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const PROJECT_ID = ProjectId.make("project-1");
+const PROJECT_TITLES = new Map([
+  [scopedProjectKey(scopeProjectRef(LOCAL_ENVIRONMENT_ID, PROJECT_ID)), "Project"],
+]);
+
+function threadValue(threadId: string): string {
+  return `thread:${LOCAL_ENVIRONMENT_ID}:${threadId}`;
+}
 
 function makeThread(overrides: Partial<Thread> = {}): Thread {
   return {
@@ -108,15 +121,15 @@ describe("buildThreadActionItems", () => {
             updatedAt: "2026-03-20T00:00:00.000Z",
           }),
         ],
-        projectTitleById: new Map([[PROJECT_ID, "Project"]]),
+        projectTitleByKey: PROJECT_TITLES,
         sortOrder: "updated_at",
         icon: null,
         runThread: async (_thread) => undefined,
       });
 
       expect(items.map((item) => item.value)).toEqual([
-        "thread:thread-older",
-        "thread:thread-newer",
+        threadValue("thread-older"),
+        threadValue("thread-newer"),
       ]);
       expect(items[0]?.timestamp).toBe("1d ago");
       expect(items[1]?.timestamp).toBe("5d ago");
@@ -130,7 +143,7 @@ describe("buildThreadActionItems", () => {
     const renderTrailingContent = vi.fn(() => "trailing");
     const items = buildThreadActionItems({
       threads: [makeThread(), makeThread({ id: ThreadId.make("thread-2") })],
-      projectTitleById: new Map(),
+      projectTitleByKey: new Map(),
       sortOrder: "updated_at",
       icon: null,
       renderLeadingContent,
@@ -160,7 +173,7 @@ describe("buildThreadActionItems", () => {
           updatedAt: "2026-03-19T00:00:00.000Z",
         }),
       ],
-      projectTitleById: new Map([[PROJECT_ID, "Project"]]),
+      projectTitleByKey: PROJECT_TITLES,
       sortOrder: "updated_at",
       icon: null,
       runThread: async (_thread) => undefined,
@@ -177,8 +190,8 @@ describe("buildThreadActionItems", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0]?.value).toBe("threads-search");
     expect(groups[0]?.items.map((item) => item.value)).toEqual([
-      "thread:thread-title-match",
-      "thread:thread-context-match",
+      threadValue("thread-title-match"),
+      threadValue("thread-context-match"),
     ]);
   });
 
@@ -188,7 +201,7 @@ describe("buildThreadActionItems", () => {
         makeThread({ id: ThreadId.make("thread-with-pr"), title: "Inbox work" }),
         makeThread({ id: ThreadId.make("thread-without-pr"), title: "Other work" }),
       ],
-      projectTitleById: new Map([[PROJECT_ID, "Project"]]),
+      projectTitleByKey: PROJECT_TITLES,
       sortOrder: "updated_at",
       icon: null,
       extraSearchTerms: (thread) =>
@@ -206,9 +219,9 @@ describe("buildThreadActionItems", () => {
         threadSearchItems: threadItems,
       })[0]?.items.map((item) => item.value);
 
-    expect(find("#675")).toEqual(["thread:thread-with-pr"]);
-    expect(find("acme/app#675")).toEqual(["thread:thread-with-pr"]);
-    expect(find("github.com/acme/app/pull/675")).toEqual(["thread:thread-with-pr"]);
+    expect(find("#675")).toEqual([threadValue("thread-with-pr")]);
+    expect(find("acme/app#675")).toEqual([threadValue("thread-with-pr")]);
+    expect(find("github.com/acme/app/pull/675")).toEqual([threadValue("thread-with-pr")]);
   });
 
   it("preserves thread project-name matches when there is no stronger title match", () => {
@@ -240,6 +253,49 @@ describe("buildThreadActionItems", () => {
     expect(groups[0]?.items.map((item) => item.value)).toEqual(["thread:project-context-only"]);
   });
 
+  it.each([60, 61])("keeps %i threads apart when two machines share IDs", async (count) => {
+    const threads = Array.from({ length: count }, (_, index) =>
+      makeThread({
+        environmentId: EnvironmentId.make(index === 1 ? "env-b" : "env-a"),
+        id: ThreadId.make(index < 2 ? "shared" : `thread-${index}`),
+        title: `Test ${index}`,
+        updatedAt: new Date(Date.UTC(2026, 2, 1) - index * 1_000).toISOString(),
+      }),
+    );
+    const runThread = vi.fn(async () => undefined);
+    const items = buildThreadActionItems({
+      threads,
+      activeThreadKey: "env-b:shared",
+      projectTitleByKey: new Map([
+        [`env-a:${PROJECT_ID}`, "First project"],
+        [`env-b:${PROJECT_ID}`, "Second project"],
+      ]),
+      sortOrder: "updated_at",
+      icon: null,
+      runThread,
+    });
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "test",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: items,
+    });
+    const { itemValues } = buildCommandPaletteRows(groups);
+
+    expect(new Set(itemValues).size).toBe(count);
+    expect(items.slice(0, 2).map((item) => item.description)).toEqual([
+      "First project",
+      "Second project · Current thread",
+    ]);
+    expect(items.filter((item) => item.description?.includes("Current thread"))).toHaveLength(1);
+
+    const selected = findHighlightedCommandPaletteItem(groups, itemValues[1]!);
+    if (selected?.kind !== "action") throw new Error("expected action item");
+    await selected.run();
+    expect(runThread).toHaveBeenCalledExactlyOnceWith(threads[1]);
+  });
+
   it("filters archived threads out of thread search items", () => {
     const items = buildThreadActionItems({
       threads: [
@@ -256,13 +312,13 @@ describe("buildThreadActionItems", () => {
           updatedAt: "2026-03-20T00:00:00.000Z",
         }),
       ],
-      projectTitleById: new Map([[PROJECT_ID, "Project"]]),
+      projectTitleByKey: PROJECT_TITLES,
       sortOrder: "updated_at",
       icon: null,
       runThread: async (_thread) => undefined,
     });
 
-    expect(items.map((item) => item.value)).toEqual(["thread:thread-active"]);
+    expect(items.map((item) => item.value)).toEqual([threadValue("thread-active")]);
   });
 });
 
@@ -290,7 +346,7 @@ describe("thread ID search", () => {
       projectSearchItems: [],
       threadSearchItems: buildThreadActionItems({
         threads,
-        projectTitleById: new Map([[PROJECT_ID, "Project"]]),
+        projectTitleByKey: PROJECT_TITLES,
         sortOrder: "updated_at",
         icon: null,
         runThread: async (_thread) => undefined,
@@ -300,16 +356,18 @@ describe("thread ID search", () => {
   }
 
   it("finds a thread by its full ID or an ID prefix", () => {
-    expect(searchThreads(UUID_THREAD_ID)).toEqual([`thread:${UUID_THREAD_ID}`]);
-    expect(searchThreads("  3F2A9B1C ")).toEqual([`thread:${UUID_THREAD_ID}`]);
+    expect(searchThreads(UUID_THREAD_ID)).toEqual([threadValue(UUID_THREAD_ID)]);
+    expect(searchThreads("  3F2A9B1C ")).toEqual([threadValue(UUID_THREAD_ID)]);
   });
 
   it("finds threads whose IDs are not UUIDs", () => {
     for (const thread of ID_SHAPED_THREADS) {
-      expect(searchThreads(thread.id)).toEqual([`thread:${thread.id}`]);
+      expect(searchThreads(thread.id)).toEqual([threadValue(thread.id)]);
     }
-    expect(searchThreads("op-7c1d2e3f")).toEqual(["thread:thread-agent-control-op-7c1d2e3f-1"]);
-    expect(searchThreads("session-42")).toEqual(["thread:import-claude-session-42"]);
+    expect(searchThreads("op-7c1d2e3f")).toEqual([
+      threadValue("thread-agent-control-op-7c1d2e3f-1"),
+    ]);
+    expect(searchThreads("session-42")).toEqual([threadValue("import-claude-session-42")]);
   });
 
   it("lists a title match before an ID match", () => {
@@ -320,8 +378,8 @@ describe("thread ID search", () => {
     });
 
     expect(searchThreads("3f2a9b1c", [...ID_SHAPED_THREADS, titleMatch])).toEqual([
-      "thread:thread-title-match",
-      `thread:${UUID_THREAD_ID}`,
+      threadValue("thread-title-match"),
+      threadValue(UUID_THREAD_ID),
     ]);
   });
 
@@ -340,12 +398,14 @@ describe("buildMessageSearchItems", () => {
       messageId: MessageId.make("message-search-result"),
       snippet: "authentication flow matched in the agent response",
       timestamp: "2026-03-24T12:00:00.000Z",
+      matchedQuery: "authentication",
     };
+    const threadKey = scopedThreadKey(scopeThreadRef(result.environmentId, result.threadId));
     const runMessage = vi.fn(async () => undefined);
     const messageSearchItems = buildMessageSearchItems({
       searchResults: [result],
-      threadTitleById: new Map([[result.threadId, "Auth fix thread"]]),
-      projectTitleByThreadId: new Map([[result.threadId, "Project"]]),
+      threadTitleByKey: new Map([[threadKey, "Auth fix thread"]]),
+      projectTitleByThreadKey: new Map([[threadKey, "Project"]]),
       icon: null,
       runMessage,
     });
@@ -368,6 +428,48 @@ describe("buildMessageSearchItems", () => {
     if (item?.kind !== "action") throw new Error("expected action item");
     await item.run();
     expect(runMessage).toHaveBeenCalledWith(result);
+  });
+
+  describe("with an excerpt that does not show the whole match", () => {
+    const query = "x".repeat(181);
+    const results = (["env-a", "env-b"] as const).map((environmentId) => ({
+      environmentId: EnvironmentId.make(environmentId),
+      threadId: ThreadId.make("shared"),
+      messageId: MessageId.make("message"),
+      snippet: `...${"x".repeat(180)}...`,
+      timestamp: "2026-03-24T12:00:00.000Z",
+      matchedQuery: query,
+    }));
+    const search = (nextQuery: string) =>
+      filterCommandPaletteGroups({
+        activeGroups: [],
+        query: nextQuery,
+        isInSubmenu: false,
+        projectSearchItems: [],
+        threadSearchItems: [],
+        messageSearchItems: buildMessageSearchItems({
+          searchResults: results,
+          threadTitleByKey: new Map([
+            ["env-a:shared", "First machine"],
+            ["env-b:shared", "Second machine"],
+          ]),
+          projectTitleByThreadKey: new Map(),
+          icon: null,
+          runMessage: async () => undefined,
+        }),
+      }).flatMap((group) => group.items);
+
+    it("lists every result of the current query, named after its own machine's thread", () => {
+      expect(search(` ${query} `).map((item) => item.description)).toEqual([
+        "First machine",
+        "Second machine",
+      ]);
+    });
+
+    it("drops results of an earlier query, even when the thread title matches the new one", () => {
+      expect(search(`${query}y`)).toEqual([]);
+      expect(search("first machine")).toEqual([]);
+    });
   });
 });
 

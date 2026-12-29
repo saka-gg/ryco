@@ -46,12 +46,11 @@ export default {
   "ssh.connectFailed": "SSH-Host konnte nicht verbunden werden.",
   "remote.hostRequired": "Gib einen Backend-Host ein.",
   "remote.codeRequired": "Gib einen Kopplungscode ein.",
-  "hosted.blocked": "Gehostete App blockiert",
-  "hosted.setupRequired": "Einrichtung für gehostete App nötig",
-  "hosted.blockedDescription":
-    "Die gehostete HTTPS-App kann keine HTTP-Endpunkte erreichen, weil Browser gemischte Inhalte blockieren.",
-  "hosted.setupRequiredDescription":
-    "Richte HTTPS-Zugriff ein, bevor du diesen Endpunkt aus der gehosteten App nutzt.",
+  "address.loopbackOnly": "Nur dieser Computer",
+  "address.loopbackDescription":
+    "Diese Adresse gilt nur auf diesem Computer. Andere Geräte nutzen seine Netzwerkadresse, Tailscale oder den Hub.",
+  "address.directDescription":
+    "Für die Ryco-Apps und für einen Browser, der diese Adresse öffnet. Die Website erreicht diesen Computer stattdessen über den Hub.",
   "link.hostedAppLink": "Link zur gehosteten App",
   "link.backendPairingUrl": "Kopplungs-URL des Backends",
   "link.copied.hosted-link": "Link zur gehosteten App kopiert",
@@ -161,7 +160,7 @@ export default {
     "Dieses Backend ist nur auf diesem Computer erreichbar. Starte es mit einem Host außerhalb von Loopback neu, um Fernkopplung zu ermöglichen.",
   "network.controlledElsewhere":
     "Änderungen an der Netzwerkfreigabe starten das Backend neu und werden dort gesteuert, wo der Serverprozess gestartet wird.",
-  "local.title": "Lokales Backend verwalten",
+  "local.title": "Direkter Zugriff",
   "local.versionDrift": "Versionsabweichung",
   "local.versionDriftDescription":
     "Client {client}, Server {server}. Gleiche sie an, wenn RPC-Aufrufe oder Neuverbindungen fehlschlagen.",
@@ -263,7 +262,7 @@ export default {
   "addDevice.phoneHint":
     "Scanne ihn mit der Ryco-App oder mit der Kamera, um Ryco im Browser des Smartphones zu öffnen.",
   "addDevice.computerHint":
-    "Öffne auf dem anderen Computer Einstellungen → Verbindungen → Umgebung hinzufügen und gib diese Adresse und diesen Code ein.",
+    "Öffne auf dem anderen Computer Einstellungen → Geräte & Verbindungen → Gerät hinzufügen → Verbinden und gib diese Adresse und diesen Code ein.",
   "addDevice.moreOptions": "Weitere Optionen",
   "addDevice.nameLabel": "Gerätename (optional)",
   "addDevice.namePlaceholder": "z. B. iPad im Wohnzimmer",
@@ -289,7 +288,6 @@ export default {
   "addDevice.dead.expiredHint": "Erstelle einen neuen Code, um es erneut zu versuchen.",
   "addDevice.loadFailed": "„Gerät hinzufügen“ konnte nicht geöffnet werden",
   "addDevice.loadFailedRetry": "Versuch es erneut.",
-  "addDevice.cardDescription": "Smartphone, Browser oder Computer koppeln",
   "hosts.testFailed": "Verbindungstest fehlgeschlagen.",
   "hosts.title": "Geräte-Hosts über SSH",
   "hosts.description":

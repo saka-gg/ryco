@@ -589,6 +589,7 @@ describe("fork form alignment", () => {
   const destinations = (isGitRepo: boolean | null) =>
     listThreadForkDestinations({
       isChat: false,
+      isTemporary: false,
       isGitRepo,
       chatsAvailable: true,
       sourceWorktreePath: "/repo/.worktrees/feature",

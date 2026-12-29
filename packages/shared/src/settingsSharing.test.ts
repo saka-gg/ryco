@@ -55,11 +55,28 @@ describe("settings sharing catalog", () => {
       "cliProxyHubs",
       "observability",
       "providerEventLogs",
+      "hubApps",
       "settingsSharing",
     ] as const)
       expect(SERVER_SETTING_SHARING[key], key).toBe("device-only");
     for (const key of ["worktreeRoot", "chatsRoot", "addProjectBaseDirectory"] as const)
       expect(SERVER_SETTING_SHARING[key], key).toBe("shareable");
+  });
+
+  it("never turns connected apps on for a device another one was turned on for", () => {
+    const on = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      hubApps: { enabled: true },
+      agentControl: { enabled: true },
+    });
+    let other = DEFAULT_SERVER_SETTINGS;
+    for (const key of SHAREABLE_SERVER_SETTING_KEYS)
+      other = applyServerSettingsPatch(
+        other,
+        shareableSettingValuePatch(key, readShareableSettingValue(on, key), other),
+      );
+    expect(on.hubApps.enabled).toBe(true);
+    expect(other.agentControl.enabled).toBe(true);
+    expect(other.hubApps).toEqual(DEFAULT_SERVER_SETTINGS.hubApps);
   });
 
   it("writes every shareable key with a patch the node reads back as the same value", () => {

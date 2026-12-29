@@ -20,6 +20,7 @@ import {
   nodeSelectionBlockedReason,
   platformLabel,
   relativeTime,
+  shortAge,
   selectableNodes,
   sortNodes,
 } from "./HostedNodeDisplay.logic";
@@ -293,5 +294,21 @@ describe("selection gating", () => {
         node: node(),
       }),
     ).toBeNull();
+  });
+});
+
+describe("shortAge", () => {
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+  const NOW = Date.UTC(2026, 11, 27, 12);
+
+  it("keeps every age short enough for its column", () => {
+    expect(shortAge(NOW - 30_000, NOW)).toBe("just now");
+    expect(shortAge(NOW - 5 * MINUTE, NOW)).toBe("5 min ago");
+    expect(shortAge(NOW - 3 * 60 * MINUTE, NOW)).toBe("3 h ago");
+    expect(shortAge(NOW - 3 * DAY, NOW)).toBe("3 d ago");
+    expect(shortAge(NOW - 90 * DAY, NOW)).toMatch(/^\D*28\D*$/u);
+    expect(shortAge(NOW - 500 * DAY, NOW)).toContain("2025");
+    expect(shortAge(Number.NaN, NOW)).toBe("");
   });
 });

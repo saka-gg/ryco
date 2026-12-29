@@ -3,13 +3,24 @@ import { Pressable, ScrollView, View } from "react-native";
 import type { ModelSelection, ServerConfig } from "@ryco/contracts";
 
 import { AppText as Text } from "../../components/AppText";
+import type { ComposerFieldDesign } from "@ryco/mobile-core/features/settings/model/appearancePreferences";
+import { MOBILE_TYPOGRAPHY } from "@ryco/mobile-core/features/settings/model/typography";
 import { ComposerEditor } from "../../native/ComposerEditor";
+import { useComposerFieldMetrics } from "../settings/appearance/useComposerFieldMetrics";
 import { ModelPickerSheet } from "./ModelPickerSheet";
 import {
   applyModelOption,
   buildModelPickerModel,
   resolveModelPickerSelection,
 } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+
+/** The question field at the default base font size: body text. */
+const QUESTION_FIELD: ComposerFieldDesign = {
+  ...MOBILE_TYPOGRAPHY.body,
+  minHeight: 44,
+  maxHeight: 100,
+  insetVertical: 10,
+};
 
 /** Presentation only: the shared side-chat store owns requests and cancellation. */
 export function SideChatCard(props: {
@@ -32,6 +43,7 @@ export function SideChatCard(props: {
   readonly onCancel: () => void;
   readonly onClear: () => void;
 }) {
+  const field = useComposerFieldMetrics(QUESTION_FIELD);
   const [modelVisible, setModelVisible] = useState(false);
   const [modelQuery, setModelQuery] = useState("");
   const picker = buildModelPickerModel({
@@ -168,8 +180,9 @@ export function SideChatCard(props: {
         placeholder="Ask a side question"
         multiline
         editable={!props.pending}
-        contentInsetVertical={10}
-        style={{ minHeight: 44, maxHeight: 100 }}
+        contentInsetVertical={QUESTION_FIELD.insetVertical}
+        textStyle={field.textStyle}
+        style={{ minHeight: field.minHeight, maxHeight: field.maxHeight }}
         onSubmit={() => {
           if (canSend) props.onSend();
         }}

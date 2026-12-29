@@ -81,6 +81,36 @@ export function buildThreadTitleConversation(
   };
 }
 
+/** At most this many threads, beside the one a group starts from, name it. */
+export const WORK_GROUP_TITLE_THREADS = 8;
+/** Each other thread's text is cut to this many characters. */
+const WORK_GROUP_TITLE_THREAD_CHARS = 600;
+
+export interface WorkGroupTitleThread {
+  readonly title: string;
+  /** What it was asked to do, or the message it was sent. */
+  readonly text: string;
+}
+
+/** What a work group is named from: the thread it starts from, then what the others do. */
+export function buildWorkGroupTitleMessage(
+  root: { readonly title: string; readonly userMessages: ReadonlyArray<string> },
+  others: ReadonlyArray<WorkGroupTitleThread>,
+): string {
+  const conversation = buildThreadTitleConversation(root.userMessages);
+  return [
+    `Main thread: ${root.title}`,
+    ...(conversation === null ? [] : [conversation.message]),
+    ...others
+      .slice(0, WORK_GROUP_TITLE_THREADS)
+      .flatMap((other) => [
+        "",
+        `Thread: ${other.title}`,
+        other.text.trim().slice(0, WORK_GROUP_TITLE_THREAD_CHARS).trim(),
+      ]),
+  ].join("\n");
+}
+
 /**
  * Writes a generated title only while the thread still has `expectedTitle`, checked in the same
  * engine step as the write. False when a rename got there first: that rename stands.

@@ -52,6 +52,7 @@ function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
 
 const source: ForkSheetSource = {
   isChat: false,
+  isTemporary: false,
   isGitRepo: true,
   chatsAvailable: true,
   sourceWorktreePath: null,

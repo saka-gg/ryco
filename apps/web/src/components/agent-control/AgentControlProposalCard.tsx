@@ -126,7 +126,7 @@ export const AgentControlProposalCard = memo(function AgentControlProposalCard({
       <div className="px-3 pt-2.5 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
-            Agent Control
+            {model.fromConnectedApp ? "Connected app" : "Agent Control"}
           </span>
           <Badge size="sm" variant={TONE_BADGE_VARIANT[model.statusTone]}>
             {model.statusLabel}

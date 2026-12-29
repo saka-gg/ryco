@@ -8,13 +8,14 @@ import type { LocaleFormatters } from "@ryco/client-runtime/i18n/format";
 import { AppText as Text } from "../../components/AppText";
 import { useLocaleFormatters, useTranslation, type Translator } from "../../i18n";
 import {
-  appCrashRecords,
+  combineCrashLogs,
+  type CrashHistory,
   type CrashRecord,
   formatCrashReport,
-  mergeCrashRecords,
-  parseStartupCrashRecords,
+  isCrashHistoryIncomplete,
+  readAppCrashLog,
+  readStartupCrashLog,
 } from "@ryco/mobile-core/diagnostics/crashLogModel";
-import { parseFatalErrorRecords } from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 import { fatalErrorFileStore } from "../../diagnostics/fatalErrorStore";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { SettingsRow } from "./components/SettingsRow";
@@ -23,19 +24,13 @@ import { SettingsSection } from "./components/SettingsSection";
 /** expo-updates keeps its log about a day; asking for a week costs nothing. */
 const UPDATES_LOG_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 
-async function readCrashes(): Promise<ReadonlyArray<CrashRecord>> {
-  // Rejects while over-the-air updates are off; the app's own records still count.
-  const startup = await Updates.readLogEntriesAsync(UPDATES_LOG_MAX_AGE_MS).then(
-    parseStartupCrashRecords,
-    () => [],
-  );
-  let app: ReadonlyArray<CrashRecord> = [];
-  try {
-    app = appCrashRecords(parseFatalErrorRecords(fatalErrorFileStore().read(), Date.now()));
-  } catch {
-    app = [];
-  }
-  return mergeCrashRecords(app, startup);
+async function readCrashes(): Promise<CrashHistory> {
+  const startup = await readStartupCrashLog({
+    enabled: Updates.isEnabled,
+    readEntries: () => Updates.readLogEntriesAsync(UPDATES_LOG_MAX_AGE_MS),
+  });
+  const app = readAppCrashLog(() => fatalErrorFileStore().read(), Date.now());
+  return combineCrashLogs(app, startup);
 }
 
 function crashLabel(
@@ -53,21 +48,26 @@ function crashLabel(
 export function SettingsDiagnosticsRouteScreen() {
   const t = useTranslation(mobileSettingsMessages);
   const format = useLocaleFormatters();
-  const [records, setRecords] = useState<ReadonlyArray<CrashRecord> | null>(null);
+  // Null until both logs were tried.
+  const [history, setHistory] = useState<CrashHistory | null>(null);
   const reload = useCallback(() => {
-    void readCrashes().then(setRecords);
+    void readCrashes().then(setHistory);
   }, []);
   useEffect(reload, [reload]);
 
-  const report = () =>
-    formatCrashReport(records ?? [], {
+  const report = (read: CrashHistory) =>
+    formatCrashReport(read, {
       version: Constants.expoConfig?.version ?? "unknown",
-      build: Constants.expoConfig?.extra?.appVariant ?? "production",
+      variant: Constants.expoConfig?.extra?.appVariant ?? "production",
+      // Android's constants carry no version code.
+      buildNumber: Constants.platform?.ios?.buildNumber ?? null,
       updateId: Updates.updateId ?? null,
       channel: Updates.channel ?? null,
       runtimeVersion: Updates.runtimeVersion ?? null,
       emergencyLaunchReason: Updates.isEmergencyLaunch ? Updates.emergencyLaunchReason : null,
     });
+
+  const incomplete = history !== null && isCrashHistoryIncomplete(history);
 
   const clear = () => {
     try {
@@ -97,19 +97,42 @@ export function SettingsDiagnosticsRouteScreen() {
       ) : null}
 
       <SettingsSection title={t("diagnostics.recentCrashes")}>
-        {records === null ? (
+        {history === null ? (
           <SettingsRow first label={t("diagnostics.reading")} />
-        ) : records.length === 0 ? (
-          <SettingsRow first label={t("diagnostics.noCrashes")} />
         ) : (
-          records.map((record, index) => (
-            <SettingsRow
-              key={`${record.timestamp}-${index}`}
-              first={index === 0}
-              label={record.description}
-              detail={crashLabel(record, t, format)}
-            />
-          ))
+          <>
+            {history.app === "unavailable" ? (
+              <SettingsRow
+                first
+                label={t("diagnostics.appLogUnreadable")}
+                detail={t("diagnostics.unreadableDetail")}
+              />
+            ) : null}
+            {history.startup === "unavailable" ? (
+              <SettingsRow
+                first={history.app !== "unavailable"}
+                label={t("diagnostics.startupLogUnreadable")}
+                detail={t("diagnostics.unreadableDetail")}
+              />
+            ) : null}
+            {history.records.map((record, index) => (
+              <SettingsRow
+                key={`${record.timestamp}-${index}`}
+                first={index === 0 && !incomplete}
+                label={record.description}
+                detail={crashLabel(record, t, format)}
+              />
+            ))}
+            {history.records.length === 0 && !incomplete ? (
+              <SettingsRow
+                first
+                label={t("diagnostics.noCrashes")}
+                {...(history.startup === "disabled"
+                  ? { detail: t("diagnostics.startupLogOff") }
+                  : {})}
+              />
+            ) : null}
+          </>
         )}
       </SettingsSection>
 
@@ -118,12 +141,16 @@ export function SettingsDiagnosticsRouteScreen() {
           first
           label={t("diagnostics.copyReport")}
           detail={t("diagnostics.copyReportDetail")}
-          onPress={() => copyTextWithHaptic(report(), { target: "crash report" })}
+          disabled={history === null}
+          onPress={() => {
+            if (history) copyTextWithHaptic(report(history), { target: "crash report" });
+          }}
         />
         <SettingsRow
           label={t("diagnostics.clear")}
           destructive
-          disabled={records === null || records.length === 0}
+          // A log that cannot be read can still be cleared, which replaces a damaged file.
+          disabled={history === null || (history.records.length === 0 && !incomplete)}
           onPress={clear}
         />
       </SettingsSection>

@@ -171,7 +171,7 @@ export interface NativeE2eeIdentityDescriptor {
   /** X9.63 uncompressed P-256 public key. The private key never crosses this seam. */
   readonly publicKey: Uint8Array;
   readonly fingerprint: Uint8Array;
-  readonly backing: NativeE2eeContract.NativeE2eeUsableKeyBacking;
+  readonly backing: NativeE2eeContract.NativeE2eeReportedKeyBacking;
 }
 
 export interface NativeE2eePrekeyDescriptor {

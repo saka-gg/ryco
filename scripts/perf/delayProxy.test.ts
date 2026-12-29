@@ -210,4 +210,80 @@ describe("delay proxy", () => {
       await target.close();
     }
   });
+  it("caps each direction's bandwidth and keeps binary data intact", async () => {
+    const blob = Buffer.alloc(48 * 1024);
+    for (let index = 0; index < blob.length; index += 1) blob[index] = index % 251;
+    const server = net.createServer({ allowHalfOpen: true }, (connection) => {
+      const request: Buffer[] = [];
+      connection.on("data", (chunk: Buffer) => request.push(chunk));
+      connection.on("end", () => connection.end(Buffer.concat(request)));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    // 48 KiB at 1,536 kb/s up takes ~256 ms; back at 768 kb/s down ~512 ms.
+    const proxy = await startDelayProxy({
+      listenPort: 0,
+      targetPort: (server.address() as net.AddressInfo).port,
+      delayMs: 10,
+      upKbps: 1536,
+      downKbps: 768,
+    });
+    const client = await connect(proxy.port);
+    try {
+      const reply: Buffer[] = [];
+      client.on("data", (chunk: Buffer) => reply.push(chunk));
+      const ended = once(client, "end", { signal: AbortSignal.timeout(10_000) });
+      const startedAt = performance.now();
+      client.end(blob);
+      await ended;
+      const elapsed = performance.now() - startedAt;
+      assert.isTrue(Buffer.concat(reply).equals(blob), "the reply is byte-identical");
+      const expectedMs = (blob.length * 8) / 1536 + (blob.length * 8) / 768;
+      assert.isAtLeast(elapsed, expectedMs * 0.95);
+      assert.isBelow(elapsed, expectedMs + 1_500);
+    } finally {
+      client.destroy();
+      await proxy.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("pushes back on a sender instead of draining it at loopback speed", async () => {
+    let target: net.Socket | undefined;
+    const server = net.createServer((connection) => {
+      target = connection;
+      connection.write(Buffer.alloc(8 * 1024 * 1024, 7));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const proxy = await startDelayProxy({
+      listenPort: 0,
+      targetPort: (server.address() as net.AddressInfo).port,
+      delayMs: 0,
+      downKbps: 256,
+    });
+    const client = await connect(proxy.port, false);
+    try {
+      let received = 0;
+      client.on("data", (chunk: Buffer) => (received += chunk.length));
+      await sleep(400);
+      if (!target) throw new Error("The target never saw the connection.");
+      // 400 ms at 256 kb/s is ~12.8 KB; without backpressure the target's 8 MB would be gone.
+      assert.isAbove(target.writableLength, 4 * 1024 * 1024);
+      assert.isBelow(received, 64 * 1024);
+    } finally {
+      client.destroy();
+      target?.destroy();
+      await proxy.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("refuses a non-positive bandwidth cap", async () => {
+    let failed = false;
+    try {
+      await startDelayProxy({ listenPort: 0, targetPort: 1, delayMs: 0, downKbps: 0 });
+    } catch {
+      failed = true;
+    }
+    assert.isTrue(failed);
+  });
 });

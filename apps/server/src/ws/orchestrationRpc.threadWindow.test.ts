@@ -22,12 +22,9 @@ import {
   encodeThreadHistoryCursor,
 } from "../orchestration/threadHistoryCursor.ts";
 import type { WsRpcContext } from "./context.ts";
-import {
-  fitThreadWindowToByteBudget,
-  makeOrchestrationHandlers,
-  THREAD_WINDOW_MAX_ENCODED_BYTES,
-  withCheckpointFileSummaries,
-} from "./orchestrationRpc.ts";
+import { THREAD_WINDOW_MAX_ENCODED_BYTES } from "./context/constants.ts";
+import { makeOrchestrationHandlers, withCheckpointFileSummaries } from "./orchestrationRpc.ts";
+import { fitThreadWindowToByteBudget } from "./threadWindowByteBudget.ts";
 
 const limits = { messages: 50, proposedPlans: 10, activities: 50, checkpoints: 10 };
 
@@ -404,6 +401,46 @@ it.effect("leaves a window within the budget untouched", () =>
   }),
 );
 
+it("trims equal-time ordinary work in storage order, not locale display order", () => {
+  const threadId = ThreadId.make("storage-order-thread");
+  const window = makeWindow(threadId, { messages: 0, activities: 2, textBytes: 1_000 });
+  const createdAt = timestamp(1);
+  const { sequence: _a, ...first } = window.thread.activities[0]!;
+  const { sequence: _z, ...second } = window.thread.activities[1]!;
+  const lower = { ...first, id: EventId.make("ordinary-a"), createdAt };
+  const upper = { ...second, id: EventId.make("ordinary-Z"), createdAt };
+  const orderFor = (id: EventId) =>
+    encodeThreadHistoryCursor({
+      threadId,
+      collection: "activities",
+      order: { id, createdAt, sequence: null, other: null },
+    });
+  const input: OrchestrationThreadWindowSnapshot = {
+    ...window,
+    // This is the locale display order; the durable order is Z, then a.
+    thread: { ...window.thread, activities: [lower, upper] },
+    history: {
+      ...window.history,
+      activities: {
+        oldestCursor: orderFor(upper.id),
+        newestCursor: orderFor(lower.id),
+        hasMoreBefore: false,
+      },
+    },
+  };
+  const budget = Buffer.byteLength(JSON.stringify(input)) - 500;
+  const fitted = fitThreadWindowToByteBudget(input, budget);
+  expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(budget);
+  expect(fitted.thread.activities).toEqual([lower]);
+  expect(
+    decodeThreadHistoryCursor(fitted.history.activities.oldestCursor!, {
+      threadId,
+      collection: "activities",
+    }),
+  ).toEqual({ ok: true, order: { id: lower.id, createdAt, sequence: null, other: null } });
+  expect(fitted.history.activities.hasMoreBefore).toBe(true);
+});
+
 it("drops the oldest items across messages and activities and repoints the cursors", () => {
   const threadId = ThreadId.make("trimmed-thread");
   const window = makeWindow(threadId, { messages: 10, activities: 10, textBytes: 1_000 });
@@ -451,6 +488,58 @@ it("drops the oldest items across messages and activities and repoints the curso
   });
   expect(fitted.history.messages.hasMoreBefore).toBe(true);
   expect(fitted.history.activities.hasMoreBefore).toBe(true);
+});
+
+it("trims the oldest work and requests alike, and never an open request", () => {
+  const threadId = ThreadId.make("trimmed-requests-thread");
+  const window = makeWindow(threadId, { messages: 1, activities: 24, textBytes: 1_000 });
+  // As a window orders them: work without a sequence first, then every request.
+  const rows = window.thread.activities.map((activity, index) => {
+    if (index % 2 === 0) {
+      const { sequence: _, ...work } = activity;
+      return work;
+    }
+    return {
+      ...activity,
+      kind: index === 1 ? "approval.requested" : "approval.resolved",
+      payload: { ...(activity.payload as object), requestId: `request-${index}` },
+    };
+  });
+  const activities = [
+    ...rows.filter((row) => !("sequence" in row)),
+    ...rows.filter((row) => "sequence" in row),
+  ];
+  const withRequests = {
+    ...window,
+    thread: { ...window.thread, activities },
+  } as OrchestrationThreadWindowSnapshot;
+  const budget = Math.floor(Buffer.byteLength(JSON.stringify(withRequests)) / 2);
+
+  const fitted = fitThreadWindowToByteBudget(withRequests, budget);
+
+  const open = rows[1]!.id;
+  const kept = fitted.thread.activities.map((activity) => activity.id);
+  expect(kept).toContain(open);
+  // Besides the open request, the newest rows by time stay, in display order.
+  const newest = new Set<string>(rows.slice(-(kept.length - 1)).map((row) => row.id));
+  expect(kept).toEqual(
+    activities.map((row) => row.id).filter((id) => id === open || newest.has(id)),
+  );
+  const cursor = decodeThreadHistoryCursor(fitted.history.activities.oldestCursor!, {
+    threadId,
+    collection: "activities",
+  });
+  const oldest = (sequenced: boolean) =>
+    rows.find((row) => newest.has(row.id) && "sequence" in row === sequenced)!;
+  const position = (row: (typeof rows)[number]) => ({
+    sequence: "sequence" in row ? row.sequence : null,
+    createdAt: row.createdAt,
+    id: row.id,
+  });
+  expect(cursor).toEqual({
+    ok: true,
+    order: { ...position(oldest(false)), other: position(oldest(true)) },
+  });
 });
 
 it("opens a window whose newest message alone exceeds the budget", () => {

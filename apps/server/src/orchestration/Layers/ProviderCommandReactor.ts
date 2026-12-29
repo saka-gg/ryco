@@ -8,12 +8,17 @@ import {
 import { modelSelectionChangeRestartsSession } from "../../provider/sessionModelRestart.ts";
 import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 import { agentControlRestartDue } from "../agentControlRestart.ts";
-import { computerToolInstructions } from "../../computer/tools/computerGuidance.ts";
 import type { ComputerTurnIntent } from "@ryco/contracts";
-import { stageComputerTurn, computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
+import {
+  stageComputerTurn,
+  computerTurnPlan,
+  computerTurnRuntimeMode,
+  usesOriginalCua,
+} from "../../computer/computerTurnLifecycle.ts";
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
 import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { sameModelSelection } from "@ryco/shared/model";
+import { effectiveTokenMode, tokenSavingOn } from "@ryco/shared/tokenSaving";
 import {
   hasRetiredProjectMemory,
   REMOVED_PROJECT_MEMORY_MESSAGE,
@@ -692,6 +697,35 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     );
   };
 
+  /** The newest finished reply created in `[createdFrom, createdBefore)`. */
+  const resolveAssistantTextWithin = (input: {
+    readonly threadId: ThreadId;
+    readonly createdFrom: string;
+    readonly createdBefore: string;
+  }) => {
+    const targeted = projectionSnapshotQuery.getThreadAssistantTextWithin;
+    if (targeted) {
+      return targeted(input).pipe(Effect.map(Option.getOrUndefined));
+    }
+    return projectionSnapshotQuery.getThreadDetailById(input.threadId).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => undefined,
+          onSome: (thread) =>
+            thread.messages
+              .filter(
+                (entry) =>
+                  entry.role === "assistant" &&
+                  !entry.streaming &&
+                  entry.createdAt >= input.createdFrom &&
+                  entry.createdAt < input.createdBefore,
+              )
+              .at(-1)?.text,
+        }),
+      ),
+    );
+  };
+
   /**
    * Whether a fresh session would lose part of the thread's conversation: a turn reached the
    * provider, whatever its outcome (a stopped or failed turn still left its prompt and partial
@@ -873,7 +907,6 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     yield* ensureRecordedWorktreeAvailable(thread, project, { pathLeased: true });
 
     const desiredRuntimeMode = thread.runtimeMode;
-    const desiredTokenMode = thread.tokenMode ?? DEFAULT_TOKEN_MODE;
     const requestedModelSelection = options.modelSelection;
 
     const activeSession = yield* findThreadSession(providerService, threadId);
@@ -963,25 +996,33 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       thread,
       projects: project ? [project] : [],
     });
-    const agentTools = yield* serverSettingsService.getSettings.pipe(
-      Effect.flatMap((settings) =>
-        sessionAgentToolsForStart({
-          settings,
-          threadId,
-          projectId: thread.projectId,
-          toolOverrides: thread.toolOverrides,
-          driver: preferredProvider,
-        }),
-      ),
-      Effect.mapError(
-        () =>
-          new ProviderAdapterRequestError({
-            provider: preferredProvider,
-            method: "thread.turn.start",
-            detail: "Could not read the MCP server settings for this thread's session.",
-          }),
-      ),
-    );
+    const { agentTools, desiredTokenMode, tokenSaving } =
+      yield* serverSettingsService.getSettings.pipe(
+        Effect.flatMap((settings) =>
+          sessionAgentToolsForStart({
+            settings,
+            threadId,
+            projectId: thread.projectId,
+            toolOverrides: thread.toolOverrides,
+            driver: preferredProvider,
+          }).pipe(
+            Effect.map((agentTools) => ({
+              agentTools,
+              // A stored mode waits while token saving is off; the next turn follows the switch.
+              desiredTokenMode: effectiveTokenMode(settings, thread.tokenMode),
+              tokenSaving: tokenSavingOn(settings),
+            })),
+          ),
+        ),
+        Effect.mapError(
+          () =>
+            new ProviderAdapterRequestError({
+              provider: preferredProvider,
+              method: "thread.turn.start",
+              detail: "Could not read the settings for this thread's session.",
+            }),
+        ),
+      );
     const desiredStart: ThreadProviderStart = {
       threadId,
       provider: preferredProvider,
@@ -990,6 +1031,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       modelSelection: desiredModelSelection,
       runtimeMode: desiredRuntimeMode,
       tokenMode: desiredTokenMode,
+      tokenSaving,
       customSystemPrompt: projectStartSystemPrompt(project),
       // Staged by the turn start before this call: a Computer turn never adopts a prewarmed
       // session that listed its tools without the Computer catalog.
@@ -1432,6 +1474,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     /** Where the user sent the turn from (`turnOrigin`): another device adds one line. */
     readonly origin?: TurnOrigin;
     readonly computerUse?: ComputerTurnIntent;
+    readonly acceptedRuntimeMode: RuntimeMode;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
     readonly modelSelection?: ModelSelection;
     readonly interactionMode?: ProviderInteractionMode;
@@ -1442,39 +1485,28 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     const previousComputerPlan = computerTurnPlan(input.threadId);
     const previousAssistantText =
       input.computerUse && previousComputerPlan?.createdAt
-        ? yield* projectionSnapshotQuery.getThreadDetailById(input.threadId).pipe(
-            Effect.map(
-              Option.match({
-                onNone: () => undefined,
-                onSome: (detail) =>
-                  detail.messages
-                    .filter(
-                      (entry) =>
-                        entry.role === "assistant" &&
-                        !entry.streaming &&
-                        entry.createdAt >= previousComputerPlan.createdAt! &&
-                        entry.createdAt < input.createdAt,
-                    )
-                    .at(-1)?.text,
-              }),
-            ),
-          )
+        ? yield* resolveAssistantTextWithin({
+            threadId: input.threadId,
+            createdFrom: previousComputerPlan.createdAt,
+            createdBefore: input.createdAt,
+          })
         : undefined;
+    const computerPlan = input.computerUse
+      ? {
+          intent: input.computerUse,
+          text: input.messageText,
+          runtimeMode: computerTurnRuntimeMode(input.acceptedRuntimeMode, thread.runtimeMode),
+          label: thread.title,
+          temporary: thread.temporary !== undefined,
+          createdAt: input.createdAt,
+          ...(previousAssistantText ? { previousAssistantText } : {}),
+        }
+      : undefined;
+    const originalCua = usesOriginalCua(computerPlan);
     const computerCatalogChanged =
-      Boolean(computerTurnPlan(input.threadId)) !== Boolean(input.computerUse);
-    stageComputerTurn(
-      input.threadId,
-      input.computerUse
-        ? {
-            intent: input.computerUse,
-            text: input.messageText,
-            runtimeMode: thread.runtimeMode,
-            label: thread.title,
-            createdAt: input.createdAt,
-            ...(previousAssistantText ? { previousAssistantText } : {}),
-          }
-        : undefined,
-    );
+      Boolean(previousComputerPlan) !== Boolean(input.computerUse) ||
+      usesOriginalCua(previousComputerPlan) !== originalCua;
+    stageComputerTurn(input.threadId, computerPlan);
     yield* ensureSessionForThread(input.threadId, input.createdAt, {
       fenceSequence: input.fenceSequence,
       kind: "turn",
@@ -1540,16 +1572,18 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       compactsOnRequest(activeSession?.provider) &&
       !input.computerUse &&
       isNativeCompactionCommand({ input: input.messageText, attachments: normalizedAttachments });
+    // Keep both drivers' guidance out of server startup and ordinary chat turns.
+    let turnInput = normalizedInput;
+    if (input.computerUse && normalizedInput) {
+      const { computerToolInstructions } = yield* Effect.promise(
+        () => import("../../computer/tools/computerGuidance.ts"),
+      );
+      turnInput = `${computerToolInstructions(originalCua)}\n\n${normalizedInput}`;
+    }
     return {
       threadId: input.threadId,
       ...(nativeCompaction ? { input: NATIVE_COMPACTION_COMMAND } : {}),
-      ...(!nativeCompaction && normalizedInput
-        ? {
-            input: input.computerUse
-              ? `${computerToolInstructions()}\n\n${normalizedInput}`
-              : normalizedInput,
-          }
-        : {}),
+      ...(!nativeCompaction && turnInput ? { input: turnInput } : {}),
       ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
       ...(modelForTurn !== undefined ? { modelSelection: modelForTurn } : {}),
       ...(input.interactionMode !== undefined ? { interactionMode: input.interactionMode } : {}),
@@ -2068,8 +2102,9 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       stageComputerTurn(threadId, {
         intent: event.payload.computerUse,
         text: input.messageText,
-        runtimeMode: thread.runtimeMode,
+        runtimeMode: computerTurnRuntimeMode(event.payload.runtimeMode, thread.runtimeMode),
         label: thread.title,
+        temporary: thread.temporary !== undefined,
         createdAt: event.payload.createdAt,
       });
     const project = yield* resolveProject(thread.projectId);
@@ -2413,6 +2448,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       ...(referenceContext !== undefined ? { referenceContext } : {}),
       ...(event.payload.origin !== undefined ? { origin: event.payload.origin } : {}),
       ...(event.payload.computerUse ? { computerUse: event.payload.computerUse } : {}),
+      acceptedRuntimeMode: event.payload.runtimeMode,
       ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
       ...(turnModelSelection !== undefined ? { modelSelection: turnModelSelection } : {}),
       interactionMode: event.payload.interactionMode,

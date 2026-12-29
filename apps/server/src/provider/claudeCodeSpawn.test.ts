@@ -160,6 +160,24 @@ describe("prepareClaudeCodeSpawn", () => {
     expect(tail).toContain("[redacted]");
     expect(tail.endsWith("y".repeat(CLAUDE_STDERR_TAIL_CHARS - 40))).toBe(true);
   });
+
+  it("leaves Claude Code's exit-cause line out of the tail, as the SDK's own spawn does", async () => {
+    const { stderrs, spawnImpl } = recordingSpawnImpl();
+    const spawn = await Effect.runPromise(
+      prepareClaudeCodeSpawn(
+        LINUX_EXEC_NICE,
+        { binaryPath: "/opt/claude/bin/claude", env: process.env, cwd: undefined },
+        spawnImpl,
+      ),
+    );
+    spawn!.spawnClaudeCodeProcess(sdkSpawnOptions("/opt/claude/bin/claude", []));
+    const stderr = stderrs[0]!;
+    stderr.write("error: unknown option '--frobnicate'\ncli_exit_cause=usage_error\n");
+    stderr.end();
+    await new Promise((resolve) => stderr.once("close", resolve));
+
+    expect(spawn!.stderrTail()).toBe("error: unknown option '--frobnicate'");
+  });
 });
 
 describe("appendClaudeStderrTail", () => {

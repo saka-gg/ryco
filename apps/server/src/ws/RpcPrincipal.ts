@@ -1,5 +1,11 @@
 import type * as Http from "node:http";
-import type { AuthSessionId, RelayEffectiveRole, SpaceRole, TurnOrigin } from "@ryco/contracts";
+import type {
+  AuthSessionId,
+  EnvironmentId,
+  RelayEffectiveRole,
+  SpaceRole,
+  TurnOrigin,
+} from "@ryco/contracts";
 import { isTailscaleAddress } from "@ryco/tailscale";
 import type { HttpServerRequest } from "effect/http";
 
@@ -121,6 +127,8 @@ export interface RpcPrincipal {
   readonly nodeLink?: {
     readonly linkId: string;
     readonly peerLabel: string;
+    /** The acting node, from this node's own inbound link record. */
+    readonly peerEnvironmentId: EnvironmentId;
     /**
      * Read per call; false refuses every call, whatever the role. A linked-node relay channel
      * whose inbound link is gone, or whose pinned link key the channel has not authenticated
@@ -148,7 +156,11 @@ export const directRpcPrincipal = (session: AuthenticatedSession): RpcPrincipal 
         directSessionId: session.sessionId,
         directChainId: session.chainId,
         canManageLocalAccess: false,
-        nodeLink: { linkId: session.nodeLink.linkId, peerLabel: session.nodeLink.peerLabel },
+        nodeLink: {
+          linkId: session.nodeLink.linkId,
+          peerLabel: session.nodeLink.peerLabel,
+          peerEnvironmentId: session.nodeLink.peerEnvironmentId,
+        },
       }
     : session.link === undefined
       ? {

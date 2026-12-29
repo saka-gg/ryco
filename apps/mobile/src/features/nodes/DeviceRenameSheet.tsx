@@ -13,6 +13,8 @@ export function DeviceRenameSheet(props: {
   readonly description?: string;
   readonly failureMessage?: string;
   readonly maxLength?: number;
+  /** What the field holds, for a screen reader: "Device name". */
+  readonly fieldLabel?: string;
 }) {
   const maxLength = props.maxLength ?? 100;
   const [draft, setDraft] = useState(props.label);
@@ -55,7 +57,7 @@ export function DeviceRenameSheet(props: {
         </Text>
         <TextInput
           autoFocus
-          accessibilityLabel="Device name"
+          accessibilityLabel={props.fieldLabel ?? "Device name"}
           value={draft}
           onChangeText={setDraft}
           maxLength={maxLength}
@@ -68,7 +70,7 @@ export function DeviceRenameSheet(props: {
         {error && <ErrorBanner message={error} />}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Save device name"
+          accessibilityLabel={`Save ${(props.fieldLabel ?? "Device name").toLowerCase()}`}
           disabled={!canSave}
           onPress={() => void save()}
           className="h-12 items-center justify-center rounded-full bg-primary px-5 disabled:opacity-40"

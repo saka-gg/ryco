@@ -37,6 +37,9 @@ export async function fixture(
     activateInputMonitor?: () => Promise<void>;
     onInputMonitorArmedChange?: (armed: boolean) => void;
     unpatched?: boolean;
+    observerVersion?: string;
+    observerCrash?: boolean;
+    backgroundOnly?: boolean;
     nativeRevision?: number | null;
     reportedRevision?: number;
     browserInputControl?: unknown;
@@ -126,7 +129,13 @@ export async function fixture(
 const net=require('node:net'),fs=require('node:fs');
 const log=${JSON.stringify(log)}, options=${JSON.stringify(driverOptions)};
 const write=event=>fs.appendFileSync(log,JSON.stringify({event,pid:process.pid,time:Date.now()})+'\\n');
-write('start');
+const observer=process.argv.includes('--capability-manifest');
+if(observer){
+  options.unpatched=true;
+  const policy=fs.readFileSync(process.argv[process.argv.indexOf('--capability-manifest')+1],'utf8');
+  if(!process.argv.includes('--no-overlay') || !policy.includes('display: true') || !policy.includes('tools: [list_apps, list_windows, get_screen_size, get_desktop_state, get_cursor_position]')) throw new Error('Invalid observer policy');
+}
+write(observer?'observer-start':'start');
 if(!options.unpatched){
   if(!process.argv.includes('--compact-cursor')) throw new Error('Missing compact cursor profile');
   if(process.argv[process.argv.indexOf('--idle-hide-ms')+1]!=='60000') throw new Error('Missing cursor idle deadline');
@@ -140,8 +149,9 @@ net.createServer(s=>{
   const reply=result=>s.end(JSON.stringify({ok:true,result})+'\\n');
   s.once('data',b=>{
     const r=JSON.parse(b.toString());
+    if(observer && r.method==='call') { write('observer:'+r.name);if(options.observerCrash)process.exit(1);reply({structuredContent:{observer:true}});return; }
     if(options.logSessions&&r.method==='call'&&r.args&&typeof r.args.session==='string') write('session:'+r.args.session+':'+r.name);
-    if(r.method==='metadata') setTimeout(()=>reply({driver_version:${JSON.stringify(CUA_DRIVER_VERSION)},synara_native_revision:options.reportedRevision??(options.unpatched?undefined:${CUA_NATIVE_REVISION}),synara_browser_input_control:options.browserInputControl,embedded:true,pid:process.pid+(options.metadataPidOffset??0)}),options.metadataDelayMs??0);
+    if(r.method==='metadata') setTimeout(()=>reply({driver_version:observer?options.observerVersion:${JSON.stringify(CUA_DRIVER_VERSION)},synara_native_revision:options.reportedRevision??(options.unpatched?undefined:${CUA_NATIVE_REVISION}),synara_browser_input_control:options.browserInputControl,embedded:true,pid:process.pid+(options.metadataPidOffset??0)}),options.metadataDelayMs??0);
     else if(r.method==='interrupt_input') {
       write('interrupt');
       if(r.args.expected_pid!==process.pid) throw new Error('Wrong interrupt generation');
@@ -244,6 +254,8 @@ process.stdin.resume(); process.stdin.on('end',retire);
   await chmod(binary, 0o755);
   const host = new (options.hostClass ?? CuaDriverHost)({
     binaryPath: binary,
+    ...(options.observerVersion ? { observerPath: binary } : {}),
+    backgroundOnly: () => options.backgroundOnly === true,
     bundleId: "fixture",
     capability: authority,
     setup: async () => {},

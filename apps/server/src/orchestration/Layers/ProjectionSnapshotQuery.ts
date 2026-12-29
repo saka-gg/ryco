@@ -55,6 +55,10 @@ import {
   PositiveInt,
   TrimmedNonEmptyString,
   StoredThreadTags,
+  StoredThreadWorkGroup,
+  StoredThreadTemporary,
+  type ThreadTemporary,
+  type ThreadWorkGroup,
   ThreadUsageLimit,
   AgentToolOverrides,
   TurnDispatchMode,
@@ -67,7 +71,12 @@ import { loadCommandWatchProjection } from "../../persistence/commandWatchProjec
 import { readWorktreePullRequestLinks } from "@ryco/shared/worktreePullRequests";
 import { Clock, Deferred, Effect, Layer, Option, Schema, type Scope, Struct } from "effect";
 import { backgroundWorkCheckpoint } from "@ryco/shared/backgroundWork";
-import { PENDING_REQUEST_ACTIVITY_KINDS } from "@ryco/shared/threadActivity";
+import {
+  compareThreadActivities,
+  isRequestActivity,
+  newestActivitiesFirst,
+  PENDING_REQUEST_ACTIVITY_KINDS,
+} from "@ryco/shared/threadActivity";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
@@ -95,6 +104,7 @@ import {
   TASK_ACTIVITY_KINDS,
   threadActivitiesByKind,
 } from "../../persistence/threadActivityKindReads.ts";
+import type { BackgroundTaskEvidenceReader } from "../backgroundTaskEvidence.ts";
 import { pruneStaleContextWindowActivities } from "../contextWindowActivities.ts";
 import {
   previewActivityPayload,
@@ -110,8 +120,13 @@ import {
   latestCheckpointRevert,
 } from "../checkpointRevertPolicy.ts";
 import {
+  ACTIVITY_HISTORY_START,
+  activityCursorOrder,
+  activityHistoryPositions,
+  advanceActivityHistoryPositions,
   decodeThreadHistoryCursor,
   encodeThreadHistoryCursor,
+  type ActivityHistoryPositions,
   type ActivityCursorOrder,
   type CheckpointCursorOrder,
   type CreatedAtCursorOrder,
@@ -175,6 +190,11 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     pendingApprovalRequestId: Schema.NullOr(ApprovalRequestId),
     // `tags_json`; never null (the column defaults to `[]`).
     tags: Schema.fromJsonString(StoredThreadTags),
+    // `work_group_json`; null while the thread records nothing about its work group.
+    workGroup: Schema.NullOr(Schema.fromJsonString(StoredThreadWorkGroup)),
+    // `temporary_json`; null for an ordinary thread. Null first: the lenient form reads anything it
+    // does not know, null too, as temporary.
+    temporary: Schema.Union([Schema.Null, Schema.fromJsonString(StoredThreadTemporary)]),
   }),
 );
 const ProjectionThreadShellDbRowSchema = ProjectionThreadDbRowSchema.mapFields(
@@ -209,6 +229,15 @@ const pullRequestWatchShellField = (
 /** A thread's `tags` key: left out while it has none, so the shells of other threads do not grow. */
 const threadTagsField = (tags: ReadonlyArray<string>): { readonly tags?: ReadonlyArray<string> } =>
   tags.length === 0 ? {} : { tags };
+/** A thread's `workGroup` key: left out while it records nothing. */
+const threadWorkGroupField = (
+  workGroup: ThreadWorkGroup | null,
+): { readonly workGroup?: ThreadWorkGroup } =>
+  workGroup === null || Object.keys(workGroup).length === 0 ? {} : { workGroup };
+/** A thread's `temporary` key: left out for an ordinary one. */
+const threadTemporaryField = (
+  temporary: ThreadTemporary | null,
+): { readonly temporary?: ThreadTemporary } => (temporary === null ? {} : { temporary });
 /** A thread shell's `pendingApprovalRequestId` key: left out while no approval waits. */
 const pendingApprovalRequestIdField = (requestId: ApprovalRequestId | null) =>
   requestId === null ? {} : { pendingApprovalRequestId: requestId };
@@ -250,7 +279,7 @@ const ShellScopeRequest = Schema.UndefinedOr(
 const ShellUpdatedAtRowSchema = Schema.Struct({
   updatedAt: Schema.NullOr(IsoDateTime),
 });
-const ProjectionThreadActivityDbRowSchema = ProjectionThreadActivity.mapFields(
+export const ProjectionThreadActivityDbRowSchema = ProjectionThreadActivity.mapFields(
   Struct.assign({
     payload: Schema.fromJsonString(Schema.Unknown),
     sequence: Schema.NullOr(NonNegativeInt),
@@ -493,6 +522,22 @@ const ActivityHistoryBeforeQueryInput = CreatedAtHistoryBeforeQueryInput.mapFiel
     beforeSequence: Schema.NullOr(NonNegativeInt),
   }),
 );
+const ActivityCursorPositionSchema = Schema.Struct({
+  sequence: Schema.NullOr(NonNegativeInt),
+  createdAt: IsoDateTime,
+  id: Schema.String,
+});
+const ActivityHistoryListsQueryInput = BoundedThreadHistoryQueryInput.mapFields(
+  Struct.assign({
+    from: Schema.Struct({
+      work: Schema.NullOr(ActivityCursorPositionSchema),
+      sequenced: Schema.Union([
+        Schema.NullOr(ActivityCursorPositionSchema),
+        Schema.Literal("exhausted"),
+      ]),
+    }),
+  }),
+);
 const CheckpointHistoryBeforeQueryInput = BoundedThreadHistoryQueryInput.mapFields(
   Struct.assign({
     beforeCheckpointTurnCount: NonNegativeInt,
@@ -614,6 +659,11 @@ function escapeSqlLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
+/**
+ * An excerpt of `text` around its first match: the text's start when that shows
+ * the whole match early on, else the match with up to a quarter of the excerpt
+ * before it. A match longer than the excerpt shows from its first character.
+ */
 function buildMessageSearchSnippet(input: {
   readonly text: string;
   readonly query: string;
@@ -623,9 +673,11 @@ function buildMessageSearchSnippet(input: {
   const normalizedQuery = input.query.trim().toLowerCase();
   const normalizedText = input.text.toLowerCase();
   const matchIndex = normalizedQuery.length > 0 ? normalizedText.indexOf(normalizedQuery) : -1;
-  const contextLength = Math.floor(maxLength / 2);
-  const start =
-    matchIndex <= contextLength ? 0 : Math.max(0, matchIndex - Math.floor(contextLength / 2));
+  const showsFromStart =
+    matchIndex <= Math.floor(maxLength / 2) && matchIndex + normalizedQuery.length <= maxLength;
+  const spareLength = Math.max(0, maxLength - normalizedQuery.length);
+  const leadLength = Math.min(Math.floor(maxLength / 4), Math.floor(spareLength / 2));
+  const start = matchIndex < 0 || showsFromStart ? 0 : Math.max(0, matchIndex - leadLength);
   const end = Math.min(input.text.length, start + maxLength);
   const snippet = input.text.slice(start, end).replace(/\s+/g, " ").trim();
   const prefix = start > 0 ? "..." : "";
@@ -808,25 +860,41 @@ function createdAtHistoryPageInfo(input: {
 
 function activityHistoryPageInfo(input: {
   readonly threadId: ThreadId;
+  /** Newest first. */
   readonly rows: ReadonlyArray<ProjectionActivityRow>;
+  /** Where the read that gave `rows` started. */
+  readonly from: ActivityHistoryPositions;
   readonly hasMoreBefore: boolean;
 }): OrchestrationThreadHistoryPageInfo {
-  const cursorFor = (row: ProjectionActivityRow) =>
-    encodeThreadHistoryCursor({
-      threadId: input.threadId,
-      collection: "activities",
-      order: {
-        sequence: row.sequence,
-        createdAt: row.createdAt,
-        id: row.activityId,
-      },
-    });
+  const cursorFor = (order: ActivityCursorOrder | null) =>
+    order === null
+      ? null
+      : encodeThreadHistoryCursor({ threadId: input.threadId, collection: "activities", order });
+  const rows = input.rows.map((row) => ({
+    sequence: row.sequence,
+    createdAt: row.createdAt,
+    id: row.activityId,
+  }));
   return {
-    oldestCursor: input.rows[0] ? cursorFor(input.rows[0]) : null,
-    newestCursor: input.rows.at(-1) ? cursorFor(input.rows.at(-1)!) : null,
+    oldestCursor:
+      rows.length === 0
+        ? null
+        : cursorFor(activityCursorOrder(advanceActivityHistoryPositions(input.from, rows))),
+    newestCursor: cursorFor(rows[0] ?? null),
     hasMoreBefore: input.hasMoreBefore,
   };
 }
+
+/** Rows read newest first, in display order: work by time, then the sequenced rows. */
+const activityRowsInDisplayOrder = <Row extends { readonly sequence: number | null }>(
+  newestFirst: ReadonlyArray<Row>,
+): Row[] => {
+  const rows = newestFirst.toReversed();
+  return [
+    ...rows.filter((row) => row.sequence === null),
+    ...rows.filter((row) => row.sequence !== null),
+  ];
+};
 
 function checkpointHistoryPageInfo(input: {
   readonly threadId: ThreadId;
@@ -1156,7 +1224,9 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     ${followUpQueueSummaryColumn} AS "followUpQueueSummary",
     ${commandWatchCountColumn} AS "commandWatchCount",
     ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
-    tags_json AS "tags"
+    tags_json AS "tags",
+    work_group_json AS "workGroup",
+    temporary_json AS "temporary"
   `;
 
   // Every row, deleted ones included: the command read model and the full snapshot need them.
@@ -2023,7 +2093,9 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${followUpQueueSummaryColumn} AS "followUpQueueSummary",
           ${commandWatchCountColumn} AS "commandWatchCount",
           ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
-          tags_json AS "tags"
+          tags_json AS "tags",
+          work_group_json AS "workGroup",
+          temporary_json AS "temporary"
         FROM projection_threads
         WHERE thread_id = ${threadId}
           AND deleted_at IS NULL
@@ -2072,6 +2144,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ON projects.project_id = threads.project_id
         WHERE threads.deleted_at IS NULL
           AND projects.deleted_at IS NULL
+          -- A temporary chat is only searched from within itself.
+          AND (${threadId} IS NOT NULL OR threads.temporary_json IS NULL)
           AND messages.role IN ('user', 'assistant')
           AND (${projectId} IS NULL OR threads.project_id = ${projectId})
           AND (${threadId} IS NULL OR messages.thread_id = ${threadId})
@@ -2135,100 +2209,6 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           created_at ASC,
           activity_id ASC
       `,
-  });
-
-  // Recover bounded lifecycle evidence independently of the paginated transcript.
-  // Only the current runtime epoch participates. Rank each independent field:
-  // sparse progress must not erase a prior pause or foreground transition.
-  const listBackgroundTaskEvidence = SqlSchema.findAll({
-    Request: ThreadIdLookupInput,
-    Result: ProjectionThreadActivityDbRowSchema,
-    execute: ({ threadId }) => sql`
-      WITH sampled AS MATERIALIZED (
-        -- Index range scan, bounded BEFORE any JSON parsing or window ranking.
-        -- At most 1025 index entries and 4 KiB per payload (4 MiB + sentinel).
-        SELECT activity_id, thread_id, turn_id, tone, kind, substr(summary, 1, 180) AS summary,
-          CASE WHEN length(CAST(payload_json AS BLOB)) <= 4096 THEN payload_json ELSE '{}' END AS payload_json,
-          length(CAST(payload_json AS BLOB)) > 4096 AS oversized, sequence, created_at
-        FROM projection_thread_activities INDEXED BY idx_projection_thread_activities_thread_sequence_created_id
-        WHERE thread_id = ${threadId}
-        ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1025
-      ), bounded AS MATERIALIZED (
-        SELECT * FROM sampled ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1024
-      ), scoped AS (
-        SELECT a.*, json_extract(a.payload_json, '$.taskId') AS task_id,
-          ROW_NUMBER() OVER (ORDER BY a.sequence DESC, a.created_at DESC, a.activity_id DESC) AS rank
-        FROM bounded a
-        JOIN projection_thread_sessions s ON s.thread_id = a.thread_id
-        WHERE a.kind IN ('task.started', 'task.updated', 'task.progress', 'task.completed')
-          AND json_extract(a.payload_json, '$.runtimeSessionId') = s.runtime_session_id
-      ), fields AS (
-        SELECT *,
-          ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY
-            CASE WHEN kind = 'task.started' THEN 0 ELSE 1 END, rank) AS start_rank,
-          ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY
-            CASE WHEN json_type(payload_json, '$.status') = 'text' THEN 0 ELSE 1 END, rank) AS status_rank,
-          ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY
-            CASE WHEN json_type(payload_json, '$.isBackgrounded') IN ('true', 'false') THEN 0 ELSE 1 END, rank) AS background_rank,
-          ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY
-            CASE WHEN json_type(payload_json, '$.detail') = 'text' THEN 0 ELSE 1 END, rank) AS detail_rank
-        FROM scoped WHERE task_id IS NOT NULL
-      ), candidates AS (
-        SELECT bg.task_id FROM fields bg
-        JOIN fields status ON status.task_id = bg.task_id AND status.status_rank = 1
-        JOIN fields started ON started.task_id = bg.task_id AND started.start_rank = 1
-        WHERE bg.background_rank = 1
-          AND json_extract(bg.payload_json, '$.isBackgrounded') = 1
-          AND COALESCE(json_extract(bg.payload_json, '$.agentKind'), '') != 'agent'
-          AND COALESCE(trim(json_extract(bg.payload_json, '$.agentId')), '') = ''
-          AND COALESCE(json_extract(bg.payload_json, '$.taskType'), '') NOT IN ('plan', 'dream')
-          AND (started.kind = 'task.started' OR json_extract(status.payload_json, '$.status') IN ('pending', 'running', 'waiting', 'idle'))
-          AND (COALESCE(json_extract(status.payload_json, '$.status'), '') NOT IN
-            ('completed', 'failed', 'stopped', 'cancelled', 'interrupted')
-            OR COALESCE(json_extract(started.payload_json, '$.attempt'), 0) >
-               COALESCE(json_extract(status.payload_json, '$.attempt'), 0))
-        ORDER BY started.rank DESC LIMIT 101
-      ), evidence AS (
-      SELECT activity_id AS "activityId", thread_id AS "threadId", turn_id AS "turnId",
-        tone, kind, substr(summary, 1, 180) AS summary,
-        json_object('taskId', task_id,
-          'runtimeSessionId', json_extract(payload_json, '$.runtimeSessionId'),
-          'agentKind', json_extract(payload_json, '$.agentKind'),
-          'agentId', json_extract(payload_json, '$.agentId'),
-          'taskType', json_extract(payload_json, '$.taskType'),
-          'attempt', json_extract(payload_json, '$.attempt'),
-          'isBackgrounded', json(CASE json_extract(payload_json, '$.isBackgrounded') WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE 'null' END),
-          'canStop', json(CASE json_extract(payload_json, '$.canStop') WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE 'null' END),
-          'canMessage', json(CASE json_extract(payload_json, '$.canMessage') WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE 'null' END),
-          'status', json_extract(payload_json, '$.status'),
-          'detail', substr(COALESCE(json_extract(payload_json, '$.detail'), json_extract(payload_json, '$.title')), 1, 180)
-        ) AS payload,
-        sequence, created_at AS "createdAt", rank AS evidence_rank
-      FROM fields WHERE (task_id IN (SELECT task_id FROM candidates)
-        AND (start_rank = 1 OR status_rank = 1 OR background_rank = 1 OR detail_rank = 1))
-        OR rank IN (
-          -- Bounded terminal evidence also protects a recent delayed start
-          -- whose completion was just outside the transcript page.
-          SELECT rank FROM fields WHERE status_rank = 1
-            AND json_extract(payload_json, '$.status') IN ('completed', 'failed', 'stopped', 'cancelled', 'interrupted')
-            AND json_extract(payload_json, '$.agentKind') = 'background'
-          ORDER BY rank LIMIT 100
-        )
-      UNION ALL
-      SELECT 'background-work:evidence-omitted', ${threadId}, NULL, 'info', 'background-work.omitted',
-        'Older background task details unavailable',
-        json_object('runtimeSessionId', s.runtime_session_id),
-        (SELECT sequence FROM sampled ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1),
-        (SELECT created_at FROM sampled ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1), 0
-      FROM projection_thread_sessions s WHERE s.thread_id = ${threadId} AND (
-        EXISTS (SELECT 1 FROM bounded WHERE oversized = 1 AND kind LIKE 'task.%') OR (
-          (SELECT count(*) FROM sampled) > 1024 AND NOT EXISTS (
-            SELECT 1 FROM bounded WHERE kind = 'background-work.session-boundary'
-              AND json_extract(payload_json, '$.runtimeSessionId') = s.runtime_session_id
-          )
-        )
-      )) SELECT * FROM evidence ORDER BY evidence_rank DESC
-    `,
   });
 
   // The linkage bundle (runHandles.scriptPath, outputFile) of a thread's task rows: it rides
@@ -2676,6 +2656,33 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     `,
   });
 
+  // A backwards seek on (thread_id, created_at, message_id) that stops at the first match.
+  const getThreadAssistantTextWithinRow = SqlSchema.findOneOption({
+    Request: Schema.Struct({
+      threadId: ThreadId,
+      createdFrom: Schema.String,
+      createdBefore: Schema.String,
+    }),
+    Result: Schema.Struct({
+      text: Schema.String,
+      assembledText: Schema.NullOr(MessageTextFromSql),
+    }),
+    execute: ({ threadId, createdFrom, createdBefore }) => sql`
+      SELECT ${messageTextColumns(sql, "message")}
+      FROM projection_thread_messages AS message
+      INNER JOIN projection_threads AS thread
+        ON thread.thread_id = message.thread_id
+      WHERE message.thread_id = ${threadId}
+        AND thread.deleted_at IS NULL
+        AND message.created_at >= ${createdFrom}
+        AND message.created_at < ${createdBefore}
+        AND message.role = 'assistant'
+        AND message.is_streaming = 0
+      ORDER BY message.created_at DESC, message.message_id DESC
+      LIMIT 1
+    `,
+  });
+
   const getThreadMessageAnchorRow = SqlSchema.findOneOption({
     Request: MessageHistoryAnchorQueryInput,
     Result: ProjectionThreadMessageDbRowSchema,
@@ -2804,20 +2811,61 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     octet_length(payload_json) AS "payloadBytes",
     sequence, created_at AS "createdAt"
   `;
-  const listNewestThreadActivityRows = SqlSchema.findAll({
-    Request: BoundedThreadHistoryQueryInput,
+  /**
+   * The newest activities before `from`, newest first by time. Work and sequenced rows are read
+   * as two bounded seeks into the history index and merged (`newestActivitiesFirst`), so rows of
+   * one list never hide newer rows of the other.
+   */
+  const listThreadActivityRowsBefore = (input: {
+    readonly threadId: ThreadId;
+    readonly from: ActivityHistoryPositions;
+    readonly limit: number;
+  }) =>
+    listThreadActivityRowLists(input).pipe(
+      Effect.map((rows) =>
+        newestActivitiesFirst(
+          rows.filter((row) => row.sequence === null).toReversed(),
+          rows.filter((row) => row.sequence !== null).toReversed(),
+          input.limit,
+        ),
+      ),
+    );
+  const listThreadActivityRowLists = SqlSchema.findAll({
+    Request: ActivityHistoryListsQueryInput,
     Result: ProjectionThreadActivityWindowDbRowSchema,
-    execute: ({ threadId, limit }) => sql`
-      SELECT ${activityWindowColumns}
-      FROM projection_thread_activities
-      WHERE thread_id = ${threadId}
-      ORDER BY
-        CASE WHEN sequence IS NULL THEN 0 ELSE 1 END DESC,
-        sequence DESC,
-        created_at DESC,
-        activity_id DESC
-      LIMIT ${limit}
-    `,
+    execute: ({ threadId, from: { work, sequenced }, limit }) => {
+      const sequencedBefore =
+        sequenced === null || sequenced === "exhausted"
+          ? sql``
+          : sql`AND (sequence, created_at, activity_id)
+              < (${sequenced.sequence}, ${sequenced.createdAt}, ${sequenced.id})`;
+      const workBefore =
+        work === null
+          ? sql``
+          : sql`AND (created_at, activity_id) < (${work.createdAt}, ${work.id})`;
+      return sql`
+        SELECT * FROM (
+          SELECT ${activityWindowColumns}
+          FROM projection_thread_activities
+          WHERE thread_id = ${threadId}
+            AND CASE WHEN sequence IS NULL THEN 0 ELSE 1 END = 1
+            ${sequencedBefore}
+          ORDER BY sequence DESC, created_at DESC, activity_id DESC
+          LIMIT ${sequenced === "exhausted" ? 0 : limit}
+        )
+        UNION ALL
+        SELECT * FROM (
+          SELECT ${activityWindowColumns}
+          FROM projection_thread_activities
+          WHERE thread_id = ${threadId}
+            AND CASE WHEN sequence IS NULL THEN 0 ELSE 1 END = 0
+            AND sequence IS NULL
+            ${workBefore}
+          ORDER BY created_at DESC, activity_id DESC
+          LIMIT ${limit}
+        )
+      `;
+    },
   });
 
   const getMessageTextRow = SqlSchema.findOneOption({
@@ -2858,44 +2906,6 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         AND thread.deleted_at IS NULL
       LIMIT 1
     `,
-  });
-
-  const listThreadActivityRowsBefore = SqlSchema.findAll({
-    Request: ActivityHistoryBeforeQueryInput,
-    Result: ProjectionThreadActivityWindowDbRowSchema,
-    execute: ({ threadId, beforeSequence, beforeCreatedAt, beforeId, limit }) => {
-      const beforeSequenceBucket = beforeSequence === null ? 0 : 1;
-      return sql`
-        SELECT ${activityWindowColumns}
-        FROM projection_thread_activities
-        WHERE thread_id = ${threadId}
-          AND (
-            CASE WHEN sequence IS NULL THEN 0 ELSE 1 END < ${beforeSequenceBucket}
-            OR (
-              CASE WHEN sequence IS NULL THEN 0 ELSE 1 END = ${beforeSequenceBucket}
-              AND (
-                (${beforeSequence} IS NULL AND (
-                  created_at < ${beforeCreatedAt}
-                  OR (created_at = ${beforeCreatedAt} AND activity_id < ${beforeId})
-                ))
-                OR (${beforeSequence} IS NOT NULL AND (
-                  sequence < ${beforeSequence}
-                  OR (sequence = ${beforeSequence} AND (
-                    created_at < ${beforeCreatedAt}
-                    OR (created_at = ${beforeCreatedAt} AND activity_id < ${beforeId})
-                  ))
-                ))
-              )
-            )
-          )
-        ORDER BY
-          CASE WHEN sequence IS NULL THEN 0 ELSE 1 END DESC,
-          sequence DESC,
-          created_at DESC,
-          activity_id DESC
-        LIMIT ${limit}
-      `;
-    },
   });
 
   const readActivityPayloads = SqlSchema.findAll({
@@ -3133,6 +3143,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             ? { settleWhenIdleAt: input.threadRow.settleWhenIdleAt }
             : {}),
           ...threadTagsField(input.threadRow.tags),
+          ...threadWorkGroupField(input.threadRow.workGroup),
+          ...threadTemporaryField(input.threadRow.temporary),
           usageLimit: input.threadRow.usageLimit ?? null,
           // Only while set, so the shells of other threads do not grow.
           ...(input.threadRow.toolOverrides
@@ -3439,6 +3451,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                     ...threadTagsField(row.tags),
+                    ...threadWorkGroupField(row.workGroup),
+                    ...threadTemporaryField(row.temporary),
                     usageLimit: row.usageLimit ?? null,
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -3762,6 +3776,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                       ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                       ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                       ...threadTagsField(row.tags),
+                      ...threadWorkGroupField(row.workGroup),
+                      ...threadTemporaryField(row.temporary),
                       usageLimit: row.usageLimit ?? null,
                       // Only while set, so the shells of other threads do not grow.
                       ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -3969,6 +3985,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     archivedAt: row.archivedAt,
                     latestUserMessageAt: row.latestUserMessageAt,
                     lineage: projectionThreadLineage(row),
+                    ...threadWorkGroupField(row.workGroup),
+                    ...threadTemporaryField(row.temporary),
                   });
                   return false;
                 })
@@ -4012,6 +4030,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...(row.hiddenAt ? { hiddenAt: row.hiddenAt } : {}),
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                     ...threadTagsField(row.tags),
+                    ...threadWorkGroupField(row.workGroup),
+                    ...threadTemporaryField(row.temporary),
                     usageLimit: row.usageLimit ?? null,
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -4456,6 +4476,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
               ? { settleWhenIdleAt: threadRow.value.settleWhenIdleAt }
               : {}),
             ...threadTagsField(threadRow.value.tags),
+            ...threadWorkGroupField(threadRow.value.workGroup),
+            ...threadTemporaryField(threadRow.value.temporary),
             usageLimit: threadRow.value.usageLimit ?? null,
             // Only while set, so the shells of other threads do not grow.
             ...(threadRow.value.toolOverrides
@@ -4718,9 +4740,25 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       Effect.mapError(toPersistenceSqlError("ProjectionSnapshotQuery.getThreadTitleMessages")),
     );
 
+  let backgroundTaskEvidence: BackgroundTaskEvidenceReader | undefined;
   const getThreadWindow: ProjectionSnapshotQueryShape["getThreadWindow"] = (input) =>
     Effect.gen(function* () {
-      const openQuestions = yield* Effect.promise(() => import("../optionalQuestionAnswers.ts"));
+      // Both load with the first thread window.
+      const [openRequests, readBackgroundTaskEvidence] = yield* Effect.all(
+        [
+          Effect.promise(() => import("../openThreadRequests.ts")),
+          Effect.promise(() => import("../backgroundTaskEvidence.ts")).pipe(
+            Effect.map(
+              ({ makeBackgroundTaskEvidenceReader }) =>
+                (backgroundTaskEvidence ??= makeBackgroundTaskEvidenceReader(
+                  sql,
+                  ProjectionThreadActivityDbRowSchema,
+                )),
+            ),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
       const limits = {
         messages: Math.min(input.limits.messages, 200),
         proposedPlans: Math.min(input.limits.proposedPlans, 50),
@@ -4738,7 +4776,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         sessionRow,
         stateRows,
         followUpQueues,
-        openQuestionRows,
+        openRequestRows,
       ] = yield* sql
         .withTransaction(
           // Issued together: on the read worker every statement is a round trip,
@@ -4775,8 +4813,9 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                   ),
                 ),
               ),
-              listNewestThreadActivityRows({
+              listThreadActivityRowsBefore({
                 threadId: input.threadId,
+                from: ACTIVITY_HISTORY_START,
                 limit: limits.activities + 1,
               }).pipe(
                 Effect.flatMap((rows) =>
@@ -4789,7 +4828,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                   ),
                 ),
               ),
-              listBackgroundTaskEvidence({ threadId: input.threadId }).pipe(
+              readBackgroundTaskEvidence(input.threadId).pipe(
                 Effect.mapError(
                   toPersistenceSqlOrDecodeError(
                     "ProjectionSnapshotQuery.getThreadWindow:backgroundEvidence:query",
@@ -4833,11 +4872,11 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 ),
               ),
               readFollowUpQueues("ProjectionSnapshotQuery.getThreadWindow", input.threadId),
-              openQuestions
-                .readOpenOptionalQuestions(sql, input.threadId)
+              openRequests
+                .readOpenThreadRequests(sql, input.threadId)
                 .pipe(
                   Effect.mapError(
-                    toPersistenceSqlError("ProjectionSnapshotQuery.getThreadWindow:openQuestions"),
+                    toPersistenceSqlError("ProjectionSnapshotQuery.getThreadWindow:openRequests"),
                   ),
                 ),
             ],
@@ -4865,7 +4904,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       );
       const messageRows = boundedMessages.rows.toReversed();
       const proposedPlanRows = rawProposedPlanRows.slice(0, limits.proposedPlans).toReversed();
-      const activityRows = boundedActivities.rows.toReversed();
+      const activityRows = activityRowsInDisplayOrder(boundedActivities.rows);
       const checkpointRows = rawCheckpointRows.slice(0, limits.checkpoints).toReversed();
       const thread = yield* decodeThreadFromProjectionRows({
         threadRow: threadRow.value,
@@ -4887,12 +4926,11 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         backgroundEvidenceRows.map((row) => [row.activityId, mapActivityRow(row)]),
       );
       for (const activity of thread.activities) evidence.set(activity.id, activity);
-      const orderedEvidence = [...evidence.values()].toSorted(
-        (a, b) =>
-          (a.sequence ?? -1) - (b.sequence ?? -1) ||
-          a.createdAt.localeCompare(b.createdAt) ||
-          a.id.localeCompare(b.id),
-      );
+      // The checkpoint takes the place of the last row it covers. Among the requests it would
+      // follow all later work, and a client would lose the completions recorded there.
+      const orderedEvidence = [...evidence.values()]
+        .filter((activity) => !isRequestActivity(activity))
+        .toSorted(compareThreadActivities);
       const checkpoint = backgroundWorkCheckpoint(orderedEvidence);
       // Read after the window: a cwd that moved since is the one the next turn runs in.
       const project =
@@ -4912,13 +4950,22 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         thread,
         projects: project ? [{ id: project.projectId, workspaceRoot: project.workspaceRoot }] : [],
       });
-      // Open optional questions the window does not hold ride along, however old.
-      const withQuestions = openQuestions.withOpenOptionalQuestions(thread, openQuestionRows);
+      // Open requests the window does not hold ride along, however old.
+      const withRequests = openRequests.withOpenThreadRequests(
+        thread,
+        openRequestRows,
+        input.activityPayloads,
+      );
       return {
         snapshotSequence: computeSnapshotSequence(stateRows),
         thread: checkpoint
-          ? { ...withQuestions, activities: [...withQuestions.activities, checkpoint] }
-          : withQuestions,
+          ? {
+              ...withRequests,
+              activities: [...withRequests.activities, checkpoint].toSorted(
+                compareThreadActivities,
+              ),
+            }
+          : withRequests,
         ...(workspaceCwd ? { workspaceCwd } : {}),
         history: {
           messages: createdAtHistoryPageInfo({
@@ -4941,7 +4988,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           }),
           activities: activityHistoryPageInfo({
             threadId: input.threadId,
-            rows: activityRows,
+            rows: boundedActivities.rows,
+            from: ACTIVITY_HISTORY_START,
             hasMoreBefore: boundedActivities.hasMoreBefore,
           }),
           checkpoints: checkpointHistoryPageInfo({
@@ -5243,15 +5291,15 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
 
       if (input.collection === "activities") {
         const order = decodedCursor.order as ActivityCursorOrder;
-        const [threadRow, stateRows, bounded, boundary] = yield* runTransaction(
+        const from = activityHistoryPositions(order);
+        const positions = order.other == null ? [order] : [order, order.other];
+        const [threadRow, stateRows, bounded, boundaries] = yield* runTransaction(
           Effect.all([
             threadEffect,
             stateEffect,
             listThreadActivityRowsBefore({
               threadId: input.threadId,
-              beforeCreatedAt: order.createdAt,
-              beforeId: order.id,
-              beforeSequence: order.sequence,
+              from,
               limit: limit + 1,
             }).pipe(
               Effect.flatMap((rows) => fillActivityWindow(rows, limit, input.activityPayloads)),
@@ -5262,13 +5310,15 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 ),
               ),
             ),
-            getActivityHistoryBoundary({
-              threadId: input.threadId,
-              beforeCreatedAt: order.createdAt,
-              beforeId: order.id,
-              beforeSequence: order.sequence,
-              limit: 1,
-            }).pipe(
+            Effect.forEach(positions, (position) =>
+              getActivityHistoryBoundary({
+                threadId: input.threadId,
+                beforeCreatedAt: position.createdAt,
+                beforeId: position.id,
+                beforeSequence: position.sequence,
+                limit: 1,
+              }),
+            ).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
                   "ProjectionSnapshotQuery.getThreadHistoryPage:getActivityBoundary:query",
@@ -5280,15 +5330,16 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           "ProjectionSnapshotQuery.getThreadHistoryPage:activitiesTransaction",
         );
         yield* ensureThread(threadRow);
-        yield* ensureBoundary(boundary);
-        const rows = bounded.rows.toReversed();
+        // Both stored positions must still name a row after the thread's history changes.
+        for (const boundary of boundaries) yield* ensureBoundary(boundary);
         return {
           collection: "activities",
           snapshotSequence: computeSnapshotSequence(stateRows),
-          items: rows.map(mapActivityRow),
+          items: activityRowsInDisplayOrder(bounded.rows).map(mapActivityRow),
           page: activityHistoryPageInfo({
             threadId: input.threadId,
-            rows,
+            rows: bounded.rows,
+            from,
             hasMoreBefore: bounded.hasMoreBefore,
           }),
         } satisfies OrchestrationThreadHistoryPage;
@@ -5392,6 +5443,19 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         ),
       ),
       Effect.map(Option.map(mapMessageRow)),
+    );
+
+  const getThreadAssistantTextWithin: NonNullable<
+    ProjectionSnapshotQueryShape["getThreadAssistantTextWithin"]
+  > = (input) =>
+    getThreadAssistantTextWithinRow(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "ProjectionSnapshotQuery.getThreadAssistantTextWithin:query",
+          "ProjectionSnapshotQuery.getThreadAssistantTextWithin:decodeRow",
+        ),
+      ),
+      Effect.map(Option.map(resolveMessageText)),
     );
 
   const listThreadArtifactMessages: NonNullable<
@@ -5602,6 +5666,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     getThreadTitleMessages,
     getThreadHistoryPage,
     getThreadMessageById,
+    getThreadAssistantTextWithin,
     listThreadArtifactMessages,
     listThreadMessagesByTurn,
     getThreadHistoryRepairContext,

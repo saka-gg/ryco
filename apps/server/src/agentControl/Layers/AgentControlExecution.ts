@@ -7,6 +7,7 @@ import { AGENT_CONTROL_MESSAGE_ID_PREFIX, DEFAULT_SERVER_SETTINGS } from "@ryco/
 import { buildGeneratedWorktreeBranchName } from "@ryco/shared/git";
 import { agentSentMessageId } from "@ryco/shared/interThreadMessage";
 import { setupProjectScript } from "@ryco/shared/projectScripts";
+import { threadTitleFromPrompt } from "@ryco/shared/String";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { hasDelegationLimits } from "../../orchestration/delegationLimits.ts";
 import { existsSync } from "node:fs";
@@ -47,6 +48,8 @@ import { DeviceService } from "../../device/Services/DeviceService.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { findThreadInArray } from "../../orchestration/threadIndex.ts";
 import { delegationSlotHold } from "../../orchestration/delegationSlotHold.ts";
+import { ThreadTitleRegeneration } from "../../orchestration/Services/ThreadTitleRegeneration.ts";
+import type { WorkGroupTitleThread } from "../../orchestration/threadTitleGeneration.ts";
 import { isThreadSessionWakeEvent } from "../../orchestration/threadWaitWakeEvents.ts";
 import {
   ProjectionSnapshotQuery,
@@ -128,9 +131,15 @@ const isProjectAction = (proposal: AgentControlProposal): boolean =>
   proposal.plan.kind === "importProject" ||
   proposal.plan.kind === "copyProjectToNode";
 
+const isConnectedAppRequest = (proposal: AgentControlProposal): boolean =>
+  proposal.principal.kind === "external-integration" &&
+  proposal.principal.hubConnectionId !== undefined;
+
 /** Actions whose failure the agent reads in the node's own words (what to do about it). */
 const explainsFailure = (proposal: AgentControlProposal): boolean =>
   isProjectAction(proposal) ||
+  // A connected app has nothing but this answer to tell its person what went wrong.
+  isConnectedAppRequest(proposal) ||
   // A linked node's refusal or an unreachable link: the agent reads why.
   isLinkedNodePlan(proposal.plan) ||
   proposal.plan.kind === "pullRequestWatch" ||
@@ -224,6 +233,27 @@ const chatProjectIdFor = (operationId: AgentControlOperationId): ProjectId =>
 
 const messageIdFor = (operationId: AgentControlOperationId, step: string): MessageId =>
   MessageId.make(`${AGENT_CONTROL_MESSAGE_ID_PREFIX}${operationSlug(operationId)}-${step}`);
+
+/** The id of a message a proposal sends: it names the sending chat or integration. */
+const messageIdBy = (
+  { principal }: AgentControlProposal,
+  { operationId }: AgentControlOperation,
+  step: "send-message" | `create-${number}`,
+): Effect.Effect<MessageId> =>
+  principal.kind === "external-integration"
+    ? Effect.promise(() => import("../integrationMessages.ts")).pipe(
+        Effect.map((ids) => ids.messageIdFrom(principal, operationSlug(operationId), step)),
+      )
+    : Effect.succeed(
+        step === "send-message"
+          ? MessageId.make(
+              agentSentMessageId({
+                operationSlug: operationSlug(operationId),
+                senderThreadId: principal.kind === "provider-session" ? principal.threadId : null,
+              }),
+            )
+          : messageIdFor(operationId, step),
+      );
 
 export const preflightAgentControlWorktreeCheckout = (input: {
   readonly cwd: string;
@@ -367,6 +397,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const sourceControlRegistry = yield* Effect.serviceOption(SourceControlProviderRegistry);
     const config = yield* ServerConfig;
     const nodeLinks = yield* Effect.serviceOption(NodeLinks);
+    const threadTitles = yield* Effect.serviceOption(ThreadTitleRegeneration);
     /** Thread plans on linked nodes (`linkedNodeExecution.ts`), on first use. */
     const linkedNodeRuns = Effect.promise(() => import("../linkedNodeExecution.ts"));
 
@@ -390,6 +421,14 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const startup = yield* ServerRuntimeStartup;
     // Import followers outlive the execution that started them, never the layer.
     const followerScope = yield* Effect.scope;
+
+    /** Names the caller's work group in the background; the operation never waits for it. */
+    const nameWorkGroup = (threadId: ThreadId, others: ReadonlyArray<WorkGroupTitleThread>) =>
+      Option.isNone(threadTitles)
+        ? Effect.void
+        : threadTitles.value
+            .nameWorkGroup({ threadId, others })
+            .pipe(Effect.forkIn(followerScope), Effect.asVoid);
 
     /** A heartbeat's run logic, loaded on its first run or recovery (`heartbeatRuns.ts`). */
     const heartbeatRuns = Effect.promise(() => import("../heartbeatRuns.ts"));
@@ -1182,23 +1221,50 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             },
           });
           yield* validator.revalidateExecution(proposal);
-          yield* dispatch("project-metadata-updated", {
-            type: "project.meta.update",
-            commandId: commandIdFor(operation.operationId, "project-update"),
-            projectId: plan.projectId,
-            expectedUpdatedAt: plan.before.updatedAt,
-            ...(plan.after.customSystemPrompt === undefined
-              ? {}
-              : { customSystemPrompt: plan.after.customSystemPrompt }),
-            ...(plan.after.scripts === undefined ? {} : { scripts: plan.after.scripts }),
-            ...(plan.after.preferredRemoteName === undefined
-              ? {}
-              : { preferredRemoteName: plan.after.preferredRemoteName }),
-            ...(plan.after.title === plan.before.title ? {} : { title: plan.after.title }),
-            ...(plan.after.workspaceRoot === plan.before.workspaceRoot
-              ? {}
-              : { workspaceRoot: plan.after.workspaceRoot }),
-          });
+          const model = plan.after.initialModelSelection;
+          const { initialModelSelection: _model, ...metadata } = plan.after;
+          // A plan that only changes the default model leaves the project's record alone.
+          const metadataChanges = Object.entries(metadata).some(
+            ([key, value]) =>
+              JSON.stringify(value) !== JSON.stringify(plan.before[key as keyof typeof metadata]),
+          );
+          if (model === undefined || metadataChanges) {
+            yield* dispatch("project-metadata-updated", {
+              type: "project.meta.update",
+              commandId: commandIdFor(operation.operationId, "project-update"),
+              projectId: plan.projectId,
+              expectedUpdatedAt: plan.before.updatedAt,
+              ...(plan.after.customSystemPrompt === undefined
+                ? {}
+                : { customSystemPrompt: plan.after.customSystemPrompt }),
+              ...(plan.after.scripts === undefined ? {} : { scripts: plan.after.scripts }),
+              ...(plan.after.preferredRemoteName === undefined
+                ? {}
+                : { preferredRemoteName: plan.after.preferredRemoteName }),
+              ...(plan.after.title === plan.before.title ? {} : { title: plan.after.title }),
+              ...(plan.after.workspaceRoot === plan.before.workspaceRoot
+                ? {}
+                : { workspaceRoot: plan.after.workspaceRoot }),
+            });
+          }
+          if (model !== undefined) {
+            if (Option.isNone(settingsService))
+              return yield* Effect.fail(new Error("Settings service unavailable."));
+            const current = yield* settingsService.value.getSettings;
+            if (
+              JSON.stringify(
+                current.projectPreferences[plan.projectId]?.initialModelSelection ?? null,
+              ) !== JSON.stringify(plan.before.initialModelSelection ?? null)
+            ) {
+              return yield* Effect.fail(
+                new Error("The project's default model changed after the request was prepared."),
+              );
+            }
+            yield* settingsService.value.updateSettings({
+              projectPreferences: { [plan.projectId]: { initialModelSelection: model } },
+            });
+            yield* checkpoint(appendStep(operation.state, "project-default-model-set"));
+          }
           return operation;
         }
 
@@ -1506,6 +1572,16 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             },
             plan,
           );
+          if (plan.kind === "createThreads") {
+            yield* nameWorkGroup(
+              caller.threadId,
+              plan.entries.map((entry) => ({ title: entry.title, text: entry.prompt })),
+            );
+          } else if (plan.kind === "sendMessage") {
+            yield* nameWorkGroup(caller.threadId, [
+              { title: `A thread on ${plan.node.label}`, text: plan.text },
+            ]);
+          }
           return operation;
         }
 
@@ -1793,7 +1869,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               commandId: commandIdFor(operation.operationId, `turn-start-${index}`),
               threadId,
               message: {
-                messageId: messageIdFor(operation.operationId, `create-${index}`),
+                messageId: yield* messageIdBy(proposal, operation, `create-${index}`),
                 role: "user" as const,
                 text: entry.prompt,
                 attachments: [],
@@ -1802,6 +1878,11 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               runtimeMode: entry.runtimeMode,
               interactionMode: "default" as const,
               tokenMode,
+              // Nobody named the app's thread: it gets its generated title like any new one.
+              ...(isConnectedAppRequest(proposal) &&
+              entry.title === threadTitleFromPrompt(entry.prompt)
+                ? { titleSeed: entry.title }
+                : {}),
               // A task's chat links the chats its task links to, as a sent message would.
               ...(threadReferences.length > 0 ? { threadReferences } : {}),
               createdAt,
@@ -1897,6 +1978,12 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             }
             yield* sendFirstMessage(handedOver);
           }
+          if (delegatedParentThreadId !== null) {
+            yield* nameWorkGroup(
+              delegatedParentThreadId,
+              entries.map((entry) => ({ title: entry.title, text: entry.prompt })),
+            );
+          }
           return operation;
         }
 
@@ -1920,14 +2007,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           const expectedTarget = agentControlTargetSnapshots(proposal.principal).find(
             (snapshot) => snapshot.threadId === plan.threadId,
           );
-          // The id names the sending chat, so the target shows who wrote it.
-          const messageId = MessageId.make(
-            agentSentMessageId({
-              operationSlug: operationSlug(operation.operationId),
-              senderThreadId:
-                proposal.principal.kind === "provider-session" ? proposal.principal.threadId : null,
-            }),
-          );
+          // The id names the sending chat or integration, so the target shows who wrote it.
+          const messageId = yield* messageIdBy(proposal, operation, "send-message");
           let delivery: "queued" | "steered" | "queued-after-steer-fallback" = "queued";
           let shouldQueue = plan.delivery === "queue";
 
@@ -2020,6 +2101,22 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             });
           }
           yield* checkpoint({ ...operation.state, delivery });
+          if (
+            proposal.principal.kind === "provider-session" &&
+            proposal.principal.threadId !== plan.threadId
+          ) {
+            const sender = proposal.principal.threadId;
+            // Display only: the message is delivered, whatever becomes of this note.
+            yield* Effect.suspend(() =>
+              engine.dispatch({
+                type: "thread.work-group.record",
+                commandId: commandIdFor(operation.operationId, "work-group-peer"),
+                threadId: plan.threadId,
+                peer: { threadId: sender },
+              }),
+            ).pipe(Effect.ignoreCause({ log: true }));
+            yield* nameWorkGroup(sender, [{ title: target.title, text: plan.text }]);
+          }
           return operation;
         }
 
@@ -2187,6 +2284,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           state: created.operation.state,
           result: null,
           updatedAt: new Date().toISOString(),
+          principal: executing.principal,
         });
 
         if (computeAgentControlPlanDigest(executing.plan) !== executing.planDigest) {

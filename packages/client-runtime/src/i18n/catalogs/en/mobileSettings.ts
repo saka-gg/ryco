@@ -52,6 +52,10 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "diagnostics.recentCrashes": "Recent crashes",
   "diagnostics.reading": "Reading…",
   "diagnostics.noCrashes": "No crashes recorded",
+  "diagnostics.startupLogOff": "Updates are off in this build, so there is no update system log.",
+  "diagnostics.appLogUnreadable": "The app’s crash log could not be read",
+  "diagnostics.startupLogUnreadable": "The startup crash log could not be read",
+  "diagnostics.unreadableDetail": "Some crashes may be missing here.",
   "diagnostics.report": "Report",
   "diagnostics.copyReport": "Copy crash report",
   "diagnostics.copyReportDetail":

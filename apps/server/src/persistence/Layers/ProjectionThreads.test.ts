@@ -504,6 +504,22 @@ layer("ProjectionThreadRepository touch", (it) => {
   );
 });
 
+layer("ProjectionThreadRepository work group", (it) => {
+  it.effect("keeps work_group_json through thread upserts; only setWorkGroup writes it", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadRepository;
+      const threadId = ThreadId.make("thread-grouped");
+      const stored = () => Effect.map(rawThreadRow(threadId), (row) => row?.work_group_json);
+
+      yield* repository.upsert({ ...BASE_ROW, threadId });
+      assert.equal(yield* stored(), null);
+      yield* repository.setWorkGroup({ threadId, workGroup: { title: "Checkout rewrite" } });
+      yield* repository.upsert({ ...BASE_ROW, threadId, title: "Renamed" });
+      assert.equal(yield* stored(), JSON.stringify({ title: "Checkout rewrite" }));
+    }),
+  );
+});
+
 layer("ProjectionThreadRepository tags", (it) => {
   it.effect("keeps tags_json through thread upserts; only setTags writes it", () =>
     Effect.gen(function* () {

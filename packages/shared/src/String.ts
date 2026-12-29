@@ -7,6 +7,19 @@ export function truncate(text: string, maxLength = 50): string {
   return `${trimmed.slice(0, maxLength)}...`;
 }
 
+/**
+ * The title a thread starts with until one is generated: its first message's first line,
+ * shortened like the apps shorten it. Sent as the first turn's `titleSeed` too, so the node knows
+ * nobody chose it.
+ */
+export const threadTitleFromPrompt = (prompt: string): string =>
+  truncate(
+    prompt
+      .split(/\r?\n/u)
+      .find((line) => line.trim().length > 0)
+      ?.trim() ?? "New thread",
+  );
+
 /** Truncates by UTF-16 code units without leaving an unmatched surrogate. */
 export function truncateUnicodeSafe(value: string, maxChars: number): string {
   if (value.length <= maxChars) {

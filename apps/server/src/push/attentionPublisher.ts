@@ -476,6 +476,8 @@ export function startAttentionPublisher(deps: AttentionPublisherDeps): Attention
     const wanted = new Set<ThreadNotificationEvent>();
     for (const chunk of chunks) {
       for (const { candidate } of chunk) {
+        // A temporary chat's question stays in the chat: the alert only says that there is one.
+        if (rows.get(candidate.ref.threadId)?.temporary !== undefined) continue;
         if (candidate.kind === "approval" || candidate.kind === "input") wanted.add(candidate);
       }
     }

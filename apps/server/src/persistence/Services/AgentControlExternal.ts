@@ -14,6 +14,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "@ryco/contracts";
+import { HubAppConnectionId } from "@ryco/contracts/hub-apps";
 import { Context, Schema } from "effect";
 import type { Effect, Option } from "effect";
 
@@ -26,6 +27,8 @@ export type AgentControlExternalSecretHash = typeof AgentControlExternalSecretHa
 
 export const StoredAgentControlExternalIntegration = Schema.Struct({
   ...AgentControlExternalIntegration.fields,
+  /** The connected app this row stands for (`docs/hub-apps.md`); null: a standalone integration. */
+  hubConnectionId: Schema.NullOr(HubAppConnectionId),
   pairingCodeHash: Schema.NullOr(AgentControlExternalSecretHash),
   credentialAudience: Schema.NullOr(Schema.Literal(AGENT_CONTROL_EXTERNAL_CREDENTIAL_AUDIENCE)),
   credentialHash: Schema.NullOr(AgentControlExternalSecretHash),
@@ -89,6 +92,13 @@ export interface AgentControlExternalRepositoryShape {
     Option.Option<StoredAgentControlExternalIntegration>,
     AgentControlExternalRepositoryError
   >;
+  /** The row of a connected app, blocked ones included. */
+  readonly findByHubConnection: (
+    hubConnectionId: HubAppConnectionId,
+  ) => Effect.Effect<
+    Option.Option<StoredAgentControlExternalIntegration>,
+    AgentControlExternalRepositoryError
+  >;
   readonly listIntegrations: () => Effect.Effect<
     ReadonlyArray<StoredAgentControlExternalIntegration>,
     AgentControlExternalRepositoryError
@@ -99,6 +109,8 @@ export interface AgentControlExternalRepositoryShape {
   readonly updateIntegrationSettings: (
     settings: AgentControlExternalIntegrationSettings,
   ) => Effect.Effect<boolean, AgentControlExternalRepositoryError>;
+  // A connected app's row never gets a pairing code or a credential: the SQL of the three
+  // mutations below leaves it out.
   /** Drops the credential and issues a new pairing code, only while not revoked or expired. */
   readonly restartPairing: (input: {
     readonly integrationId: AgentControlIntegrationId;

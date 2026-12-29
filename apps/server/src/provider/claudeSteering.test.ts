@@ -8,14 +8,17 @@ import {
   claudeEchoedPromptUuids,
   claudeResultBelongsToTurn,
   classifyClaudeResultKind,
+  claudeSteerPriority,
   decideClaudeStop,
   decideClaudeTurnClose,
   decideClaudeTurnResult,
   isClaudeApiErrorReply,
+  isClaudeRequestStartFrame,
   isClaudeRootTurnFrame,
   parseClaudeCliCapabilities,
   readClaudeInterruptReceipt,
   rememberDiscardedSteer,
+  resolveClaudeSteerDelivery,
   type ClaudeResultKind,
   type ClaudeStopDecisionInput,
   type ClaudeTurnCloseInput,
@@ -59,13 +62,20 @@ describe("decideClaudeTurnResult", () => {
   it.each([
     { row: 1, input: { kind: "abort", count: 1 }, decision: "complete" },
     { row: 2, input: { steers: [S], kind: "abort", count: 1 }, decision: "await-steer" },
+    // The steer aborted the segment after the CLI took it out of its queue, so no count
+    // announces it: the turn waits for it all the same, for a bounded time.
     {
       row: 3,
       input: { steers: [S], kind: "abort", count: 0 },
-      decision: "complete",
+      decision: "await-steer",
       abortedBySteer: true,
     },
-    { row: 4, input: { steers: [S], kind: "abort" }, decision: "complete", abortedBySteer: true },
+    {
+      row: 4,
+      input: { steers: [S], kind: "abort" },
+      decision: "await-steer",
+      abortedBySteer: true,
+    },
     { row: 5, input: { steers: [S], settled: [S], kind: "abort", count: 1 }, decision: "complete" },
     { row: 7, input: { steers: [S], kind: "success", count: 1 }, decision: "await-steer" },
     {
@@ -563,5 +573,32 @@ describe("isClaudeRootTurnFrame", () => {
         frame({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } }),
       ),
     ).toBe(true);
+  });
+});
+
+describe("steer delivery", () => {
+  it("joins at the next step by default, and for any value it does not know", () => {
+    expect(resolveClaudeSteerDelivery("nextStep")).toBe("nextStep");
+    expect(resolveClaudeSteerDelivery("")).toBe("nextStep");
+    expect(resolveClaudeSteerDelivery("immediately")).toBe("nextStep");
+    expect(claudeSteerPriority("nextStep")).toBe("next");
+  });
+
+  it("interrupts the current step only when asked to", () => {
+    expect(resolveClaudeSteerDelivery(" now ")).toBe("now");
+    expect(claudeSteerPriority("now")).toBe("now");
+  });
+});
+
+describe("isClaudeRequestStartFrame", () => {
+  it("is Claude Code's requesting status and nothing else", () => {
+    expect(
+      isClaudeRequestStartFrame(frame({ type: "system", subtype: "status", status: "requesting" })),
+    ).toBe(true);
+    expect(
+      isClaudeRequestStartFrame(frame({ type: "system", subtype: "status", status: "compacting" })),
+    ).toBe(false);
+    expect(isClaudeRequestStartFrame(frame({ type: "system", subtype: "init" }))).toBe(false);
+    expect(isClaudeRequestStartFrame(frame({ type: "stream_event" }))).toBe(false);
   });
 });

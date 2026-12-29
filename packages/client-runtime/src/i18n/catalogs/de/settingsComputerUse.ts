@@ -27,6 +27,13 @@ export default {
     "Entwicklungs-Build: Erteile {app} die Berechtigungen in den macOS-Einstellungen. Bleibt die Bildschirmaufnahme danach verweigert, starte diesen Build neu.",
   "use.permissions.description":
     "Klicke auf eine Berechtigung, um sie anzufordern. Der Zugriff wird erneut geprüft, wenn du aus den Systemeinstellungen zurückkommst.",
+  "use.permissions.windowsTitle": "Nativer Windows-Hilfsprozess",
+  "use.permissions.windowsDescription":
+    "Windows verwendet andere Schutzmechanismen; macOS-Berechtigungsanfragen gelten hier nicht. Diese Prüfung dient der Diagnose und gewährt keinen Zugriff. Wähle die Zugriffe unten selbst und bestätige Windows-Sicherheitsabfragen manuell.",
+  "use.permissions.windowsCheck": "Hilfsprozess prüfen",
+  "use.permissions.windowsNotChecked": "Nicht geprüft",
+  "use.permissions.windowsResponded": "Hilfsprozess antwortet; Unterstützung nicht validiert",
+  "use.permissions.windowsUnavailable": "Hilfsprozess nicht verfügbar",
   "use.permissions.check": "Berechtigungen prüfen",
   "use.permissions.accessibility": "Bedienungshilfen",
   "use.permissions.screenRecording": "Bildschirmaufnahme",
@@ -75,12 +82,15 @@ export default {
     "Der Ryco-Server dieses Macs ist nicht verbunden. Verbinde ihn erneut und versuch es dann noch einmal.",
   "beta.setupFailed": "Die Einrichtung des Computers ist fehlgeschlagen.",
   "beta.title": "Computer-Nutzung",
+  "beta.windows.unavailable": "Die Beta der Computer-Nutzung ist unter Windows nicht verfügbar",
+  "beta.windows.description":
+    "Die Einstellungen für die Browser- und App-Steuerung unten sind davon unabhängig. Die native Nutzung unter Windows muss noch validiert werden.",
   "beta.description":
-    "Lass Agents aus jedem Chat heraus die Apps deines Macs und einen Browser nutzen.",
+    "Wenn „Nur im Hintergrund“ aus ist, darf Cua bei Vollzugriff ohne Nachfrage Apps steuern, die Zwischenablage lesen und den Bildschirm aufnehmen. „Auto“ fragt einmal pro Aufgabe, außer du erlaubst den Zugriff für den ganzen Chat.",
   "beta.badge": "Beta",
   "beta.everyChat.title": "In jedem Chat nutzen",
   "beta.everyChat.on":
-    "Agents können den Computer in jedem Chat nutzen. Apps fragen einmal, bevor ein Agent sie nutzt.",
+    "Agents können diesen Mac in jedem Chat nutzen. Dabei gilt der Zugriffsmodus des jeweiligen Chats.",
   "beta.everyChat.off": "Aus. Starte eine einzelne Aufgabe mit {command}.",
   "beta.everyChat.alsoAgentControl": "Beim Einschalten wird auch Agent Control eingeschaltet.",
   "beta.everyChat.label": "Computer-Nutzung in jedem Chat verwenden",
@@ -119,18 +129,52 @@ export default {
   "beta.stale.restart": "Beenden & neu öffnen",
   "beta.stale.body":
     "Wähle in den Systemeinstellungen bei jeder fehlenden Berechtigung {app} aus, entferne es mit −, füge es erneut hinzu und beende und öffne Ryco dann neu.",
+  "beta.personal": "Berechtigungen auf dem persönlichen Mac",
+  "beta.personalDescription":
+    "Prüfe Zugriffe in den Systemeinstellungen. Apps erscheinen nach ihrer ersten Anfrage. Du bestätigst jede macOS-Anfrage selbst.",
+  "beta.folders": "Dateien und Ordner",
+  "beta.privacyError": "Die Systemeinstellungen konnten nicht geöffnet werden.",
+  "beta.profile.title": "Berechtigungen für verwaltete Macs",
+  "beta.profile.description":
+    "Erstelle ein Datenschutzprofil für eine signierte App. Die IT muss es über die Geräteverwaltung (MDM) verteilen. Der Export ändert keine Berechtigungen auf diesem Mac.",
+  "beta.profile.choose": "Berechtigungen zur Vorabfreigabe auswählen",
+  "beta.profile.scope":
+    "Ausgewählte Berechtigungen gelten nach der Verteilung für die gesamte App, auch außerhalb von Ryco. Nicht ausgewählte Berechtigungen werden ausgelassen. Kamera, Mikrofon, Bildschirmaufnahme und Eingabeüberwachung erfordern weiterhin eine manuelle Zustimmung.",
+  "beta.profile.requester": "Wähle im nächsten Dialog die App aus, die Zugriff benötigt.",
+  "beta.profile.receiver":
+    "Wähle zuerst die anfragende App und dann die App, die sie per Automation steuern darf.",
+  "beta.profile.export": "App auswählen und exportieren …",
+  "beta.profile.saved":
+    "Profil für {app} exportiert. Verteile es über MDM, um die Richtlinie anzuwenden.",
+  "beta.profile.error": "Das Datenschutzprofil konnte nicht exportiert werden.",
+  "beta.profile.AppleEvents": "Automation",
+  "beta.profile.AddressBook": "Kontakte",
+  "beta.profile.Calendar": "Kalender",
+  "beta.profile.Reminders": "Erinnerungen",
+  "beta.profile.SystemPolicyDesktopFolder": "Schreibtisch",
+  "beta.profile.SystemPolicyDocumentsFolder": "Dokumente",
+  "beta.profile.SystemPolicyDownloadsFolder": "Downloads",
+  "beta.profile.SystemPolicyNetworkVolumes": "Netzwerkvolumes",
+  "beta.profile.SystemPolicyRemovableVolumes": "Wechselmedien",
   "beta.apps.title": "Immer erlaubte Apps",
   "beta.apps.description":
-    "Agents nutzen diese Apps ohne Nachfrage. Andere Apps fragen beim ersten Mal.",
-  "beta.apps.removeLabel": "{app} entfernen",
-  "beta.apps.remove": "Entfernen",
+    "Im geschützten Modus können Agenten diese Apps ohne erneute Nachfrage nutzen.",
   "beta.apps.empty": "Noch keine.",
+  "beta.approval.removeLabel": "{name} entfernen",
+  "beta.approval.remove": "Entfernen",
+  "beta.cua.title": "Gespeicherte Freigaben für den Cua-Treiber",
+  "beta.cua.description":
+    "„Auto“ fragt in diesen Chats auf diesem Mac nicht mehr nach. Wenn du eine Freigabe entfernst, stoppt die laufende Auto-Aufgabe im jeweiligen Chat. Freigaben für temporäre Chats gelten, bis du Ryco beendest.",
+  "beta.cua.unknown": "Chat {id}",
+  "beta.backgroundOnly": "Nur im Hintergrund",
+  "beta.backgroundOnlyDescription":
+    "In jedem Modus den geschützten Treiber nutzen und die Vordergrundsteuerung sperren. Änderungen stoppen laufende Aufgaben.",
   "beta.preview.auto": "Vorschau automatisch anzeigen",
   "beta.preview.autoDescription":
     "Öffnet eine reine Ansichtsvorschau, während ein Agent arbeitet. Sie wird nie dem Modellkontext hinzugefügt.",
   "beta.preview.size": "Vorschaugröße",
   "beta.preview.sizeDescription":
-    "Wie viel Platz die Live-Vorschau neben der Unterhaltung einnimmt.",
+    "Anfangsgröße wählen. Ziehe die Vorschau zum Verschieben oder einen Rand zum Ändern der Größe.",
   "beta.preview.compact": "Kompakt",
   "beta.preview.large": "Groß",
   "beta.cursor.title": "Farbe des Agent-Cursors",

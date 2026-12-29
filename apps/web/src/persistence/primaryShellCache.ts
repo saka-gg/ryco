@@ -10,6 +10,7 @@ import {
 import {
   boundWorkspaceMetadataSnapshot,
   isWorkspaceMetadataSnapshot,
+  withoutTemporaryThreads,
   type WorkspaceMetadataSnapshot,
 } from "@ryco/client-runtime/state/workspace";
 
@@ -230,7 +231,9 @@ export function capturePrimaryShellSnapshot(
   // Only a live shell is worth keeping; a cached or demoted one is not newer.
   if (!environment.bootstrapComplete || environment.hydratedFromCacheAt !== undefined) return null;
   const snapshot = readWorkspaceMetadataSnapshot(environmentId, capturedAt, false, state);
-  return snapshot === null ? null : boundWorkspaceMetadataSnapshot(snapshot);
+  return snapshot === null
+    ? null
+    : boundWorkspaceMetadataSnapshot(withoutTemporaryThreads(snapshot));
 }
 
 /**

@@ -154,6 +154,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  // The phone size these cases run at unless one says otherwise.
+  await page.viewport(414, 896);
   await mounted?.unmount();
   mounted = null;
   hostedHubController.resetForTests();
@@ -601,6 +603,30 @@ describe("hosted node route surfaces", () => {
     await expect
       .element(page.getByRole("alert"))
       .toMatchTextContent(/not in your authorized node directory/);
+    expect(selectNode).not.toHaveBeenCalled();
+    expect(fakeWindow!.location.pathname).toBe("/");
+  });
+
+  // The desktop's home stands in for the directory; nothing connects until the person chooses.
+  it("fails an unknown routed node closed to home on the desktop", async () => {
+    await page.viewport(1_280, 800);
+    const other = node("node_bbbbbbbbbbbbbbbbbbbbbb");
+    installRoute("/node/node_gone");
+    const selectNode = vi.spyOn(hostedHubController, "selectNode").mockResolvedValue();
+    useHostedHubStore.setState({
+      accountStatus: "authenticated",
+      account,
+      session,
+      directoryStatus: "ready",
+      nodes: [other],
+    });
+    mounted = await render(<HostedHubRoot />);
+
+    await expect.element(page.getByRole("heading", { name: "Your device" })).toBeVisible();
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent(/not in your authorized node directory/);
+    await expect.element(page.getByTestId("root-app-shell")).not.toBeInTheDocument();
     expect(selectNode).not.toHaveBeenCalled();
     expect(fakeWindow!.location.pathname).toBe("/");
   });

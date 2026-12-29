@@ -1,4 +1,5 @@
 import type {
+  AgentControlExternalIntegration,
   AgentControlExternalIntegrationDetail,
   AgentControlExternalIntegrationListResult,
   AgentControlExternalCreateResult,
@@ -19,11 +20,19 @@ export const emptyExternalIntegrationSettingsState = (): ExternalIntegrationSett
   pairingCodes: {},
 });
 
+/**
+ * Whether the node keeps this integration for a connected app (`docs/hub-apps.md`). It has no
+ * credential, pairing or grants to manage here, so it belongs to the Connected apps section and
+ * never among the standalone integrations.
+ */
+export const isAgentControlHubApp = (integration: AgentControlExternalIntegration): boolean =>
+  integration.hubConnectionId !== undefined;
+
 export const applyExternalIntegrationList = (
   _state: ExternalIntegrationSettingsState,
   result: AgentControlExternalIntegrationListResult,
 ): ExternalIntegrationSettingsState => ({
-  integrations: result.integrations,
+  integrations: result.integrations.filter((detail) => !isAgentControlHubApp(detail.integration)),
   topology: result.topology,
   // Pairing codes are ceremony-only and do not survive a refresh/reconnect.
   pairingCodes: {},

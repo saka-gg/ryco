@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
-import type { AgentControlProposalView, EnvironmentId, ThreadId } from "@ryco/contracts";
+import type { AgentControlProposalView, EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 import {
   buildAgentControlProposalCardModel,
+  isConnectedAppProposal,
   type AgentControlThreadActivity as ThreadActivity,
 } from "@ryco/client-runtime/state/agentControl";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
@@ -14,6 +15,7 @@ export interface AgentControlThreadActivityProps {
   readonly environmentId: EnvironmentId;
   readonly selection: ThreadActivity;
   readonly getThreadTitle: (threadId: ThreadId) => string | undefined;
+  readonly getProjectTitle?: (projectId: ProjectId) => string | undefined;
   readonly submittingIds: ReadonlyArray<string>;
   readonly decisionErrorsById: Readonly<Record<string, string>>;
   readonly disabledReason: string | null;
@@ -28,6 +30,7 @@ export function AgentControlThreadActivity({
   environmentId,
   selection: { pending, activity },
   getThreadTitle,
+  getProjectTitle,
   submittingIds,
   decisionErrorsById,
   disabledReason,
@@ -35,9 +38,13 @@ export function AgentControlThreadActivity({
 }: AgentControlThreadActivityProps) {
   const [activityOpen, setActivityOpen] = useState(false);
   const statusSummaryId = useId();
-  const label = "External Agent Control";
+  const label = [...pending, ...activity].every(isConnectedAppProposal)
+    ? "Connected apps"
+    : "External Agent Control";
   const latest = activity[0];
-  const latestModel = latest ? buildAgentControlProposalCardModel(latest, getThreadTitle) : null;
+  const latestModel = latest
+    ? buildAgentControlProposalCardModel(latest, getThreadTitle, getProjectTitle)
+    : null;
   const pendingResultCount = activity.reduce(
     (count, proposal) =>
       count +
@@ -69,7 +76,11 @@ export function AgentControlThreadActivity({
             {pending.map((proposal) => (
               <AgentControlProposalCard
                 key={proposal.proposalId}
-                model={buildAgentControlProposalCardModel(proposal, getThreadTitle)}
+                model={buildAgentControlProposalCardModel(
+                  proposal,
+                  getThreadTitle,
+                  getProjectTitle,
+                )}
                 proposal={proposal}
                 environmentId={environmentId}
                 getThreadTitle={getThreadTitle}
@@ -136,7 +147,11 @@ export function AgentControlThreadActivity({
               {activity.map((proposal) => (
                 <AgentControlProposalCard
                   key={proposal.proposalId}
-                  model={buildAgentControlProposalCardModel(proposal, getThreadTitle)}
+                  model={buildAgentControlProposalCardModel(
+                    proposal,
+                    getThreadTitle,
+                    getProjectTitle,
+                  )}
                   environmentId={environmentId}
                   getThreadTitle={getThreadTitle}
                   isSubmitting={false}

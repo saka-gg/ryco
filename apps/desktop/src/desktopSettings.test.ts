@@ -66,6 +66,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -85,6 +86,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -100,6 +102,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -119,6 +122,7 @@ describe("desktopSettings", () => {
           hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
           hubNodeName: null,
           hubAllowFileSecretStore: false,
+          hubAccountKeysWithoutChip: false,
           backendPort: null,
           appIconVariant: "ember",
         },
@@ -135,6 +139,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -154,6 +159,7 @@ describe("desktopSettings", () => {
           hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
           hubNodeName: null,
           hubAllowFileSecretStore: false,
+          hubAccountKeysWithoutChip: false,
           backendPort: null,
           appIconVariant: "ember",
         },
@@ -170,6 +176,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -189,6 +196,7 @@ describe("desktopSettings", () => {
           hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
           hubNodeName: null,
           hubAllowFileSecretStore: false,
+          hubAccountKeysWithoutChip: false,
           backendPort: null,
           appIconVariant: "ember",
         },
@@ -205,6 +213,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -371,23 +380,21 @@ describe("desktopSettings", () => {
     });
   });
 
-  it("enables the connector when a Hub origin is selected for account onboarding", () => {
-    const configured = setDesktopHubPreference(DEFAULT_DESKTOP_SETTINGS, {
-      origin: "https://hub.example.com",
-    });
-    expect(configured).toMatchObject({
-      hubConnectorEnabled: true,
-      hubOrigin: "https://hub.example.com",
-    });
-
-    const deliberatelyDisabled = setDesktopHubPreference(DEFAULT_DESKTOP_SETTINGS, {
-      enabled: false,
-      origin: "https://hub.example.com",
-    });
-    expect(deliberatelyDisabled).toMatchObject({
-      hubConnectorEnabled: false,
-      hubOrigin: "https://hub.example.com",
-    });
+  it("goes back to app.ryco.space without touching whether the connector runs", () => {
+    for (const hubConnectorEnabled of [true, false]) {
+      const selfHosted = {
+        ...DEFAULT_DESKTOP_SETTINGS,
+        hubConnectorEnabled,
+        hubOrigin: "https://hub.example.com",
+      };
+      expect(setDesktopHubPreference(selfHosted, { resetOrigin: true })).toEqual({
+        ...selfHosted,
+        hubOrigin: "https://app.ryco.space",
+      });
+    }
+    expect(setDesktopHubPreference(DEFAULT_DESKTOP_SETTINGS, { resetOrigin: true })).toBe(
+      DEFAULT_DESKTOP_SETTINGS,
+    );
   });
 
   it("normalizes, preserves, and resets the desktop Hub node name", () => {
@@ -455,13 +462,10 @@ describe("desktopSettings", () => {
       standby: false,
     });
 
-    // Turning it back on, or choosing a Hub, clears the explicit opt-out.
+    // Turning it back on clears the explicit opt-out.
     expect(setDesktopHubPreference(turnedOff, { enabled: true })).toMatchObject({
       hubConnectorDisabledByUser: false,
     });
-    expect(setDesktopHubPreference(turnedOff, { origin: "https://hub.example.com" })).toMatchObject(
-      { hubConnectorEnabled: true, hubConnectorDisabledByUser: false },
-    );
     // An unrelated launch value keeps the operator's choice.
     expect(setDesktopHubPreference(turnedOff, { nodeName: "Build node" })).toMatchObject({
       hubConnectorDisabledByUser: true,
@@ -555,7 +559,10 @@ describe("desktopSettings", () => {
       setDesktopHubPreference(DEFAULT_DESKTOP_SETTINGS, { enabled: false }),
     );
     expect(desktopHubLaunchNeedsRestart(enabled, disabled, false)).toBe(true);
-    expect(desktopHubLaunchNeedsRestart(disabled, standby, true)).toBe(true);
+    // A connector this backend was launched with is paused and resumed in place.
+    expect(desktopHubLaunchNeedsRestart(disabled, standby, true)).toBe(false);
+    expect(desktopHubLaunchNeedsRestart(disabled, enabled, true)).toBe(false);
+    expect(desktopHubLaunchNeedsRestart(enabled, enabled, true)).toBe(false);
     expect(
       desktopHubLaunchNeedsRestart({ ...enabled, origin: "https://other.example" }, enabled, true),
     ).toBe(true);
@@ -676,7 +683,7 @@ describe("desktopSettings", () => {
     // Linux and Windows desktops are released too; they enrol through the
     // device-code ceremony and must never wait on native account setup.
     expect(isDesktopHostedIdentitySupported("linux")).toBe(false);
-    expect(isDesktopHostedIdentitySupported("win32")).toBe(false);
+    expect(isDesktopHostedIdentitySupported("win32")).toBe(true);
   });
 
   it("defaults legacy Hub settings to OS-protected key storage only", () => {
@@ -695,6 +702,7 @@ describe("desktopSettings", () => {
       hubOrigin: "https://hub.example.com",
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -722,6 +730,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });

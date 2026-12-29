@@ -30,6 +30,7 @@ import type { DeepMutable } from "effect/Types";
 import { createModelSelection, normalizeModelSlug } from "@ryco/shared/model";
 import { normalizeAgentToolOverrides } from "@ryco/shared/agentToolOverrides";
 import { AgentToolOverrides } from "@ryco/contracts/agent-tools";
+import { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import {
   DEFAULT_AGENT_TOKEN_MODE,
   DEFAULT_INTERACTION_MODE,
@@ -265,6 +266,13 @@ function persistedToolOverridesField(value: unknown): { toolOverrides?: AgentToo
   return normalized === undefined ? {} : { toolOverrides: normalized };
 }
 
+const isTemporaryThreadRule = Schema.is(TemporaryThreadRule);
+
+/** What makes a stored draft temporary, when it decodes; otherwise the draft is an ordinary one. */
+function persistedTemporaryField(value: unknown): { temporary?: TemporaryThreadRule } {
+  return isTemporaryThreadRule(value) ? { temporary: value } : {};
+}
+
 export const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
   environmentId: Schema.String,
@@ -276,6 +284,8 @@ export const PersistedDraftThreadState = Schema.Struct({
   tokenMode: Schema.optionalKey(AgentTokenMode),
   // Optional so drafts persisted before tool switches existed still decode.
   toolOverrides: Schema.optionalKey(AgentToolOverrides),
+  // Optional so drafts persisted before temporary chats existed still decode.
+  temporary: Schema.optionalKey(TemporaryThreadRule),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
   fetchOrigin: Schema.optionalKey(Schema.Boolean),
@@ -843,6 +853,7 @@ function normalizePersistedDraftThreads(
             ? candidateDraftThread.tokenMode
             : DEFAULT_AGENT_TOKEN_MODE,
           ...persistedToolOverridesField(candidateDraftThread.toolOverrides),
+          ...persistedTemporaryField(candidateDraftThread.temporary),
           // A chat folder is never a branch or worktree, whatever was stored.
           branch: null,
           worktreePath: null,
@@ -877,6 +888,7 @@ function normalizePersistedDraftThreads(
           ? candidateDraftThread.tokenMode
           : DEFAULT_AGENT_TOKEN_MODE,
         ...persistedToolOverridesField(candidateDraftThread.toolOverrides),
+        ...persistedTemporaryField(candidateDraftThread.temporary),
         fetchOrigin:
           typeof candidateDraftThread.fetchOrigin === "boolean"
             ? candidateDraftThread.fetchOrigin
@@ -1349,6 +1361,7 @@ export function toHydratedDraftThreadState(
     interactionMode: persistedDraftThread.interactionMode,
     tokenMode: persistedDraftThread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
     ...persistedToolOverridesField(persistedDraftThread.toolOverrides),
+    ...persistedTemporaryField(persistedDraftThread.temporary),
     fetchOrigin: persistedDraftThread.fetchOrigin ?? true,
     worktreeBranchName: persistedDraftThread.worktreeBranchName ?? null,
     localTaskId: persistedDraftThread.localTaskId ?? null,

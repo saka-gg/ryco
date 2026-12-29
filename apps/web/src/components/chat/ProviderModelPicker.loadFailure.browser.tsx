@@ -31,7 +31,7 @@ vi.mock("../ui/surfaceLoadFailure", () => ({
   notifySurfaceLoadFailure: chunks.notify,
 }));
 
-import { __resetLocalApiForTests } from "../../localApi";
+import { __resetLocalApiForTests } from "../../localApi.testSupport";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import {
   deriveProviderInstanceEntries,

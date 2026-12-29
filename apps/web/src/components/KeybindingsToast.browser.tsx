@@ -30,7 +30,7 @@ import {
 import { render } from "vitest-browser-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";
-import { __resetLocalApiForTests } from "../localApi";
+import { __resetLocalApiForTests } from "../localApi.testSupport";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { getServerConfig, getServerConfigUpdatedNotification } from "../rpc/serverState";
 import { getWsConnectionStatus } from "../rpc/wsConnectionState";
@@ -132,6 +132,7 @@ function createBaseServerConfig(): ServerConfig {
           launchArgs: "",
           autoCompact: "ryco",
           autoCompactWindow: "",
+          steerDelivery: "nextStep",
         },
         copilot: {
           enabled: true,

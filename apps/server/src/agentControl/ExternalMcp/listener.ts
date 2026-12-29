@@ -4,6 +4,7 @@ import { Effect, Option, Redacted, Schema, Scope } from "effect";
 
 import { AgentControlIntegrationId } from "@ryco/contracts";
 
+import { logOnceEvery } from "../../logOnceEvery.ts";
 import { readBoundedBody } from "../../readBoundedBody.ts";
 import type { AgentControlExternalIntegrationServiceShape } from "../Services/AgentControlExternalIntegration.ts";
 import {
@@ -25,6 +26,8 @@ import {
   AGENT_CONTROL_MCP_PROTOCOL_VERSIONS,
   AGENT_CONTROL_MCP_SERVER_INFO,
 } from "../Mcp/listener.ts";
+import { type IntegrationRequestLine, integrationRequestLog } from "../integrationLog.ts";
+import { advertisedToolDescriptor } from "../Mcp/advertisedSchema.ts";
 import type { ExternalMcpTools } from "./tools.ts";
 
 export const AGENT_CONTROL_EXTERNAL_PAIR_PATH = "/_ryco/external-pair";
@@ -76,10 +79,19 @@ const transportInput = (request: IncomingMessage, pathname: string | undefined) 
   hasDesktopControlHeader: request.headers["x-ryco-desktop-control"] !== undefined,
 });
 
+/** The threads and projects of a tool's arguments, for its line in the server log. */
+type LoggedTargetsOf = (
+  input: unknown,
+) => Effect.Effect<Pick<IntegrationRequestLine, "projectId" | "threadId">>;
+
 export const makeExternalMcpRequestHandler = (deps: {
   readonly integrations: AgentControlExternalIntegrationServiceShape;
   readonly tools: ExternalMcpTools;
+  readonly targetsOf?: LoggedTargetsOf;
+  /** Runs a log line with the server's own loggers. */
+  readonly log?: (line: Effect.Effect<void>) => Promise<void>;
 }) => {
+  const log = deps.log ?? Effect.runPromise;
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const url = request.url === undefined ? undefined : new URL(request.url, "http://localhost");
     if (url?.pathname === AGENT_CONTROL_EXTERNAL_PAIR_PATH) {
@@ -127,6 +139,14 @@ export const makeExternalMcpRequestHandler = (deps: {
       Effect.option(deps.integrations.authenticate(request.headers.authorization)),
     );
     if (Option.isNone(identity)) {
+      // Anything on this machine can knock here, as often as it likes.
+      await log(
+        logOnceEvery({
+          key: "integration.sign-in-refused",
+          message: "integration.sign-in-refused",
+          fields: { via: "mcp", credential: request.headers.authorization !== undefined },
+        }),
+      );
       response.writeHead(401, { ...headers, "www-authenticate": "Bearer" });
       response.end();
       return;
@@ -174,7 +194,9 @@ export const makeExternalMcpRequestHandler = (deps: {
         return endJson(
           response,
           200,
-          jsonRpcResult(id ?? null, { tools: deps.tools.descriptorsFor(integration) }),
+          jsonRpcResult(id ?? null, {
+            tools: deps.tools.descriptorsFor(integration).map(advertisedToolDescriptor),
+          }),
         );
       case "tools/call": {
         const call =
@@ -197,13 +219,31 @@ export const makeExternalMcpRequestHandler = (deps: {
         }
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), AGENT_CONTROL_MCP_REQUEST_TIMEOUT_MS);
+        const startedAt = performance.now();
+        const operation = call.name;
+        const line = (outcome: string) =>
+          log(
+            Effect.flatMap(deps.targetsOf?.(call.arguments) ?? Effect.succeed({}), (targets) =>
+              integrationRequestLog({
+                via: "mcp",
+                name: integration.displayName,
+                integrationId: integration.integrationId,
+                operation,
+                outcome,
+                durationMs: Math.round(performance.now() - startedAt),
+                ...targets,
+              }),
+            ),
+          );
         try {
           const result = await Effect.runPromise(
             deps.tools.callTool(integration.integrationId, call.name, call.arguments),
             { signal: controller.signal },
           );
+          await line(result.isError === true ? "error" : "ok");
           return endJson(response, 200, jsonRpcResult(id ?? null, mcpToolCallResult(result)));
         } catch {
+          await line("stopped");
           return endJson(
             response,
             200,
@@ -233,15 +273,17 @@ export const makeExternalMcpRequestHandler = (deps: {
 export const makeAgentControlExternalListener = (deps: {
   readonly integrations: AgentControlExternalIntegrationServiceShape;
   readonly tools: ExternalMcpTools;
+  readonly targetsOf?: LoggedTargetsOf;
 }): Effect.Effect<
   AgentControlExternalListenerHandle,
   AgentControlExternalListenerError,
   Scope.Scope
 > =>
   Effect.gen(function* () {
+    const log = Effect.runPromiseWith(yield* Effect.context<never>());
     const server = yield* Effect.acquireRelease(
       Effect.callback<Server, AgentControlExternalListenerError>((resume) => {
-        const value = createServer(makeExternalMcpRequestHandler(deps));
+        const value = createServer(makeExternalMcpRequestHandler({ ...deps, log }));
         value.requestTimeout = AGENT_CONTROL_MCP_REQUEST_TIMEOUT_MS + 5_000;
         value.once("error", (error) =>
           resume(Effect.fail(new AgentControlExternalListenerError({ detail: error.message }))),

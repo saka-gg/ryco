@@ -22,6 +22,7 @@ export interface OpenCodeApi {
     | "create"
     | "get"
     | "update"
+    | "delete"
     | "children"
     | "messages"
     | "promptAsync"

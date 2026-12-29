@@ -6,11 +6,15 @@ import {
   createNativeSecurityHelperRunner,
   DesktopNativeSecurityError,
   DesktopNativeSecurityHelper,
+  desktopKeyCustody,
+  type DesktopKeyCustody,
   desktopNativeInstallationNamespace,
   desktopNativeSecurityNamespace,
   resolveDesktopNativeSecurityHelperPath,
+  securityHelperArguments,
   type DesktopNativeSecretStore,
   type NativeSecurityHelperRunner,
+  reportedKeyBacking,
 } from "./nativeSecurityHelper.ts";
 
 const point = new Uint8Array([
@@ -62,16 +66,82 @@ describe("Desktop native security helper", () => {
     ).toBe("/Applications/Ryco.app/Contents/Resources/ryco-desktop-security-helper");
   });
 
-  it("isolates development and preview records while preserving the production namespace", () => {
+  it("finds the Windows helper by its file name there", () => {
+    const helper = { isPackaged: true, resourcesPath: "/resources", moduleDirectory: "/ignored" };
+    expect(resolveDesktopNativeSecurityHelperPath({ ...helper, platform: "win32" })).toBe(
+      "/resources/ryco-desktop-security-helper.exe",
+    );
+  });
+
+  it("chooses the custody the person did, and never another by itself", () => {
+    expect(desktopKeyCustody("darwin", false)).toBe("secure-enclave");
+    expect(desktopKeyCustody("darwin", true)).toBe("secure-enclave");
+    expect(desktopKeyCustody("win32", false)).toBe("tpm");
+    expect(desktopKeyCustody("win32", true)).toBe("windows");
+    expect(securityHelperArguments("tpm")).toEqual([]);
+    expect(securityHelperArguments("windows")).toEqual(["--windows-store"]);
+    expect(reportedKeyBacking("tpm")).toBe("tpm");
+    expect(reportedKeyBacking("windows")).toBe("unavailable");
+  });
+
+  it("takes a key only from the custody it was opened for", async () => {
+    const key = (custody: DesktopKeyCustody, backing: string) =>
+      new DesktopNativeSecurityHelper({
+        run: async () => ({
+          ok: true,
+          backing,
+          keyRecord: signingRecord,
+          publicKey: base64(point),
+        }),
+        store: memoryStore(),
+        custody,
+      }).getSigningKey();
+    await expect(key("tpm", "tpm")).resolves.toMatchObject({ algorithm: "ES256" });
+    await expect(key("windows", "windows")).resolves.toMatchObject({ algorithm: "ES256" });
+    for (const [custody, backing] of [
+      ["tpm", "secure-enclave"],
+      ["tpm", "windows"],
+      ["windows", "tpm"],
+      ["secure-enclave", "tpm"],
+    ] as const) {
+      await expect(key(custody, backing)).rejects.toMatchObject({ code: "hardware_unavailable" });
+    }
+  });
+
+  it("tells Windows' key store to forget a key whose record was not kept", async () => {
+    const run = vi.fn<NativeSecurityHelperRunner>(async (request) =>
+      request.operation === "agreement.create"
+        ? { ok: true, keyRecord: agreementRecord, publicKey: base64(agreementPublic) }
+        : { ok: true },
+    );
+    const full = {
+      ...memoryStore(),
+      create: async () => {
+        throw new Error("the disk is full");
+      },
+    };
+    const make = (custody: DesktopKeyCustody) =>
+      new DesktopNativeSecurityHelper({ run, store: full, custody }).ensureAgreementPublicKey();
+    await expect(make("tpm")).rejects.toThrow("the disk is full");
+    expect(run.mock.calls.map(([request]) => request.operation)).toEqual(["agreement.create"]);
+    await expect(make("windows")).rejects.toThrow("the disk is full");
+    expect(run).toHaveBeenLastCalledWith({ operation: "key.delete", keyRecord: agreementRecord });
+  });
+
+  it("isolates development, preview and chipless records while preserving the production namespace", () => {
     const legacyProductionNamespace = desktopNativeSecurityNamespace(
       "ryco.desktop.installation.v1",
     );
-    expect(desktopNativeInstallationNamespace("production")).toBe(legacyProductionNamespace);
-    expect(desktopNativeInstallationNamespace("development")).not.toBe(legacyProductionNamespace);
-    expect(desktopNativeInstallationNamespace("preview")).not.toBe(legacyProductionNamespace);
-    expect(desktopNativeInstallationNamespace("development")).not.toBe(
-      desktopNativeInstallationNamespace("preview"),
+    expect(desktopNativeInstallationNamespace("production", "secure-enclave")).toBe(
+      legacyProductionNamespace,
     );
+    expect(desktopNativeInstallationNamespace("production", "tpm")).toBe(legacyProductionNamespace);
+    const all = (["production", "development", "preview"] as const).flatMap((variant) =>
+      (["tpm", "windows"] as const).map((custody) =>
+        desktopNativeInstallationNamespace(variant, custody),
+      ),
+    );
+    expect(new Set(all).size).toBe(6);
   });
 
   it("keeps signing hardware-backed and converts the native DER signature", async () => {
@@ -90,7 +160,11 @@ describe("Desktop native security helper", () => {
       }
       throw new Error("unexpected");
     });
-    const helper = new DesktopNativeSecurityHelper({ run, store: memoryStore() });
+    const helper = new DesktopNativeSecurityHelper({
+      run,
+      store: memoryStore(),
+      custody: "secure-enclave",
+    });
     const signingKey = await helper.getSigningKey();
 
     expect(signingKey.publicJwk).toEqual({
@@ -119,7 +193,7 @@ describe("Desktop native security helper", () => {
       }
       throw new Error("unexpected");
     });
-    const helper = new DesktopNativeSecurityHelper({ run, store });
+    const helper = new DesktopNativeSecurityHelper({ run, store, custody: "secure-enclave" });
     await expect(helper.getSigningKey()).resolves.toMatchObject({ algorithm: "ES256" });
     expect(run).toHaveBeenCalledTimes(1);
   });
@@ -142,7 +216,7 @@ describe("Desktop native security helper", () => {
       throw new Error("unexpected");
     };
     const store = memoryStore();
-    const helper = new DesktopNativeSecurityHelper({ run, store });
+    const helper = new DesktopNativeSecurityHelper({ run, store, custody: "secure-enclave" });
     expect(await helper.ensureAgreementPublicKey()).toEqual(agreementPublic);
     let borrowed: Uint8Array | undefined;
     await helper.withAgreementSecretKey((secretKey) => {
@@ -156,6 +230,7 @@ describe("Desktop native security helper", () => {
 
   it("collapses missing hardware and malformed helper output", async () => {
     const unavailable = new DesktopNativeSecurityHelper({
+      custody: "secure-enclave",
       store: memoryStore(),
       run: async () => ({ ok: false, error: "unavailable" }),
     });
@@ -165,6 +240,7 @@ describe("Desktop native security helper", () => {
     });
 
     const malformed = new DesktopNativeSecurityHelper({
+      custody: "secure-enclave",
       store: memoryStore(),
       run: async () => ({
         ok: true,
@@ -284,6 +360,7 @@ describe("helper process lifetime while a relay session holds it", () => {
     const release = vi.fn();
     const holdForRelay = vi.fn(() => release);
     const held = new DesktopNativeSecurityHelper({
+      custody: "secure-enclave",
       run: Object.assign(async () => ({ ok: true }), { holdForRelay }),
       store: memoryStore(),
     });
@@ -292,6 +369,7 @@ describe("helper process lifetime while a relay session holds it", () => {
     expect(release).toHaveBeenCalledOnce();
 
     const plain = new DesktopNativeSecurityHelper({
+      custody: "secure-enclave",
       run: async () => ({ ok: true }),
       store: memoryStore(),
     });
@@ -302,6 +380,7 @@ describe("helper process lifetime while a relay session holds it", () => {
 describe("public key reset notifications", () => {
   it("tells listeners when either key is reset, until they unsubscribe", async () => {
     const helper = new DesktopNativeSecurityHelper({
+      custody: "secure-enclave",
       run: async () => ({ ok: true }),
       store: memoryStore(),
     });

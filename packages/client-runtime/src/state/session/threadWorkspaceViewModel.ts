@@ -776,6 +776,9 @@ export function hasThreadAgentActivity(
   );
 }
 
+/** One array for every thread without agents, so what renders it keeps its props. Never written to. */
+const NO_SUBAGENTS: ThreadSubagentView[] = [];
+
 export function deriveThreadSubagents(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
   options?: {
@@ -783,6 +786,7 @@ export function deriveThreadSubagents(
     readonly parentTurnState?: OrchestrationLatestTurnState | null;
   },
 ): ThreadSubagentView[] {
+  if (!hasThreadAgentActivity(activities)) return NO_SUBAGENTS;
   const subagents = new Map<string, MutableThreadSubagentView>();
   const coordinationActivityIds = new Set<string>();
   const subagentKeyByActivityId = new Map<string, string>();

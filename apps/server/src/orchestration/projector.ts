@@ -63,6 +63,8 @@ import {
   ThreadSettledPayload,
   ThreadSnoozedPayload,
   ThreadTagsUpdatedPayload,
+  ThreadWorkGroupUpdatedPayload,
+  ThreadTemporaryUpdatedPayload,
   ThreadUnhiddenPayload,
   ThreadUnsnoozedPayload,
   ThreadUsageLimitClearedPayload,
@@ -687,6 +689,42 @@ export function projectEvent(
           threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
             const { tags: _previous, ...rest } = thread;
             return payload.tags.length === 0 ? rest : { ...rest, tags: payload.tags };
+          }),
+        })),
+      );
+
+    // Not activity: `updatedAt` stays. Absent while nothing is recorded, like the shell.
+    case "thread.work-group-updated":
+      return decodeForEvent(
+        ThreadWorkGroupUpdatedPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
+            const { workGroup: _previous, ...rest } = thread;
+            return Object.keys(payload.workGroup).length === 0
+              ? rest
+              : { ...rest, workGroup: payload.workGroup };
+          }),
+        })),
+      );
+
+    // Not activity: `updatedAt` stays. Absent on an ordinary thread, like the shell.
+    case "thread.temporary-updated":
+      return decodeForEvent(
+        ThreadTemporaryUpdatedPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
+            const { temporary: _previous, ...rest } = thread;
+            return payload.temporary === null ? rest : { ...rest, temporary: payload.temporary };
           }),
         })),
       );

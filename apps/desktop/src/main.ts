@@ -42,6 +42,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  net,
   powerMonitor,
   powerSaveBlocker,
   Notification,
@@ -59,6 +60,8 @@ import {
   EnvironmentId,
   type DesktopAppBranding,
   type DesktopHostedIdentityActionResult,
+  type DesktopHostedIdentityMissing,
+  type DesktopComputerJoinProblem,
   type DesktopHostedIdentityState,
   type DesktopServerExposureMode,
   type DesktopServerExposureState,
@@ -160,6 +163,7 @@ import {
   resolveDesktopUserDataPath,
 } from "./desktopPaths.ts";
 import { registerDeferredIpcHandlers } from "./deferredIpc.ts";
+import { DESKTOP_HUB_ORIGIN_ENVIRONMENT, resolveDesktopHubAddress } from "./desktopHubAddress.ts";
 import {
   DESKTOP_STARTUP_MARKS_CHANNEL,
   formatRendererStartupMarks,
@@ -197,6 +201,7 @@ import {
   resolveLinuxAutostartPath,
   wasLaunchedAtLogin,
 } from "./launchAtLogin.ts";
+import { createLocalNetworkCertificates } from "./localNetworkCertificates.ts";
 
 import { isBackendReadinessAborted, waitForHttpReady } from "./backendReadiness.ts";
 import { createBackendRestartBackoff } from "./backendRestartBackoff.ts";
@@ -230,10 +235,11 @@ import {
 import { watchUpdateDownload, type WatchedUpdateDownload } from "./updateDownloadWatchdog.ts";
 import {
   createDesktopWindowStateStore,
-  DESKTOP_WINDOW_MIN_SIZE,
   DESKTOP_WINDOW_STATE_FILE_NAME,
+  DESKTOP_THREAD_WINDOW_DEFAULT_SIZE,
   type DesktopWindowBounds,
   isWindowPositionUnreported,
+  resolveDefaultDesktopWindowState,
 } from "./windowState.ts";
 
 import {
@@ -242,9 +248,14 @@ import {
 } from "./serverExposure.ts";
 import type { DesktopSshEnvironmentBridge } from "./sshEnvironment.ts";
 import { DESKTOP_SSH_INVOKE_CHANNELS } from "./sshEnvironmentChannels.ts";
+import { createDesktopStaticProtocolHandler } from "./desktopStaticProtocol.ts";
 import { createStartupTiming, formatStartupTimingEntry } from "./startupTiming.ts";
 import { waitForBackendStartupReady } from "./backendStartupReadiness.ts";
-import { getAutoUpdateDisabledReason, shouldBroadcastDownloadProgress } from "./updateState.ts";
+import {
+  canDownloadDesktopUpdate,
+  getAutoUpdateDisabledReason,
+  shouldBroadcastDownloadProgress,
+} from "./updateState.ts";
 import { doesVersionMatchDesktopUpdateChannel } from "./updateChannels.ts";
 import { AutomaticAppUpdates } from "./automaticAppUpdates.ts";
 import {
@@ -288,8 +299,9 @@ import {
   type MacCodeSignatureKind,
 } from "./unsignedMacUpdateInstaller.ts";
 import { lazyAsyncResource } from "./lazyAsyncResource.ts";
+import type { DesktopNativeSecurityHelper } from "./nativeSecurityHelper.ts";
 import {
-  createDesktopProtectedRecordStore,
+  type DesktopProtectedRecordStore,
   desktopProtectedRecordExists,
 } from "./protectedRecordStore.ts";
 import {
@@ -300,11 +312,13 @@ import {
   resolveDesktopAuthorizationCallback,
   type DesktopAuthorizationVariant,
 } from "./nativeAuthorization.ts";
+import { desktopComputerJoinState } from "./desktopComputerJoin.ts";
 import type {
   DesktopHostedGitHubActionResult,
   DesktopHostedIdentityCoordinator,
   DesktopHostedIdentityStatus,
 } from "./desktopHostedIdentity.ts";
+import type { DesktopHubAccountResult } from "@ryco/contracts/desktop-hub-account";
 import type * as DesktopHubStack from "./desktopHubStack.ts";
 import type { DesktopNativeE2eeHandshakeService } from "./desktopNativeE2eeHandshake.ts";
 import type { DesktopThreadContentCache } from "./desktopThreadContentCache.ts";
@@ -343,6 +357,10 @@ import {
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
+  HUB_ACCOUNT_CHANNEL,
+  NEARBY_DEVICES_CHANNEL,
+  WINDOWS_FIREWALL_CHANNEL,
+  LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
 
@@ -531,8 +549,9 @@ let desktopHostedIdentityControlGeneration = "";
 let desktopNativeIdentityContext: {
   readonly origin: string;
   readonly installationId: string;
-  readonly records: ReturnType<typeof createDesktopProtectedRecordStore>;
-  readonly security: InstanceType<typeof DesktopHubStack.DesktopNativeSecurityHelper>;
+  readonly records: DesktopProtectedRecordStore;
+  readonly security: DesktopNativeSecurityHelper;
+  readonly forget: () => Promise<void>;
   readonly trust: InstanceType<typeof DesktopHubStack.DesktopE2eeTrustStore>;
   readonly prekey: InstanceType<typeof DesktopHubStack.DesktopE2eePrekeyIssuer>;
   readonly nativeE2eePlatform: ReturnType<typeof DesktopHubStack.createDesktopNativeE2eePlatform>;
@@ -568,7 +587,10 @@ function ensureDesktopHostedIdentityResumeRetry(
   desktopHostedIdentityResumeRetry ??= stack.createDesktopHostedIdentityResumeRetry({
     resume: async () => {
       try {
-        return (await (await ensureDesktopWorkspaceClient()).resume()).status;
+        // The workspace keeps the machines of a session the Hub could not be asked
+        // about; whether to ask again is for the Hub's own answer to say.
+        await (await ensureDesktopWorkspaceClient()).resume();
+        return desktopHostedIdentityStatus.status;
       } catch {
         return (await runDesktopHostedIdentity(false)).status;
       }
@@ -782,7 +804,7 @@ let backendObservabilitySettings = readPersistedBackendObservabilitySettings();
  * an explicit act.
  */
 let desktopSettingsUnreadable = false;
-let desktopSettings = ((): DesktopSettings => {
+const savedDesktopSettings = ((): DesktopSettings => {
   try {
     return readDesktopSettings(
       DESKTOP_SETTINGS_PATH,
@@ -807,6 +829,12 @@ let desktopSettings = ((): DesktopSettings => {
     return resolveDefaultDesktopSettings(app.getVersion(), DESKTOP_FLAVOR);
   }
 })();
+const desktopHubAddress = resolveDesktopHubAddress({
+  environment: readEnv(DESKTOP_HUB_ORIGIN_ENVIRONMENT),
+  saved: savedDesktopSettings.hubOrigin,
+  warn: (message) => console.warn(`[desktop] ${message}`),
+});
+let desktopSettings = desktopHubAddress.inUse(savedDesktopSettings);
 let desktopServerExposureMode: DesktopServerExposureMode = desktopSettings.serverExposureMode;
 
 const expectedBackendExitChildren = new WeakSet<ChildProcess.ChildProcess>();
@@ -1120,53 +1148,66 @@ const loadDesktopHubStack = lazyAsyncResource(async () => {
   return stack;
 });
 
+const desktopSecurityHelperPath = (stack: Awaited<ReturnType<typeof loadDesktopHubStack>>) =>
+  stack.resolveDesktopNativeSecurityHelperPath({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    moduleDirectory: __dirname,
+  });
+
+/** Whether this PC has a TPM does not change while Ryco runs; a failed check is asked again. */
+const checkedDesktopAccountKeyHardware = lazyAsyncResource(async () => {
+  const stack = await loadDesktopHubStack();
+  const missing = await stack.checkDesktopAccountKeyHardware(
+    stack.createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack), { timeoutMs: 8_000 }),
+  );
+  if (missing === "check-failed") throw new Error("Windows did not say whether it has a TPM.");
+  return missing;
+});
+
+const desktopHostedIdentityMissing = async (): Promise<DesktopHostedIdentityMissing | null> =>
+  process.platform === "win32"
+    ? checkedDesktopAccountKeyHardware().catch(() => "check-failed" as const)
+    : null;
+
+/** Signs out and ends an installation whose keys are in Windows' own key store. */
+async function forgetDesktopAccountKeysWithoutChip(): Promise<void> {
+  if (!desktopSettings.hubAccountKeysWithoutChip) return;
+  await disconnectDesktopHostedIdentity();
+  // Signed out, these keys open nothing any more: one that cannot be deleted
+  // must not keep the person from ending this.
+  await ensureDesktopNativeIdentityContext()
+    .then((context) => context.forget())
+    .catch(() => writeDesktopLogHeader("account keys without a chip could not be deleted"));
+}
+
 const ensureDesktopNativeIdentityContext = lazyAsyncResource(
   async (): Promise<NonNullable<typeof desktopNativeIdentityContext>> => {
     if (desktopNativeIdentityContext !== null) return desktopNativeIdentityContext;
     if (!isDesktopHostedIdentitySupported(process.platform) || desktopSettings.hubOrigin === null) {
       throw new Error("Desktop native Hub identity is unavailable.");
     }
+    const stack = await loadDesktopHubStack();
     const {
       createDesktopNativeE2eePlatform,
-      createDesktopNativeSecretStore,
       createNativeSecurityHelperRunner,
+      desktopKeyCustody,
       DesktopE2eePrekeyIssuer,
       DesktopE2eeTrustStore,
-      desktopNativeInstallationNamespace,
-      DesktopNativeSecurityHelper,
-      desktopNativeSecurityNamespace,
-      getOrCreateDesktopInstallationId,
-      resolveDesktopNativeSecurityHelperPath,
-    } = await loadDesktopHubStack();
-    const protection = getDesktopSecretStorage();
-    const installationRecords = createDesktopProtectedRecordStore({
+      openDesktopAccountKeys,
+    } = stack;
+    const custody = desktopKeyCustody(process.platform, desktopSettings.hubAccountKeysWithoutChip);
+    const { installationId, records, security, forget } = await openDesktopAccountKeys({
+      origin: desktopSettings.hubOrigin,
+      variant: desktopAuthorizationVariant(),
       directory: NATIVE_SECURITY_DIR,
-      namespace: desktopNativeInstallationNamespace(desktopAuthorizationVariant()),
-      protection,
+      protection: getDesktopSecretStorage(),
+      custody,
+      run: createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack), { custody }),
     });
-    const installationId = await getOrCreateDesktopInstallationId(installationRecords);
-    const namespace = desktopNativeSecurityNamespace(
-      `${desktopSettings.hubOrigin}\0${installationId}`,
-    );
-    const records = createDesktopProtectedRecordStore({
-      directory: NATIVE_SECURITY_DIR,
-      namespace,
-      protection,
-    });
-    const security = new DesktopNativeSecurityHelper({
-      run: createNativeSecurityHelperRunner(
-        resolveDesktopNativeSecurityHelperPath({
-          isPackaged: app.isPackaged,
-          resourcesPath: process.resourcesPath,
-          moduleDirectory: __dirname,
-        }),
-      ),
-      store: createDesktopNativeSecretStore({
-        directory: NATIVE_SECURITY_DIR,
-        namespace,
-        protection,
-      }),
-    });
+    // Without a key there is no identity to keep: a PC whose person then allows
+    // keys without a chip gets one at the next try, without a restart.
+    await security.getSigningKey();
     const prekey = new DesktopE2eePrekeyIssuer({
       origin: desktopSettings.hubOrigin,
       security,
@@ -1177,6 +1218,7 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
       installationId,
       records,
       security,
+      forget,
       trust: new DesktopE2eeTrustStore(records),
       prekey,
       nativeE2eePlatform: createDesktopNativeE2eePlatform({
@@ -1187,7 +1229,6 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
         security,
         records,
         prekey,
-        platform: "darwin",
       }),
     };
     desktopNativeIdentityContext = context;
@@ -1316,6 +1357,7 @@ const ensureDesktopWorkspaceRelayManager = lazyAsyncResource(
     });
     const manager = new DesktopWorkspaceRelayManager({
       sessionStream: () => desktopHubSession?.manager.streamFactory(),
+      onSuspect: () => desktopHubSession?.manager.probe(),
       authority: {
         resolveTarget: async (environmentId, pairingOnly) => {
           const client = await ensureDesktopWorkspaceClient();
@@ -1430,6 +1472,18 @@ function resetDesktopWorkspaceRendererState(): void {
     client: desktopWorkspaceClient,
     relay: { closeAll: () => desktopWorkspaceRelayManager?.closeRenderer() },
   });
+}
+
+/** Signs this app out of the account. Never fails: what the Hub did not hear, it forgets itself. */
+async function disconnectDesktopHostedIdentity(): Promise<void> {
+  desktopHostedIdentityResumeRetry?.stop();
+  if (desktopWorkspaceClient) {
+    await desktopWorkspaceClient.signOut().catch(() => undefined);
+    return;
+  }
+  desktopNativeE2eeHandshakeService?.dispose();
+  await desktopHostedIdentityCoordinator?.disconnect().catch(() => undefined);
+  desktopHostedIdentityStatus = { status: "signed-out" };
 }
 
 async function ensureDesktopWorkspaceClient(): Promise<DesktopWorkspaceClient> {
@@ -1617,12 +1671,33 @@ async function runDesktopHostedIdentity(
     desktopHostedIdentityStatus =
       desktopSettings.hubOrigin !== null ? { status: "unavailable" } : { status: "signed-out" };
   }
-  writeDesktopLogHeader(`native hosted identity status=${desktopHostedIdentityStatus.status}`);
+  // A closed code, never an id or anything a Hub said: why "it does nothing" has an answer.
+  writeDesktopLogHeader(
+    `native hosted identity status=${desktopHostedIdentityStatus.status}${
+      desktopHostedIdentityStatus.status === "ready"
+        ? ` computer=${
+            desktopHostedIdentityStatus.nodeId !== null
+              ? "joined"
+              : (desktopComputerJoinProblemNow() ?? "waiting")
+          }`
+        : ""
+    }`,
+  );
   // A Connect that settled the status ends a background retry series; the
   // series watches its own resumes.
   if (interactive)
     desktopHostedIdentityResumeRetry?.noteOutcome(desktopHostedIdentityStatus.status);
   return desktopHostedIdentityStatus;
+}
+
+/** Why this computer is not in the signed-in account right now; see `desktopComputerJoinState`. */
+function desktopComputerJoinProblemNow(): DesktopComputerJoinProblem | undefined {
+  return desktopComputerJoinState({
+    status: desktopHostedIdentityStatus,
+    connectionTurnedOff:
+      desktopSettings.hubConnectorDisabledByUser && !desktopSettings.hubConnectorEnabled,
+    restartRequired: desktopHubRestartRequired(),
+  });
 }
 
 /**
@@ -1635,7 +1710,7 @@ async function runDesktopHostedIdentity(
 function enableDesktopHubConnectorForAccountSetup(): void {
   if (desktopSettings.hubOrigin === null || desktopSettings.hubConnectorEnabled) return;
   const nextSettings = setDesktopHubPreference(desktopSettings, { enabled: true });
-  writeDesktopSettings(DESKTOP_SETTINGS_PATH, nextSettings);
+  writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(nextSettings));
   desktopSettings = nextSettings;
   desktopKeepAwake?.sync();
 }
@@ -1648,7 +1723,8 @@ function resumeDesktopHostedIdentityForBackend(): void {
     return;
   }
   desktopNativeE2eeHandshakeService?.dispose();
-  desktopWorkspaceRelayManager?.dispose();
+  // The backend restarted, the account did not change: the machines connect again.
+  desktopWorkspaceRelayManager?.closeAll();
   desktopHostedIdentityControlGeneration = backendControlToken;
   markDesktopStartupPhase("desktop.hub.resume.start");
   // The first attempt of a fresh retry series: one that ends `unavailable`
@@ -1727,7 +1803,7 @@ async function applyDesktopServerExposureMode(
   backendAdvertisedHost = exposure.advertisedHost;
 
   if (options?.persist) {
-    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopSettings);
+    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(desktopSettings));
   }
 
   return getDesktopServerExposureState();
@@ -2032,7 +2108,7 @@ function persistDesktopBackendPort(): void {
   }
   const nextSettings: DesktopSettings = { ...desktopSettings, backendPort };
   try {
-    writeDesktopSettings(DESKTOP_SETTINGS_PATH, nextSettings);
+    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(nextSettings));
     desktopSettings = nextSettings;
   } catch (error) {
     writeDesktopLogHeader(
@@ -2669,38 +2745,6 @@ function resolveDesktopStaticDir(): string | null {
   return null;
 }
 
-function resolveDesktopStaticPath(staticRoot: string, requestUrl: string): string {
-  const url = new URL(requestUrl);
-  const rawPath = decodeURIComponent(url.pathname);
-  const normalizedPath = Path.posix.normalize(rawPath).replace(/^\/+/, "");
-  if (normalizedPath.includes("..")) {
-    return Path.join(staticRoot, "index.html");
-  }
-
-  const requestedPath = normalizedPath.length > 0 ? normalizedPath : "index.html";
-  const resolvedPath = Path.join(staticRoot, requestedPath);
-
-  if (Path.extname(resolvedPath)) {
-    return resolvedPath;
-  }
-
-  const nestedIndex = Path.join(resolvedPath, "index.html");
-  if (FS.existsSync(nestedIndex)) {
-    return nestedIndex;
-  }
-
-  return Path.join(staticRoot, "index.html");
-}
-
-function isStaticAssetRequest(requestUrl: string): boolean {
-  try {
-    const url = new URL(requestUrl);
-    return Path.extname(url.pathname).length > 0;
-  } catch {
-    return false;
-  }
-}
-
 function handleFatalStartupError(stage: string, error: unknown): void {
   const message = formatErrorMessage(error);
   const detail =
@@ -2726,32 +2770,13 @@ function registerDesktopProtocol(): void {
     );
   }
 
-  const staticRootResolved = Path.resolve(staticRoot);
-  const staticRootPrefix = `${staticRootResolved}${Path.sep}`;
-  const fallbackIndex = Path.join(staticRootResolved, "index.html");
-
-  protocol.registerFileProtocol(DESKTOP_SCHEME, (request, callback) => {
-    try {
-      const candidate = resolveDesktopStaticPath(staticRootResolved, request.url);
-      const resolvedCandidate = Path.resolve(candidate);
-      const isInRoot =
-        resolvedCandidate === fallbackIndex || resolvedCandidate.startsWith(staticRootPrefix);
-      const isAssetRequest = isStaticAssetRequest(request.url);
-
-      if (!isInRoot || !FS.existsSync(resolvedCandidate)) {
-        if (isAssetRequest) {
-          callback({ error: -6 });
-          return;
-        }
-        callback({ path: fallbackIndex });
-        return;
-      }
-
-      callback({ path: resolvedCandidate });
-    } catch {
-      callback({ path: fallbackIndex });
-    }
-  });
+  protocol.handle(
+    DESKTOP_SCHEME,
+    createDesktopStaticProtocolHandler({
+      staticRoot,
+      fetchFile: (fileUrl, init) => net.fetch(fileUrl, init),
+    }),
+  );
 
   desktopProtocolRegistered = true;
 }
@@ -3010,7 +3035,10 @@ function registerDesktopAuthorizationProtocol(): void {
   // Packaged builds declare the scheme in their bundle; only write the
   // LaunchServices / registry entry when this build is not the handler yet.
   if (app.isDefaultProtocolClient(scheme)) return;
-  app.setAsDefaultProtocolClient(scheme);
+  // An unpackaged Electron needs to be told which app to start; only Windows takes that.
+  const entry = process.defaultApp ? process.argv[1] : undefined;
+  if (entry === undefined) app.setAsDefaultProtocolClient(scheme);
+  else app.setAsDefaultProtocolClient(scheme, process.execPath, [Path.resolve(entry)]);
 }
 
 function handleDesktopAuthorizationCallback(rawUrl: string): boolean {
@@ -3346,7 +3374,7 @@ async function downloadAvailableUpdate(): Promise<{
     isQuitting ||
     !updaterConfigured ||
     updateDownloadInFlight ||
-    updateState.status !== "available"
+    !canDownloadDesktopUpdate(updateState)
   ) {
     return { accepted: false, completed: false };
   }
@@ -4632,7 +4660,7 @@ function notifyRenderersToReconnect(): void {
  * use this; a failed write throws before anything is published.
  */
 function commitDesktopSettings(next: DesktopSettings): void {
-  writeDesktopSettings(DESKTOP_SETTINGS_PATH, next);
+  writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(next));
   desktopSettings = next;
 }
 
@@ -4723,7 +4751,10 @@ function registerIpcHandlers(): void {
   });
 
   registerServerAccessIpc({
+    desktopHostedIdentityMissing,
+    forgetDesktopAccountKeysWithoutChip,
     desktopSettings: () => desktopSettings,
+    desktopHubOriginSource: () => desktopHubAddress.source(desktopSettings),
     commitDesktopSettings,
     desktopServerExposureMode: () => desktopServerExposureMode,
     getDesktopServerExposureState,
@@ -4740,13 +4771,17 @@ function registerIpcHandlers(): void {
     relaunchDesktopApp,
   });
 
-  const hostedIdentityView = (): DesktopHostedIdentityState =>
-    desktopHostedIdentityStatus.status === "ready" && desktopHostedIdentityStatus.github
-      ? {
-          status: desktopHostedIdentityStatus.status,
-          github: desktopHostedIdentityStatus.github,
-        }
-      : { status: desktopHostedIdentityStatus.status };
+  const hostedIdentityView = (): DesktopHostedIdentityState => {
+    const status = desktopHostedIdentityStatus;
+    if (status.status !== "ready") return { status: status.status };
+    const computerProblem = desktopComputerJoinProblemNow();
+    return {
+      status: status.status,
+      ...(status.github ? { github: status.github } : {}),
+      ...(status.nodeId === null ? {} : { computerJoined: true as const }),
+      ...(computerProblem === undefined ? {} : { computerProblem }),
+    };
+  };
   const hostedIdentityStepUp = (rawInput: unknown): { readonly totpCode?: string } => {
     if (rawInput === undefined || rawInput === null) return {};
     if (typeof rawInput !== "object" || Array.isArray(rawInput)) {
@@ -4808,14 +4843,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.removeHandler(DISCONNECT_HOSTED_IDENTITY_CHANNEL);
   ipcMain.handle(DISCONNECT_HOSTED_IDENTITY_CHANNEL, async () => {
-    desktopHostedIdentityResumeRetry?.stop();
-    if (desktopWorkspaceClient) {
-      await desktopWorkspaceClient.signOut().catch(() => undefined);
-    } else {
-      desktopNativeE2eeHandshakeService?.dispose();
-      await desktopHostedIdentityCoordinator?.disconnect().catch(() => undefined);
-      desktopHostedIdentityStatus = { status: "signed-out" };
-    }
+    await disconnectDesktopHostedIdentity();
     return hostedIdentityView();
   });
   ipcMain.removeHandler(CONNECT_HOSTED_GITHUB_CHANNEL);
@@ -4845,6 +4873,50 @@ function registerIpcHandlers(): void {
         .createNodeLink(rawInput)
         .catch((): DesktopHubNodeLinkResult => ({ outcome: "refused", reason: "unavailable" }));
     },
+  );
+  const localNetworkCertificates = createLocalNetworkCertificates(session.defaultSession);
+  handleAppInvoke(
+    LOCAL_NETWORK_CERTIFICATES_CHANNEL,
+    (_event, rawCertificates: unknown) => localNetworkCertificates.replace(rawCertificates),
+    { requireMainFrame: true },
+  );
+  if (process.platform === "win32") {
+    const loadWindowsFirewall = lazyAsyncResource(async () => {
+      const firewall = await import("./windowsFirewall.ts");
+      return firewall.createWindowsFirewall({
+        resourcesPath: process.resourcesPath,
+        executable: process.execPath,
+        openExternal: async (url) => await shell.openExternal(url),
+      });
+    });
+    handleAppInvoke(
+      WINDOWS_FIREWALL_CHANNEL,
+      async (_event, rawCall: unknown) => (await loadWindowsFirewall())(rawCall),
+      { requireMainFrame: true },
+    );
+  }
+  const loadNearbyDevices = lazyAsyncResource(async () => {
+    const nearby = await import("./nearbyDevices.ts");
+    return nearby.createNearbyDevices({
+      hubOrigin: () => desktopSettings.hubOrigin,
+      name: desktopHostedDeviceLabel,
+    });
+  });
+  handleAppInvoke(
+    NEARBY_DEVICES_CHANNEL,
+    async (_event, rawCall: unknown) => (await loadNearbyDevices())(rawCall),
+    { requireMainFrame: true },
+  );
+  ipcMain.removeHandler(HUB_ACCOUNT_CHANNEL);
+  ipcMain.handle(
+    HUB_ACCOUNT_CHANNEL,
+    async (_event, rawCall: unknown): Promise<DesktopHubAccountResult> =>
+      // No coordinator yet means no Hub session was ever restored on this launch.
+      desktopHostedIdentityCoordinator?.callHubAccount(rawCall) ?? {
+        ok: false,
+        code: "session_invalid",
+        status: 401,
+      },
   );
 
   const withDesktopWorkspace = async <A>(
@@ -4991,6 +5063,7 @@ function registerIpcHandlers(): void {
     DESKTOP_WORKSPACE_IPC.prepareTransport,
     DESKTOP_WORKSPACE_IPC.activateTransport,
     DESKTOP_WORKSPACE_IPC.reportConnection,
+    DESKTOP_WORKSPACE_IPC.reportDirectRoute,
   ]) {
     ipcMain.removeHandler(channel);
   }
@@ -5102,6 +5175,19 @@ function registerIpcHandlers(): void {
     (await ensureDesktopWorkspaceClient()).reportConnection(
       workspaceEnvironmentId(report.environmentId),
       report.connected,
+    );
+  });
+  ipcMain.handle(DESKTOP_WORKSPACE_IPC.reportDirectRoute, async (_event, raw: unknown) => {
+    const report = (typeof raw === "object" ? raw : null) as {
+      readonly environmentId?: unknown;
+      readonly direct?: unknown;
+    } | null;
+    if (typeof report?.direct !== "boolean") {
+      throw new Error("Desktop workspace route report is invalid.");
+    }
+    (await ensureDesktopWorkspaceClient()).reportDirectRoute(
+      workspaceEnvironmentId(report.environmentId),
+      report.direct,
     );
   });
 
@@ -5258,18 +5344,14 @@ function readDisplayWorkAreas(): DesktopWindowBounds[] {
 
 function createWindow(thread?: ScopedThreadRef): BrowserWindow {
   markDesktopStartupPhase("desktop.window.create");
+  const workAreas = readDisplayWorkAreas();
   const restoredWindowState = thread
-    ? {
-        bounds: { width: 1100, height: 800 },
-        maximize: false,
-        source: "default" as const,
-        clamped: false,
-      }
-    : desktopWindowState.restore(readDisplayWorkAreas());
+    ? resolveDefaultDesktopWindowState({ size: DESKTOP_THREAD_WINDOW_DEFAULT_SIZE, workAreas })
+    : desktopWindowState.restore(workAreas);
   const window = new BrowserWindow({
     ...restoredWindowState.bounds,
-    minWidth: DESKTOP_WINDOW_MIN_SIZE.width,
-    minHeight: DESKTOP_WINDOW_MIN_SIZE.height,
+    minWidth: restoredWindowState.minSize.width,
+    minHeight: restoredWindowState.minSize.height,
     show: false,
     autoHideMenuBar: true,
     backgroundColor: getInitialWindowBackgroundColor(),

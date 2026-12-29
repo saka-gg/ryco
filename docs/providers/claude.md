@@ -490,12 +490,25 @@ Ctrl+Enter, or ⇧⌘↵ / Ctrl+Shift+Enter when your Send shortcut is one of th
 
 How it works:
 
-- Ryco sends the message to Claude Code as a user message with `priority: "now"` and its own id.
-  Claude Code either folds it into the running request at the next tool boundary, or stops the
-  current request and runs the message next. Either way it stays one Ryco turn: the message
+- Ryco sends the message to Claude Code as a user message with its own id and a priority. By
+  default the priority is `next`: Claude Code keeps the message in its queue and reads it at the
+  turn's next step, between tool calls. The paragraph it is writing and the tool calls in flight
+  finish first, so nothing is cut off. A running command is waited for; the Agent SDK's notes
+  say a slow search or fetch steps aside for the message instead. If the reply ends before a
+  next step, the message runs right after it. Either way it stays one Ryco turn: the message
   appears in that turn and the reply continues there, with one working state and one completion.
-- The turn waits for the steered message's reply only while Claude Code reports more queued work
-  (`queued_turn_count > 0`). It never waits on a timer.
+- To make a steer interrupt instead, set **Steered messages** to **Interrupt the current step**
+  in the Claude instance's settings (`steerDelivery: "now"`). The message then goes out with
+  `priority: "now"`: Claude Code ends the request in progress and runs the message as its next
+  request. It does not cut a running command short (see the checks below), so use Stop to end a
+  long command.
+- When a request ends with a steer still unanswered, the turn stays open for the steer's own
+  request in two cases. Claude Code reports more queued work (`queued_turn_count > 0`): the
+  turn waits for it, however long the reply takes. Or the steer aborted the request, which only
+  an interrupting steer does: Claude Code has then taken the message out of its queue, so it
+  reports no queued work although the message runs next. The turn waits for that request to
+  start for up to 20 seconds, and for its reply without a limit once Claude Code reports
+  `requesting`.
 - While Claude waits for an approval, the composer stays usable on desktop and in the app: sending
   a message declines the approval and steers the message into the turn, whatever the setting says
   (the opposite shortcut still queues it and leaves the approval to you). Ryco waits until Claude
@@ -508,9 +521,13 @@ How it works:
   never adds an error or a work-log row. A steer sent automatically by the follow-up setting is
   deferred silently; an explicit steer (the Steer button or the opposite shortcut) shows a
   "Not steered" notice saying why.
-- If a steer stops Claude's current request but Claude Code reports no further queued work, the
-  turn completes normally rather than as interrupted, so the queue keeps draining. The steered
-  message then runs as its own request and its reply appears in a background turn.
+- If an interrupting steer stops Claude's current request and Claude Code starts no request
+  within those 20 seconds, the turn completes normally rather than as interrupted, so the queue
+  keeps draining. If the steered message still runs later, its reply appears in a background
+  turn. A turn you stopped meanwhile ends as stopped.
+- A message steered at the next step waits for the step in progress. While a long command or a
+  subagent runs, Claude has not read it yet: the transcript shows it in the turn with "Picking
+  this up at the next step" until the turn's next output.
 
 Stop also stops pending steers. On Claude Code versions with `interrupt_cancel_queued_v1`, Stop
 cancels the queued steer with the interrupt. On versions with only `interrupt_receipt_v1`, Ryco
@@ -555,11 +572,28 @@ Known edges:
   the stopped turn, and that turn ends as stopped with the steer's result, so no background turn
   appears.
 
-Not yet verified against a live Claude Code: whether a `priority: "now"` message aborts the
-running request or folds into it, which `terminal_reason` an abort reports, and which
-`queued_turn_count` the aborted result carries. Ryco handles every combination above. The manual
-checks that settle them (steer mid-stream, steer during a Bash tool, Stop right after a steer on
-each capability level) still need to be run and their findings recorded here.
+What the two priorities do is read from Claude Code itself (2.1.337): a message with no priority
+is queued as `next` and absorbed into the running request between tool rounds, and a `now`
+message aborts the request.
+
+Checked once each against a live Claude Code 2.1.358 (Agent SDK 0.3.358), with a message sent
+while a Bash `sleep 8` ran:
+
+- `next`: the command finished normally, Claude read the message with the command's result and
+  followed it in the same request. One result closed the turn: `terminal_reason: "completed"`,
+  `queued_turn_count: 0`, and `user_message_uuids` naming the prompt and the steer. No frame
+  before the result named the steer.
+- `now`: the command still ran to its end and its result was not an error. The request then
+  ended with a `success` result whose `terminal_reason` was `aborted_tools`, with
+  `queued_turn_count: 0` and only the prompt in `user_message_uuids`. What Claude Code sent after
+  that result was not recorded. Ryco used to complete the turn on that zero count, which put
+  the reply to the steer in a background turn; it now holds the turn open for the steer's
+  request as described above. That the request follows is read from Claude Code's code (the
+  count covers only messages still in its queue), not yet seen live.
+
+Not yet verified against a live Claude Code: the frames that follow an interrupting steer's
+aborted result, a steer while Claude is writing a reply rather than running a tool, a steer
+during a subagent, and Stop right after a steer on each capability level. Ryco handles every combination above.
 
 Replay tests play hand-authored Claude Agent SDK frames through the real adapter and orchestrator.
 They cover two of the edges above (a steer accepted as the turn finishes, and a dropped steer that

@@ -70,6 +70,45 @@ export function relativeTime(value: number, nowMs: number): string {
   return formatEpoch(value) ?? "unknown";
 }
 
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const DAY_AND_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+export type ShortAge =
+  | { readonly unit: "now" }
+  | { readonly unit: "minutes" | "hours" | "days"; readonly count: number }
+  /** A week or more: the day says it, with its year once that is another one. */
+  | { readonly unit: "date"; readonly thisYear: boolean };
+
+/** How long ago, for a narrow column. For words of one's own; `shortAge` has the English ones. */
+export function shortAgeOf(value: number, nowMs: number): ShortAge {
+  const minutes = Math.floor((nowMs - value) / 60_000);
+  if (minutes < 2) return { unit: "now" };
+  if (minutes < 60) return { unit: "minutes", count: minutes };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return { unit: "hours", count: hours };
+  const days = Math.floor(hours / 24);
+  if (days < 7) return { unit: "days", count: days };
+  return {
+    unit: "date",
+    thisYear: new Date(value).getFullYear() === new Date(nowMs).getFullYear(),
+  };
+}
+
+const SHORT_AGE_UNITS = { minutes: "min", hours: "h", days: "d" } as const;
+
+/** "5 min ago", "3 h ago", "2 d ago", then the day. */
+export function shortAge(value: number, nowMs: number): string {
+  if (!Number.isFinite(value)) return "";
+  const age = shortAgeOf(value, nowMs);
+  if (age.unit === "now") return "just now";
+  if (age.unit !== "date") return `${String(age.count)} ${SHORT_AGE_UNITS[age.unit]} ago`;
+  return (age.thisYear ? DAY_FORMAT : DAY_AND_YEAR_FORMAT).format(new Date(value));
+}
+
 /**
  * What the directory can honestly say about when a node was last there.
  *
@@ -78,13 +117,18 @@ export function relativeTime(value: number, nowMs: number): string {
  * never sent a heartbeat — the contract permits null while online. Only
  * `lastAuthenticatedAt === null` genuinely means "never".
  */
-export function lastSeenLabel(node: HostedHubNode, nowMs: number): string | null {
+export function lastSeenLabel(
+  node: HostedHubNode,
+  nowMs: number,
+  /** `shortAge` where the label has little room; its exact time is in the details. */
+  age: (value: number, nowMs: number) => string = relativeTime,
+): string | null {
   if (node.presence.online) return null;
   if (node.presence.lastHeartbeatAt !== null) {
-    return `Last seen ${relativeTime(node.presence.lastHeartbeatAt, nowMs)}`;
+    return `Last seen ${age(node.presence.lastHeartbeatAt, nowMs)}`;
   }
   if (node.lastAuthenticatedAt !== null) {
-    return `Last authenticated ${relativeTime(node.lastAuthenticatedAt, nowMs)}`;
+    return `Last authenticated ${age(node.lastAuthenticatedAt, nowMs)}`;
   }
   return "No connection recorded";
 }

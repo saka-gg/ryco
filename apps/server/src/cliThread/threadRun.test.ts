@@ -27,7 +27,6 @@ import {
   resolveStartModel,
   resolveStartRuntimeMode,
   runExitCode,
-  threadTitleFromPrompt,
   waitsInFollowUpQueue,
   wakesRun,
   type RunFacts,
@@ -639,11 +638,6 @@ describe("starting a thread", () => {
     ] as unknown as ReadonlyArray<OrchestrationProjectShell>;
     assert.strictEqual(findProject(withChat, "x", "/work/app/chats/today")?.id, "inner");
     assert.strictEqual(findProject(withChat, "chat", null)?.id, "chat");
-  });
-
-  it("titles the thread from the message's first line", () => {
-    assert.strictEqual(threadTitleFromPrompt("\n  Fix the tests\nThen ship"), "Fix the tests");
-    assert.strictEqual(threadTitleFromPrompt("x".repeat(80)), `${"x".repeat(50)}...`);
   });
 });
 

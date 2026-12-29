@@ -8,6 +8,7 @@ import {
   AuthRpcError,
   AuthSessionId,
   CommandId,
+  EnvironmentId,
   MessageId,
   ORCHESTRATION_WS_METHODS,
   OrchestrationDispatchCommandError,
@@ -105,9 +106,19 @@ function getTestHandler<Input, Output, Error = unknown>(
 
 const makeOrchestrationContext = (role: AuthenticatedSession["role"]) => {
   const dispatched: OrchestrationCommand[] = [];
+  const recorded: OrchestrationCommand[] = [];
   const ctx = {
     ...makeAccessGuards(role),
     principal: directRpcPrincipal(makeSession(role)),
+    serverCommandId: (tag: string) => CommandId.make(`server:${tag}`),
+    // The server's own commands, past the client's normalized ones.
+    orchestrationEngine: {
+      dispatch: (command: OrchestrationCommand) =>
+        Effect.sync(() => {
+          recorded.push(command);
+          return { sequence: 8 };
+        }),
+    },
     dispatchNormalizedCommand: (command: OrchestrationCommand) =>
       Effect.sync(() => {
         dispatched.push(command);
@@ -122,7 +133,7 @@ const makeOrchestrationContext = (role: AuthenticatedSession["role"]) => {
     },
   } as unknown as WsRpcContext;
 
-  return { ctx, dispatched };
+  return { ctx, dispatched, recorded };
 };
 
 it.effect("uses the viewer guard for the machine sample requested during shell startup", () =>
@@ -165,8 +176,12 @@ it.effect("allows owner sessions to dispatch orchestration commands", () =>
 
 it.effect("binds queue additions and changes to the authenticated link and the sending chat", () =>
   Effect.gen(function* () {
-    const { ctx, dispatched } = makeOrchestrationContext("owner");
-    const link = { linkId: "link-0123456789abcdef", peerLabel: "Sender" };
+    const { ctx, dispatched, recorded } = makeOrchestrationContext("owner");
+    const link = {
+      linkId: "link-0123456789abcdef",
+      peerLabel: "Sender",
+      peerEnvironmentId: EnvironmentId.make("environment-sender"),
+    };
     const handlers = makeOrchestrationHandlers({
       ...ctx,
       principal: { ...ctx.principal, nodeLink: link },
@@ -206,6 +221,14 @@ it.effect("binds queue additions and changes to the authenticated link and the s
       queuedByLinkId: link.linkId,
       origin: { linkedNodeLabel: "Sender" },
     });
+    // The target notes who wrote to it, by the link's own record of that node.
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        type: "thread.work-group.record",
+        threadId,
+        peer: { environmentId: link.peerEnvironmentId, threadId: callerThreadId },
+      }),
+    ]);
     const change = Schema.decodeUnknownSync(LinkedQueueMutation)({
       callerThreadId,
       command: {
@@ -228,6 +251,65 @@ it.effect("binds queue additions and changes to the authenticated link and the s
     );
     expect(yield* Effect.flip(local(change))).toBeInstanceOf(OrchestrationDispatchCommandError);
     expect(dispatched).toHaveLength(2);
+  }),
+);
+
+it.effect("names the starting chat of a thread only when a node link starts it", () =>
+  Effect.gen(function* () {
+    const { ctx, dispatched } = makeOrchestrationContext("owner");
+    const link = {
+      linkId: "link-0123456789abcdef",
+      peerLabel: "Sender",
+      peerEnvironmentId: EnvironmentId.make("environment-sender"),
+    };
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    const start = (commandId: string) =>
+      Schema.decodeUnknownSync(ClientOrchestrationCommand)({
+        type: "thread.turn.start",
+        commandId,
+        threadId: "child",
+        linkedAgentThreadId: "sender",
+        // Never read from a client: only the link says who is on the other side.
+        startedBy: { environmentId: "forged", threadId: "forged", nodeLabel: "Forged" },
+        message: { messageId: "first", role: "user", text: "Go", attachments: [] },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        bootstrap: {
+          createThread: {
+            projectId: "project",
+            title: "Child",
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdAt,
+          },
+        },
+        createdAt,
+      });
+    const dispatchOver = (context: WsRpcContext, commandId: string) =>
+      getTestHandler<
+        ClientOrchestrationCommand,
+        { readonly sequence: number },
+        AuthRpcError | OrchestrationDispatchCommandError
+      >(
+        makeOrchestrationHandlers(context),
+        ORCHESTRATION_WS_METHODS.dispatchCommand,
+      )(start(commandId)).pipe(
+        Effect.provideService(ProjectionSnapshotQuery, ctx.projectionSnapshotQuery),
+        Effect.provide(normalizationLayer),
+      );
+    yield* dispatchOver({ ...ctx, principal: { ...ctx.principal, nodeLink: link } }, "linked");
+    yield* dispatchOver(ctx, "plain");
+    expect(dispatched[0]).toMatchObject({
+      startedBy: {
+        environmentId: link.peerEnvironmentId,
+        threadId: "sender",
+        nodeLabel: "Sender",
+      },
+    });
+    expect(dispatched[1]).not.toHaveProperty("startedBy");
   }),
 );
 

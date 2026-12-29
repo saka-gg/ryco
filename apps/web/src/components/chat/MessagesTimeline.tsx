@@ -1,5 +1,8 @@
 import { parseScopedThreadKey } from "@ryco/client-runtime/scoped";
-import { interThreadMessageOf } from "@ryco/client-runtime/state/threads/interThreadMessage";
+import {
+  interThreadMessageOf,
+  startingIntegrationOf,
+} from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { RememberedThreadReadingAnchor } from "@ryco/client-runtime/state/threads";
 import {
   type EnvironmentId,
@@ -41,6 +44,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CircleAlertIcon,
+  CornerDownRightIcon,
   EyeIcon,
   FileDiffIcon,
   GitBranchIcon,
@@ -61,6 +65,7 @@ import {
 import { Button } from "../ui/button";
 import { MessageAttachments } from "./MessageAttachments";
 import { UserMessageMeta } from "./HeldSendStatus";
+import { EnteringSteerIdsCtx, UserMessageFrame, useEnteringSteerIds } from "./SteeredMessageFrame";
 import {
   isWorktreeLaunchSettingUp,
   resolveWorktreeSetupScriptChip,
@@ -85,6 +90,7 @@ import { HtmlRenderOpenerProvider } from "./HtmlRenderDialog";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
+import { IntegrationActionRow, StartedByIntegration } from "./IntegrationMark";
 import { VscodeEntryIcon } from "./VscodeEntryIcon";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { ReadAloudButton } from "./ReadAloudButton";
@@ -94,6 +100,7 @@ import {
   buildTimelineStreamingState,
   computeStableMessagesTimelineRows,
   deriveTimelineMinimapItems,
+  stableTimelineMinimapItems,
   isErroredWorkEntry,
   isTimelineScrolledToEnd,
   MAX_VISIBLE_CHANGED_FILES,
@@ -549,6 +556,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         ...(isPhoneTier ? {} : { describeModelSwitch: describeModelSwitchMarker }),
         showUserInputExchanges: !isPhoneTier,
         foldEarlierChapters: !isPhoneTier,
+        showSteerJoins: !isPhoneTier,
       }),
     [
       observedRunningTurnIds,
@@ -572,6 +580,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     ],
   );
   const rows = useStableRows(rawRows);
+  const enteringSteerIds = useEnteringSteerIds(rows);
   const readingPosition = useTimelineReadingPosition({
     listRef,
     routeThreadKey,
@@ -589,10 +598,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     holdRef: readingPositionHoldRef,
     restoring: restoringReadingPosition,
   } = readingPosition;
-  const minimapItems = useMemo(
-    () => deriveTimelineMinimapItems(rows, isPhoneTier ? "phone" : "desktop"),
-    [isPhoneTier, rows],
-  );
+  const minimapItems = useStableMinimapItems(rows, isPhoneTier ? "phone" : "desktop");
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
@@ -834,7 +840,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   useEffect(() => {
     const frame = requestAnimationFrame(handleScroll);
     return () => cancelAnimationFrame(frame);
-  }, [handleScroll, readingPositionHold, rows.length]);
+    // `rows`, not their count: a row that changed in place can move what is in view.
+  }, [handleScroll, readingPositionHold, rows]);
 
   // The scroller emits no event when rows grow, shrink, or finish measuring, so
   // re-check the bottom whenever LegendList republishes a content size. Without
@@ -1121,7 +1128,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     return <div aria-hidden className="h-full" />;
   }
 
-  return (
+  const timeline = (
     <TimelineStableProvider value={stableState} agentPanelModel={agentPanelModel}>
       <TimelineStreamingCtx.Provider value={streamingState}>
         <WorktreeSetupTimelineCtx.Provider value={worktreeSetup}>
@@ -1223,6 +1230,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         </WorktreeSetupTimelineCtx.Provider>
       </TimelineStreamingCtx.Provider>
     </TimelineStableProvider>
+  );
+  return (
+    <EnteringSteerIdsCtx.Provider value={enteringSteerIds}>{timeline}</EnteringSteerIdsCtx.Provider>
   );
 });
 
@@ -1512,6 +1522,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
   // object is local — it does not propagate through any context boundary.
   const ctx = { ...use(TimelineStableCtx), ...use(TimelineStreamingCtx) };
   const enteringMessageId = use(EnteringMessageIdCtx);
+  const enteringSteerIds = use(EnteringSteerIdsCtx);
   // Phone tier: long-press on a message bubble opens the message action
   // sheet with the same copy/revert actions as the desktop hover row.
   const isPhoneTier = usePresentationTier() === "phone";
@@ -1654,6 +1665,14 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
 
       {row.kind === "model-switch" && <ModelSwitchMarkerRow description={row.description} />}
 
+      {row.kind === "integration-action" && (
+        <IntegrationActionRow
+          integration={row.integration}
+          label={row.label}
+          createdAt={row.createdAt}
+        />
+      )}
+
       {row.kind === "fork-origin" && !isPhoneTier && (
         <ForkOriginMarkerRow marker={row.marker} environmentId={ctx.activeThreadEnvironmentId} />
       )}
@@ -1729,11 +1748,25 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
             terminalContexts.length > 0 ||
             displayedUserMessage.quotes.length > 0;
           const canRevertAgentWork = typeof row.revertTurnCount === "number";
+          const startedBy = startingIntegrationOf(row.message);
+          const steerJoin = row.steer;
           return (
-            <div className="flex justify-end">
-              <div className="group flex min-w-0 max-w-[80%] flex-col items-end">
+            <UserMessageFrame join={steerJoin} entering={enteringSteerIds.has(row.id)}>
+              <div
+                className={cn(
+                  "group flex min-w-0 max-w-[80%] flex-col items-end",
+                  steerJoin && "steer-message",
+                )}
+              >
+                {startedBy ? <StartedByIntegration integration={startedBy} /> : null}
                 <div
-                  className="relative rounded-2xl rounded-br-sm bg-foreground/8 px-3 py-2 shadow-md/5 transition-[background-color,box-shadow] duration-200 group-hover:bg-foreground/10 group-hover:shadow-lg/8"
+                  className={cn(
+                    "relative rounded-2xl rounded-br-sm px-3 py-2 transition-[background-color,box-shadow] duration-200",
+                    steerJoin
+                      ? // Quieter than a message that starts a turn: this one joins work in flight.
+                        "bg-foreground/5 ring-1 ring-foreground/8 group-hover:bg-foreground/8"
+                      : "bg-foreground/8 shadow-md/5 group-hover:bg-foreground/10 group-hover:shadow-lg/8",
+                  )}
                   {...messageLongPress}
                 >
                   <MessageAttachments
@@ -1826,14 +1859,22 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                     )}
                   </div>
                   <UserMessageMeta messageId={row.message.id}>
-                    <p className="text-right text-[11px] text-muted-foreground/50">
-                      {row.message.dispatchMode === "steer" ? "Steered · " : ""}
-                      {formatTimestamp(row.message.createdAt, ctx.timestampFormat)}
+                    <p className="flex items-center justify-end gap-1 text-right text-[11px] text-muted-foreground/50">
+                      {steerJoin ? (
+                        <CornerDownRightIcon
+                          className="size-3 text-muted-foreground/60"
+                          aria-hidden
+                        />
+                      ) : null}
+                      <span>
+                        {row.message.dispatchMode === "steer" ? "Steered · " : ""}
+                        {formatTimestamp(row.message.createdAt, ctx.timestampFormat)}
+                      </span>
                     </p>
                   </UserMessageMeta>
                 </div>
               </div>
-            </div>
+            </UserMessageFrame>
           );
         })()}
 
@@ -3145,6 +3186,23 @@ function createRowStabilizer(): (rows: MessagesTimelineRow[]) => MessagesTimelin
 function useStableRows(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
   const [stabilize] = useState(createRowStabilizer);
   return useMemo(() => stabilize(rows), [stabilize, rows]);
+}
+
+function createMinimapItemStabilizer(): (items: TimelineMinimapItem[]) => TimelineMinimapItem[] {
+  let previous: TimelineMinimapItem[] = [];
+  return (items) => {
+    previous = stableTimelineMinimapItems(previous, items);
+    return previous;
+  };
+}
+
+/** The minimap's items, the same array while the rows it shows did not change. */
+function useStableMinimapItems(
+  rows: MessagesTimelineRow[],
+  tier: "phone" | "desktop",
+): TimelineMinimapItem[] {
+  const [stabilize] = useState(createMinimapItemStabilizer);
+  return useMemo(() => stabilize(deriveTimelineMinimapItems(rows, tier)), [stabilize, rows, tier]);
 }
 
 // ---------------------------------------------------------------------------

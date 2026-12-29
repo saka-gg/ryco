@@ -9,7 +9,6 @@ import {
   AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS,
   AGENT_CONTROL_EXTERNAL_MCP_TOOL_NAMES,
   AGENT_CONTROL_EXTERNAL_MCP_TOOLS,
-  AGENT_CONTROL_MCP_MODELS_PER_INSTANCE_MAX,
   AGENT_CONTROL_MCP_AUTOMATION_LIST_PROMPT_MAX_CHARS,
   AGENT_CONTROL_MCP_USAGE_LIMITS_MAX,
   AgentControlExternalCapabilitiesResult,
@@ -87,6 +86,7 @@ import {
   updateThreadPlan,
 } from "../Mcp/controlPlans.ts";
 import { INSPECTION_TOOL_DESCRIPTORS } from "../Mcp/inspectionTools.ts";
+import { modelOptionsSchema } from "../Mcp/modelSelectionToolSchema.ts";
 import { wakeOnSubscription } from "../eventDrivenWait.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import {
@@ -112,6 +112,7 @@ import { AGENT_CONTROL_MCP_TOOL_DESCRIPTORS } from "../Mcp/tools.ts";
 import { agentControlUsageLimits } from "../Mcp/usageLimits.ts";
 import type { AgentControlProposalEventsShape } from "../Services/AgentControlProposalEvents.ts";
 import type { AgentControlWorkspaces } from "../workspaceLifecycle.ts";
+import { agentControlModelSummaries } from "../modelOptionSummary.ts";
 import { agentControlSupportForDriver } from "../ProviderInjection.ts";
 import type { AgentControlExternalIntegrationServiceShape } from "../Services/AgentControlExternalIntegration.ts";
 import type { AgentControlExternalTaskServiceShape } from "../Services/AgentControlExternalTask.ts";
@@ -148,6 +149,19 @@ export interface ExternalMcpTools {
     args: unknown,
   ) => Effect.Effect<ExternalMcpToolResult>;
 }
+
+const internalInputSchema = (name: string): Readonly<Record<string, unknown>> => {
+  const descriptor = [...AGENT_CONTROL_MCP_TOOL_DESCRIPTORS, ...INSPECTION_TOOL_DESCRIPTORS].find(
+    (candidate) => candidate.name === name,
+  );
+  if (descriptor === undefined) throw new Error(`Missing Agent Control descriptor: ${name}`);
+  // `node` (a linked node to act on) is the private sessions' only: an integration acts here.
+  const { node: _node, ...properties } = (descriptor.inputSchema.properties ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return { ...descriptor.inputSchema, properties };
+};
 
 const descriptors: ReadonlyArray<ExternalMcpToolDescriptor> = [
   {
@@ -205,7 +219,7 @@ const descriptors: ReadonlyArray<ExternalMcpToolDescriptor> = [
         projectId: { type: "string", minLength: 1 },
         providerInstanceId: { type: "string", minLength: 1 },
         model: { type: "string", minLength: 1 },
-        options: { type: "array" },
+        options: modelOptionsSchema,
         title: { type: "string", minLength: 1, maxLength: 200 },
         prompt: { type: "string", minLength: 1, maxLength: 120000 },
         environment: { type: "string", enum: ["worktree", "local"] },
@@ -249,12 +263,10 @@ const descriptors: ReadonlyArray<ExternalMcpToolDescriptor> = [
       [
         AGENT_CONTROL_EXTERNAL_MCP_TOOLS.readAutomation,
         "Read one automation in the integration's project scope.",
-        ["automationId"],
       ],
       [
         AGENT_CONTROL_EXTERNAL_MCP_TOOLS.listAutomationRuns,
         "List bounded run outcomes for one authorized automation.",
-        ["automationId"],
       ],
       [
         AGENT_CONTROL_EXTERNAL_MCP_TOOLS.recentActivity,
@@ -276,95 +288,31 @@ const descriptors: ReadonlyArray<ExternalMcpToolDescriptor> = [
         "Read a redacted count-only health summary.",
         ["projectId", "providerInstanceId"],
       ],
-    ] as const
-  ).map(([name, description, required]) => ({
-    name: name!,
-    description: description!,
-    inputSchema: {
-      type: "object",
-      properties: {
-        automationId: { type: "string", maxLength: 128 },
-        projectId: { type: "string", maxLength: 256 },
-        providerInstanceId: { type: "string", maxLength: 256 },
-        threadId: { type: "string", maxLength: 256 },
-        includeDisabled: { type: "boolean" },
-        since: { type: "string" },
-        limit: { type: "integer", minimum: 1, maximum: 50 },
-      },
-      required,
-      additionalProperties: false,
-    },
-  })),
-  ...(
-    [
       [
         AGENT_CONTROL_EXTERNAL_MCP_TOOLS.proposeAutomationCreate,
         "Request approval for a bounded schedule definition; every due run needs fresh approval. Each run starts a new thread, or with targetThreadId queues its prompt in that existing thread of the same project.",
-        [
-          "requestId",
-          "projectId",
-          "providerInstanceId",
-          "title",
-          "prompt",
-          "model",
-          "options",
-          "runtimeMode",
-          "envMode",
-          "schedule",
-        ],
       ],
       [
         AGENT_CONTROL_EXTERNAL_MCP_TOOLS.proposeAutomationUpdate,
         "Request approval for an exact revision-guarded automation update.",
-        ["requestId", "automationId", "expectedRevision"],
       ],
       [
         AGENT_CONTROL_EXTERNAL_MCP_TOOLS.proposeAutomationCancel,
         "Request approval to cancel future runs without interrupting accepted work.",
-        ["requestId", "automationId", "expectedRevision"],
       ],
-    ] as const
-  ).map(([name, description, required]) => ({
-    name: name!,
-    description: description!,
-    inputSchema: {
-      type: "object",
-      properties: {
-        requestId: { type: "string", maxLength: 128 },
-        automationId: { type: "string", maxLength: 128 },
-        expectedRevision: { type: "integer", minimum: 1 },
-        projectId: { type: "string", maxLength: 256 },
-        providerInstanceId: { type: "string", maxLength: 256 },
-        title: { type: "string", maxLength: 200 },
-        prompt: { type: "string", maxLength: 12000 },
-        model: { type: "string" },
-        options: { type: "array" },
-        runtimeMode: { type: "string" },
-        tokenMode: { type: "string", enum: ["off", "balanced", "aggressive"] },
-        envMode: { type: "string", enum: ["local", "worktree"] },
-        baseRef: { anyOf: [{ type: "string", maxLength: 256 }, { type: "null" }] },
-        targetThreadId: { anyOf: [{ type: "string", maxLength: 256 }, { type: "null" }] },
-        schedule: { type: "object" },
-        enabled: { type: "boolean" },
-      },
-      required,
-      additionalProperties: false,
-    },
-  })),
+    ] as ReadonlyArray<readonly [string, string, ReadonlyArray<string>?]>
+  ).map(([name, description, required]) => {
+    // The private tool of the same name decodes the same input, so its schema is this tool's
+    // too: exactly the parameters it reads. An integration reads one project's (and one
+    // provider's) records, so it must also name those where a provider session may leave them out.
+    const inputSchema = internalInputSchema(name);
+    return {
+      name,
+      description,
+      inputSchema: required === undefined ? inputSchema : { ...inputSchema, required },
+    };
+  }),
 ];
-
-const internalInputSchema = (name: string): Readonly<Record<string, unknown>> => {
-  const descriptor = [...AGENT_CONTROL_MCP_TOOL_DESCRIPTORS, ...INSPECTION_TOOL_DESCRIPTORS].find(
-    (candidate) => candidate.name === name,
-  );
-  if (descriptor === undefined) throw new Error(`Missing Agent Control descriptor: ${name}`);
-  // `node` (a linked node to act on) is the private sessions' only: an integration acts here.
-  const { node: _node, ...properties } = (descriptor.inputSchema.properties ?? {}) as Record<
-    string,
-    unknown
-  >;
-  return { ...descriptor.inputSchema, properties };
-};
 
 /**
  * The internal schema, without what only a provider session may send: `goalStatus` reports on the
@@ -549,7 +497,7 @@ const isControlTool = (name: string) =>
   controlDescriptors.some((descriptor) => descriptor.name === name);
 
 /** Control requests are only reachable by integrations that can create them. */
-const canCreateRequests = (integration: AgentControlExternalIntegration) =>
+const canCreateRequests = (integration: Pick<AgentControlExternalIntegration, "capabilities">) =>
   [
     AGENT_CONTROL_CAPABILITIES.externalCreateTask,
     AGENT_CONTROL_CAPABILITIES.externalManageAutomations,
@@ -571,14 +519,15 @@ const providerSummary = (provider: ServerProvider): AgentControlMcpProviderInsta
     enabled: provider.enabled,
     status: provider.status,
     availability: provider.availability ?? "available",
-    models: provider.models
-      .slice(0, AGENT_CONTROL_MCP_MODELS_PER_INSTANCE_MAX)
-      .map((model) => ({ slug: model.slug, name: model.name })),
+    models: agentControlModelSummaries(provider.models),
     agentControl: { ...support, available: unavailableReason === null, unavailableReason },
   };
 };
 
-export const externalDescriptorsFor = (integration: AgentControlExternalIntegration) =>
+/** The catalogue an integration's grants give it; nothing else of the integration matters. */
+export const externalDescriptorsFor = (
+  integration: Pick<AgentControlExternalIntegration, "capabilities">,
+) =>
   [...descriptors, ...readDescriptors, ...controlDescriptors].filter((descriptor) => {
     if (isControlRequestTool(descriptor.name)) return canCreateRequests(integration);
     if (
@@ -655,7 +604,7 @@ export const makeExternalMcpTools = (deps: {
   const threadVisibility =
     (integration: AgentControlExternalIntegration): ThreadVisibility =>
     (thread) =>
-      allowedProject(integration, thread.projectId);
+      thread.temporary === undefined && allowedProject(integration, thread.projectId);
 
   /** Rate admission and capability first; project scope is checked per resolved thread. */
   const authorizeRead = (

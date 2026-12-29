@@ -7,6 +7,8 @@ or desktop, **Worktree submodules** selects a node default or an explicit projec
 - `top-level`: run `git submodule update --init`, leaving nested submodules uninitialized.
 - `none`: skip initialization, allowing a setup script or manual command to handle it.
 
+Submodules are cloned four at a time unless your Git configuration sets `submodule.fetchJobs`.
+
 Changing this preference never updates, deinitializes, or deletes existing checkouts. Native
 creation uses the same server policy; the native Workspace page shows the active node's default.
 

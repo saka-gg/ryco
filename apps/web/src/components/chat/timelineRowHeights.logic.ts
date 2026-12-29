@@ -14,7 +14,7 @@
 // estimates; retune there when a row's markup changes.
 
 import { isTerminalSnippetLanguage } from "@ryco/client-runtime/state/terminal";
-import { htmlRenderFrameHeight } from "@ryco/shared/htmlRender";
+import { htmlRenderFrameHeight } from "@ryco/shared/htmlRenderMetadata";
 import { LRUCache } from "@ryco/shared/lruCache";
 
 import type { PresentationTier } from "../../lib/presentationTier";
@@ -111,6 +111,8 @@ const BUBBLE_PADDING_INLINE_REM = 1.5;
 const BUBBLE_PADDING_BLOCK_REM = 1;
 /** Message action row: `mt-1` (user) or `mt-1.5` (assistant) above `size-6` buttons. */
 const MESSAGE_ACTIONS_REM = 1.5;
+/** The "picking this up" line under a steered message (`SteeredMessagePickup`). */
+const STEER_PICKUP_REM = 1.75;
 const USER_ACTIONS_GAP_REM = 0.25;
 const ASSISTANT_ACTIONS_GAP_REM = 0.375;
 /** Assistant meta text without buttons: `text-[10px]`. */
@@ -721,6 +723,7 @@ function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number
     BUBBLE_PADDING_BLOCK_REM * remPx +
     content +
     (USER_ACTIONS_GAP_REM + MESSAGE_ACTIONS_REM) * remPx +
+    (row.steer?.pickingUp ? STEER_PICKUP_REM * remPx : 0) +
     ROW_PAD_REM * remPx
   );
 }
@@ -936,6 +939,7 @@ export function estimateTimelineRowHeight(
     case "context-handoff":
       height = CONTEXT_HANDOFF_REM * remPx;
       break;
+    case "integration-action":
     case "model-switch":
       height = MODEL_SWITCH_REM * remPx;
       break;
@@ -1026,6 +1030,7 @@ function computeSignature(row: MessagesTimelineRow): string {
         row.forkFrom ? 1 : 0,
         row.revertTurnCount === undefined ? 0 : 1,
         message.dispatchMode === "steer" ? 1 : 0,
+        row.steer?.pickingUp ? 1 : 0,
       ].join("|");
     }
     case "work": {
@@ -1075,6 +1080,7 @@ function computeSignature(row: MessagesTimelineRow): string {
     case "context-compaction":
     case "context-handoff":
     case "fork-origin":
+    case "integration-action":
     case "model-switch":
       return `k|${row.kind}`;
     case "working":

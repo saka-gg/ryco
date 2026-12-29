@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import {
   computerTurnPlan,
+  computerTurnRuntimeMode,
   stageComputerTurn,
   bindComputerTurn,
   computerTurnPlanForAuthority,
@@ -9,6 +10,15 @@ import {
 } from "./computerTurnLifecycle.ts";
 const thread = "computer-lifecycle-test";
 afterEach(() => stageComputerTurn(thread, undefined));
+
+it("keeps a waiting task within both the accepted and current thread modes", () => {
+  expect(computerTurnRuntimeMode("auto", "full-access")).toBe("auto");
+  expect(computerTurnRuntimeMode("full-access", "auto")).toBe("auto");
+  expect(computerTurnRuntimeMode("full-access", "full-access")).toBe("full-access");
+  expect(computerTurnRuntimeMode("approval-required", "auto")).toBe("approval-required");
+  expect(computerTurnRuntimeMode("auto", "auto-accept-edits")).toBe("auto-accept-edits");
+});
+
 const stage = (text: string, generation = "epoch:0") =>
   stageComputerTurn(thread, {
     text,

@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 import {
   EnvironmentId,
+  ProjectId,
+  ThreadId,
   type ComputerBetaState,
   type ComputerBetaUpdate,
   type DesktopBridge,
@@ -15,6 +17,8 @@ vi.mock("../../computerUse/localComputer", () => ({
 }));
 
 import { __setEnvironmentApiOverrideForTests } from "../../environmentApi";
+import { useSharingModeStore } from "../../sharingMode";
+import { selectEnvironmentState, useStore } from "../../store";
 import { ComputerBetaSettings } from "./ComputerBetaSettings";
 
 const previous = window.desktopBridge;
@@ -34,6 +38,7 @@ function fixture(options: {
   movedToHelper?: boolean;
   appDisplayName?: string;
   approvedApps?: ComputerBetaState["approvedApps"];
+  approvedCuaThreadIds?: readonly string[];
 }) {
   const permissions = {
     accessibility: options.accessibility ?? "granted",
@@ -65,6 +70,7 @@ function fixture(options: {
       ...(options.movedToHelper ? { movedToHelper: true } : {}),
     },
     approvedApps: options.approvedApps ?? [],
+    approvedCuaThreadIds: options.approvedCuaThreadIds ?? [],
     error: null,
   });
   let state = build(options.defaultEnabled ?? false);
@@ -82,6 +88,13 @@ function fixture(options: {
     state = { ...state, approvedApps: state.approvedApps.filter((app) => app.key !== key) };
     return state;
   });
+  const revokeCuaThread = vi.fn(async (threadId: string) => {
+    state = {
+      ...state,
+      approvedCuaThreadIds: state.approvedCuaThreadIds?.filter((id) => id !== threadId) ?? [],
+    };
+    return state;
+  });
   const prepare = vi.fn(async () => null);
   const getHistory = vi.fn(async () => ({
     entries: [],
@@ -89,12 +102,16 @@ function fixture(options: {
     truncated: false,
     status: "available" as const,
   }));
+  const openPrivacyPane = vi.fn(async () => {});
+  const exportPrivacyProfile = vi.fn(async () => "com.example.Editor");
   const restartApp = vi.fn(async () => {});
   const setup = vi.fn(async () => state);
   const checkPermissions = vi.fn(async () => state);
   window.desktopBridge = {
     restartApp,
     computerBeta: {
+      openPrivacyPane,
+      exportPrivacyProfile,
       getState: async () => state,
       checkPermissions,
       setPreferences,
@@ -102,6 +119,7 @@ function fixture(options: {
       turnOn,
       setupPermission,
       revokeApp,
+      revokeCuaThread,
       prepare,
       setPreview: async () => {},
       stopTask: async () => {},
@@ -126,12 +144,15 @@ function fixture(options: {
     },
   } as unknown as EnvironmentApi);
   return {
+    openPrivacyPane,
+    exportPrivacyProfile,
     turnOn,
     checkPermissions,
     setup,
     setPreferences,
     setupPermission,
     revokeApp,
+    revokeCuaThread,
     prepare,
     getHistory,
     restartApp,
@@ -184,6 +205,13 @@ it("shows Computer Use on with live permission badges and a per-app list to revo
   expect(f.revokeApp).toHaveBeenCalledWith("safari");
   await expect.element(view.getByRole("button", { name: "Remove Safari" })).not.toBeInTheDocument();
   await expect.element(view.getByRole("button", { name: "Remove Notes" })).toBeVisible();
+  const background = view.getByRole("switch", { name: "Background only" });
+  await expect.element(background).not.toBeChecked();
+  await background.click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ defaultEnabled: true, backgroundOnly: true }),
+  );
+  await expect.element(background).toBeChecked();
   // Turning it off leaves Agent Control alone.
   await view.getByRole("switch", { name: "Use Computer Use in every chat" }).click();
   expect(f.setPreferences).toHaveBeenLastCalledWith(
@@ -196,6 +224,63 @@ it("shows Computer Use on with live permission badges and a per-app list to revo
   expect(f.getHistory).not.toHaveBeenCalled();
   await view.getByRole("button", { name: "Load recent actions" }).click();
   expect(f.getHistory).toHaveBeenCalledOnce();
+});
+
+it("removes Auto approvals by local chat, even if a title is unavailable", async () => {
+  const id = ThreadId.make("local-chat");
+  const f = fixture({ approvedCuaThreadIds: [id, "deleted"] });
+  const previous = useStore.getState().environmentStateById;
+  const sharing = useSharingModeStore.getState();
+  const now = new Date().toISOString();
+  useStore.setState({
+    environmentStateById: {
+      [LOCAL]: {
+        ...selectEnvironmentState(useStore.getState(), LOCAL),
+        sidebarThreadSummaryById: {
+          [id]: {
+            id,
+            shellDetail: "archived-stub",
+            environmentId: LOCAL,
+            projectId: ProjectId.make("project"),
+            title: "Check invoices",
+            temporary: {
+              since: now,
+              rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            },
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: now,
+            branch: null,
+            worktreeId: null,
+            worktreePath: null,
+            latestUserMessageAt: null,
+            lineage: null,
+          },
+        },
+      },
+    },
+  });
+  try {
+    const view = await render(<ComputerBetaSettings />);
+    const heading = view.getByText("Saved Cua Driver approvals");
+    await expect.element(heading).toBeVisible();
+    await expect.element(view.getByText(/Auto asks once per task/)).toBeVisible();
+    const local = view.getByRole("button", { name: "Remove Check invoices" });
+    await expect.element(local).toBeVisible();
+    useSharingModeStore.setState({ manual: true });
+    await expect.element(local).not.toBeInTheDocument();
+    await expect.element(view.getByText("Check invoices")).not.toBeInTheDocument();
+    await view.getByRole("button", { name: "Remove Chat local-chat" }).click();
+    expect(f.revokeCuaThread).toHaveBeenCalledWith(id);
+    await expect.element(view.getByText("Chat local-chat")).not.toBeInTheDocument();
+    await view.getByRole("button", { name: "Remove Chat deleted" }).click();
+    expect(f.revokeCuaThread).toHaveBeenLastCalledWith("deleted");
+    await expect.element(heading).not.toBeInTheDocument();
+    expect(f.revokeApp).not.toHaveBeenCalled();
+  } finally {
+    useSharingModeStore.setState(sharing);
+    useStore.setState({ environmentStateById: previous });
+  }
 });
 
 it("checks the permissions when it opens", async () => {
@@ -243,4 +328,34 @@ it("warns when Agent Control was turned off after setup", async () => {
   await expect
     .element(view.getByText("Agent Control is off, so agents can't use the computer."))
     .not.toBeInTheDocument();
+});
+
+it("only exports explicitly selected managed permissions and never changes local grants", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  await view.getByText("Choose permissions to preapprove").click();
+  const save = view.getByRole("button", { name: "Choose app and export…" });
+  await expect.element(save).toBeDisabled();
+  await view.getByRole("switch", { name: "Contacts" }).click();
+  await view.getByRole("switch", { name: "Automation" }).click();
+  await view.getByRole("switch", { name: "Contacts" }).click();
+  expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
+  await save.click();
+  expect(f.exportPrivacyProfile).toHaveBeenCalledWith(["AppleEvents"]);
+  await expect.element(view.getByText(/Exported the profile for com.example.Editor/)).toBeVisible();
+  expect(f.setPreferences).not.toHaveBeenCalled();
+  expect(f.setupPermission).not.toHaveBeenCalled();
+});
+
+it("opens personal Mac privacy panes without requiring a driver version switch", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  await expect.element(view.getByRole("switch", { name: /Cua Driver/i })).not.toBeInTheDocument();
+  await view.getByRole("button", { name: "Automation", exact: true }).click();
+  expect(f.openPrivacyPane).toHaveBeenCalledWith("AppleEvents");
+  expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
+  await view.getByRole("switch", { name: "Background only" }).click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ backgroundOnly: true }),
+  );
 });

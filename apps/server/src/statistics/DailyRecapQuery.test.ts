@@ -228,6 +228,21 @@ it.layer(DailyRecapQueryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)))(
         }),
     );
 
+    it.effect("names no temporary chat, in what was done or what waits", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* clean(sql);
+        yield* thread(sql, "temporary");
+        yield* turn(sql, "temporary", "done", "completed", "2026-10-02T01:00:00.000Z");
+        yield* sql`UPDATE projection_threads SET pending_approval_count = 1,
+          temporary_json = '{"rule":{"afterMinutes":60,"onClose":false,"onSettle":false},"since":"2026-10-02T00:00:00.000Z"}'`;
+        const service = yield* DailyRecapQuery;
+        const result = yield* service.getDailyRecap(request);
+        assert.equal(result.completed.totalThreads, 0);
+        assert.equal(result.needsAttention.totalThreads, 0);
+      }),
+    );
+
     it.effect("excludes live commentary until its exact provider turn is no longer active", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;

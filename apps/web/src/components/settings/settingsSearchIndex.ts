@@ -15,7 +15,7 @@ import {
   type SettingsStorage,
 } from "./settingsRegistry";
 import {
-  settingsSectionListed,
+  settingsSectionShown,
   settingsStorageReachable,
   type SettingsReach,
 } from "./settingsSections.logic";
@@ -24,6 +24,7 @@ export type SettingsDesktopCapability =
   | "appIcon"
   | "cliCommand"
   | "computerUse"
+  | "getHubLaunchConfig"
   | "quitShortcut"
   | "setKeepAwakeMode"
   | "setLaunchAtLogin"
@@ -286,6 +287,12 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     storage: "app",
   },
   {
+    id: "temporary-chats",
+    section: "inbox",
+    storage: "app",
+    targetId: "settings-temporary-chats",
+  },
+  {
     id: "unpin-confirmation",
     section: "inbox",
     storage: "app",
@@ -393,11 +400,6 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     targetId: "settings-chat-width",
   },
   {
-    id: "open-chat-tabs",
-    section: "chat",
-    storage: "app",
-  },
-  {
     id: "float-devices-agents-open",
     section: "chat",
     storage: "app",
@@ -443,6 +445,11 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     section: "agent-control",
     storage: "device",
     targetId: "Agent Control",
+  },
+  {
+    id: "connected-apps",
+    section: "apps",
+    storage: "device",
   },
   {
     id: "mcp-servers",
@@ -628,11 +635,40 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     id: "ryco-plugins",
     section: "plugins",
     storage: "device",
+    targetId: "shared-setting-tokenSaving",
+  },
+  {
+    id: "your-devices",
+    section: "devices",
+    storage: "app",
+  },
+  {
+    id: "which-way-first",
+    section: "devices",
+    storage: "this-computer",
+    desktopCapability: "getHubLaunchConfig",
+  },
+  {
+    id: "add-a-device",
+    section: "add-device",
+    storage: "this-computer",
   },
   {
     id: "remote-environments",
-    section: "devices",
-    storage: "app",
+    section: "add-device",
+    storage: "this-computer",
+  },
+  {
+    id: "ryco-account",
+    section: "account",
+    storage: "hub-app",
+  },
+  {
+    id: "hub-address",
+    section: "device",
+    storage: "this-computer",
+    part: "access",
+    desktopCapability: "getHubLaunchConfig",
   },
   {
     id: "version",
@@ -700,6 +736,7 @@ export function readSettingsReach(
   return {
     hosted,
     desktopComputerUse: isElectron && Boolean(window.desktopBridge?.computerUse),
+    desktopHub: isElectron && Boolean(window.desktopBridge?.getHubLaunchConfig),
     // A hosted role is already null while its snapshot is stale, and a device
     // that is not connected grants nothing until it is.
     device: node.target
@@ -774,7 +811,7 @@ export function filterSettingsSearchEntries(
   if (normalizedQuery.length === 0) return [];
   return entries.filter(
     (entry) =>
-      settingsSectionListed(entry.section, scope.reach) &&
+      settingsSectionShown(entry.section, scope.reach) &&
       settingsStorageReachable(entry.storage, scope.reach) &&
       (!entry.localOnboardingOnly || scope.localOnboarding) &&
       (!entry.desktopCapability || scope.hasDesktopCapability(entry.desktopCapability)) &&

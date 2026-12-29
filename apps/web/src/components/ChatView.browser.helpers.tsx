@@ -3,7 +3,6 @@ import { replaceAppKeybindings } from "../appKeybindingsEditing";
 import { serializeShortcut } from "../lib/shortcutCapture";
 import { serializeWhenAst } from "../lib/keybindingWhenPresets";
 import { useChatPanesStore } from "../chatPanesStore";
-import { useOpenChatTabsStore } from "../openChatTabsStore";
 
 import { resetPreviewFileSessionsForTests } from "./previewFileSessions";
 import { useInboxFilterStore } from "./inboxSidebar/inboxFilterStore";
@@ -67,7 +66,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { isMacPlatform } from "../lib/utils";
 import { syncDocumentPresentationTier } from "../lib/presentationTier";
 
-import { __resetLocalApiForTests } from "../localApi";
+import { __resetLocalApiForTests } from "../localApi.testSupport";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { resetGitAtomsForTests } from "../rpc/gitAtoms";
 import { resetProjectAtomsForTests } from "../rpc/projectAtoms";
@@ -91,11 +90,7 @@ import {
   setCoarsePointerEmulation,
 } from "../../test/browserPointer";
 
-import {
-  BrowserWsRpcHarness,
-  type NormalizedWsRpcRequestBody,
-  WsRpcUnservedStream,
-} from "../../test/wsRpcHarness";
+import { BrowserWsRpcHarness, type NormalizedWsRpcRequestBody } from "../../test/wsRpcHarness";
 
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 
@@ -2760,10 +2755,8 @@ export function setupChatViewBrowserSuite() {
     resetPreviewFileSessionsForTests();
     await rpcHarness.reset({
       resolveUnary: resolveWsRpc,
+      isUnserved: (method) => fixture.unservedStreams?.has(method) === true,
       getInitialStreamValues: (request) => {
-        if (fixture.unservedStreams?.has(request._tag) === true) {
-          return new WsRpcUnservedStream();
-        }
         if (request._tag === WS_METHODS.subscribeServerLifecycle) {
           return [
             {
@@ -2829,7 +2822,6 @@ export function setupChatViewBrowserSuite() {
     await setViewport(DEFAULT_VIEWPORT);
     localStorage.clear();
     useChatPanesStore.setState({ root: null, activeRef: null });
-    useOpenChatTabsStore.setState({ refs: [] });
     usePromptStashStore.setState({ entries: [] });
     document.body.innerHTML = "";
     wsRequests.length = 0;

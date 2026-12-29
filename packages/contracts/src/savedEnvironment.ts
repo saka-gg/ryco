@@ -11,6 +11,15 @@ export const DesktopSshEnvironmentTarget = Schema.Struct({
 });
 export type DesktopSshEnvironmentTarget = typeof DesktopSshEnvironmentTarget.Type;
 
+/** One direct address of a Hub-linked machine. */
+export const SavedEnvironmentLinkedAddress = Schema.Struct({
+  httpBaseUrl: Schema.String,
+  wsBaseUrl: Schema.String,
+  /** The machine's own certificate (SHA-256, base64url) this address must present. */
+  certificateSha256: Schema.optionalKey(Schema.String),
+});
+export type SavedEnvironmentLinkedAddress = typeof SavedEnvironmentLinkedAddress.Type;
+
 /**
  * A saved environment whose direct access was issued over a trusted Hub relay
  * channel (Hub-linked direct access), rather than by a pasted pairing link.
@@ -26,6 +35,11 @@ export const SavedEnvironmentHubLink = Schema.Struct({
    * the proof existed has none, so it is never used and is renewed instead.
    */
   nodeIdentityPublicKey: Schema.optionalKey(Schema.String),
+  /**
+   * The machine's direct addresses as it last reported them over the relay.
+   * A link saved before they were kept has only the record's own address.
+   */
+  addresses: Schema.optionalKey(Schema.Array(SavedEnvironmentLinkedAddress)),
 });
 export type SavedEnvironmentHubLink = typeof SavedEnvironmentHubLink.Type;
 

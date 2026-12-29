@@ -13,6 +13,8 @@ import type {
 import { Context } from "effect";
 import type { Effect } from "effect";
 
+import type { WorkGroupTitleThread } from "../threadTitleGeneration.ts";
+
 export interface ThreadTitleRegenerationShape {
   /**
    * Generates a title from the thread's first and latest user messages, with the text
@@ -23,6 +25,15 @@ export interface ThreadTitleRegenerationShape {
   readonly regenerate: (
     threadId: ThreadId,
   ) => Effect.Effect<ThreadTitleRegenerateResult, ThreadTitleRegenerationError>;
+  /**
+   * Automatic group naming is disabled. Retained for existing callers; never reads
+   * conversation text, calls a model, or writes a title. The client falls back to the
+   * first thread's title and explicit group renaming remains independent.
+   */
+  readonly nameWorkGroup: (input: {
+    readonly threadId: ThreadId;
+    readonly others: ReadonlyArray<WorkGroupTitleThread>;
+  }) => Effect.Effect<void>;
 }
 
 export class ThreadTitleRegeneration extends Context.Service<

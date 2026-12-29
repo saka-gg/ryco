@@ -516,6 +516,22 @@ describe("ClaudeSettings compaction keys", () => {
   });
 });
 
+describe("ClaudeSettings steer delivery", () => {
+  const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+  it("joins a steered message at the next step unless the instance says otherwise", () => {
+    expect(decodeClaudeSettings({})).toMatchObject({ steerDelivery: "nextStep" });
+    expect(decodeClaudeSettings({ steerDelivery: "now" })).toMatchObject({ steerDelivery: "now" });
+  });
+
+  it("keeps any text for the adapter to resolve, so a typo never fails the instance", () => {
+    expect(decodeClaudeSettings({ steerDelivery: " immediately " })).toMatchObject({
+      steerDelivery: "immediately",
+    });
+    expect(decodeClaudeSettings({ steerDelivery: null })).toMatchObject({ steerDelivery: "" });
+  });
+});
+
 describe("node-owned device icons", () => {
   it("defaults historical settings to Automatic", () => {
     expect(decodeServerSettings({}).environmentIcon).toBeNull();

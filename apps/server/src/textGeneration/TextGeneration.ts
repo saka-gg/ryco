@@ -103,9 +103,10 @@ export interface ThreadTitleGenerationInput {
   maxWords?: ThreadTitleMaxWords;
   /**
    * `conversation`: `message` holds the user's first and latest messages of a running thread (a
-   * regenerated title), not one first message.
+   * regenerated title), not one first message. `group`: it describes threads that work together,
+   * whose shared work the title names.
    */
-  context?: "conversation";
+  context?: "conversation" | "group";
   /** What model and provider to use for generation. */
   modelSelection: ModelSelection;
 }

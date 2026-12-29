@@ -13,10 +13,12 @@ export class AgentControlDisabledError extends Schema.TaggedError<AgentControlDi
   "AgentControlDisabledError",
   {
     operation: Schema.String,
+    /** What is off when it is not Agent Control itself. */
+    feature: Schema.optionalKey(Schema.Literal("connected-apps")),
   },
 ) {
   override get message(): string {
-    return `Agent Control is disabled: ${this.operation} refused`;
+    return `${this.feature === undefined ? "Agent Control is" : "Connected apps are"} disabled: ${this.operation} refused`;
   }
 }
 
@@ -220,6 +222,8 @@ export class AgentControlExternalIntegrationError extends Schema.TaggedError<Age
       "task-not-found",
       "task-conflict",
       "storage",
+      /** A connected app: the Hub decides its access and signs it in, never this node. */
+      "hub-managed",
     ]),
   },
 ) {

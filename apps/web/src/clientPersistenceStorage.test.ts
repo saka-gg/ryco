@@ -78,12 +78,10 @@ describe("clientPersistenceStorage", () => {
         },
       });
       const sharing = await import("./sharingMode");
-      const { useOpenChatTabsStore } = await import("./openChatTabsStore");
       const { useChatPanesStore } = await import("./chatPanesStore");
       const { appKV } = await import("./platform/kv");
       const registry = await import("./clientPersistenceStorage");
       return {
-        tabs: useOpenChatTabsStore.getState(),
         panes: useChatPanesStore.getState(),
         registry,
         appKV,
@@ -98,21 +96,17 @@ describe("clientPersistenceStorage", () => {
     const main = await load(false);
     main.toggle(true);
     main.registry.writeBrowserSavedEnvironmentRegistry([savedRegistryRecord]);
-    main.tabs.open(first);
     main.panes.setRoot({ kind: "thread", ref: first });
 
     const child = await load(true);
     expect(child.active()).toBe(true);
     expect(child.registry.readBrowserSavedEnvironmentRegistry()).toEqual([savedRegistryRecord]);
-    expect(child.tabs.refs).toEqual([]);
     expect(child.panes.root).toBeNull();
-    child.tabs.open(second);
     child.panes.setRoot({ kind: "thread", ref: second });
     await child.appKV.setItem("selection", "saved");
 
     const reloaded = await load(true);
     expect(reloaded.active()).toBe(true);
-    expect(reloaded.tabs.refs).toEqual([second]);
     expect(reloaded.panes.root).toEqual({ kind: "thread", ref: second });
     reloaded.toggle(false);
     main.notify();
@@ -124,7 +118,6 @@ describe("clientPersistenceStorage", () => {
     expect(reloaded.active()).toBe(true);
 
     const original = await load(false);
-    expect(original.tabs.refs).toEqual([first]);
     expect(original.panes.root).toEqual({ kind: "thread", ref: first });
     expect(await original.appKV.getItem("selection")).toBe("saved");
   });

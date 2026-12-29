@@ -1,4 +1,4 @@
-import type { EnvironmentId, OrchestrationThreadActivity } from "@ryco/contracts";
+import { EnvironmentId, ThreadId, type OrchestrationThreadActivity } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -226,6 +226,30 @@ function legacyRecord(
 }
 
 describe("environment rows", () => {
+  it("never writes a temporary chat, its row or its text", () => {
+    const state = withMessages(environmentState(["thread-1", "thread-2"]), {
+      "thread-1": [chatMessage("m1", "kept")],
+      "thread-2": [chatMessage("m2", "gone")],
+    });
+    const id = ThreadId.make("thread-2");
+    const temporary = {
+      ...state,
+      sidebarThreadSummaryById: {
+        ...state.sidebarThreadSummaryById,
+        [id]: {
+          ...state.sidebarThreadSummaryById[id]!,
+          temporary: {
+            rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            since: "2026-08-02T00:00:00.000Z",
+          },
+        },
+      },
+    };
+    const rows = createEnvironmentRowSerializer(roomy).serialize(temporary, ENV, { content: true });
+    expect(rows.threads.map((row) => row.threadId)).toEqual(["thread-1"]);
+    expect(rows.bodies.map((row) => row.threadId)).toEqual(["thread-1"]);
+  });
+
   it("writes the envelope without capture time and threads with sessions and liveness stripped", () => {
     const { rows, envelope, threads } = decodedRows(environmentState(["thread-1"]));
     expect(envelope).toMatchObject({
@@ -599,13 +623,24 @@ describe("single-row records of older builds", () => {
       rootThreadId: "thread-parent" as never,
       relationship: "delegated",
     };
+    const workGroup = {
+      startedBy: {
+        environmentId: EnvironmentId.make("other-node"),
+        threadId: ThreadId.make("thread-parent"),
+        nodeLabel: "Studio",
+      },
+    };
     const state = withStub(environmentState(["thread-valid", "thread-malformed"]), "archived-1");
     (state.threadShellById as Record<string, ThreadShell>)["thread-valid"] = shell("thread-valid", {
       lineage,
+      workGroup,
     });
     (state.threadShellById as Record<string, ThreadShell>)["thread-malformed"] = shell(
       "thread-malformed",
-      { lineage: { parentThreadId: "", relationship: 7 } as never },
+      {
+        lineage: { parentThreadId: "", relationship: 7 } as never,
+        workGroup: { startedBy: "someone" } as object,
+      },
     );
     const record = decodeStoredEnvironmentSnapshot(legacyRecord(state, 2), ENV)!;
     const shared = toWorkspaceMetadataSnapshot(record);
@@ -613,7 +648,9 @@ describe("single-row records of older builds", () => {
     expect(shared.threads[0]).not.toHaveProperty("session");
     const threads = new Map(shared.threads.map((thread) => [thread.id, thread]));
     expect(threads.get("thread-valid" as never)?.lineage).toEqual(lineage);
+    expect(threads.get(ThreadId.make("thread-valid"))?.workGroup).toEqual(workGroup);
     expect(threads.get("thread-malformed" as never)).not.toHaveProperty("lineage");
+    expect(threads.get(ThreadId.make("thread-malformed"))).not.toHaveProperty("workGroup");
     expect(threads.get("archived-1" as never)).toMatchObject({
       shellDetail: "archived-stub",
       modelSelection: null,

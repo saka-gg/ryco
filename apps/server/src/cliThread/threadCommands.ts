@@ -55,6 +55,7 @@ import {
 } from "@ryco/contracts";
 import { isUnknownUnionMember } from "@ryco/contracts/base-schemas";
 import { isChatProject } from "@ryco/shared/projectKind";
+import { threadTitleFromPrompt } from "@ryco/shared/String";
 import { selectTurnReplyMessage } from "@ryco/shared/turnReply";
 import {
   Cause,
@@ -111,7 +112,6 @@ import {
   type RunFacts,
   type RunResult,
   runExitCode,
-  threadTitleFromPrompt,
   waitsInFollowUpQueue,
   wakesRun,
 } from "./threadRun.ts";

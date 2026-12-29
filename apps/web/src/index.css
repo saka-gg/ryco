@@ -2288,6 +2288,69 @@ label:has(> select#reasoning-effort) select {
     filter: blur(2px);
   }
 }
+/* A steered message joining its turn (SteeredMessageFrame): the bubble settles in, the line
+   from it to the turn's rail draws, and the join node lands on the rail. Durations follow the
+   stack token so reduced motion collapses them; keep their sum under STEER_ENTER_MS. */
+.steer-enter .steer-message {
+  animation: steer-message-enter calc(var(--app-motion-duration-stack, 260ms) * 380 / 260)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes steer-message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    filter: blur(2px);
+  }
+}
+.steer-enter .steer-connector {
+  transform-origin: right center;
+  animation: steer-connector-draw calc(var(--app-motion-duration-stack, 260ms) * 360 / 260)
+    cubic-bezier(0.22, 1, 0.36, 1) calc(var(--app-motion-duration-stack, 260ms) * 140 / 260) both;
+}
+@keyframes steer-connector-draw {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+.steer-enter .steer-node {
+  animation: steer-node-land calc(var(--app-motion-duration-stack, 260ms) * 280 / 260)
+    cubic-bezier(0.34, 1.45, 0.55, 1) calc(var(--app-motion-duration-stack, 260ms) * 400 / 260) both;
+}
+@keyframes steer-node-land {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+/* The wait line follows the node: it has nothing to say before the message has joined. */
+.steer-enter .steer-pickup {
+  animation: steer-pickup-enter calc(var(--app-motion-duration-stack, 260ms) * 240 / 260) ease
+    calc(var(--app-motion-duration-stack, 260ms) * 440 / 260) both;
+}
+@keyframes steer-pickup-enter {
+  from {
+    opacity: 0;
+  }
+}
+.steer-pickup-dot {
+  animation: steer-pickup-pulse 1.4s ease-in-out infinite;
+}
+@keyframes steer-pickup-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+:root[data-ryco-motion-paused] .steer-pickup-dot {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .steer-enter :is(.steer-message, .steer-connector, .steer-node, .steer-pickup),
+  .steer-pickup-dot {
+    animation: none;
+  }
+}
 .worktree-setup-pop {
   animation: worktree-setup-pop var(--app-motion-duration-stack, 260ms)
     cubic-bezier(0.34, 1.45, 0.55, 1) both;
@@ -3432,9 +3495,18 @@ label:has(> select#reasoning-effort) select {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
+.temporary-chat-pill {
+  min-width: 0;
+  border-style: dashed;
+}
 .new-thread-pill[data-disabled] {
   cursor: default;
   background: var(--background);
+}
+.temporary-chat-pill[aria-pressed="true"] {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 .new-thread-worktree-toggle {
   padding-left: 5px;
@@ -3793,6 +3865,131 @@ label:has(> select#reasoning-effort) select {
   }
 }
 
+/* ── Hub website motion ──────────────────────────────────────────────────
+   Opacity and transform only. The entrance plays once per page and page load
+   (`useHubEntrance`) and shares the settings panels' rise; the class is taken
+   off afterwards so a list that reorders never replays it. The durations are
+   the motion tokens, zero under reduced motion. What moves on a change of data
+   is in `hostedHub/shell/HubMotion.tsx`. */
+.hub-enter {
+  animation: settings-panel-enter var(--app-motion-duration-stack, 260ms) var(--app-motion-ease)
+    both;
+  animation-delay: calc(var(--i, 0) * var(--app-motion-duration-stack, 260ms) * 40 / 260);
+}
+
+/* A device that can be opened answers the pointer with its edge. */
+.hub-device-card {
+  transition: border-color var(--app-motion-duration-pop, 200ms) ease-out;
+}
+@media (hover: hover) {
+  .hub-device-card-live:hover {
+    border-color: color-mix(in srgb, var(--foreground) 24%, transparent);
+  }
+}
+
+/* The live dot on an online device: slower than the activity pulses, which say
+   that something is working. */
+.hub-presence-pulse {
+  animation: status-ping 3.2s cubic-bezier(0.2, 0.75, 0.25, 1) infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+
+/* The connections map: one light along a line that came up or took another way,
+   and dots that move towards a device still being reached. */
+@keyframes hub-line-pulse {
+  from {
+    stroke-dashoffset: 0.16;
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+@keyframes hub-line-connecting {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.hub-line-pulse {
+  stroke-dasharray: 0.16 2;
+  opacity: 0;
+  animation: hub-line-pulse calc(var(--app-motion-duration-pane, 360ms) * 2.5)
+    cubic-bezier(0.45, 0, 0.3, 1) backwards;
+}
+.hub-line-connecting {
+  animation: hub-line-connecting 900ms linear infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+
+/* A done mark arriving: the copied tick, the connected disc and its check. */
+@keyframes hub-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes hub-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.hub-pop {
+  animation: hub-pop var(--app-motion-duration-pop, 200ms) var(--app-motion-ease) both;
+}
+/* The connect page after its answer: its words take over in place, from the
+   first frame, so the place is never seen empty. */
+@keyframes hub-answer {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+}
+.hub-answer {
+  animation: hub-answer var(--app-motion-duration-stack, 260ms) var(--app-motion-ease) both;
+}
+/* The tick where Turn on was: it arrives, is read, and leaves the place empty.
+   On the tokens alone, so it ends at once (and is taken away) without motion. */
+@keyframes hub-done {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  14%,
+  78% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.hub-done {
+  animation: hub-done calc(var(--app-motion-duration-stack, 260ms) * 6) var(--app-motion-ease) both;
+}
+.hub-check-draw {
+  stroke-dasharray: 1;
+  animation: hub-check-draw var(--app-motion-duration-pane, 360ms) var(--app-motion-ease) 60ms both;
+}
+:root[data-ryco-motion-paused] :is(.hub-presence-pulse, .hub-line-pulse, .hub-line-connecting) {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-enter,
+  .hub-presence-pulse,
+  .hub-line-pulse,
+  .hub-line-connecting,
+  .hub-pop,
+  .hub-answer,
+  .hub-check-draw {
+    animation: none;
+  }
+}
+
 /* Keybinding capture: the chip breathes while it waits for a combination. */
 @keyframes keybinding-chip-pulse {
   0%,
@@ -4134,91 +4331,4 @@ label:has(> select#reasoning-effort) select {
    (components/terminal/terminalTheme.ts), and xterm backs its viewport with black. */
 :root[data-window-translucency="window"] .xterm .xterm-viewport {
   background-color: transparent;
-}
-
-/* Open chat tabs (components/chat/ContentTabStrip.tsx), after Synara's SurfaceTabStrip. The
-   scroller softly fades whichever edge still has tabs hidden behind it: scroll-driven, so a strip
-   whose tabs fit shows no fade at all, and browsers without scroll timelines show none. */
-@property --content-tab-fade-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --content-tab-fade-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@keyframes content-tab-fade-start {
-  from {
-    --content-tab-fade-start: 0px;
-  }
-  to {
-    --content-tab-fade-start: 1.5rem;
-  }
-}
-
-@keyframes content-tab-fade-end {
-  from {
-    --content-tab-fade-end: 1.5rem;
-  }
-  to {
-    --content-tab-fade-end: 0px;
-  }
-}
-
-.content-tab-scroller {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    #000 var(--content-tab-fade-start),
-    #000 calc(100% - var(--content-tab-fade-end)),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    #000 var(--content-tab-fade-start),
-    #000 calc(100% - var(--content-tab-fade-end)),
-    transparent 100%
-  );
-  animation:
-    content-tab-fade-start linear both,
-    content-tab-fade-end linear both;
-  animation-timeline: scroll(self x), scroll(self x);
-  animation-range:
-    0 1.5rem,
-    calc(100% - 1.5rem) 100%;
-}
-
-/* A hairline between adjacent tabs, centred in the 4px gutter. It steps aside next to the active
-   or hovered tab, whose own fill already sets it apart, like browser tab strips. */
-.content-tab-scroller > [data-content-tab] + [data-content-tab]::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: calc(-0.125rem - 0.5px);
-  width: 1px;
-  height: 1.25rem;
-  translate: 0 -50%;
-  pointer-events: none;
-  background: var(--border);
-  transition: opacity 150ms ease-out;
-}
-
-.content-tab-scroller > [data-content-tab]:is([data-content-tab-active], :hover)::before,
-.content-tab-scroller
-  > [data-content-tab]:is([data-content-tab-active], :hover)
-  + [data-content-tab]::before {
-  opacity: 0;
-}
-
-/* A tab title dissolves at its end instead of ending in an ellipsis. */
-.content-tab-label {
-  overflow: hidden;
-  white-space: nowrap;
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1rem), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1rem), transparent 100%);
 }

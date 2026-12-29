@@ -5,7 +5,7 @@ import path from "node:path";
 import { ThreadId } from "@ryco/contracts";
 import { AsyncRotatingFileSink } from "@ryco/shared/logging";
 import { assert, describe, it, vi } from "@effect/vitest";
-import { Effect, Metric } from "effect";
+import { Effect, Logger, Metric } from "effect";
 
 import { getResourceAttribution } from "../../diagnostics/ResourceAttribution.ts";
 import { metricNames } from "../../observability/Metrics.ts";
@@ -44,6 +44,18 @@ const holdFirstSinkClose = () => {
     calls: () => spy.mock.calls.length,
     release,
     restore: () => spy.mockRestore(),
+  };
+};
+
+/** Records the messages logged by the effect it is provided to. */
+const captureLogs = () => {
+  const entries: Array<ReadonlyArray<unknown>> = [];
+  const logger = Logger.make(({ message }) => {
+    entries.push(Array.isArray(message) ? message : [message]);
+  });
+  return {
+    find: (message: string) => entries.filter((entry) => entry[0] === message),
+    layer: Logger.layer([logger], { mergeWithExisting: false }),
   };
 };
 
@@ -168,6 +180,34 @@ describe("EventNdjsonLogger", () => {
           fs.rmSync(tempDir, { recursive: true, force: true });
         }
       }),
+  );
+
+  it.effect("removes a thread's files, rotated ones too, and what waits to be written", () =>
+    Effect.gen(function* () {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-provider-log-"));
+      const logs = () => fs.readdirSync(tempDir).toSorted();
+      try {
+        const basePath = path.join(tempDir, "events.log");
+        const logger = yield* makeEventNdjsonLogger(basePath, {
+          stream: "canonical",
+          batchWindowMs: 5,
+        });
+        if (!logger?.removeThread) return assert.fail("no logger");
+        const temporary = ThreadId.make("temporary");
+        yield* logger.write({ id: "one" }, temporary);
+        yield* logger.write({ id: "other" }, ThreadId.make("temporary-2"));
+        yield* waitUntil(() => logs().length === 2);
+        fs.writeFileSync(path.join(tempDir, "temporary.log.1.gz"), "older");
+        fs.writeFileSync(path.join(tempDir, "temporary.native.log"), "another stream");
+        yield* logger.write({ id: "queued" }, temporary);
+        yield* logger.removeThread(temporary);
+        yield* sleep(20);
+        assert.deepEqual(logs(), ["temporary-2.log", "temporary.native.log"]);
+        yield* logger.close();
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }),
   );
 
   it.effect("serializes concurrent first writes for the same segment", () =>
@@ -688,6 +728,128 @@ describe("EventNdjsonLogger", () => {
       }
     }),
   );
+
+  it.effect("bounds the stream's queue across threads and accepts records again after it", () => {
+    const logs = captureLogs();
+    return Effect.gen(function* () {
+      const maxTotalQueueChars = 500;
+      const gate = Promise.withResolvers<void>();
+      const lines: Array<string> = [];
+      const writeSpy = vi
+        .spyOn(AsyncRotatingFileSink.prototype, "writeBatch")
+        .mockImplementation(async (batch) => {
+          lines.push(...batch.map(String));
+          await gate.promise;
+          return 0;
+        });
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-provider-log-"));
+      const writeFrom = (index: number, length = 150) =>
+        logger!.write(
+          { id: `evt-${index}`, text: "x".repeat(length) },
+          ThreadId.make(`thread-${index}`),
+        );
+      const logger = yield* makeEventNdjsonLogger(path.join(tempDir, "events.log"), {
+        stream: "native",
+        batchWindowMs: 5,
+        maxTotalQueueChars,
+      });
+      try {
+        for (let index = 0; index < 5; index += 1) yield* writeFrom(index);
+        yield* waitUntil(() => lines.length === 2);
+        // Flushed but still being written: those characters stay in the budget.
+        for (let index = 5; index < 10; index += 1) yield* writeFrom(index);
+        yield* sleep(30);
+        assert.equal(lines.length, 2);
+        assert.isAtMost(lines.join("").length, maxTotalQueueChars);
+
+        gate.resolve();
+        yield* waitUntil(
+          () =>
+            logs.find("provider event log dropped records while its queue was full").length === 1,
+        );
+        assert.deepInclude(
+          logs.find("provider event log dropped records while its queue was full")[0]![1],
+          { stream: "native", droppedRecords: 8, peakQueuedChars: lines.join("").length },
+        );
+
+        // One record over the whole budget passes only while the stream is empty.
+        yield* writeFrom(10, 600);
+        yield* writeFrom(11);
+        yield* logger!.close();
+        assert.equal(lines.length, 3);
+        assert.include(lines[2], '"evt-10"');
+      } finally {
+        gate.resolve();
+        yield* logger!.close();
+        writeSpy.mockRestore();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }).pipe(Effect.provide(logs.layer));
+  });
+
+  it.effect("reports a failed setup once and recovers with the next batch", () => {
+    const logs = captureLogs();
+    return Effect.gen(function* () {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-provider-log-"));
+      const unhandled: Array<unknown> = [];
+      const onRejection = (error: unknown) => unhandled.push(error);
+      process.on("unhandledRejection", onRejection);
+      const rmSpy = vi
+        .spyOn(fs.promises, "rm")
+        .mockRejectedValueOnce(new Error("forced prune failure"));
+      try {
+        const logger = yield* makeEventNdjsonLogger(path.join(tempDir, "events.log"), {
+          stream: "native",
+          batchWindowMs: 60_000,
+        });
+        yield* logger!.write({ id: "evt-0" }, ThreadId.make("thread-prune"));
+        yield* waitUntil(() => logs.find("provider event log setup failed").length === 1);
+        yield* sleep(0);
+        assert.deepEqual(unhandled, []);
+
+        yield* logger!.close();
+        assert.deepEqual(readRecords(path.join(tempDir, "thread-prune.native.log")), [
+          { id: "evt-0" },
+        ]);
+        assert.deepInclude(logs.find("provider event log recovered")[0]![1], { lostRecords: 0 });
+      } finally {
+        process.off("unhandledRejection", onRejection);
+        rmSpy.mockRestore();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }).pipe(Effect.provide(logs.layer));
+  });
+
+  it.effect("warns once per outage and says how many records it lost", () => {
+    const logs = captureLogs();
+    return Effect.gen(function* () {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-provider-log-"));
+      const threadId = ThreadId.make("thread-outage");
+      const openSpy = vi
+        .spyOn(fs.promises, "open")
+        .mockRejectedValueOnce(new Error("forced open failure"))
+        .mockRejectedValueOnce(new Error("forced open failure"));
+      try {
+        const logger = yield* makeEventNdjsonLogger(path.join(tempDir, "events.log"), {
+          stream: "native",
+          batchWindowMs: 1,
+        });
+        for (let index = 0; index < 3; index += 1) {
+          yield* logger!.write({ id: `evt-${index}` }, threadId);
+          yield* waitUntil(() => openSpy.mock.calls.length === index + 1);
+          yield* sleep(10);
+        }
+        yield* logger!.close();
+
+        assert.equal(logs.find("provider event log batch flush failed").length, 1);
+        assert.equal(logs.find("provider event log recovered").length, 1);
+        assert.deepInclude(logs.find("provider event log recovered")[0]![1], { lostRecords: 2 });
+      } finally {
+        openSpy.mockRestore();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }).pipe(Effect.provide(logs.layer));
+  });
 
   it.effect("closes idle writers and reopens the file on the next record", () =>
     Effect.gen(function* () {

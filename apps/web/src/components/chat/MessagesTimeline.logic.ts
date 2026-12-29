@@ -26,7 +26,7 @@ import {
   type TurnId,
 } from "@ryco/contracts";
 import { type TimestampFormat } from "@ryco/contracts/settings";
-import { htmlRenderMetadataEqual, type HtmlRenderMetadata } from "@ryco/shared/htmlRender";
+import { htmlRenderMetadataEqual, type HtmlRenderMetadata } from "@ryco/shared/htmlRenderMetadata";
 import { type ExpandedImagePreview } from "./ExpandedImagePreview";
 import {
   collectTurnHtmlRenders,
@@ -59,6 +59,8 @@ export const TIMELINE_MINIMAP_HIT_STRIP_LEFT = 12;
 export const TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH = 40;
 export const TIMELINE_MINIMAP_EXPANDED_HIT_STRIP_WIDTH = "22rem";
 const TIMELINE_MINIMAP_PREVIEW_MAX_LENGTH = 240;
+/** How much of a message its preview reads first: almost always enough to fill it. */
+const TIMELINE_MINIMAP_PREVIEW_SCAN_LENGTH = 512;
 
 export interface TimelineMinimapItem {
   readonly id: string;
@@ -395,6 +397,22 @@ export interface TimelineTurnHtmlRender {
   readonly htmlRender: HtmlRenderMetadata;
 }
 
+/**
+ * How a steered message sits in the turn it joined. The turn goes on around the message, so its
+ * row carries the turn's rail instead of reading as the start of a new turn.
+ */
+export interface SteeredMessageJoin {
+  /** The turn's rail reaches this row from the step above it. */
+  readonly railAbove: boolean;
+  /** The turn's rail leaves this row for the step below it. */
+  readonly railBelow: boolean;
+  /**
+   * The turn still works and has shown nothing since the message: the agent reads it at its
+   * next step. Ends with the first output after the message, or with the turn.
+   */
+  readonly pickingUp: boolean;
+}
+
 export type MessagesTimelineRow =
   | {
       kind: "work";
@@ -425,6 +443,11 @@ export type MessagesTimelineRow =
        * offered.
        */
       forkFrom?: TimelineForkRequest | undefined;
+      /**
+       * Set on a message steered into a turn: how its row ties into that turn. Absent on every
+       * other message, and wherever the join is not shown (the frozen phone tier).
+       */
+      steer?: SteeredMessageJoin | undefined;
     }
   | {
       kind: "turn-fold";
@@ -478,6 +501,14 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       marker: ForkOriginTimelineEntry;
+    }
+  | {
+      /** What a connected app or MCP client did to the thread without a message. */
+      kind: "integration-action";
+      id: string;
+      createdAt: string;
+      label: string;
+      integration: NonNullable<WorkLogEntry["integration"]>;
     }
   | {
       /** A model or effort change within one provider instance, above its user message. */
@@ -591,11 +622,13 @@ export function deriveTimelineMinimapItems(
     items.push({
       id: row.id,
       rowIndex: index,
-      userText: compactTimelineMinimapPreview(
-        deriveDisplayedUserMessageForTier(row.message.text, presentationTier).visibleText,
-      ),
-      assistantText: compactTimelineMinimapPreview(
-        resolveFinalAssistantTextForTimelineTurn(rows, index),
+      userText:
+        presentationTier === "desktop"
+          ? cachedMinimapPreview(row.message, desktopUserMinimapPreview)
+          : userMinimapPreview(row.message, presentationTier),
+      assistantText: cachedMinimapPreview(
+        resolveFinalAssistantMessageForTimelineTurn(rows, index),
+        assistantMinimapPreview,
       ),
     });
   }
@@ -603,17 +636,61 @@ export function deriveTimelineMinimapItems(
   return items;
 }
 
-function resolveFinalAssistantTextForTimelineTurn(
+/**
+ * A stored message never changes in place, so neither does its preview (a user message's as the
+ * desktop shows it). Every activity of a running turn derives the items again.
+ */
+const minimapPreviewByMessage = new WeakMap<ChatMessage, string | null>();
+
+function cachedMinimapPreview(
+  message: ChatMessage | null,
+  derive: (message: ChatMessage) => string | null,
+): string | null {
+  if (message === null) return null;
+  let preview = minimapPreviewByMessage.get(message);
+  if (preview === undefined) {
+    preview = derive(message);
+    minimapPreviewByMessage.set(message, preview);
+  }
+  return preview;
+}
+
+const userMinimapPreview = (message: ChatMessage, tier: PresentationTier) =>
+  compactTimelineMinimapPreview(deriveDisplayedUserMessageForTier(message.text, tier).visibleText);
+const desktopUserMinimapPreview = (message: ChatMessage) => userMinimapPreview(message, "desktop");
+const assistantMinimapPreview = (message: ChatMessage) =>
+  compactTimelineMinimapPreview(message.text);
+
+/** Keeps the previous items while none changed, so the minimap and its scroll handler hold. */
+export function stableTimelineMinimapItems(
+  previous: TimelineMinimapItem[],
+  next: TimelineMinimapItem[],
+): TimelineMinimapItem[] {
+  return previous.length === next.length &&
+    previous.every((item, index) => {
+      const other = next[index]!;
+      return (
+        item.id === other.id &&
+        item.rowIndex === other.rowIndex &&
+        item.userText === other.userText &&
+        item.assistantText === other.assistantText
+      );
+    })
+    ? previous
+    : next;
+}
+
+function resolveFinalAssistantMessageForTimelineTurn(
   rows: ReadonlyArray<MessagesTimelineRow>,
   userRowIndex: number,
-): string | null {
-  let finalAssistantText: string | null = null;
+): ChatMessage | null {
+  let finalAssistantMessage: ChatMessage | null = null;
 
   for (let index = userRowIndex + 1; index < rows.length; index += 1) {
     const row = rows[index];
     if (row?.kind === "chapter") {
       if (row.message) {
-        finalAssistantText = row.message.text;
+        finalAssistantMessage = row.message;
       }
       continue;
     }
@@ -624,15 +701,21 @@ function resolveFinalAssistantTextForTimelineTurn(
       break;
     }
     if (row.message.role === "assistant") {
-      finalAssistantText = row.message.text;
+      finalAssistantMessage = row.message;
     }
   }
 
-  return finalAssistantText;
+  return finalAssistantMessage;
 }
 
 function compactTimelineMinimapPreview(text: string | null | undefined): string | null {
-  const compact = text?.replace(/\s+/g, " ").trim() ?? "";
+  if (!text) return null;
+  // The preview shows the text's head: scan only as far as it takes to fill it.
+  let compact = "";
+  for (let end = TIMELINE_MINIMAP_PREVIEW_SCAN_LENGTH; ; end *= 2) {
+    compact = text.slice(0, end).replace(/\s+/g, " ").trim();
+    if (compact.length > TIMELINE_MINIMAP_PREVIEW_MAX_LENGTH || end >= text.length) break;
+  }
   if (compact.length === 0) {
     return null;
   }
@@ -1203,6 +1286,11 @@ export function deriveMessagesTimelineRows(input: {
    * current step is open; the frozen phone tier keeps every chapter listed.
    */
   foldEarlierChapters?: boolean | undefined;
+  /**
+   * Ties each steered message into the turn it joined (`SteeredMessageJoin`); the frozen phone
+   * tier keeps it a plain message.
+   */
+  showSteerJoins?: boolean | undefined;
 }): MessagesTimelineRow[] {
   const nextRows: MessagesTimelineRow[] = [];
   const sourceEntries = input.showUserInputExchanges
@@ -1292,6 +1380,19 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    // Someone outside acted on the chat: its own line, never one of the agent's tool calls.
+    if (timelineEntry.kind === "work" && timelineEntry.entry.integration !== undefined) {
+      chapters.close();
+      nextRows.push({
+        kind: "integration-action",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        label: timelineEntry.entry.label,
+        integration: timelineEntry.entry.integration,
+      });
+      continue;
+    }
+
     const chapterFold = chapterFoldByEntryId.get(timelineEntry.id);
     if (chapterFold) {
       if (timelineEntry.kind === "work") {
@@ -1317,6 +1418,7 @@ export function deriveMessagesTimelineRows(input: {
         if (
           !nextEntry ||
           nextEntry.kind !== "work" ||
+          nextEntry.entry.integration !== undefined ||
           collapsedEntryIds.has(nextEntry.id) ||
           foldsByAnchorEntryId.has(nextEntry.id)
         ) {
@@ -1569,6 +1671,9 @@ export function deriveMessagesTimelineRows(input: {
 
   chapters.close();
   chapters.finalize(foldsByAnchorEntryId);
+  if (input.showSteerJoins) {
+    joinSteeredMessages(nextRows, input.isWorking ? unsettledTurnId : null);
+  }
 
   if ((input.isWorking || input.showSetupRow) && !hasRunningFold) {
     nextRows.push({
@@ -1579,6 +1684,32 @@ export function deriveMessagesTimelineRows(input: {
   }
 
   return nextRows;
+}
+
+/**
+ * Marks each steered message with its place in the turn. Runs on the finished rows: the rail
+ * joins only the chapters still on screen beside the message, not ones folded away.
+ */
+function joinSteeredMessages(rows: MessagesTimelineRow[], workingTurnId: TurnId | null): void {
+  const chapterOf = (index: number, turnId: TurnId): boolean => {
+    const row = rows[index];
+    return row?.kind === "chapter" && row.turnId === turnId;
+  };
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (row.kind !== "message" || row.message.role !== "user") continue;
+    const turnId = row.message.turnId;
+    if (row.message.dispatchMode !== "steer" || !turnId) continue;
+    const pickingUp = turnId === workingTurnId && index === rows.length - 1;
+    rows[index] = {
+      ...row,
+      steer: {
+        railAbove: chapterOf(index - 1, turnId),
+        railBelow: pickingUp || chapterOf(index + 1, turnId),
+        pickingUp,
+      },
+    };
+  }
 }
 
 /**
@@ -1718,6 +1849,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       // The shared decoder caches one marker per activity record.
       return a.marker === (b as typeof a).marker;
 
+    case "integration-action":
+      // One activity is one action: neither its words nor its integration change.
+      return a.label === (b as typeof a).label;
+
     case "model-switch":
       return a.description.label === (b as typeof a).description.label;
 
@@ -1751,6 +1886,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.revertTurnCount === bm.revertTurnCount &&
         a.assistantUndoTurnCount === bm.assistantUndoTurnCount &&
         a.forkFrom?.messageId === bm.forkFrom?.messageId &&
+        a.steer?.railAbove === bm.steer?.railAbove &&
+        a.steer?.railBelow === bm.steer?.railBelow &&
+        a.steer?.pickingUp === bm.steer?.pickingUp &&
         areTurnHtmlRendersUnchanged(a.turnHtmlRenders, bm.turnHtmlRenders)
       );
     }

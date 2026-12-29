@@ -77,7 +77,6 @@ import {
   LAUNCH_AT_LOGIN_SET_CHANNEL,
   GET_HUB_LAUNCH_CONFIG_CHANNEL,
   SET_HUB_LAUNCH_CONFIG_CHANNEL,
-  VALIDATE_HUB_ORIGIN_CHANNEL,
   RESTART_APP_CHANNEL,
   GET_HOSTED_IDENTITY_STATUS_CHANNEL,
   CONNECT_HOSTED_IDENTITY_CHANNEL,
@@ -86,6 +85,10 @@ import {
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
+  HUB_ACCOUNT_CHANNEL,
+  NEARBY_DEVICES_CHANNEL,
+  WINDOWS_FIREWALL_CHANNEL,
+  LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_BROWSER_IPC,
   DESKTOP_COMPUTER_USE_IPC,
   DESKTOP_PREVIEW_FORWARD_IPC,
@@ -284,6 +287,12 @@ const bridge: DesktopBridge = {
     setupPermission: (permission) =>
       ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaSetupPermission, permission),
     revokeApp: (key) => ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaRevokeApp, key),
+    revokeCuaThread: (threadId) =>
+      ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaRevokeCuaThread, { threadId }),
+    openPrivacyPane: (service) =>
+      ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaPrivacyPane, service),
+    exportPrivacyProfile: (services) =>
+      ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaPrivacyProfile, services),
     setPreferences: (value) => ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaPreferences, value),
     prepare: (threadId, explicit) =>
       ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaPrepare, { threadId, explicit }),
@@ -450,6 +459,26 @@ const bridge: DesktopBridge = {
   disconnectHostedGitHub: (input) => ipcRenderer.invoke(DISCONNECT_HOSTED_GITHUB_CHANNEL, input),
   cancelHostedGitHubConnection: () => ipcRenderer.invoke(CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL),
   createHubNodeLink: (input) => ipcRenderer.invoke(CREATE_HUB_NODE_LINK_CHANNEL, input),
+  hubAccount: (request) => ipcRenderer.invoke(HUB_ACCOUNT_CHANNEL, request),
+  nearbyDevices: {
+    scanNetwork: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "scanNetwork" }),
+    scanTailscale: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "scanTailscale" }),
+    ask: (id) => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "ask", id }),
+    answer: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "answer" }),
+    cancel: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "cancel" }),
+  },
+  ...(process.platform === "win32"
+    ? {
+        windowsFirewall: {
+          state: () => ipcRenderer.invoke(WINDOWS_FIREWALL_CHANNEL, "state"),
+          allow: () => ipcRenderer.invoke(WINDOWS_FIREWALL_CHANNEL, "allow"),
+          openNetworkSettings: () =>
+            ipcRenderer.invoke(WINDOWS_FIREWALL_CHANNEL, "openNetworkSettings"),
+        },
+      }
+    : {}),
+  setLocalNetworkCertificates: (certificates) =>
+    ipcRenderer.invoke(LOCAL_NETWORK_CERTIFICATES_CHANNEL, certificates),
   getDesktopWorkspaceState: () => ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getState),
   renameDesktopWorkspaceDevice: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.renameDevice, input),
@@ -518,6 +547,8 @@ const bridge: DesktopBridge = {
     ipcRenderer.send(DESKTOP_WORKSPACE_IPC.closeTransport, transportId),
   reportDesktopWorkspaceConnection: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.reportConnection, input),
+  reportDesktopWorkspaceDirectRoute: (input) =>
+    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.reportDirectRoute, input),
   onDesktopWorkspaceTransportEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, transportEvent: unknown) => {
       if (typeof transportEvent !== "object" || transportEvent === null) return;
@@ -527,7 +558,6 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener(DESKTOP_WORKSPACE_IPC.transportEvent, wrappedListener);
   },
   setHubLaunchConfig: (input) => ipcRenderer.invoke(SET_HUB_LAUNCH_CONFIG_CHANNEL, input),
-  validateHubOrigin: (raw: string) => ipcRenderer.invoke(VALIDATE_HUB_ORIGIN_CHANNEL, raw),
   getAdvertisedEndpoints: () => ipcRenderer.invoke(GET_ADVERTISED_ENDPOINTS_CHANNEL),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   pickFolder: (options) => ipcRenderer.invoke(PICK_FOLDER_CHANNEL, options),
@@ -617,6 +647,7 @@ if (process.argv.includes("--ryco-thread-window")) {
   delete bridge.getDesktopThreadContentCacheEnabled;
   delete bridge.setDesktopThreadContentCacheEnabled;
   delete bridge.reportDesktopWorkspaceConnection;
+  delete bridge.reportDesktopWorkspaceDirectRoute;
   delete bridge.onDesktopWorkspaceConnectionCommand;
   delete bridge.beginDesktopWorkspaceVerification;
   delete bridge.cancelDesktopWorkspaceVerification;

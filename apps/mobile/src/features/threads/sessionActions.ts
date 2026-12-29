@@ -11,6 +11,7 @@ export const {
   stopThreadSubagent,
   compactThreadNow,
   renameThread,
+  renameWorkGroup,
   setThreadRuntimeMode,
   setThreadInteractionMode,
   setThreadTokenMode,

@@ -33,6 +33,7 @@ export type ThreadHeaderMenuActionId =
   | "stop"
   | "stop-session"
   | "compact"
+  | "keep-temporary"
   | "settlement"
   | "archive"
   | "delete";
@@ -102,6 +103,8 @@ export interface ThreadHeaderMenuInput {
    * session ends it and keeps the conversation.
    */
   readonly sessionStoppable?: boolean;
+  /** The chat is temporary: Keep makes it an ordinary one. */
+  readonly temporary?: boolean;
   /** A rename, stop, archive and the like cannot be sent now (busy, cached or offline). */
   readonly busy: boolean;
 }
@@ -168,6 +171,9 @@ export function buildThreadHeaderMenu(
     chat.push({ id: "fork", title: "Fork from latest reply", icon: "arrow.triangle.branch" });
   }
   chat.push({ id: "rename", title: "Rename…", icon: "pencil", disabled: busy });
+  if (input.temporary) {
+    chat.push({ id: "keep-temporary", title: "Keep this chat", icon: "bookmark", disabled: busy });
+  }
   if (input.promoteChatAvailable) {
     chat.push({
       id: "turn-into-project",

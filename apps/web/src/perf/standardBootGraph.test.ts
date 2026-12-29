@@ -265,7 +265,7 @@ describe("standard build static import graph", () => {
   });
 
   it("loads the desktop account prompt and its relaunch dialog on demand", () => {
-    // Only the desktop app's empty state shows the prompt, after its bridge
+    // Only the desktop app's empty state and start page show the prompt, after its bridge
     // confirms native sign-in; boot renders no alert dialog. (This walk names
     // installed packages, not their entry points: `bun run perf:bundle-budget`
     // checks Base UI's alert dialog on the build.)
@@ -278,10 +278,11 @@ describe("standard build static import graph", () => {
         ]),
       ).toEqual([]);
     }
+    // The empty state and the start page share one deferred loader.
     expect(
-      parseImports(path.join(srcRoot, "components/NoActiveThreadState.tsx")).dynamicImports.map(
-        display,
-      ),
+      parseImports(
+        path.join(srcRoot, "components/DeferredDesktopAccountConnect.tsx"),
+      ).dynamicImports.map(display),
     ).toContain("apps/web/src/components/DesktopAccountConnect.tsx");
   });
 

@@ -202,6 +202,12 @@ const undoRepairEffect: Record<string, string | ReadonlyArray<string>> = {
   "event-log-turn-start-index": "DROP INDEX idx_orch_events_thread_turn_starts",
   "projection-project-organization": "ALTER TABLE projection_projects DROP COLUMN archived_at",
   "projection-thread-tags": "ALTER TABLE projection_threads DROP COLUMN tags_json",
+  "projection-thread-work-group": "ALTER TABLE projection_threads DROP COLUMN work_group_json",
+  "projection-thread-temporary": "ALTER TABLE projection_threads DROP COLUMN temporary_json",
+  "agent-control-hub-connection": [
+    "DROP INDEX idx_agent_control_external_hub_connection",
+    "ALTER TABLE agent_control_external_integrations DROP COLUMN hub_connection_id",
+  ],
   "projection-message-model-selection":
     "ALTER TABLE projection_thread_messages DROP COLUMN model_selection_json",
   "projection-thread-tool-overrides":

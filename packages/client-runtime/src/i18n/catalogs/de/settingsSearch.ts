@@ -151,6 +151,9 @@ export default {
   "delete-confirmation.title": "Löschen bestätigen",
   "delete-confirmation.description": "Vor dem Löschen eines Threads nachfragen.",
   "delete-confirmation.keywords": "bestätigen entfernen bestätigung",
+  "temporary-chats.title": "Temporäre Chats",
+  "temporary-chats.description": "Was einen neuen temporären Chat löscht, und wann.",
+  "temporary-chats.keywords": "inkognito privat automatisch löschen ablaufen schließen vergänglich",
   "unpin-confirmation.title": "Lösen bestätigen",
   "unpin-confirmation.description":
     "Nachfragen, bevor ein Thread von den angehefteten Threads entfernt wird.",
@@ -224,10 +227,6 @@ export default {
   "chat-width.description":
     "Wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden.",
   "chat-width.keywords": "bequem breit volle breite spalte layout verlauf bildschirm",
-  "open-chat-tabs.title": "Chat-Tabs",
-  "open-chat-tabs.description":
-    "Geöffnete Chats wie in einem Browser als Tabs in der Chat-Kopfzeile behalten.",
-  "open-chat-tabs.keywords": "tabs tableiste kopfzeile browser offene chats threads",
   "float-devices-agents-open.title": "Von Agents geöffnete Geräte schweben lassen",
   "float-devices-agents-open.description":
     "Einen Simulator, den ein Agent startet oder öffnet, in einem kleinen Fenster über dem Chat zeigen. Aus öffnet ihn als Tab im Workspace-Bereich.",
@@ -267,6 +266,11 @@ export default {
     "Lokale MCP-Clients von Codex oder Claude mit begrenztem, widerrufbarem Zugriff koppeln.",
   "private-agent-control.keywords":
     "mcp ssh claude desktop model context protocol tools kopplung codex claude freigabe agent control",
+  "connected-apps.title": "Verbundene Apps",
+  "connected-apps.description":
+    "ChatGPT, Claude und andere auf deinem Hub verbundene Apps dürfen dieses Gerät nutzen.",
+  "connected-apps.keywords":
+    "chatgpt claude cursor hub mcp assistent oauth plugin konnektor remote blockieren",
   "mcp-servers.title": "MCP-Server",
   "mcp-servers.description": "MCP-Server von Codex, Claude und anderen Anbietern verwalten.",
   "mcp-servers.keywords": "model context protocol tools server hinzufügen oauth profile anbieter",
@@ -388,13 +392,34 @@ export default {
   "usage-limit-warnings.title": "Warnungen zum Nutzungslimit",
   "usage-limit-warnings.description": "Banner zu Nutzungslimits in Chats ein- oder ausblenden.",
   "usage-limit-warnings.keywords": "limit rate warnung banner ausblenden kontingent",
-  "ryco-plugins.title": "Ryco-Plugins",
-  "ryco-plugins.description": "Plugins, die Ryco auf diesem Gerät in jeden Agent installiert.",
-  "ryco-plugins.keywords": "plugin skills claude codex empfohlen installieren",
-  "remote-environments.title": "Entfernte Umgebungen",
-  "remote-environments.description":
-    "Geräte, mit denen sich diese App verbindet, und ein weiteres hinzufügen.",
-  "remote-environments.keywords": "gerät hinzufügen umgebung entfernt ssh koppeln verbinden hub",
+  "ryco-plugins.title": "Token sparen",
+  "ryco-plugins.description": "Token-Modi und die Plugins dafür ein- oder ausschalten.",
+  "ryco-plugins.keywords":
+    "plugin skills claude codex empfohlen installieren rtk caveman verbrauch",
+  "your-devices.title": "Deine Geräte",
+  "your-devices.description": "Jedes Gerät, das diese App erreicht, und auf welchem Weg.",
+  "your-devices.keywords":
+    "alle geräte verbindungen karte lan lokales netzwerk tailscale hub ssh weg route latenz offline prüfen computer",
+  "which-way-first.title": "Welcher Weg zuerst",
+  "which-way-first.description":
+    "Ob Geräte über das Netzwerk, Tailscale oder den Hub erreicht werden.",
+  "which-way-first.keywords": "reihenfolge route lan tailscale hub direkt bevorzugen verbindung",
+  "add-a-device.title": "Gerät hinzufügen",
+  "add-a-device.description":
+    "Einen Computer in dein Konto aufnehmen oder ein Handy oder einen Browser koppeln.",
+  "add-a-device.keywords":
+    "in der nähe koppeln qr-code handy tablet laptop neuer computer verbinden",
+  "remote-environments.title": "Ein anderes Ryco über seine Adresse",
+  "remote-environments.description": "Mit einem Kopplungslink oder per SSH verbinden.",
+  "remote-environments.keywords":
+    "gerät hinzufügen entfernte umgebungen server backend ssh koppeln kopplungslink verbinden",
+  "ryco-account.title": "Ryco-Konto",
+  "ryco-account.description": "Anmelden, abmelden und was die Website verwaltet.",
+  "ryco-account.keywords":
+    "hub login logout benutzername e-mail passwort passkey zwei-faktor sicherheit sitzungen github",
+  "hub-address.title": "Hub-Adresse",
+  "hub-address.description": "Der Hub, mit dem sich dieser Computer verbindet.",
+  "hub-address.keywords": "relay server url selbst gehostet verbindung verlassen",
   "version.title": "Version",
   "version.description": "Die Version von Ryco, die diese App ausführt.",
   "version.keywords": "info release build nach updates suchen",

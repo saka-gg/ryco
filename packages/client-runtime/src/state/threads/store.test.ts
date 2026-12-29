@@ -910,6 +910,31 @@ describe("incremental orchestration updates", () => {
     expect(threadsOf(cleared)[0]?.tags).toBeUndefined();
   });
 
+  it("applies work group updates without moving the thread's updatedAt", () => {
+    const state = makeState(makeThread());
+    const threadId = ThreadId.make("thread-1");
+    const workGroup = {
+      title: "Ship the release",
+      startedBy: {
+        environmentId: EnvironmentId.make("other-node"),
+        threadId: ThreadId.make("starter"),
+        nodeLabel: "Studio",
+      },
+    };
+    const apply = (from: typeof state) =>
+      applyOrchestrationEvent(
+        from,
+        makeEvent("thread.work-group-updated", { threadId, workGroup }),
+        localEnvironmentId,
+      );
+    const grouped = apply(state);
+    expect(threadsOf(grouped)[0]).toMatchObject({
+      workGroup,
+      updatedAt: threadsOf(state)[0]?.updatedAt,
+    });
+    expect(localEnvironmentStateOf(apply(grouped))).toBe(localEnvironmentStateOf(grouped));
+  });
+
   it("preserves state identity for no-op project and thread deletes", () => {
     const thread = makeThread();
     const state = makeState(thread);

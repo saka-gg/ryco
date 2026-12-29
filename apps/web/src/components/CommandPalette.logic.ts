@@ -13,13 +13,19 @@ import {
   type CommandPaletteRow as SharedCommandPaletteRow,
   type CommandPaletteRows as SharedCommandPaletteRows,
 } from "@ryco/client-runtime/commandPalette/search";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@ryco/client-runtime/scoped";
 import type { ThreadLifecycleAction } from "@ryco/client-runtime/state/threads";
 import type { SidebarThreadSortOrder } from "@ryco/contracts/settings";
 import { type ReactNode } from "react";
 import type { CurrentThreadLifecycle, ThreadSnoozeOption } from "../commandPaletteStore";
 import { sortThreads } from "../lib/threadSort";
 import { formatRelativeTimeLabel } from "../timestampFormat";
-import { type Project, type SidebarThreadSummary, type Thread } from "../types";
+import { type Project, type SidebarThreadSummary } from "../types";
 import type { SettingsSearchEntry } from "./settings/settingsSearchIndex";
 
 export const RECENT_THREAD_LIMIT = COMMAND_PALETTE_RECENT_THREAD_LIMIT;
@@ -45,6 +51,8 @@ export interface CommandPaletteItem {
   readonly searchTerms: ReadonlyArray<string>;
   /** IDs that find the item when the query is an ID or ID fragment; such matches list last. */
   readonly idSearchTerms?: ReadonlyArray<string>;
+  /** The query a server already found the item for; see `CommandPaletteSearchItem`. */
+  readonly matchedQuery?: string;
   readonly title: ReactNode;
   readonly description?: string;
   readonly timestamp?: string;
@@ -162,8 +170,10 @@ export type BuildThreadActionItemsThread = Pick<
 
 export function buildThreadActionItems<TThread extends BuildThreadActionItemsThread>(input: {
   threads: ReadonlyArray<TThread>;
-  activeThreadId?: Thread["id"];
-  projectTitleById: ReadonlyMap<Project["id"], string>;
+  /** The open thread's `scopedThreadKey`. */
+  activeThreadKey?: string | null;
+  /** Keyed by `scopedProjectKey`: machines can share project IDs. */
+  projectTitleByKey: ReadonlyMap<string, string>;
   sortOrder: SidebarThreadSortOrder;
   icon: ReactNode;
   /** Optional content rendered inline before the title text per-thread, once its row mounts. */
@@ -184,7 +194,11 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
   const { renderLeadingContent, renderTrailingContent } = input;
 
   return visibleThreads.map((thread) => {
-    const projectTitle = input.projectTitleById.get(thread.projectId);
+    // Machines can share thread IDs too (an imported session), so rows go by the scoped key.
+    const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    const projectTitle = input.projectTitleByKey.get(
+      scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
+    );
     const descriptionParts: string[] = [];
 
     if (projectTitle) {
@@ -193,14 +207,14 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
     if (thread.branch) {
       descriptionParts.push(`#${thread.branch}`);
     }
-    if (thread.id === input.activeThreadId) {
+    if (threadKey === input.activeThreadKey) {
       descriptionParts.push("Current thread");
     }
 
     return Object.assign(
       {
         kind: "action" as const,
-        value: `thread:${thread.id}`,
+        value: `thread:${threadKey}`,
         searchTerms: [
           thread.title,
           projectTitle ?? ``,
@@ -228,24 +242,31 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
 
 export type CommandPaletteMessageSearchResult = OrchestrationThreadMessageSearchResult & {
   readonly environmentId: EnvironmentId;
+  /** The query the server found the message for. */
+  readonly matchedQuery: string;
 };
 
 export function buildMessageSearchItems(input: {
   searchResults: ReadonlyArray<CommandPaletteMessageSearchResult>;
-  threadTitleById: ReadonlyMap<Thread["id"], string>;
-  projectTitleByThreadId: ReadonlyMap<Thread["id"], string>;
+  /** Both keyed by `scopedThreadKey`. */
+  threadTitleByKey: ReadonlyMap<string, string>;
+  projectTitleByThreadKey: ReadonlyMap<string, string>;
   icon: ReactNode;
   runMessage: (result: CommandPaletteMessageSearchResult) => Promise<void>;
 }): CommandPaletteActionItem[] {
   return input.searchResults.map((result) => {
-    const threadTitle = input.threadTitleById.get(result.threadId) ?? "Thread";
-    const projectTitle = input.projectTitleByThreadId.get(result.threadId);
+    const threadKey = scopedThreadKey(scopeThreadRef(result.environmentId, result.threadId));
+    const threadTitle = input.threadTitleByKey.get(threadKey) ?? "Thread";
+    const projectTitle = input.projectTitleByThreadKey.get(threadKey);
     const description = [threadTitle, projectTitle].filter(Boolean).join(" · ");
 
     return {
       kind: "action" as const,
       value: `message:${result.environmentId}:${result.threadId}:${result.messageId}`,
-      searchTerms: [result.snippet, threadTitle, projectTitle ?? ""],
+      // The snippet alone keeps a row while a longer query is on its way to the server: a
+      // thread title that matches says nothing about a message found for an earlier query.
+      searchTerms: [result.snippet],
+      matchedQuery: result.matchedQuery,
       title: result.snippet,
       description,
       timestamp: formatRelativeTimeLabel(result.timestamp),

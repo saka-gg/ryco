@@ -1,6 +1,12 @@
 import { isLocalHubAlias } from "../../deviceName.logic";
 import { inboxModelName } from "./inboxContextHandoff";
 import type { InboxSidebarDraft } from "./inboxDrafts";
+import {
+  compareWorkGroups,
+  groupInboxRows,
+  type InboxRowOrigin,
+  type InboxWorkGroup,
+} from "./inboxWorkGroups";
 import type { DraftId } from "../../composerDraftStore";
 import { getModelDisplayName } from "@ryco/shared/model";
 import {
@@ -91,6 +97,7 @@ export type InboxSidebarAttention = "approval" | "input" | "plan";
 
 export type InboxSidebarSectionKey =
   | "pinned"
+  | "groups"
   | "active"
   | "needs-input"
   | "recent"
@@ -303,7 +310,16 @@ export interface InboxSidebarRow {
   readonly lineage: ThreadLineage | null;
   /** The thread's tags; empty when it has none. */
   readonly tags: ReadonlyArray<string>;
-  /** Delegated descendants folded under this host row; empty unless it is a host. */
+  /** Its node deletes it by a rule of its own. */
+  readonly temporary: boolean;
+  /** Who started the thread and who it talks to; set where the inbox shows work groups. */
+  readonly origin?: InboxRowOrigin | undefined;
+  /** Set on a work group's first thread: the row heads the group in `delegatedChildren`. */
+  readonly workGroup?: InboxWorkGroup | undefined;
+  /**
+   * Delegated descendants folded under this host row, or the other threads of its work group;
+   * empty unless it is a host.
+   */
   readonly delegatedChildren: ReadonlyArray<InboxSidebarRow>;
   /** `state` is a folded delegated child's (working or needs input), not this thread's own. */
   readonly delegatedState: boolean;
@@ -323,6 +339,7 @@ export interface InboxSidebarSection {
   readonly key: InboxSidebarSectionKey;
   readonly title:
     | "Pinned"
+    | "Work groups"
     | "Active now"
     | "Needs input"
     | "Recent"
@@ -359,6 +376,12 @@ export interface BuildInboxSidebarInput {
   readonly primaryEnvironmentId?: EnvironmentId | null;
   /** Fold delegated children under their host (default true; off on the phone tier). */
   readonly nestDelegated?: boolean;
+  /**
+   * List threads that work together as work groups, across machines, instead of folding
+   * delegated children (default false). Rows that need input then lead "Active now": the
+   * "Needs you" cards above the list replace their section.
+   */
+  readonly workGroups?: boolean;
   /** New threads not sent yet whose composer holds content. */
   readonly drafts?: ReadonlyArray<InboxSidebarDraft>;
   readonly nowMs?: number;
@@ -366,6 +389,8 @@ export interface BuildInboxSidebarInput {
 
 export interface InboxSidebarModel {
   readonly sections: ReadonlyArray<InboxSidebarSection>;
+  /** Counts from the ordinary status-filter layout, when work groups change the visible layout. */
+  readonly statusFilterCounts?: Readonly<Partial<Record<InboxSidebarSectionKey, number>>>;
   /** When time alone changes the model: a settlement rule, or a reconnect grace ending. */
   readonly nextSettlementEvaluationAtMs: number | null;
 }
@@ -854,8 +879,22 @@ function sectionKey(
   return "active";
 }
 
+/** Section placement shared by the visible rows and the status-filter counts. */
+function rowSectionKey(row: InboxSidebarRow): InboxSidebarSectionKey {
+  if (row.hidden) return "hidden";
+  if (row.pinned) return "pinned";
+  // A group rests in Settled once all its threads are settled.
+  if (row.workGroup && [row, ...row.delegatedChildren].some((member) => !member.settled)) {
+    return "groups";
+  }
+  if (row.settled) return "settled";
+  if (row.snoozedUntil) return "snoozed";
+  return sectionKey(row.placementState);
+}
+
 const NO_DELEGATED_CHILDREN: ReadonlyArray<InboxSidebarRow> = [];
 const NO_TAGS: ReadonlyArray<string> = [];
+const NO_THREAD_KEYS: ReadonlySet<string> = new Set();
 const NO_DRAFTS: ReadonlyArray<InboxSidebarDraft> = [];
 /** What a draft row's state reads: it waits for the person to send it. */
 const INBOX_DRAFT_STATUS_LABEL = "Draft";
@@ -1181,6 +1220,9 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
   );
   const singleProject = threadProjectNames.size <= 1;
   const rows: InboxSidebarRow[] = [];
+  // Finished for a work group: settled, or at rest with nothing queued, whatever its machine's
+  // connection says.
+  const finishedKeys = new Set<string>();
   for (const entry of [...inbox.active, ...inbox.settled, ...inbox.snoozed, ...inbox.hidden]) {
     // A draft has sent nothing: its row reads a summary of the draft, with no session.
     const draft = entry.draft ? (draftByKey.get(entry.key) ?? null) : null;
@@ -1217,6 +1259,17 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
     const hideAvailability = resolveThreadHideAvailability(entry);
     const providerDriver = resolveProviderDriver(thread);
     const rowPullRequests = resolveRowPullRequests(thread, worktree);
+    const followUpQueue = followUpQueueBadgeOf(thread.followUpQueueSummary);
+    // Delivery uncertainty must not disappear behind a group's Finished status.
+    if (
+      !environment?.deliveryUnknown &&
+      !deliveryUnknownThreadKeys.has(entry.key) &&
+      (settled ||
+        (followUpQueue === null &&
+          resolveThreadState(thread, undefined, NO_THREAD_KEYS, nowMs) === "idle"))
+    ) {
+      finishedKeys.add(entry.key);
+    }
     rows.push({
       key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
       environmentId: thread.environmentId,
@@ -1292,7 +1345,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
               ? "Identity conflict"
               : null,
       roleLabel: environment?.role === "viewer" || environment?.role === "client" ? "Viewer" : null,
-      followUpQueue: followUpQueueBadgeOf(thread.followUpQueueSummary),
+      followUpQueue,
       settled,
       filed: entry.lifecycle.filed === true,
       settleWhenDone: !settled && entry.lifecycle.settleFiles === true,
@@ -1320,6 +1373,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
       effectiveSettlementTimestamp: entry.lifecycle.effectiveSettlementTimestamp,
       lineage: thread.lineage ?? null,
       tags: thread.tags ?? NO_TAGS,
+      temporary: thread.temporary !== undefined,
       delegatedChildren: NO_DELEGATED_CHILDREN,
       delegatedState: false,
     });
@@ -1327,52 +1381,83 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
 
   // Text search shows every match as its own row. A status filter keeps folding:
   // it shows its section as the unfiltered inbox does, with each host's children.
-  const topLevelRows =
-    input.nestDelegated !== false && input.filters.query.trim() === ""
+  const folds = input.nestDelegated !== false && input.filters.query.trim() === "";
+  const grouped =
+    folds && input.workGroups === true
+      ? groupInboxRows({
+          rows,
+          threads: input.threads,
+          environments: input.environments,
+          isFinished: (row) => finishedKeys.has(row.key),
+        })
+      : null;
+  // Snoozed and hidden rows are in no group; they still fold among themselves.
+  const isQuiet = (row: InboxSidebarRow) => row.hidden || row.snoozedUntil !== null;
+  const topLevelRows = grouped
+    ? [
+        ...grouped.groups,
+        ...grouped.rest.filter((row) => !isQuiet(row)),
+        ...nestDelegatedRows(grouped.rest.filter(isQuiet), input.threads),
+      ]
+    : folds
       ? nestDelegatedRows(rows, input.threads)
       : rows;
-  // The Hidden shelf holds its rows whatever their pin: they need nothing now.
-  const hiddenRows = topLevelRows.filter((row) => row.hidden);
-  const listedRows = topLevelRows.filter((row) => !row.hidden);
-  const pinned = listedRows.filter((row) => row.pinned).toSorted(compareRecent);
-  const unpinnedRows = listedRows.filter((row) => !row.pinned);
-  const unsettledRows = unpinnedRows.filter((row) => !row.settled && !row.snoozedUntil);
-  const active = unsettledRows
-    .filter((row) => sectionKey(row.placementState) === "active")
-    .toSorted(compareActive);
-  const needsInput = unsettledRows
-    .filter((row) => !row.settled && sectionKey(row.placementState) === "needs-input")
-    .toSorted(compareRecent);
-  const recent = unsettledRows
-    .filter((row) => sectionKey(row.placementState) === "recent")
-    .toSorted(compareRecent);
-  const settled = unpinnedRows
-    .filter((row) => row.settled)
-    .toSorted((left, right) =>
-      (right.effectiveSettlementTimestamp ?? right.updatedAt).localeCompare(
-        left.effectiveSettlementTimestamp ?? left.updatedAt,
-      ),
-    );
+  // A status filter disables work groups and uses ordinary delegated nesting. Count that
+  // same placement from the already-built rows; no second inbox build or sort is needed.
+  const statusFilterCounts: Partial<Record<InboxSidebarSectionKey, number>> | undefined = grouped
+    ? {}
+    : undefined;
+  if (statusFilterCounts) {
+    for (const row of nestDelegatedRows(rows, input.threads)) {
+      const key = rowSectionKey(row);
+      statusFilterCounts[key] = (statusFilterCounts[key] ?? 0) + 1;
+    }
+  }
+
+  const rowsBySection: Record<InboxSidebarSectionKey, InboxSidebarRow[]> = {
+    pinned: [],
+    groups: [],
+    active: [],
+    "needs-input": [],
+    recent: [],
+    snoozed: [],
+    settled: [],
+    hidden: [],
+  };
+  for (const row of topLevelRows) rowsBySection[rowSectionKey(row)].push(row);
+
+  const pinned = rowsBySection.pinned.toSorted(compareRecent);
+  const groups = rowsBySection.groups.toSorted(compareWorkGroups);
+  const asking = rowsBySection["needs-input"].toSorted(compareRecent);
+  const needsInput = grouped ? [] : asking;
+  const active = [...(grouped ? asking : []), ...rowsBySection.active.toSorted(compareActive)];
+  const recent = rowsBySection.recent.toSorted(compareRecent);
+  const settled = rowsBySection.settled.toSorted((left, right) =>
+    (right.effectiveSettlementTimestamp ?? right.updatedAt).localeCompare(
+      left.effectiveSettlementTimestamp ?? left.updatedAt,
+    ),
+  );
 
   const sections: InboxSidebarSection[] = [
     ...(pinned.length > 0 ? [{ key: "pinned", title: "Pinned", rows: pinned } as const] : []),
+    ...(groups.length > 0 ? [{ key: "groups", title: "Work groups", rows: groups } as const] : []),
     ...(active.length > 0 ? [{ key: "active", title: "Active now", rows: active } as const] : []),
     ...(needsInput.length > 0
       ? [{ key: "needs-input", title: "Needs input", rows: needsInput } as const]
       : []),
     ...(recent.length > 0 ? [{ key: "recent", title: "Recent", rows: recent } as const] : []),
-    ...(unpinnedRows.some((row) => row.snoozedUntil)
-      ? [
-          {
-            key: "snoozed",
-            title: "Snoozed",
-            rows: unpinnedRows.filter((row) => row.snoozedUntil),
-          } as const,
-        ]
+    ...(rowsBySection.snoozed.length > 0
+      ? [{ key: "snoozed", title: "Snoozed", rows: rowsBySection.snoozed } as const]
       : []),
     ...(settled.length > 0 ? [{ key: "settled", title: "Settled", rows: settled } as const] : []),
-    ...(hiddenRows.length > 0
-      ? [{ key: "hidden", title: "Hidden", rows: hiddenRows.toSorted(compareRecent) } as const]
+    ...(rowsBySection.hidden.length > 0
+      ? [
+          {
+            key: "hidden",
+            title: "Hidden",
+            rows: rowsBySection.hidden.toSorted(compareRecent),
+          } as const,
+        ]
       : []),
   ];
 
@@ -1390,6 +1475,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
   }
   return {
     sections: status === "all" ? sections : sections.filter((section) => section.key === status),
+    ...(statusFilterCounts ? { statusFilterCounts } : {}),
     nextSettlementEvaluationAtMs,
   };
 }
@@ -1506,6 +1592,7 @@ export function createInboxSidebarModelSharing(): InboxSidebarModelSharing {
       const shared =
         previousModel !== null &&
         previousModel.sections === sharedSections &&
+        sameInboxValue(previousModel.statusFilterCounts, model.statusFilterCounts) &&
         previousModel.nextSettlementEvaluationAtMs === model.nextSettlementEvaluationAtMs
           ? previousModel
           : { ...model, sections: sharedSections };

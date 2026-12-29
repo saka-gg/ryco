@@ -1,4 +1,6 @@
 import type {
+  DesktopHostedIdentityMissing,
+  DesktopHubOriginSource,
   DesktopHubLaunchConfigResult,
   DesktopKeepAwakeState,
   DesktopServerExposureMode,
@@ -18,7 +20,6 @@ import {
   type DesktopSettings,
   type DesktopTailscaleServeLaunch,
 } from "./desktopSettings.ts";
-import { validateHubOrigin } from "./hubOrigin.ts";
 import {
   GET_SERVER_EXPOSURE_STATE_CHANNEL,
   SET_SERVER_EXPOSURE_MODE_CHANNEL,
@@ -28,13 +29,18 @@ import {
   SET_KEEP_AWAKE_MODE_CHANNEL,
   GET_HUB_LAUNCH_CONFIG_CHANNEL,
   SET_HUB_LAUNCH_CONFIG_CHANNEL,
-  VALIDATE_HUB_ORIGIN_CHANNEL,
   RESTART_APP_CHANNEL,
 } from "./desktopIpcChannels.ts";
 
 /** What the server exposure, keep-awake and Hub launch channels need from main. */
 export interface ServerAccessIpcDeps {
+  /** What keeps this computer from holding an account's keys, or `null`. */
+  readonly desktopHostedIdentityMissing: () => Promise<DesktopHostedIdentityMissing | null>;
+  /** Signs out and deletes the account's keys that this PC keeps without a chip. */
+  readonly forgetDesktopAccountKeysWithoutChip: () => Promise<void>;
   readonly desktopSettings: () => DesktopSettings;
+  /** Where the Hub address in those settings comes from. */
+  readonly desktopHubOriginSource: () => DesktopHubOriginSource;
   /** Writes the settings file, then publishes `next` as main's current settings. */
   readonly commitDesktopSettings: (next: DesktopSettings) => void;
   /** The exposure mode the running backend serves. */
@@ -141,22 +147,25 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
       if (deps.backendHubLaunch()?.standby === true && deps.backendHubConnectorEnabled() === null) {
         await deps.refreshDesktopHubReachability();
       }
+      const missing = await deps.desktopHostedIdentityMissing();
+      const withoutChip = deps.desktopSettings().hubAccountKeysWithoutChip;
       return {
         enabled: deps.desktopSettings().hubConnectorEnabled,
         origin: deps.desktopSettings().hubOrigin,
+        originSource: deps.desktopHubOriginSource(),
         nodeName: deps.desktopSettings().hubNodeName,
         allowFileSecretStore: deps.desktopSettings().hubAllowFileSecretStore,
         fileSecretStoreFallbackSupported: isDesktopHubFileSecretStoreSupported(process.platform),
-        hostedIdentitySupported: isDesktopHostedIdentitySupported(process.platform),
+        hostedIdentitySupported:
+          isDesktopHostedIdentitySupported(process.platform) && (missing === null || withoutChip),
+        ...(withoutChip
+          ? { hostedIdentityWithoutChip: missing === null ? "chip-available" : "allowed" }
+          : missing === null
+            ? {}
+            : { hostedIdentityMissing: missing }),
         restartRequired: deps.desktopHubRestartRequired(),
       };
     },
-    { requireMainFrame: false },
-  );
-
-  handleAppInvoke(
-    VALIDATE_HUB_ORIGIN_CHANNEL,
-    (_event, raw: unknown) => validateHubOrigin(typeof raw === "string" ? raw : ""),
     { requireMainFrame: false },
   );
 
@@ -168,9 +177,10 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
       }
       const input = rawInput as {
         readonly enabled?: unknown;
-        readonly origin?: unknown;
+        readonly resetOrigin?: unknown;
         readonly nodeName?: unknown;
         readonly allowFileSecretStore?: unknown;
+        readonly accountKeysWithoutChip?: unknown;
         readonly applyOnNextLaunch?: unknown;
         readonly deferRelaunch?: unknown;
       };
@@ -178,6 +188,30 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         throw new Error("Invalid Hub launch configuration input.");
       }
       const deferRelaunch = readDeferRelaunch(input, "Invalid Hub launch configuration input.");
+      if (input.accountKeysWithoutChip !== undefined) {
+        const allowed = input.accountKeysWithoutChip;
+        const alone = Object.keys(input).every(
+          (key) => key === "accountKeysWithoutChip" || key === "deferRelaunch",
+        );
+        // Allowed only where there is no chip, and by its own press: never beside another change.
+        if (
+          typeof allowed !== "boolean" ||
+          !alone ||
+          (allowed && (await deps.desktopHostedIdentityMissing()) !== "no-tpm")
+        ) {
+          throw new Error("Invalid Hub launch configuration input.");
+        }
+        const settings = deps.desktopSettings();
+        if (settings.hubAccountKeysWithoutChip === allowed) return { relaunching: false };
+        if (!allowed) await deps.forgetDesktopAccountKeysWithoutChip();
+        deps.commitDesktopSettings(
+          setDesktopHubPreference(deps.desktopSettings(), { accountKeysWithoutChip: allowed }),
+        );
+        // What runs still belongs to the identity that is gone.
+        const relaunching = !allowed && !deferRelaunch;
+        if (relaunching) deps.relaunchDesktopApp("account-keys-without-chip-ended");
+        return { relaunching };
+      }
       if (input.applyOnNextLaunch !== undefined && typeof input.applyOnNextLaunch !== "boolean") {
         throw new Error("Invalid Hub launch configuration input.");
       }
@@ -187,7 +221,7 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         // running backend serves, so it must still restart.
         if (
           input.enabled !== true ||
-          input.origin !== undefined ||
+          input.resetOrigin !== undefined ||
           input.nodeName !== undefined ||
           input.allowFileSecretStore !== undefined ||
           deferRelaunch
@@ -224,18 +258,7 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         throw new Error("Permissioned-file Hub key storage is unavailable on this platform.");
       }
 
-      let origin: string | null | undefined;
-      if (input.origin === null) {
-        origin = null;
-      } else if (typeof input.origin === "string") {
-        // Validate in main, not in the renderer: the renderer cannot import
-        // `@ryco/shared/nodeIdentity` because it pulls in `node:crypto`, and a
-        // value that reaches the connector unvalidated fails closed at startup
-        // with an opaque `configuration_invalid`.
-        const validation = validateHubOrigin(input.origin);
-        if (!validation.ok) throw new Error("Invalid Hub address.");
-        origin = validation.origin;
-      } else if (input.origin !== undefined) {
+      if (input.resetOrigin !== undefined && input.resetOrigin !== true) {
         throw new Error("Invalid Hub launch configuration input.");
       }
 
@@ -254,18 +277,21 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
 
       const nextSettings = setDesktopHubPreference(deps.desktopSettings(), {
         ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
-        ...(origin === undefined ? {} : { origin }),
+        ...(input.resetOrigin === undefined ? {} : { resetOrigin: true }),
         ...(nodeName === undefined ? {} : { nodeName }),
         ...(input.allowFileSecretStore === undefined
           ? {}
           : { allowFileSecretStore: input.allowFileSecretStore }),
       });
-      // An explicit enable of a standby backend still restarts: the renderer
-      // only offers Enable when the connector reports itself off, which for a
-      // standby launch means an existing identity kept it disabled.
+      // An explicit enable of a standby backend still restarts unless that
+      // backend says it runs its connector: the renderer only offers Enable
+      // when the connector is off, which for a standby launch means an existing
+      // identity kept it disabled. One the person paused resumes in place.
       const restart =
         deps.desktopHubRestartRequired(nextSettings) ||
-        (input.enabled === true && deps.backendHubLaunch()?.standby === true);
+        (input.enabled === true &&
+          deps.backendHubLaunch()?.standby === true &&
+          deps.backendHubConnectorEnabled() !== true);
       if (nextSettings === deps.desktopSettings() && !restart) return { relaunching: false };
 
       // Persist before publishing the new in-memory value. If the atomic write
@@ -277,7 +303,13 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
       // A deferred change is saved now and applies with the relaunch the
       // renderer schedules once running turns finish, or on the next launch.
       const relaunching = restart && !deferRelaunch;
-      if (relaunching) deps.relaunchDesktopApp("hub-launch-config-changed");
+      if (relaunching) {
+        deps.relaunchDesktopApp("hub-launch-config-changed");
+      } else if (input.enabled !== undefined) {
+        // Paused or resumed in place: whether anyone can reach this computer
+        // through the Hub, and so whether it is kept awake, changed with it.
+        void deps.refreshDesktopHubReachability();
+      }
       return { relaunching };
     },
     { requireMainFrame: false },

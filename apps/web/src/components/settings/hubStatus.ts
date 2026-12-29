@@ -5,7 +5,6 @@ import type {
   HubConnectorFailureCode,
   HubIdentitySummary,
 } from "@ryco/contracts";
-import { describeHubLinkOutcome } from "@ryco/client-runtime/connection";
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 
@@ -20,10 +19,8 @@ type HubMessageKey = Extract<
  * What the Hub row offers the operator.
  *
  * `none` is not "nothing is wrong" — it is "there is nothing useful for a person
- * to press", which is true while the connector is working and true while it is
- * backing off from a network failure on its own. A slow retry of a failure a
- * person can clear sooner — a locked keychain, a duplicate process — still
- * offers Retry.
+ * to press". A connector that waits for its next attempt offers Retry, and one
+ * that is after a connection at all can be turned off (`canTurnOff`).
  */
 export type HubAction =
   | "none"
@@ -47,6 +44,11 @@ export interface HubPresentation {
   readonly action: HubAction;
   /** A second, lower-emphasis action. */
   readonly secondaryAction: HubAction;
+  /**
+   * The connector is busy getting or keeping a connection, so the person may
+   * stop it: offered beside the actions above.
+   */
+  readonly canTurnOff?: true;
   /** True when the connector will retry on its own and the operator need not act. */
   readonly retrying: boolean;
 }
@@ -253,6 +255,7 @@ export function presentHubStatus(
         detail: null,
         action: "none",
         secondaryAction: "none",
+        canTurnOff: true,
         retrying: false,
       };
 
@@ -264,6 +267,7 @@ export function presentHubStatus(
         detail: null,
         action: "none",
         secondaryAction: "none",
+        canTurnOff: true,
         retrying: false,
       };
 
@@ -298,6 +302,7 @@ export function presentHubStatus(
             } ${t(selfHealing.hint)}`,
             action: "retry",
             secondaryAction: selfHealing.secondaryAction,
+            canTurnOff: true,
             retrying: true,
           };
         }
@@ -307,6 +312,8 @@ export function presentHubStatus(
           ping: true,
           headline: t("status.reconnecting"),
           detail: [
+            // Why, first: a person cannot act on "Reconnecting" alone.
+            status.failure === undefined ? null : t(OPERATOR_FAILURES[status.failure].headline),
             countdown === null
               ? null
               : countdown === "now"
@@ -316,8 +323,9 @@ export function presentHubStatus(
           ]
             .filter((part): part is string => part !== null)
             .join(" · "),
-          action: "none",
+          action: "retry",
           secondaryAction: "none",
+          canTurnOff: true,
           retrying: true,
         };
       }
@@ -372,7 +380,8 @@ export function presentHubStatus(
 }
 
 /**
- * Whether the Hub address may be edited.
+ * Whether this computer is free to join a Hub, so its name there and the Hub
+ * itself may still change.
  *
  * `unknown` is treated exactly like `active`: when custody cannot be read, an
  * identity may well exist, and offering to re-point it would strand the node in
@@ -401,83 +410,39 @@ export function desktopWorkspaceMachineTrustPresentation(
     readonly online: boolean;
     readonly connected: boolean;
     readonly accountE2ee: DesktopWorkspaceStateProjection["accountE2ee"];
-    /**
-     * The machine this Desktop runs on. Desktop already holds its node's direct
-     * local connection, so the row offers neither a relay connection to itself
-     * nor a verification of itself.
-     */
-    readonly isThisDevice?: boolean;
-    /** A direct connection to this machine was linked through the Hub. */
-    readonly directLinked?: boolean;
   },
 ): {
   readonly label: string;
   readonly verifyAction: "verify" | "verify-independently" | null;
-  readonly connectionActions: boolean;
-  /** Offer "Add direct access": a trusted, online machine with no direct link yet. */
-  readonly directAccessAction: boolean;
-  /** Offer "Remove direct access": the machine has a link, reachable or not. */
-  readonly removeDirectAccessAction: boolean;
 } {
-  if (input.isThisDevice === true) {
-    return {
-      label:
-        input.nativeTrust === "verified"
-          ? `${t("trust.verified")} · ${t("trust.thisDevice")}`
-          : t("trust.thisDevice"),
-      verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
-    };
-  }
   const offline = t("trust.offline");
   const presence = input.online
     ? input.connected
       ? t("trust.connected")
       : t("trust.online")
     : offline;
-  const trusted = input.nativeTrust === "verified" || input.nativeTrust === "account-trusted";
-  const row = (
-    label: string,
-    verifyAction: "verify" | "verify-independently" | null,
-  ): ReturnType<typeof desktopWorkspaceMachineTrustPresentation> => ({
-    label: trusted && input.directLinked === true ? `${label} · ${t("trust.directReady")}` : label,
-    verifyAction,
-    connectionActions: input.online && trusted,
-    directAccessAction: input.online && trusted && input.directLinked !== true,
-    removeDirectAccessAction: input.directLinked === true,
-  });
+  const orOffline = (label: string) => (input.online ? label : `${label} · ${offline}`);
   switch (input.nativeTrust) {
     case "verified":
-      return row(`${t("trust.verified")} · ${presence}`, null);
+      return { label: `${t("trust.verified")} · ${presence}`, verifyAction: null };
     case "account-trusted":
-      return row(
-        `${t("trust.accountTrusted")} · ${presence}`,
-        input.online ? "verify-independently" : null,
-      );
+      return {
+        label: `${t("trust.accountTrusted")} · ${presence}`,
+        verifyAction: input.online ? "verify-independently" : null,
+      };
     case "identity-conflict":
-      return row(t("trust.identityConflict"), null);
+      return { label: t("trust.identityConflict"), verifyAction: null };
     case "unverified":
     case "unknown":
     case "not-required":
       break;
   }
   if (input.accountE2ee === "securing") {
-    const securing = t("trust.securing");
-    return row(input.online ? securing : `${securing} · ${offline}`, null);
+    return { label: orOffline(t("trust.securing")), verifyAction: null };
   }
-  if (input.accountE2ee === "revoked") {
-    return row(t("trust.revoked"), null);
-  }
-  return row(
-    input.online ? t("trust.needsVerification") : `${t("trust.needsVerification")} · ${offline}`,
-    input.online ? "verify" : null,
-  );
+  if (input.accountE2ee === "revoked") return { label: t("trust.revoked"), verifyAction: null };
+  return {
+    label: orOffline(t("trust.needsVerification")),
+    verifyAction: input.online ? "verify" : null,
+  };
 }
-
-/**
- * What "Add direct access" reports. `null` once linked: the row itself then
- * reads "Direct access ready". The phone shows the same words.
- */
-export const desktopDirectAccessOutcomeMessage = describeHubLinkOutcome;

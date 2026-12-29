@@ -3,6 +3,7 @@ import {
   recordHostedSignedInHint,
   trackHostedSignedInHint,
 } from "./bootHints";
+import { opensHubPageAlone } from "./hubRoutes";
 import { openWebHubSessionBesideAccessCheck } from "./hubSession";
 import { bootstrapWithHostedReadCache, canShowHostedReadPreview } from "./readCache";
 import { ensureWebHostedRuntimeConfigured, hostedHubController, hostedHubStore } from "./state";
@@ -71,7 +72,9 @@ function sendAccessCheck(): Promise<void> {
  * or null on a path that renders no hosted root (pairing, a native app's
  * sign-in handoff). With a root, the gate resolves once it and, when the
  * account or a remembered preview needs it, the workspace shell are loaded, so
- * the root match commits the surface directly instead of suspending on it.
+ * the root match commits the surface directly instead of suspending on it. The
+ * Hub's own pages (an app's sign-in, the account) show no workspace, so they
+ * wait for the root alone and the shell loads behind them.
  * Without one, it waits for the access check alone: those pages never render
  * either surface, and their own route loads what they need.
  *
@@ -88,6 +91,7 @@ export async function runHostedBootGate(input: {
   // Taken: a later gate run (a retry of a failed root load) checks access again.
   sentAccessCheck = null;
   const rendersHostedRoot = input.hostedRoot !== null;
+  const rendersWorkspace = rendersHostedRoot && !opensHubPageAlone(input.pathname);
   // Code-only prefetches: fetching a chunk starts no session, ticket, relay or
   // store work. Each failure is settled here, so a chunk that fails to load
   // while the gate is still waiting is left for the route's own lazy load to
@@ -105,7 +109,7 @@ export async function runHostedBootGate(input: {
   // decides what renders either way.
   const signedInHint = readHostedSignedInHint();
   const earlyWorkspaceShell =
-    rendersHostedRoot && (signedInHint || canShowHostedReadPreview())
+    rendersWorkspace && (signedInHint || canShowHostedReadPreview())
       ? preloadWorkspaceShell()
       : null;
   if (!signedInHint && input.preloadSignIn) {
@@ -127,7 +131,8 @@ export async function runHostedBootGate(input: {
   const accountStatus = hostedHubStore.getState().accountStatus;
   recordHostedSignedInHint(accountStatus);
   if (!rendersHostedRoot) return;
-  const needsWorkspaceShell = accountStatus === "authenticated" || canShowHostedReadPreview();
+  const needsWorkspaceShell =
+    rendersWorkspace && (accountStatus === "authenticated" || canShowHostedReadPreview());
   await Promise.all([
     input.hostedRoot,
     needsWorkspaceShell ? (earlyWorkspaceShell ?? preloadWorkspaceShell()) : undefined,
