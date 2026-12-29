@@ -41,6 +41,7 @@ const Row = Schema.Struct({
 const BrowserTexts = Schema.Struct({
   title: Schema.String,
   search: Schema.String,
+  clearSearch: Schema.String,
   recent: Schema.String,
   all: Schema.String,
   collapseAll: Schema.String,
@@ -58,17 +59,15 @@ const FileTexts = Schema.Struct({
   share: Schema.String,
   shareFailed: Schema.String,
   find: Schema.String,
-  findNext: Schema.String,
-  findPrevious: Schema.String,
-  findNone: Schema.String,
   wrap: Schema.String,
   raw: Schema.String,
   rendered: Schema.String,
-  done: Schema.String,
   more: Schema.String,
   openDocument: Schema.String,
   documentDetail: Schema.String,
   bytesFailed: Schema.String,
+  /** The bytes came, and the system cannot draw them. */
+  imageUnreadable: Schema.String,
   retry: Schema.String,
 }).annotate({ identifier: "FileTexts" });
 

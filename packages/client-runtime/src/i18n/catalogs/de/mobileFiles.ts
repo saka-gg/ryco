@@ -8,6 +8,7 @@ import type { mobileFilesMessages } from "../en/mobileFiles.ts";
 export default {
   "files.title": "Dateien",
   "files.search": "Datei suchen",
+  "files.clearSearch": "Text löschen",
   "files.recent": "Zuletzt geöffnet",
   "files.all": "Alle Dateien",
   "files.collapseAll": "Alle Ordner schließen",
@@ -30,7 +31,6 @@ export default {
   "files.fileFailed": "Diese Datei konnte nicht geladen werden",
   "files.refreshFailed": "Aktualisieren hat nicht geklappt. Das ist der letzte bekannte Stand.",
   "files.retry": "Erneut versuchen",
-  "files.open": "Öffnen",
   "files.folder": "Ordner {name}",
   "files.file": "Datei {name}",
   "files.expanded": "offen",
@@ -44,13 +44,9 @@ export default {
   "files.share": "Teilen",
   "files.shareFailed": "Die Datei konnte nicht geteilt werden",
   "files.find": "In Datei suchen",
-  "files.findNext": "Nächster Treffer",
-  "files.findPrevious": "Vorheriger Treffer",
-  "files.findNone": "Keine Treffer",
   "files.wrap": "Zeilen umbrechen",
   "files.raw": "Quelltext",
   "files.rendered": "Dargestellt",
-  "files.done": "Fertig",
   "files.more": "Mehr",
   "files.lines": { one: "{count} Zeile", other: "{count} Zeilen" },
   "files.emptyFile": "Leere Datei",
@@ -64,6 +60,14 @@ export default {
     "Vielleicht wurde sie verschoben oder gelöscht, seit die Liste geladen wurde.",
   "files.outside": "Außerhalb dieses Ordners",
   "files.outsideDetail": "Hier lassen sich nur Dateien im Ordner des Chats öffnen.",
+  "files.imageUnreadable":
+    "Dieses Bild kann das iPhone nicht darstellen. Öffne es auf dem Rechner.",
+  "files.loop": "Dieser Link führt nirgendwohin",
+  "files.loopDetail":
+    "Er zeigt auf sich selbst. Korrigiere ihn auf dem Rechner und versuche es erneut.",
+  "files.denied": "Kein Zugriff auf diese Datei",
+  "files.deniedDetail":
+    "Ryco darf sie auf dem Rechner nicht lesen. Ändere dort die Rechte und versuche es erneut.",
   "files.openDocument": "Dokument öffnen",
   "files.documentDetail": "Das Dokument öffnet sich in der Systemvorschau.",
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ProjectExplorerRoute: AppRoute {
   static let name = NavigationRouteName.projectExplorer
-  static let title = "Explorer"
+  static let title = "Files"
 
   var environmentId: String
   var projectId: String

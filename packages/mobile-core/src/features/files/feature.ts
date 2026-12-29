@@ -3,6 +3,7 @@ import { mobileFilesMessages } from "@ryco/client-runtime/i18n/messages/mobileFi
 import { readWorkspaceFileBytesFromTransport } from "@ryco/client-runtime/rpc/workspaceFileRead";
 import { serializeComposerMentionPath } from "@ryco/client-runtime/state/composer";
 import {
+  WORKSPACE_FILE_BINARY_PREVIEW_MAX_BYTES,
   WORKSPACE_FILE_PREVIEW_MAX_BYTES,
   classifyWorkspaceFilePath,
   classifyWorkspaceFileReadError,
@@ -18,10 +19,11 @@ import { bytesToBase64 } from "@ryco/shared/voicePcm";
 
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { subscribeAll } from "../../bridge/source.ts";
+import { registerEnvironmentDevicePurge } from "../../persistence/environmentDevicePurge.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { browserRows, createFolders } from "./browser.ts";
 import { filesContract } from "./contract.ts";
-import { fileLanguage, folderOf, isDocumentPath } from "./model.ts";
+import { fileLanguage, folderOf, isDocumentPath, otherFileFailure, textBytes } from "./model.ts";
 import { createOpenFiles, type OpenFile } from "./openFiles.ts";
 import { createPlaces, type FilesPlace, type FilesScopeParams } from "./places.ts";
 
@@ -39,18 +41,19 @@ function pathInside(place: FilesPlace, path: string): string | null {
   return resolveWorkspaceRelativePath(path, place.cwd) ?? routeFilePathParam(path);
 }
 
-function failureMessage(t: FilesT, error: string) {
+/** A limit in the unit people know. */
+const sizeOf = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${bytes / 1024} KB` : `${bytes / 1024 / 1024} MB`;
+
+/** `limit` is what the machine sends at most of such a file. */
+function failureMessage(t: FilesT, error: string, limit = WORKSPACE_FILE_PREVIEW_MAX_BYTES) {
   const message = (title: string, detail: string, retry: string | null) => ({
     kind: "message" as const,
     message: { title, detail, retry },
   });
   switch (classifyWorkspaceFileReadError(error)) {
     case "oversized":
-      return message(
-        t("files.tooLarge"),
-        t("files.tooLargeDetail", { size: `${WORKSPACE_FILE_PREVIEW_MAX_BYTES / 1024} KB` }),
-        null,
-      );
+      return message(t("files.tooLarge"), t("files.tooLargeDetail", { size: sizeOf(limit) }), null);
     case "binary":
     case "encoding":
     case "unsupported-image":
@@ -59,7 +62,17 @@ function failureMessage(t: FilesT, error: string) {
     case "missing":
       return message(t("files.missing"), t("files.missingDetail"), t("files.retry"));
     case "error":
-      return message(t("files.fileFailed"), error, t("files.retry"));
+      break;
+  }
+  switch (otherFileFailure(error)) {
+    case "loop":
+      return message(t("files.loop"), t("files.loopDetail"), t("files.retry"));
+    case "outside":
+      return message(t("files.outside"), t("files.outsideDetail"), null);
+    case "denied":
+      return message(t("files.denied"), t("files.deniedDetail"), t("files.retry"));
+    case "other":
+      return message(t("files.fileFailed"), t("projects.failed"), t("files.retry"));
   }
 }
 
@@ -91,6 +104,11 @@ export function filesFeature(core: PhoneCore): Feature {
   const folders = createFolders();
   const files = createOpenFiles();
   const { drafts } = core.composer.services;
+  // A machine that is forgotten, by hand or with the account, takes what was read of it along.
+  registerEnvironmentDevicePurge((environmentId) => {
+    folders.forget(environmentId);
+    files.forget(environmentId);
+  });
   const translator = () => i18n.translator(i18n.getSnapshot(), mobileFilesMessages);
 
   /** In place of a screen's content when there is no folder to look into. */
@@ -111,6 +129,7 @@ export function filesFeature(core: PhoneCore): Feature {
       const texts = {
         title: t("files.title"),
         search: t("files.search"),
+        clearSearch: t("files.clearSearch"),
         recent: t("files.recent"),
         all: t("files.all"),
         collapseAll: t("files.collapseAll"),
@@ -141,6 +160,7 @@ export function filesFeature(core: PhoneCore): Feature {
       const folder = folders.read(place.key);
       const { search } = folder;
       const away = place.api === null;
+      const isSearching = search?.busy === true && !away;
       const state = {
         ...base,
         folder: workspaceFileBasename(place.cwd.replaceAll("\\", "/")) || place.cwd,
@@ -151,20 +171,21 @@ export function filesFeature(core: PhoneCore): Feature {
             ? t("files.refreshFailed")
             : null,
         searching: search !== null,
-        searchBusy: search?.busy ?? false,
+        // What a machine that is away was asked is asked again once it is back.
+        searchBusy: isSearching,
         canCollapse: search === null && folder.expanded.size > 0,
       };
       if (search !== null) {
         const found = search.rows ?? [];
         const message =
-          found.length > 0 || search.busy
+          found.length > 0 || isSearching
             ? null
             : away
               ? offline(t, place)
               : search.failed
                 ? {
                     title: t("files.failed"),
-                    detail: t("files.refreshFailed"),
+                    detail: t("projects.failed"),
                     retry: t("files.retry"),
                   }
                 : {
@@ -175,7 +196,7 @@ export function filesFeature(core: PhoneCore): Feature {
         return {
           state: {
             ...state,
-            loading: found.length === 0 && search.busy,
+            loading: found.length === 0 && isSearching,
             message,
             notice: message === null ? state.notice : null,
             footer: search.truncated ? t("files.searchTruncated") : null,
@@ -232,6 +253,8 @@ export function filesFeature(core: PhoneCore): Feature {
           if (place !== null && place.api !== api) {
             api = place.api;
             if (place.api !== null) folders.reconnected(place);
+          } else if (place !== null && place.api !== null) {
+            folders.ensureRead(place);
           }
           onChange();
         };
@@ -307,17 +330,14 @@ export function filesFeature(core: PhoneCore): Feature {
               share: t("files.share"),
               shareFailed: t("files.shareFailed"),
               find: t("files.find"),
-              findNext: t("files.findNext"),
-              findPrevious: t("files.findPrevious"),
-              findNone: t("files.findNone"),
               wrap: t("files.wrap"),
               raw: t("files.raw"),
               rendered: t("files.rendered"),
-              done: t("files.done"),
               more: t("files.more"),
               openDocument: t("files.openDocument"),
               documentDetail: t("files.documentDetail"),
               bytesFailed: t("files.fileFailed"),
+              imageUnreadable: t("files.imageUnreadable"),
               retry: t("files.retry"),
             },
           },
@@ -385,7 +405,19 @@ export function filesFeature(core: PhoneCore): Feature {
         }
         const { api, cwd } = place;
         const reference = { cwd, relativePath: path };
+        const kind = classifyWorkspaceFilePath(path);
+        const isText = kind !== "image" && kind !== "binary";
+        const limit = isText
+          ? WORKSPACE_FILE_PREVIEW_MAX_BYTES
+          : place.readsBytes
+            ? MAX_BYTES
+            : WORKSPACE_FILE_BINARY_PREVIEW_MAX_BYTES;
         try {
+          if (isText) {
+            // The machine's reads of bytes are for images and documents only.
+            const text = await api.projects.readFile(reference);
+            return { base64: bytesToBase64(textBytes(text)), mimeType: "text/plain" };
+          }
           if (!place.readsBytes) {
             const { dataBase64, mimeType } = await api.projects.readFileBinary(reference);
             return { base64: dataBase64, mimeType };
@@ -407,16 +439,13 @@ export function filesFeature(core: PhoneCore): Feature {
             },
           }).catch((error: unknown) => {
             if (!isTooLarge) throw error;
-            throw bytesFailure(
-              "failed",
-              t("files.tooLargeDetail", { size: `${MAX_BYTES / 1024 / 1024} MB` }),
-            );
+            throw bytesFailure("failed", t("files.tooLargeDetail", { size: sizeOf(MAX_BYTES) }));
           });
           return { base64: bytesToBase64(read.bytes), mimeType: read.mimeType };
         } catch (error) {
           if (error instanceof Error && error.name === "CommandFailure") throw error;
           const reason = error instanceof Error ? error.message : "";
-          throw bytesFailure("failed", failureMessage(t, reason).message.detail, error);
+          throw bytesFailure("failed", failureMessage(t, reason, limit).message.detail, error);
         }
       },
       mention: async (scope) => {

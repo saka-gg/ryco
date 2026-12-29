@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import RycoRuntime
 import SwiftUI
 import UIKit
@@ -8,6 +9,19 @@ import UIKit
 final class FileExports: Sendable {
   private let folder = FileManager.default.temporaryDirectory
     .appending(path: "viewed-files/\(UUID().uuidString)", directoryHint: .isDirectory)
+
+  /// What an app that was ended before its screens closed left behind, at the next start.
+  static func removeLeftovers() {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "viewed-files")
+    do {
+      try FileManager.default.removeItem(at: folder)
+    } catch CocoaError.fileNoSuchFile {
+      // The usual start.
+    } catch {
+      Logger(subsystem: "dev.ryco.app", category: "files")
+        .error("Files viewed earlier could not be removed: \((error as NSError).code)")
+    }
+  }
 
   deinit { try? FileManager.default.removeItem(at: folder) }
 

@@ -1905,7 +1905,11 @@ export interface EnvironmentApi {
         classifyFailure?: (error: unknown) => "unsupported" | "response-too-large" | "failed";
       },
     ) => () => void;
-    searchEntries: (input: ProjectSearchEntriesInput) => Promise<ProjectSearchEntriesResult>;
+    /** Aborting `signal` withdraws the request. */
+    searchEntries: (
+      input: ProjectSearchEntriesInput,
+      options?: { readonly signal?: AbortSignal | undefined },
+    ) => Promise<ProjectSearchEntriesResult>;
     /**
      * Only for nodes that advertise `projectContentSearch`. Aborting `signal` withdraws the
      * request, and the node stops searching.

@@ -3,6 +3,7 @@ import {
   workspaceFileParentPath,
   workspacePathMatchRanges,
 } from "@ryco/client-runtime/state/files";
+import type { ProjectReadFileResult } from "@ryco/contracts";
 
 /** How many lines one part of a file has. */
 export const PAGE_LINES = 500;
@@ -84,6 +85,25 @@ export function nameMatches(path: string, query: string) {
     const from = Math.max(start, nameStart);
     return end > from ? [{ start: from - nameStart, length: end - from }] : [];
   });
+}
+
+/**
+ * What went wrong with a file beyond what the shared classification knows, from the words of the
+ * machine. They name whole paths and are English, so no screen shows them.
+ */
+export function otherFileFailure(message: string): "loop" | "outside" | "denied" | "other" {
+  if (/ELOOP|symbolic links/iu.test(message)) return "loop";
+  if (/must be relative to the project root/iu.test(message)) return "outside";
+  if (/EACCES|EPERM|permission denied/iu.test(message)) return "denied";
+  return "other";
+}
+
+/** A text as it is on the machine, which sends it without its mark and with plain line breaks. */
+export function textBytes(
+  file: Pick<ProjectReadFileResult, "contents" | "encoding" | "lineEnding">,
+): Uint8Array {
+  const text = file.lineEnding === "crlf" ? file.contents.replaceAll("\n", "\r\n") : file.contents;
+  return new TextEncoder().encode(file.encoding === "utf8-bom" ? `\uFEFF${text}` : text);
 }
 
 export const folderOf = (path: string): string => workspaceFileParentPath(path) ?? "";

@@ -11,6 +11,8 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
+import { writeScratchFiles } from "./scratchFiles.ts";
+
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
@@ -43,6 +45,8 @@ export interface ScratchNode {
       readonly detached?: boolean;
     },
   ) => Promise<string>;
+  /** Adds the project of `scratchFiles.ts`, whose files the browser and the viewer are tried on. */
+  readonly startFilesProject: () => Promise<ScratchFilesProject>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** The id of the approval a chat waits for. */
@@ -54,6 +58,14 @@ export interface ScratchNode {
   /** Starts it again where it was. */
   readonly resume: () => Promise<void>;
   readonly stop: () => Promise<void>;
+}
+
+export interface ScratchFilesProject {
+  readonly projectId: string;
+  /** A chat in it. */
+  readonly threadId: string;
+  /** Where it is on this Mac. */
+  readonly folder: string;
 }
 
 /** An orange square with a white dot, to be told from the folder that stands in for no icon. */
@@ -265,6 +277,29 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
         ...(options.detached === true ? [] : ["--wait", "--timeout", "60s"]),
       );
       return (JSON.parse(started) as { threadId: string }).threadId;
+    },
+    startFilesProject: async () => {
+      // One of its own each time: a test may rename or remove it.
+      const folder = fs.mkdtempSync(path.join(root, "files-"));
+      writeScratchFiles(folder);
+      await run("git", ["init", "--quiet", folder], { env: cleanEnvironment() });
+      await command("project", "add", folder, "--title", "Workspace");
+      const started = await command(
+        ...["thread", "start", "Say hello", "--project", folder, "--title", "Files chat"],
+        ...["--model", "cursor/default", "--json", "--wait", "--timeout", "60s"],
+      );
+      const { threadId } = JSON.parse(started) as { threadId: string };
+      const database = new DatabaseSync(path.join(home, "userdata/state.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        const row = database
+          .prepare("SELECT project_id FROM projection_threads WHERE thread_id = ?")
+          .get(threadId);
+        return { projectId: String(row?.["project_id"]), threadId, folder };
+      } finally {
+        database.close();
+      }
     },
     sendMessage: async (threadId, prompt) => {
       await command("thread", "send", threadId, prompt);

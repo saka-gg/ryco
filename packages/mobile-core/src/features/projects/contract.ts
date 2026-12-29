@@ -110,6 +110,7 @@ export const projectsContract = defineFeature("projects", {
           up: Schema.String,
           noFolders: Schema.String,
           filter: Schema.String,
+          clearFilter: Schema.String,
           typePath: Schema.String,
           go: Schema.String,
           cancel: Schema.String,

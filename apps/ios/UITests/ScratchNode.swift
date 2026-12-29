@@ -74,6 +74,33 @@ struct ScratchNode {
     try await post("second-node", [String: String]())
   }
 
+  /// A project with files of every kind (`scripts/scratchFiles.ts`) and a chat in it.
+  struct FilesProject: Decodable {
+    let projectId: String
+    let threadId: String
+    let folder: String
+  }
+
+  /// A new one for each call.
+  func startFilesProject() async throws -> FilesProject {
+    let answer = try await post("files-project", [String: String]())
+    return try JSONDecoder().decode(FilesProject.self, from: Data(answer.utf8))
+  }
+
+  /// Writes a file of that project on the machine, or deletes it.
+  func change(_ path: String, of project: FilesProject, to text: String?) async throws {
+    struct Change: Encodable {
+      var file: String, text: String?
+      func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: Keys.self)
+        try values.encode(file, forKey: .file)
+        try values.encode(text, forKey: .text)
+      }
+      enum Keys: CodingKey { case file, text }
+    }
+    _ = try await post("change-file", Change(file: "\(project.folder)/\(path)", text: text))
+  }
+
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())

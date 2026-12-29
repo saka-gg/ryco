@@ -45,6 +45,8 @@ interface Folder {
   recent: ReadonlyArray<string>;
   search: Search | null;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Withdraws the search on its way. */
+  searching: AbortController | null;
 }
 
 /** What this phone has read of each folder's list. In memory only: the names are the machine's. */
@@ -69,6 +71,7 @@ export function createFolders() {
         recent: [],
         search: null,
         timer: null,
+        searching: null,
       };
     }
     // The one used last is kept longest.
@@ -107,6 +110,8 @@ export function createFolders() {
   function stopSearch(folder: Folder) {
     if (folder.timer !== null) clearTimeout(folder.timer);
     folder.timer = null;
+    folder.searching?.abort();
+    folder.searching = null;
   }
 
   function search(place: FilesPlace, typed: string): void {
@@ -132,14 +137,20 @@ export function createFolders() {
     if (api === null) return;
     folder.timer = setTimeout(() => {
       folder.timer = null;
+      const asking = new AbortController();
+      folder.searching = asking;
       const settle = (next: Partial<Search>) => {
         // Only the newest query's answer counts.
-        if (folder.search?.query !== query) return;
+        if (asking.signal.aborted || folder.search?.query !== query) return;
+        folder.searching = null;
         folder.search = { ...folder.search, ...next, busy: false };
         changed();
       };
       api.projects
-        .searchEntries({ cwd: place.cwd, query, limit: WORKSPACE_FILE_SEARCH_LIMIT })
+        .searchEntries(
+          { cwd: place.cwd, query, limit: WORKSPACE_FILE_SEARCH_LIMIT },
+          { signal: asking.signal },
+        )
         .then(
           ({ entries, truncated }) =>
             settle({
@@ -154,10 +165,12 @@ export function createFolders() {
   }
 
   function searchAgain(place: FilesPlace, folder: Folder): void {
-    const query = folder.search?.query;
-    if (query === undefined) return;
-    folder.search = null;
-    search(place, query);
+    const last = folder.search;
+    if (last === null) return;
+    stopSearch(folder);
+    // What it found stays on screen until the new answer is there.
+    folder.search = { ...last, query: "" };
+    search(place, last.query);
   }
 
   return {
@@ -168,11 +181,25 @@ export function createFolders() {
         listeners.delete(listener);
       };
     },
-    /** Reads the list if nothing recent is there. Cheap to call on every change of a store. */
+    /** Reads the list if nothing recent is there. */
     ensure: (place: FilesPlace): void => {
       const folder = folderAt(place.key);
       if (folder.loading !== null || Date.now() - folder.loadedAt < FRESH_MS) return;
       void load(place);
+    },
+    /** Reads the list if nothing was ever read, as after `forget`. For every change of a store. */
+    ensureRead: (place: FilesPlace): void => {
+      const folder = folderAt(place.key);
+      if (folder.loading === null && folder.loadedAt === 0) void load(place);
+    },
+    /** Drops what was read of a machine; an answer on its way brings nothing back. */
+    forget: (environmentId: string): void => {
+      for (const [key, folder] of [...folders]) {
+        if (!key.startsWith(`${environmentId}\n`)) continue;
+        stopSearch(folder);
+        folders.delete(key);
+      }
+      changed();
     },
     refresh: async (place: FilesPlace): Promise<void> => {
       const folder = folderAt(place.key);
@@ -182,7 +209,8 @@ export function createFolders() {
     /** Another connection: the list may have changed while there was none. */
     reconnected: (place: FilesPlace): void => {
       const folder = folderAt(place.key);
-      if (folder.search?.failed) searchAgain(place, folder);
+      // One that was asked over the connection before may never be answered.
+      if (folder.search?.failed || folder.search?.busy) searchAgain(place, folder);
       // A read over the connection before may still fail.
       void (folder.loading?.then(() => load(place)) ?? load(place));
     },

@@ -105,7 +105,9 @@ private struct FileBrowserTop: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      RycoSearchField(state.texts.search, text: $query)
+      RycoSearchField(
+        state.texts.search, text: $query, clearLabel: state.texts.clearSearch
+      )
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .accessibilityIdentifier("files.search")

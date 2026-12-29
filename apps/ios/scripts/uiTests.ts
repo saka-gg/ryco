@@ -29,6 +29,8 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * What a running test asks of the node: `POST /pairing-link` for a link,
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
+ * `POST /files-project` for a project with files of every kind and a chat in it,
+ * `POST /change-file` with `{file, text}` to write or, with null, delete one of them,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
@@ -44,6 +46,7 @@ async function startControl(
   app: SimulatorApp,
   requests: ControlRequests,
 ) {
+  const filesFolders: string[] = [];
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -56,6 +59,20 @@ async function startControl(
     if (request.url === "/start") {
       const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
       return node.startThread(title, text, options);
+    }
+    if (request.url === "/files-project") {
+      const files = await node.startFilesProject();
+      filesFolders.push(files.folder);
+      return JSON.stringify(files);
+    }
+    if (request.url === "/change-file") {
+      const { file, text } = JSON.parse(body) as { file: string; text: string | null };
+      if (!filesFolders.some((folder) => file.startsWith(`${folder}/`))) {
+        throw new Error("Not a file of this run.");
+      }
+      if (text === null) fs.rmSync(file);
+      else fs.writeFileSync(file, text);
+      return "";
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
     if (request.url === "/push") {

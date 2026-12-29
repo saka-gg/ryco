@@ -664,6 +664,7 @@ public struct FilesMessage: Codable, Hashable, Sendable {
 public struct FilesBrowserTexts: Codable, Hashable, Sendable {
   public var title: String
   public var search: String
+  public var clearSearch: String
   public var recent: String
   public var all: String
   public var collapseAll: String
@@ -671,9 +672,10 @@ public struct FilesBrowserTexts: Codable, Hashable, Sendable {
   public var copied: String
   public var mention: String
 
-  public init(title: String, search: String, recent: String, all: String, collapseAll: String, copyPath: String, copied: String, mention: String) {
+  public init(title: String, search: String, clearSearch: String, recent: String, all: String, collapseAll: String, copyPath: String, copied: String, mention: String) {
     self.title = title
     self.search = search
+    self.clearSearch = clearSearch
     self.recent = recent
     self.all = all
     self.collapseAll = collapseAll
@@ -685,6 +687,7 @@ public struct FilesBrowserTexts: Codable, Hashable, Sendable {
   public static func == (left: FilesBrowserTexts, right: FilesBrowserTexts) -> Bool {
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.search, right.search) else { return false }
+    guard ExactText.equal(left.clearSearch, right.clearSearch) else { return false }
     guard ExactText.equal(left.recent, right.recent) else { return false }
     guard ExactText.equal(left.all, right.all) else { return false }
     guard ExactText.equal(left.collapseAll, right.collapseAll) else { return false }
@@ -856,20 +859,17 @@ public struct FilesFileTexts: Codable, Hashable, Sendable {
   public var share: String
   public var shareFailed: String
   public var find: String
-  public var findNext: String
-  public var findPrevious: String
-  public var findNone: String
   public var wrap: String
   public var raw: String
   public var rendered: String
-  public var done: String
   public var more: String
   public var openDocument: String
   public var documentDetail: String
   public var bytesFailed: String
+  public var imageUnreadable: String
   public var retry: String
 
-  public init(copyPath: String, copied: String, copyText: String, textCopied: String, mention: String, share: String, shareFailed: String, find: String, findNext: String, findPrevious: String, findNone: String, wrap: String, raw: String, rendered: String, done: String, more: String, openDocument: String, documentDetail: String, bytesFailed: String, retry: String) {
+  public init(copyPath: String, copied: String, copyText: String, textCopied: String, mention: String, share: String, shareFailed: String, find: String, wrap: String, raw: String, rendered: String, more: String, openDocument: String, documentDetail: String, bytesFailed: String, imageUnreadable: String, retry: String) {
     self.copyPath = copyPath
     self.copied = copied
     self.copyText = copyText
@@ -878,17 +878,14 @@ public struct FilesFileTexts: Codable, Hashable, Sendable {
     self.share = share
     self.shareFailed = shareFailed
     self.find = find
-    self.findNext = findNext
-    self.findPrevious = findPrevious
-    self.findNone = findNone
     self.wrap = wrap
     self.raw = raw
     self.rendered = rendered
-    self.done = done
     self.more = more
     self.openDocument = openDocument
     self.documentDetail = documentDetail
     self.bytesFailed = bytesFailed
+    self.imageUnreadable = imageUnreadable
     self.retry = retry
   }
 
@@ -901,22 +898,19 @@ public struct FilesFileTexts: Codable, Hashable, Sendable {
     guard ExactText.equal(left.share, right.share) else { return false }
     guard ExactText.equal(left.shareFailed, right.shareFailed) else { return false }
     guard ExactText.equal(left.find, right.find) else { return false }
-    guard ExactText.equal(left.findNext, right.findNext) else { return false }
-    guard ExactText.equal(left.findPrevious, right.findPrevious) else { return false }
-    guard ExactText.equal(left.findNone, right.findNone) else { return false }
     guard ExactText.equal(left.wrap, right.wrap) else { return false }
     guard ExactText.equal(left.raw, right.raw) else { return false }
     guard ExactText.equal(left.rendered, right.rendered) else { return false }
-    guard ExactText.equal(left.done, right.done) else { return false }
     guard ExactText.equal(left.more, right.more) else { return false }
     guard ExactText.equal(left.openDocument, right.openDocument) else { return false }
     guard ExactText.equal(left.documentDetail, right.documentDetail) else { return false }
     guard ExactText.equal(left.bytesFailed, right.bytesFailed) else { return false }
+    guard ExactText.equal(left.imageUnreadable, right.imageUnreadable) else { return false }
     guard ExactText.equal(left.retry, right.retry) else { return false }
     return true
   }
 }
 
 public enum FilesContract {
-  public static let fingerprint = "eb35cdaba0994c70"
+  public static let fingerprint = "d1014c04a58ad082"
 }

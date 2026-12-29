@@ -36,6 +36,7 @@ import SwiftUI
     #if DEBUG
       if launch.erasesSavedState { SavedState.erase() }
     #endif
+    FileExports.removeLeftovers()
     guard let embedded = Bundle.main.url(forResource: "ryco-core", withExtension: "js") else {
       preconditionFailure("scripts/embed-core.sh puts the core into every build.")
     }

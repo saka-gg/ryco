@@ -250,7 +250,7 @@ private struct FileImage: View {
       do throws(CommandError<FilesBytesCommand.Failure>) {
         let answer = try await core.run(command)
         image = await ZoomableImage.decode(answer.base64)
-        if image == nil { failure = texts.documentDetail }
+        if image == nil { failure = texts.imageUnreadable }
       } catch {
         if case .cancelled = error { return }
         failure = error.message
@@ -301,17 +301,12 @@ private struct RenderedFile: View {
     .accessibilityIdentifier("files.markdown")
   }
 
-  /// A link in a file starts at the file's own folder.
+  /// A link in a file starts at the file's own folder. The core follows its dots, and refuses one
+  /// that leaves the workspace.
   nonisolated private static func resolve(_ target: String, from path: String) -> String {
-    guard !target.hasPrefix("/") else { return target }
-    var parts = path.split(separator: "/").dropLast().map(String.init)
-    for part in target.split(separator: "/") {
-      switch part {
-      case ".": break
-      case "..": _ = parts.popLast()
-      default: parts.append(String(part))
-      }
+    guard !target.hasPrefix("/"), !target.hasPrefix("~/"), let end = path.lastIndex(of: "/") else {
+      return target
     }
-    return (path.hasPrefix("/") ? "/" : "") + parts.joined(separator: "/")
+    return path[...end] + target
   }
 }

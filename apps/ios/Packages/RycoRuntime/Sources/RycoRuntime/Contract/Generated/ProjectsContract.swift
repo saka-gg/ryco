@@ -533,18 +533,20 @@ public struct ProjectsAddTexts: Codable, Hashable, Sendable {
   public var up: String
   public var noFolders: String
   public var filter: String
+  public var clearFilter: String
   public var typePath: String
   public var go: String
   public var cancel: String
   public var retry: String
 
-  public init(title: String, intro: String, machine: String, up: String, noFolders: String, filter: String, typePath: String, go: String, cancel: String, retry: String) {
+  public init(title: String, intro: String, machine: String, up: String, noFolders: String, filter: String, clearFilter: String, typePath: String, go: String, cancel: String, retry: String) {
     self.title = title
     self.intro = intro
     self.machine = machine
     self.up = up
     self.noFolders = noFolders
     self.filter = filter
+    self.clearFilter = clearFilter
     self.typePath = typePath
     self.go = go
     self.cancel = cancel
@@ -558,6 +560,7 @@ public struct ProjectsAddTexts: Codable, Hashable, Sendable {
     guard ExactText.equal(left.up, right.up) else { return false }
     guard ExactText.equal(left.noFolders, right.noFolders) else { return false }
     guard ExactText.equal(left.filter, right.filter) else { return false }
+    guard ExactText.equal(left.clearFilter, right.clearFilter) else { return false }
     guard ExactText.equal(left.typePath, right.typePath) else { return false }
     guard ExactText.equal(left.go, right.go) else { return false }
     guard ExactText.equal(left.cancel, right.cancel) else { return false }
@@ -583,5 +586,5 @@ public struct ProjectsFolder: Codable, Hashable, Sendable {
 }
 
 public enum ProjectsContract {
-  public static let fingerprint = "802b980812cadfea"
+  public static let fingerprint = "a381e8a06876ee9d"
 }

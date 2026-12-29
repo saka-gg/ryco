@@ -136,7 +136,7 @@ private struct AddProjectForm: View {
           .rycoMono(.caption)
           .foregroundStyle(.ryco.foregroundMuted)
           .accessibilityIdentifier("addProject.path")
-        RycoSearchField(texts.filter, text: $filter)
+        RycoSearchField(texts.filter, text: $filter, clearLabel: texts.clearFilter)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
           .accessibilityIdentifier("addProject.filter")

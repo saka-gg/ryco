@@ -278,6 +278,7 @@ export function projectsFeature(core: PhoneCore): Feature {
                 up: t("projects.addUp"),
                 noFolders: t("projects.addNoFolders"),
                 filter: t("projects.addFilter"),
+                clearFilter: t("files.clearSearch"),
                 typePath: t("projects.addTypePath"),
                 go: t("projects.addGo"),
                 cancel: t("projects.cancel"),

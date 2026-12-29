@@ -32,16 +32,30 @@ const UNREAD: OpenFile = {
 export function createOpenFiles() {
   const files = new Map<string, OpenFile>();
   const reads = new Map<string, Promise<void>>();
+  /** How many screens show a file. Those stay, however many were opened from them. */
+  const followers = new Map<string, number>();
   const listeners = new Set<() => void>();
   const keyOf = (place: FilesPlace, path: string) => `${place.key}\n${path}`;
   const read = (place: FilesPlace, path: string) => files.get(keyOf(place, path)) ?? UNREAD;
+
+  const changed = () => {
+    for (const listener of [...listeners]) listener();
+  };
 
   function write(key: string, next: Partial<OpenFile>) {
     const file = { ...(files.get(key) ?? UNREAD), ...next };
     files.delete(key);
     files.set(key, file);
-    if (files.size > MAX_FILES) files.delete(files.keys().next().value!);
-    for (const listener of [...listeners]) listener();
+    for (const old of [...files.keys()]) {
+      if (files.size <= MAX_FILES) break;
+      if (old !== key && !followers.has(old)) files.delete(old);
+    }
+    changed();
+  }
+
+  /** What a read brought, unless the file was forgotten meanwhile. */
+  function settle(key: string, next: Partial<OpenFile>) {
+    if (files.has(key)) write(key, { ...next, loading: false });
   }
 
   function load(place: FilesPlace, path: string): Promise<void> {
@@ -55,16 +69,14 @@ export function createOpenFiles() {
     const settled = readFileSince(api.projects.readFile, { cwd, relativePath: path }, held)
       .then(
         (data) =>
-          write(key, {
+          settle(key, {
             ...(data === held ? {} : { data, ...filePages(data.contents) }),
             version: data.version,
             error: null,
-            loading: false,
           }),
         (error: unknown) =>
-          write(key, {
+          settle(key, {
             error: error instanceof Error && error.message !== "" ? error.message : "Failed.",
-            loading: false,
           }),
       )
       .finally(() => reads.delete(key));
@@ -76,12 +88,29 @@ export function createOpenFiles() {
   function follow(readPlace: () => FilesPlace | null, path: string, readsText: boolean) {
     let api: EnvironmentApi | null = null;
     let stop = () => {};
+    let followed: string | null = null;
+    const hold = (key: string | null) => {
+      if (key === followed) return;
+      if (followed !== null) {
+        const left = (followers.get(followed) ?? 1) - 1;
+        if (left === 0) followers.delete(followed);
+        else followers.set(followed, left);
+      }
+      if (key !== null) followers.set(key, (followers.get(key) ?? 0) + 1);
+      followed = key;
+    };
     return {
-      /** After every change of a store: only a new connection does something. */
+      /** After every change of a store: only a new connection or a forgotten file does something. */
       check: () => {
         const place = readPlace();
         const next = place?.api ?? null;
-        if (next === api) return;
+        hold(place && keyOf(place, path));
+        if (next === api) {
+          if (place === null || next === null || !readsText) return;
+          const key = keyOf(place, path);
+          if (!files.has(key) && !reads.has(key)) void load(place, path);
+          return;
+        }
         stop();
         stop = () => {};
         api = next;
@@ -105,7 +134,10 @@ export function createOpenFiles() {
           else write(key, { version });
         });
       },
-      stop: () => stop(),
+      stop: () => {
+        stop();
+        hold(null);
+      },
     };
   }
 
@@ -113,6 +145,13 @@ export function createOpenFiles() {
     read,
     load,
     follow,
+    /** Drops every text of a machine; a read on its way brings nothing back. */
+    forget: (environmentId: string): void => {
+      for (const key of [...files.keys()]) {
+        if (key.startsWith(`${environmentId}\n`)) files.delete(key);
+      }
+      changed();
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
