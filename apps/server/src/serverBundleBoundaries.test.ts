@@ -1229,7 +1229,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // project plans and evidence in the validator and executor, migration 113 and its repair
     // check. The operations load with an app's first request, the requests' runner with the Hub
     // connector.
-    expect(bytes).toBeLessThan(7_096_000);
+    // 7.100 MB on 2026-12-29 for the review fixes (CI measured 7,096,119): a log sink that
+    // reports a failed setup and retries, pending-log limits that hold under load, per-thread
+    // flushes of live assistant text, and a message search snippet that contains its match.
+    expect(bytes).toBeLessThan(7_100_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
