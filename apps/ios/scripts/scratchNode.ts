@@ -11,7 +11,12 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
-import { FORGE_REMOTE, writeScratchForge } from "./scratchForge.ts";
+import {
+  FORGE_REMOTE,
+  publishToScratchForge,
+  setForgeTrouble,
+  writeScratchForge,
+} from "./scratchForge.ts";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
@@ -55,6 +60,8 @@ export interface ScratchNode {
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** The id of the approval a chat waits for. */
   readonly pendingApproval: (threadId: string) => Promise<string>;
+  /** Has its forge refuse something or take this many seconds, until it is told null. */
+  readonly trouble: (what: string, trouble: "refuse" | number | null) => void;
   /** Runs the node's own command line and answers with what it prints. */
   readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */
@@ -196,6 +203,7 @@ async function startOnFreePort({ hub, forge }: ScratchNodeOptions): Promise<Scra
     ...(forge ? writeScratchForge(path.join(root, "forge")) : {}),
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };
+  if (forge) publishToScratchForge(path.join(root, "forge"), project, env);
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const serve = () => {
@@ -298,6 +306,7 @@ async function startOnFreePort({ hub, forge }: ScratchNodeOptions): Promise<Scra
         database.close();
       }
     },
+    trouble: (what, trouble) => setForgeTrouble(path.join(root, "forge"), what, trouble),
     cli: command,
     pause,
     resume,

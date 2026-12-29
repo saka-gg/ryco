@@ -85,6 +85,35 @@ struct ScratchNode {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())
   }
 
+  /// The same for the node of ``forgeNodePairingLink()``.
+  func setForgeOnline(_ isOnline: Bool) async throws {
+    _ = try await post(isOnline ? "online" : "offline", ["node": "forge"])
+  }
+
+  /// What the forge does from now on with one kind of request.
+  enum Trouble: Encodable {
+    case refused
+    /// Answers this many seconds late.
+    case late(Int)
+
+    func encode(to encoder: any Encoder) throws {
+      var container = encoder.singleValueContainer()
+      switch self {
+      case .refused: try container.encode("refuse")
+      case .late(let seconds): try container.encode(seconds)
+      }
+    }
+  }
+
+  /// Has the forge refuse something or be slow: `FORGE_TROUBLES` in `scripts/scratchForge.ts`.
+  func setForge(_ what: String, _ trouble: Trouble?) async throws {
+    struct Request: Encodable {
+      var what: String
+      var trouble: Trouble?
+    }
+    _ = try await post("forge-trouble", Request(what: what, trouble: trouble))
+  }
+
   /// Where the control server answers with the approval code the node shows at that moment.
   var approvalCodeURL: URL { control.appending(path: "approval-code") }
 

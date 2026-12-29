@@ -2,11 +2,11 @@ import XCTest
 
 /// The Pull requests tab against a node whose `gh` is `scripts/scratchForge.ts`. The node is shared,
 /// so every test that changes something has a pull request of its own.
-@MainActor final class PullRequestsTests: UITestCase {
+@MainActor final class PullRequestsTests: ForgeTestCase {
   func testListsAndFilters() async throws {
     try await openList()
     for title in ["Needs your review", "Yours", "Others"] {
-      try require(app.staticTexts[title].firstMatch, "The section \(title) is missing.")
+      try require(app.staticTexts[title].firstMatch, "The section \(title) is missing.", within: 60)
     }
     screenshotInBothAppearances("list")
     XCTAssertTrue(row(51).label.contains("Filter the invoice list by status"), row(51).label)
@@ -119,11 +119,31 @@ import XCTest
     let resolve = app.buttons["pullrequest.thread.resolve"]
     try reach(resolve)
     XCTAssertEqual(resolve.label, "Resolve")
+
+    // It is resolved at the tap, and open again once the host has refused.
+    try await node.setForge("resolve", .late(4))
     resolve.tap()
-    try waitUntil(resolve, "does not offer to open it again", within: 40) {
-      $0.exists && $0.label != "Resolve"
+    let fold = app.buttons["pullrequest.thread.fold"]
+    try waitUntil(fold, "does not show the thread as resolved at once", within: 3) {
+      $0.exists && $0.label.contains("Resolved")
     }
-    screenshot("resolved")
+    screenshot("resolving")
+    try await node.setForge("resolve", .refused)
+    try waitUntil(resolve, "never settled", within: 40) { $0.exists && $0.label != "Resolve" }
+    resolve.tap()
+    let message = element("pullrequest.message")
+    try waitUntil(message, "does not say that the thread is still resolved", within: 30) {
+      $0.exists && $0.label.contains("server is busy")
+    }
+    XCTAssertNotEqual(resolve.label, "Resolve", "The thread shows what the host refused.")
+    screenshotInBothAppearances("resolve refused")
+
+    try await node.setForge("resolve", nil)
+    resolve.tap()
+    try waitUntil(resolve, "is not open again", within: 40) {
+      $0.exists && $0.label == "Resolve"
+    }
+    try waitUntil(message, "still names the failure") { !$0.exists }
   }
 
   func testMergesOnlyAfterItsForm() async throws {
@@ -243,10 +263,61 @@ import XCTest
     let rerun = app.buttons["pullrequest.rerun"]
     try reach(rerun)
     screenshotInBothAppearances("rerun")
+
+    try await node.setForge("rerun", .refused)
+    rerun.tap()
+    try waitUntil(element("pullrequest.message"), "does not say what went wrong", within: 40) {
+      $0.exists && $0.label.contains("server is busy")
+    }
+    try waitUntil(rerun, "is not offered again") { $0.exists && $0.isEnabled }
+    screenshotInBothAppearances("rerun refused")
+    try await node.setForge("rerun", nil)
     rerun.tap()
     // Nothing failed is left to run again.
     try waitUntil(rerun, "is still offered", within: 60) { !$0.exists }
     screenshot("running again")
+  }
+
+  func testKeepsTheListAndThePullRequestWhileTheMachineIsAway() async throws {
+    try await openList()
+    try open(54)
+    try await setForgeOnline(false)
+    try waitUntil(app.buttons["pullrequest.approve"], "can still be tapped", within: 60) {
+      !$0.exists || !$0.isEnabled
+    }
+    screenshotInBothAppearances("offline detail")
+    XCTAssertEqual(app.staticTexts["pullrequest.title"].label, "Update the image library")
+    app.navigationBars.buttons.firstMatch.tap()
+    try require(row(51), "The list went away with the machine.")
+    screenshotInBothAppearances("offline list")
+    relaunch()
+    app.tabBars.buttons["Pull requests"].tap()
+    try require(row(51), "The saved list does not show at once.", within: 15)
+    screenshot("offline list after a start")
+    try await setForgeOnline(true)
+    try open(54)
+    try waitUntil(app.buttons["pullrequest.approve"], "does not come back", within: 90) {
+      $0.exists && $0.isEnabled
+    }
+  }
+
+  func testSaysWhyTheListCannotBeRead() async throws {
+    try await node.setForge("pulls", .refused)
+    try await launchPaired()
+    app.tabBars.buttons["Pull requests"].tap()
+    let empty = element("pullrequests.empty")
+    let notice = element("pullrequests.notice")
+    let end = Date.now.addingTimeInterval(90)
+    while !empty.exists, !notice.exists, Date.now < end { _ = empty.waitForExistence(timeout: 1) }
+    screenshotInBothAppearances("list refused")
+    XCTAssertTrue(empty.exists || notice.exists, "Nothing says why there is no list.")
+    try await node.setForge("pulls", nil)
+    let again = app.buttons.matching(
+      NSPredicate(format: "label IN {'Try again', 'Retry', 'Refresh'}")
+    ).firstMatch
+    try require(again, "There is no way to try again.")
+    again.tap()
+    try require(row(51), "The list did not come after all.", within: 60)
   }
 
   func testShowsAStack() async throws {
@@ -274,7 +345,8 @@ import XCTest
     app.launch()
     try require(app.tabBars.firstMatch, "The app did not start again.", within: 30)
     app.tabBars.buttons["Pull requests"].tap()
-    try require(row(51), "The list is missing.", within: 40)
+    // How far down one of them is depends on the size.
+    try require(anyRow, "The list is missing.", within: 40)
     screenshotInBothAppearances("largest text list")
     app.scrollViews["pullrequests.list"].swipeUp()
     screenshot("largest text list below")
@@ -296,61 +368,39 @@ import XCTest
     prompt.tap()
     try require(element("pullrequest.sheet.text"), "The form did not open.")
     screenshot("largest text comment")
-  }
+    app.navigationBars.buttons["Cancel"].tap()
+    try waitUntil(element("pullrequest.sheet.text"), "did not close") { !$0.exists }
 
-  // MARK: Helpers
+    app.buttons["pullrequest.review"].tap()
+    try require(element("pullrequest.sheet.text"), "The review did not open.")
+    screenshotInBothAppearances("largest text review")
+    app.navigationBars.buttons["Cancel"].tap()
+    try waitUntil(element("pullrequest.sheet.text"), "did not close") { !$0.exists }
+    app.navigationBars.buttons.firstMatch.tap()
 
-  private func openList() async throws {
-    let node = try ScratchNode()
-    launchFresh(pairingLink: try await node.forgeNodePairingLink())
-    try require(app.tabBars.firstMatch, "The app did not start.", within: 60)
-    app.tabBars.buttons["Pull requests"].tap()
-    try require(row(51), "The list never showed the pull requests.", within: 90)
-  }
-
-  private func open(_ number: Int) throws {
-    try reach(row(number))
-    row(number).tap()
-    try require(app.staticTexts["pullrequest.title"], "#\(number) did not open.", within: 60)
-    try waitUntil(element("pullrequest.review"), "does not say what may be done", within: 60) {
-      $0.exists
+    // The longest names there are.
+    try open(57)
+    let branches = element("pullrequest.branches")
+    try reach(branches)
+    screenshot("largest text branches")
+    let edit = app.buttons["pullrequest.edit"]
+    try reach(edit)
+    edit.tap()
+    try require(element("pullrequest.sheet.title"), "The form did not open.")
+    screenshot("largest text edit")
+    app.navigationBars.buttons["Cancel"].tap()
+    app.navigationBars.buttons.firstMatch.tap()
+    try open(54)
+    let merge = app.buttons["pullrequest.merge"]
+    if merge.waitForExistence(timeout: 20) {
+      merge.tap()
+      try require(app.buttons["pullrequest.sheet.confirm"], "Merging did not ask first.")
+      screenshotInBothAppearances("largest text merge")
+      app.navigationBars.buttons["Cancel"].tap()
     }
+    app.navigationBars.buttons.firstMatch.tap()
+    app.buttons["pullrequests.filters"].tap()
+    try require(app.switches["pullrequests.filter.failing"], "The filters did not open.")
+    screenshot("largest text filters")
   }
-
-  /// Scrolls until the element can be touched: clear of the bars.
-  private func reach(_ element: XCUIElement) throws {
-    let end = Date.now.addingTimeInterval(60)
-    let window = app.windows.firstMatch
-    while Date.now < end {
-      let top = app.navigationBars.firstMatch.frame.maxY
-      let bar = app.buttons["pullrequest.approve"]
-      let bottom =
-        bar.exists ? bar.frame.minY : window.frame.maxY - 100
-      if element.exists, element.isHittable, element.frame.minY >= top,
-        element.frame.midY <= bottom, element.frame.minY + 40 <= bottom
-      {
-        return
-      }
-      let goesUp = element.exists ? element.frame.minY < top : false
-      let from = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: goesUp ? 0.35 : 0.65))
-      let to = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: goesUp ? 0.65 : 0.35))
-      from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
-    }
-    screenshot("failure")
-    throw Missing(errorDescription: "\(element) cannot be reached.")
-  }
-
-  private func element(_ identifier: String) -> XCUIElement {
-    app.descendants(matching: .any)[identifier].firstMatch
-  }
-
-  private func row(_ number: Int) -> XCUIElement { app.buttons["pullrequests.row.\(number)"] }
-
-  private func chip(_ label: String) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-  }
-
-  /// A comment: UIKit text inside its row.
-  private func said(_ text: String) -> XCUIElement { replies(containing: text).firstMatch }
-  private func shows(_ text: String) -> Bool { said(text).exists }
 }

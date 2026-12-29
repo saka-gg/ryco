@@ -33,7 +33,9 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /forge-node` for a link to one whose project has pull requests (`scratchForge.ts`),
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
- * and `POST /offline` and `POST /online` to stop the node and start it again.
+ * `POST /forge-trouble` with `{what, trouble}` to have that forge refuse something or be slow,
+ * and `POST /offline` and `POST /online` to stop the node and start it again; with `{node: "forge"}`
+ * the one with the forge.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
@@ -59,6 +61,14 @@ async function startControl(
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
     if (request.url === "/forge-node") return (await forgeNode()).pairingUrl();
+    if (request.url === "/forge-trouble") {
+      const { what, trouble } = JSON.parse(body) as {
+        what: string;
+        trouble?: "refuse" | number;
+      };
+      (await forgeNode()).trouble(what, trouble ?? null);
+      return "";
+    }
     if (request.url === "/push") {
       execFileSync("xcrun", ["simctl", "push", simulator, APP, "-"], { input: body });
       return "";
@@ -67,7 +77,9 @@ async function startControl(
       return node.pendingApproval((JSON.parse(body) as { threadId: string }).threadId);
     }
     if (request.url === "/offline" || request.url === "/online") {
-      await (request.url === "/online" ? node.resume() : node.pause());
+      const { node: which } = JSON.parse(body || "{}") as { node?: string };
+      const target = which === "forge" ? await forgeNode() : node;
+      await (request.url === "/online" ? target.resume() : target.pause());
       return "";
     }
     if (request.url === "/ryco-core.js") {

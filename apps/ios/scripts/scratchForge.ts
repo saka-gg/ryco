@@ -3,7 +3,10 @@
  * node's PATH as `gh`. It answers what the server asks of the pull requests below, writes down what
  * is sent to it, and reaches no network. What it does not know fails, and `unknown.log` beside the
  * file says what that was.
+ *
+ * Git's side of it is a bare repository beside the file, with a branch for every open pull request.
  */
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -13,6 +16,13 @@ const REPOSITORY = "demo/webshop";
 export const FORGE_REMOTE = `https://${HOST}/${REPOSITORY}.git`;
 const VIEWER = "demo-viewer";
 const VERSION = "gh version 2.80.0 (2026-01-01)";
+
+/**
+ * What a test can have go wrong until it says otherwise: resolving a thread, running checks again,
+ * the lists of issues and pull requests, and every fetch.
+ */
+export const FORGE_TROUBLES = ["resolve", "rerun", "issues", "pulls", "fetch"] as const;
+type Trouble = (typeof FORGE_TROUBLES)[number];
 
 interface Check {
   readonly name: string;
@@ -223,6 +233,94 @@ function seed(): Pull[] {
       }),
     ),
   ];
+}
+
+/** Newest first. More than a list reads at once, so that an old one takes a search. */
+const ISSUES = [
+  "Vouchers from last year are refused without a reason",
+  "The invoice list forgets its filter when the app closes",
+  "Receipts print with the wrong date in countries that write the day first, and the total moves to a second page",
+  ...Array.from({ length: 140 }, (_, index) => `Report ${140 - index} from the shop floor`),
+  "The very first order cannot be opened",
+].map((title, index) => ({ number: 500 - index, title, ageHours: 2 + index * 5 }));
+
+function issueRow({ number, title, ageHours }: (typeof ISSUES)[number]) {
+  const at = new Date(Date.now() - ageHours * 3_600_000).toISOString();
+  return {
+    __typename: "Issue",
+    repository: { nameWithOwner: REPOSITORY },
+    number,
+    title,
+    url: `https://${HOST}/${REPOSITORY}/issues/${number}`,
+    state: "OPEN",
+    createdAt: at,
+    updatedAt: at,
+    author: actor(number % 2 === 0 ? "anna" : "ben"),
+    labels: { nodes: [] },
+    assignees: { nodes: [] },
+    comments: { totalCount: 0 },
+  };
+}
+
+/**
+ * Git's helper for the project's remote (`remote.origin.vcs`). The remote keeps its address, which
+ * is how the server knows the host, and is served from the folder beside the forge's file.
+ */
+const REMOTE_HELPER = `#!/bin/sh
+while read -r line; do
+  case "$line" in
+    capabilities) printf 'connect\\n\\n' ;;
+    "connect git-upload-pack")
+      case "$(cat "$forge/trouble-fetch" 2>/dev/null)" in
+        "") ;;
+        refuse) echo "fatal: The server is busy. Try again in a minute." >&2; exit 1 ;;
+        *) sleep "$(cat "$forge/trouble-fetch")" ;;
+      esac
+      echo
+      exec git-upload-pack "$forge/remote.git"
+      ;;
+    "connect "*) echo fallback ;;
+    *) exit 1 ;;
+  esac
+done
+`;
+
+/** Has something go wrong from now on: refused, or this many seconds late. Null ends it. */
+export function setForgeTrouble(
+  directory: string,
+  what: string,
+  trouble: "refuse" | number | null,
+): void {
+  if (!FORGE_TROUBLES.some((known) => known === what)) throw new Error(`No such trouble: ${what}`);
+  const place = path.join(directory, `trouble-${what}`);
+  if (trouble === null) fs.rmSync(place, { force: true });
+  else fs.writeFileSync(place, String(trouble));
+}
+
+/** Makes the project a checkout of the forge's repository. */
+export function publishToScratchForge(directory: string, project: string, env: NodeJS.ProcessEnv) {
+  const remote = path.join(directory, "remote.git");
+  const git = (...args: ReadonlyArray<string>) =>
+    execFileSync("git", [...args], { env, encoding: "utf8" }).trim();
+  const inProject = (...args: ReadonlyArray<string>) => git("-C", project, ...args);
+  const committer = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"];
+  inProject("checkout", "--quiet", "-B", "main");
+  inProject("add", "--all");
+  inProject(...committer, "commit", "--quiet", "--no-gpg-sign", "--message", "Open the shop");
+  git("clone", "--quiet", "--bare", project, remote);
+  const head = inProject("rev-parse", "HEAD");
+  const refs = seed()
+    .filter((pull) => pull.state === "OPEN")
+    .flatMap((pull) => [`refs/heads/${pull.head}`, `refs/pull/${pull.number}/head`]);
+  for (const ref of refs) git("-C", remote, "update-ref", ref, head);
+  fs.writeFileSync(
+    path.join(directory, "bin/git-remote-scratch"),
+    REMOTE_HELPER.replace("\n", `\nforge=${JSON.stringify(directory)}\n`),
+    { mode: 0o755 },
+  );
+  inProject("config", "remote.origin.vcs", "scratch");
+  inProject("fetch", "--quiet", "origin");
+  inProject("branch", "--quiet", "--set-upstream-to=origin/main", "main");
 }
 
 /** Puts `gh` and its forge into this folder. Returns the environment that makes a node use it. */
@@ -522,6 +620,18 @@ function forGraph(pull: Pull, pulls: ReadonlyArray<Pull>) {
 
 class Unknown extends Error {}
 
+/** Does what the test asked for with {@link setForgeTrouble}. */
+function meetTrouble(what: Trouble): void {
+  let trouble: string;
+  try {
+    trouble = fs.readFileSync(path.join(directory, `trouble-${what}`), "utf8");
+  } catch {
+    return;
+  }
+  if (trouble === "refuse") throw new Error("HTTP 502: The server is busy. Try again in a minute.");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(trouble) * 1000);
+}
+
 const directory = process.env["RYCO_SCRATCH_FORGE"] ?? "";
 const file = path.join(directory, "forge.json");
 const load = () => JSON.parse(fs.readFileSync(file, "utf8")) as Pull[];
@@ -612,6 +722,7 @@ function graph(query: string, variables: Variables): unknown {
     return { addPullRequestReviewThreadReply: { comment: { id: reply.id } } };
   }
   if (query.includes("esolveReviewThread(")) {
+    meetTrouble("resolve");
     const { pull, thread } = threadOf(variables["threadId"]);
     const undo = query.includes("unresolveReviewThread");
     thread.resolvedBy = undo ? null : VIEWER;
@@ -645,6 +756,25 @@ function graph(query: string, variables: Variables): unknown {
     };
   }
   if (/nodes\(ids: ?\$ids\)/u.test(query)) return { nodes: [] };
+  if (query.includes("issues(") || query.includes("type: ISSUE, first: $first, after: $after")) {
+    meetTrouble("issues");
+    const words = String(variables["q"] ?? "")
+      .toLowerCase()
+      .split(/\s+/u)
+      .filter((word) => word !== "" && !word.includes(":"));
+    const found = ISSUES.filter((issue) =>
+      words.every((word) => issue.title.toLowerCase().includes(word)),
+    );
+    const start = Number(variables["after"] ?? 0);
+    const end = start + Number(variables["first"] ?? 30);
+    const connection = {
+      pageInfo: { hasNextPage: end < found.length, endCursor: String(end) },
+      nodes: found.slice(start, end).map(issueRow),
+    };
+    return query.includes("issues(")
+      ? { repository: { hasIssuesEnabled: true, issues: connection } }
+      : { search: connection };
+  }
   if (query.includes("search(")) {
     const found = pulls
       .filter((pull) => matches(pull, String(variables["q"])))
@@ -652,6 +782,7 @@ function graph(query: string, variables: Variables): unknown {
     return { viewer: { login: VIEWER }, search: page(pulls, found, variables) };
   }
   if (query.includes("pullRequests(")) {
+    meetTrouble("pulls");
     const states = (variables["states"] ?? ["OPEN"]) as ReadonlyArray<string>;
     const found = pulls
       .filter((pull) => states.includes(pull.state))
@@ -755,6 +886,7 @@ function api(args: ReadonlyArray<string>): unknown {
   }
   const run = /^actions\/(?:runs\/9?(\d+?)\/rerun-failed-jobs|jobs\/(\d+)\d\/rerun)$/u.exec(rest);
   if (run !== null) {
+    meetTrouble("rerun");
     const pull = find(pulls, Number(run[1] ?? run[2]));
     for (const check of pull.checks) if (check.conclusion === "FAILURE") check.conclusion = null;
     change(pulls, pull);
@@ -786,7 +918,9 @@ function answer(args: ReadonlyArray<string>): unknown {
     case "pr list": {
       const [state = "open"] = flags(args, "--state");
       const [head] = flags(args, "--head");
+      const words = (flags(args, "--search")[0] ?? "").toLowerCase().split(/\s+/u);
       return load()
+        .filter((pull) => words.every((word) => pull.title.toLowerCase().includes(word)))
         .filter((pull) => state === "all" || pull.state === state.toUpperCase())
         .filter((pull) => head === undefined || pull.head === head)
         .slice(0, Number(flags(args, "--limit")[0] ?? 30))
