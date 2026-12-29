@@ -133,10 +133,11 @@ function forget(key: string) {
   deleteQuietly(entry.file);
 }
 
-function evictOverBudget() {
+/** `published`: the file a read is about to hand out, never evicted by its own arrival. */
+function evictOverBudget(published?: string) {
   for (const key of stored.keys()) {
     if (stored.size <= MAX_ENTRIES && storedBytes <= MAX_BYTES) return;
-    if (holds.has(key)) continue;
+    if (key === published || holds.has(key)) continue;
     forget(key);
   }
 }
@@ -351,12 +352,15 @@ export function acquireAttachmentFile(request: {
       if (controller.signal.aborted) throw new Error("Attachment load cancelled.");
       // The machine sent the original for a preview: keep it as the original.
       const storedKey = original ? originalKey : key;
-      const entry = writeAttachmentFile(original ? originalReference : reference, bytes);
       if (storedKey !== key) originalOfPreview.set(key, storedKey);
-      forget(storedKey);
+      // Another preview size (or the gallery) may have kept the original while this one was
+      // read. Its file is this one: rewriting or forgetting it would pull it from under a row.
+      const alreadyKept = readStoredAttachmentFile(storedKey);
+      if (alreadyKept !== undefined) return alreadyKept;
+      const entry = writeAttachmentFile(original ? originalReference : reference, bytes);
       stored.set(storedKey, entry);
       storedBytes += entry.sizeBytes;
-      evictOverBudget();
+      evictOverBudget(storedKey);
       return entry.uri;
     });
     const started: InflightRead = { controller, promise, startNow: turn.startNow, holders: 0 };

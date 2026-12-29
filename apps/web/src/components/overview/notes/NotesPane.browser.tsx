@@ -151,7 +151,7 @@ describe("NotesPane", () => {
     const props = paneProps({
       body: "Kept",
       disabledReason: "Notes are read-only here.",
-      error: "Notes changed elsewhere.",
+      problem: { message: "Notes changed elsewhere.", actions: [] },
     });
     await render(<Controlled initial={props} />);
     expect(textarea().readOnly).toBe(true);
@@ -165,6 +165,15 @@ describe("NotesPane", () => {
     expect(document.querySelector('[data-slot="notes-error"]')?.textContent).toBe(
       "Notes changed elsewhere.",
     );
+  });
+
+  it("offers the ways out of a problem", async () => {
+    const run = vi.fn();
+    await mount(
+      paneProps({ problem: { message: "Notes unavailable.", actions: [{ label: "Retry", run }] } }),
+    );
+    await page.getByRole("button", { name: "Retry" }).click();
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("focuses the editor when asked", async () => {

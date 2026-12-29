@@ -1,4 +1,8 @@
-import { AsyncRotatingFileSink } from "@ryco/shared/logging";
+import {
+  AsyncRotatingFileSink,
+  LogFileSinkError,
+  type LogFileSinkStage,
+} from "@ryco/shared/logging";
 import { Effect } from "effect";
 
 import { recordResourceAttribution } from "../diagnostics/ResourceAttribution.ts";
@@ -41,9 +45,12 @@ export interface TraceSinkHealth {
   readonly maxBufferedBytes: number;
   readonly maxBufferedRecords: number;
   readonly droppedRecords: number;
+  /** Failed setups and failed batch writes. */
   readonly writeFailures: number;
   readonly retryDelayMs: number;
   readonly lastWriteFailureAt: string | null;
+  /** Absent until something failed. */
+  readonly lastWriteFailure?: { readonly stage: LogFileSinkStage; readonly code: string | null };
 }
 
 export interface TraceSink {
@@ -55,11 +62,25 @@ export interface TraceSink {
 }
 
 export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: TraceSinkOptions) {
+  let writeFailures = 0;
+  let lastWriteFailureAt: string | null = null;
+  let lastWriteFailure: TraceSinkHealth["lastWriteFailure"];
+  // Health only, never a log call: log lines become trace records of this sink.
+  const recordFailure = (error: unknown) => {
+    writeFailures += 1;
+    lastWriteFailureAt = new Date().toISOString();
+    lastWriteFailure =
+      error instanceof LogFileSinkError
+        ? { stage: error.stage, code: error.code ?? null }
+        : { stage: "write", code: null };
+  };
+
   const sink = new AsyncRotatingFileSink({
     filePath: options.filePath,
     maxBytes: options.maxBytes,
     maxFiles: options.maxFiles,
     throwOnError: true,
+    onInitializeError: recordFailure,
   });
 
   const maxBufferedBytes = Math.max(
@@ -78,9 +99,7 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
   let buffer: Array<BufferedTraceRecord> = [];
   let bufferedBytes = 0;
   let droppedRecords = 0;
-  let writeFailures = 0;
   let retryDelayMs = 0;
-  let lastWriteFailureAt: string | null = null;
   let flushTimeoutId: ReturnType<typeof setTimeout> | null = null;
   let activeFlush: Promise<void> | null = null;
   let closed = false;
@@ -162,12 +181,11 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
         );
         retryDelayMs = 0;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         buffer = pendingRecords.concat(buffer);
         bufferedBytes += pendingBytes;
         trimBufferToBudget();
-        writeFailures += 1;
-        lastWriteFailureAt = new Date().toISOString();
+        recordFailure(error);
         retryDelayMs = Math.min(
           maxRetryDelayMs,
           retryDelayMs === 0
@@ -290,6 +308,7 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
       writeFailures,
       retryDelayMs,
       lastWriteFailureAt,
+      ...(lastWriteFailure === undefined ? {} : { lastWriteFailure }),
     }),
   } satisfies TraceSink;
 });

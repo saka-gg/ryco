@@ -18,6 +18,14 @@ export function shouldBroadcastDownloadProgress(
   return nextStep !== previousStep || nextPercent === 100;
 }
 
+/**
+ * Whether a download may start. `availableVersion` alone does not say so: it survives a
+ * re-check and a failed check, while only a finished check confirms the offer.
+ */
+export function canDownloadDesktopUpdate(currentState: DesktopUpdateState): boolean {
+  return currentState.status === "available";
+}
+
 export function nextStatusAfterDownloadFailure(
   currentState: DesktopUpdateState,
 ): DesktopUpdateState["status"] {
