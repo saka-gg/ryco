@@ -709,13 +709,22 @@ CI does not build the app yet.
 - **Chats list**: the rows last seen are not kept for the next start, so after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
+- **Work groups** ([work-groups.md](work-groups.md)): the list folds delegated chats under their parent and shows no
+  groups. `features/chats/model/inboxWorkGroupModel.ts` holds them; `features/chats/list.ts` leaves them out and
+  `rows.ts` throws on their two row kinds.
+- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
+  time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
+  A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
+- **Token saving** ([token-saving.md](token-saving.md)): off unless a machine switches it on, but the composer always
+  offers the token modes (`features/composer/modelControl.ts` has to ask `tokenSavingOn`).
 - **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
   `apps/mobile`), the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
   `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
-- **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
-  not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
+- **Thread**: the "Started by" line of a chat a connected app started, forks, side chats, subagents, artifacts,
+  find in chat, read aloud and pull request watches are not in the core yet. Images open in the
+  system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: statistics and a machine's own settings are placeholders. The appearance page

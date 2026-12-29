@@ -248,7 +248,7 @@ private struct AddDeviceContent: View {
       Text(
         device == .phone
           ? "Scan it with the Ryco app, or with the camera to open Ryco in the phone's browser."
-          : "On the other computer, open Settings → Connections → Add environment and enter this address and code."
+          : "On the other computer, open Settings → Devices & connections → Add a device → Connect and enter this address and code."
       )
       .rycoFont(.label, leading: .relaxed)
     }
