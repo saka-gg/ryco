@@ -53,6 +53,7 @@ const STACKED: Readonly<Partial<Record<ActionId, GitStackedAction>>> = {
   "commit-pull-request": "commit_push_pr",
 };
 
+/* oxlint-disable ryco/no-untranslated-text -- keys of the catalog, not words */
 const COMMIT_CHOICES = {
   commit: { id: "commit", title: "git.commitOnly", detail: "git.commitOnlyDetail" },
   commit_push: { id: "commit-push", title: "git.commitPush", detail: "git.commitPushDetail" },
@@ -62,6 +63,7 @@ const COMMIT_CHOICES = {
     detail: "git.commitPullRequestDetail",
   },
 } as const;
+/* oxlint-enable ryco/no-untranslated-text */
 
 function progressOf(t: Words, action: ActionId): string {
   switch (action) {

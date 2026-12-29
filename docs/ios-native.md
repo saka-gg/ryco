@@ -800,8 +800,7 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   switch itself belongs to a machine's settings, which are a placeholder.
 - **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
   `apps/mobile`), the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
-  (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
-  `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
+  (`share`, which the route parses and nothing reads) and the Home Screen quick actions. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
 - **Automations** (`App/Schedules`): starting one from a webhook, its secret, letting runs start without asking,
   naming a branch, and the notice of runs missed while a machine was off are missing; one set up elsewhere keeps
@@ -848,7 +847,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   buttons under a message. More needs more room between them.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- **Languages**: only Settings has a text catalog, so with the phone in German the rest is English: the tabs and
+- **Languages**: only Settings, Automations, Review, source control, read aloud and dictation have text catalogs, so
+  with the phone in German the rest is English, and a chat's menu mixes both: the tabs and
   their names for VoiceOver, Chats and a chat, Tasks, Pull requests, Statistics, Machines, the Hub account, pairing and
   access, archived chats, a machine's own page, node verification and the title of the licenses. In Settings the
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its

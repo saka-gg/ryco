@@ -149,6 +149,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       }),
     // The features below own these stores once they exist in this app.
     markPromotedDraftThread: () => undefined,
+    // Review drops its turn diffs itself, as each open chat's checkpoints move (review/source.ts).
     workspaceCaches: {
       invalidateCheckout: () => undefined,
       invalidateCheckpointDiffs: () => undefined,

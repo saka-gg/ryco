@@ -487,6 +487,7 @@ export function headerTopic(
       const stop = subscribeAll(
         [
           reader.subscribe,
+          i18n.subscribe,
           ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
         ],
         onChange,

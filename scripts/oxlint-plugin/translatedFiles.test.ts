@@ -5,6 +5,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { TRANSLATED_UI_FILES } from "./translatedFiles.ts";
 
+/** Files of the phone core that read a catalog for some of their text while the rest is still English. */
+const PARTLY_TRANSLATED = [
+  "packages/mobile-core/src/features/pullRequests/detailPresentation.ts",
+  "packages/mobile-core/src/features/pullRequests/detailSheet.ts",
+  "packages/mobile-core/src/features/pullRequests/detailView.ts",
+  "packages/mobile-core/src/features/thread/header.ts",
+  "packages/mobile-core/src/features/thread/timelineTopic.ts",
+];
+
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 describe("the translated UI file list", () => {
@@ -24,7 +33,10 @@ describe("the translated UI file list", () => {
       .filter((file) => !file.endsWith(".test.ts"))
       .filter((file) => readFileSync(`${repoRoot}${file}`, "utf8").includes("runtime/i18n"));
     expect(readers).not.toEqual([]);
-    expect(readers.filter((file) => !TRANSLATED_UI_FILES.includes(file))).toEqual([]);
+    const listed = new Set([...TRANSLATED_UI_FILES, ...PARTLY_TRANSLATED]);
+    expect(readers.filter((file) => !listed.has(file))).toEqual([]);
+    // One that is translated whole moves to the list; one that is gone leaves this one.
+    expect(PARTLY_TRANSLATED.filter((file) => !readers.includes(file))).toEqual([]);
   });
 
   it("is sorted and has no duplicates, so a change to it is one line", () => {
