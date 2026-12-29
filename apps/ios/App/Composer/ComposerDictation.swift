@@ -18,19 +18,26 @@ import SwiftUI
 
   @ObservationIgnored private let core: RycoCore
   @ObservationIgnored private let field: ComposerField
+  @ObservationIgnored private let speech: any DictationService
   /// The recording that is under way, by the core's name for it.
   @ObservationIgnored private var run: String?
-  @ObservationIgnored private var recorder: DictationRecorder?
+  @ObservationIgnored private var recorder: (any DictationRecording)?
   @ObservationIgnored private var recording: Task<Void, Never>?
   /// The last text dictation put into the field. Another one there is the reader's own.
   @ObservationIgnored private var written = ""
   @ObservationIgnored private var revision = 0
   /// Off once the reader took over: what the core still sends of it is old.
   @ObservationIgnored private var takesText = false
+  @ObservationIgnored private var isFailed = false
 
-  init(core: RycoCore, field: ComposerField, environmentId: String, threadId: String) {
+  /// - Parameter speech: a test's; otherwise this phone's.
+  init(
+    core: RycoCore, field: ComposerField, environmentId: String, threadId: String,
+    speech: (any DictationService)? = nil
+  ) {
     self.core = core
     self.field = field
+    self.speech = speech ?? LaunchOptions.current.dictation ?? SystemDictation()
     store = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
   }
 
@@ -64,6 +71,7 @@ import SwiftUI
 
   /// What shows stays, and nothing more comes: the reader types, sends or leaves.
   func keep() {
+    ScreenAwake.shared.set(false, for: .dictation)
     guard isActive || takesText else { return }
     takesText = false
     end(.keep)
@@ -73,6 +81,12 @@ import SwiftUI
     core.send(
       VoiceEndDictationCommand(
         environmentId: store.topic.environmentId, threadId: store.topic.threadId, how: how))
+    // The microphone does not wait for the core's answer, which an app that leaves the screen may
+    // not live to see.
+    guard how == .keep || how == .cancel else { return }
+    recorder?.cancel()
+    // It may still be asking for permission, and would open the microphone after that.
+    recording?.cancel()
   }
 
   /// Typing beats talking: the words so far stay, and the field is the reader's again.
@@ -96,34 +110,42 @@ import SwiftUI
       recorder?.cancel()
       recorder = nil
       run = state.run
+      // Only an end counts: right after `start` the core has not heard of it yet.
+      if run == nil { takesText = false }
       levels = Array(repeating: 0, count: Self.levelCount)
       recording = state.run.map { run in Task { await self.record(run) } }
     }
+    // The bar says the rest: VoiceOver goes to it.
+    if state.phase == .error, !isFailed {
+      AccessibilityNotification.Announcement(state.message).post()
+    }
+    isFailed = state.phase == .error
+    ScreenAwake.shared.set(state.phase == .listening, for: .dictation)
     switch state.phase {
     case .listening: since = since ?? .now
     case .finishing: recorder?.finish()
-    case .preparing: since = nil
-    case .idle, .error:
-      since = nil
-      if state.run == nil { takesText = false }
+    case .preparing, .idle, .error: since = nil
     }
   }
 
   private func record(_ run: String) async {
-    // The keyboard's language is the one the reader is writing in.
-    let preferred = [field.keyboardLanguage].compactMap(\.self) + Locale.preferredLanguages
-    guard await DictationRecorder.requestPermission() else {
+    // The one the reader is writing in; asked now, because a question of iOS takes the focus.
+    let keyboard = field.keyboardLanguage
+    let preferred = Locale.preferredLanguages
+    guard await speech.requestPermission() else {
       return await fail(run, .notAllowed)
     }
     guard !Task.isCancelled else { return }
-    let onDevice = await DictationRecorder.onDeviceLocales(for: preferred)
+    let onDevice = await speech.onDeviceLocales(
+      for: [keyboard].compactMap(\.self) + preferred)
     // Without an answer the core is gone, and the recording with it.
     let choice = try? await core.run(
-      VoiceChooseDictationLanguageCommand(run: run, preferred: preferred, onDevice: onDevice))
+      VoiceChooseDictationLanguageCommand(
+        run: run, keyboard: keyboard, preferred: preferred, onDevice: onDevice))
     guard let locale = choice?.locale, !Task.isCancelled, self.run == run else { return }
     if store.state?.phase == .finishing { return await report(run, .ended(.init())) }
 
-    let recorder = DictationRecorder()
+    let recorder = speech.makeRecording()
     self.recorder = recorder
     recorder.onLevel = { [weak self] in self?.show(level: $0) }
     recorder.start(locale: locale)
@@ -150,7 +172,7 @@ import SwiftUI
 }
 
 extension VoiceDictationEvent {
-  fileprivate init(_ event: DictationRecorder.Event) {
+  fileprivate init(_ event: DictationRecordingEvent) {
     self =
       switch event {
       case .listening: .listening(.init())
@@ -162,7 +184,7 @@ extension VoiceDictationEvent {
 }
 
 extension VoiceDictationFailure {
-  fileprivate init(_ problem: DictationRecorder.Problem) {
+  fileprivate init(_ problem: DictationProblem) {
     self =
       switch problem {
       case .aborted: .aborted
@@ -187,7 +209,7 @@ struct ComposerDictateButton: View {
         .foregroundStyle(.ryco.iconMuted)
         .frame(width: 32, height: 32)
         // Toward the send button it ends where that one's area begins.
-        .contentShape(.interaction, Rect(insets: .init(top: 6, leading: 6, bottom: 6, trailing: 2)))
+        .contentShape(.interaction, Rect(insets: .init(top: 6, leading: 10, bottom: 6, trailing: 2)))
     }
     .buttonStyle(.rycoPress)
     .disabled(dictation.store.state == nil)
@@ -213,6 +235,8 @@ struct ComposerDictateButton: View {
 struct ComposerDictationBar: View {
   let dictation: ComposerDictation
   let state: VoiceDictationTopic.State
+
+  @AccessibilityFocusState private var isOnFinish: Bool
 
   var body: some View {
     HStack(spacing: .ryco.x3) {
@@ -245,6 +269,7 @@ struct ComposerDictationBar: View {
         "checkmark", size: 14, label: state.labels.finish, id: "composer.dictate.finish",
         color: .ryco.primaryForeground, fill: .ryco.primary, action: dictation.finish
       )
+      .accessibilityFocused($isOnFinish)
       .disabled(state.phase == .finishing)
       .opacity(state.phase == .finishing ? 0.3 : 1)
     }
@@ -254,6 +279,8 @@ struct ComposerDictationBar: View {
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("composer.dictation")
+    // It took the place of the button that was tapped.
+    .onAppear { isOnFinish = true }
   }
 
   private func round(
@@ -307,14 +334,9 @@ struct ComposerDictationNotice: View {
           .rycoFont(.label, .medium)
           .foregroundStyle(.ryco.foreground)
           .fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: .ryco.x4) {
-          if let label = state.settingsLabel {
-            button(label, id: "composer.dictate.settings") {
-              dictation.dismissError()
-              if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            }
-          }
-          button(state.labels.dismiss, id: "composer.dictate.dismiss", dictation.dismissError)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: .ryco.x4) { buttons(state) }
+          VStack(alignment: .leading, spacing: 0) { buttons(state) }
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -322,9 +344,21 @@ struct ComposerDictationNotice: View {
       .padding(.top, .ryco.x3)
       .rycoSurface(.ryco.card, border: .ryco.border)
       .padding(.bottom, .ryco.x1_5)
+      // Any larger and it covers the chat, with its own buttons and the composer off the screen.
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("composer.dictate.error")
     }
+  }
+
+  @ViewBuilder private func buttons(_ state: VoiceDictationTopic.State) -> some View {
+    if let label = state.settingsLabel {
+      button(label, id: "composer.dictate.settings") {
+        dictation.dismissError()
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+      }
+    }
+    button(state.labels.dismiss, id: "composer.dictate.dismiss", dictation.dismissError)
   }
 
   private func button(

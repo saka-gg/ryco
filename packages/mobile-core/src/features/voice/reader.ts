@@ -4,6 +4,7 @@ import {
   createReadAloudController,
   READ_ALOUD_RATE_CHOICES,
   readAloudKey,
+  speakableParagraphs,
 } from "@ryco/client-runtime/read-aloud";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { loadWholeMessageText } from "@ryco/client-runtime/state/session";
@@ -28,12 +29,15 @@ import {
   type NativeUtteranceEvent,
   type RycoReadAloudNativeModule,
 } from "./model/nativeReadAloud.ts";
+import { rateLabel } from "./model/rateLabel.ts";
 
 type ReaderTopic = (typeof voiceContract)["topics"]["reader"];
 type ReaderState = TopicValue<ReaderTopic>["state"];
 type ChatParams = { readonly environmentId: string; readonly threadId: string };
 
 const readFailure = failureOf(voiceContract.commands.toggleReading);
+/** Enough of a reply to tell its language by. */
+const SAMPLE_LENGTH = 400;
 const words = () => i18n.translator(i18n.getSnapshot(), mobileVoiceMessages);
 
 export const chatKeyOf = ({ environmentId, threadId }: ChatParams) =>
@@ -64,7 +68,9 @@ export function createReplyReader(core: PhoneCore) {
   const audio = listeners<NativeAudioEvent>();
   const utterance = createCell<ReaderState["utterance"]>(null);
   /** The reply that is or was read, and whether its whole text is still on its way. */
-  const subject = createCell<(ChatParams & { messageId: string; key: string }) | null>(null);
+  const subject = createCell<
+    (ChatParams & { messageId: string; key: string; sample: string }) | null
+  >(null);
   const loading = createCell<string | null>(null);
   let isDictating = () => false;
 
@@ -89,7 +95,7 @@ export function createReplyReader(core: PhoneCore) {
   };
   const controller = createReadAloudController({
     engine: () => createNativeReadAloudEngine(native),
-    settings: () => preferences.readAloudSettingsOf(),
+    settings: () => ({ ...preferences.readAloudSettingsOf(), isRefined: true }),
     locale: () => i18n.getSnapshot().selection.locale,
   });
   const player = controller.player();
@@ -113,12 +119,23 @@ export function createReplyReader(core: PhoneCore) {
     controller.stop();
   };
 
+  const { sharingMode } = core.settings;
+  /** Its text left the screen because others look on; they must not hear it either. */
+  const stopIfHidden = () => {
+    const about = subject.read();
+    const isBusy = loading.read() !== null || player.getSnapshot().key !== null;
+    if (isBusy && about !== null && sharingMode.isHidden(about)) stop();
+  };
+  // For the core's lifetime. The tags are the threads store's.
+  subscribeAll([sharingMode.subscribe, (changed) => useStore.subscribe(changed)], stopIfHidden);
+
   const toggle = async (chat: ChatParams, messageId: string | null) => {
     const t = words();
     const ref = scopeThreadRef(
       EnvironmentId.make(chat.environmentId),
       ThreadId.make(chat.threadId),
     );
+    if (sharingMode.isHidden(chat)) throw readFailure("nothing-to-read", t("read.gone"));
     const messages = selectThreadByRef(useStore.getState(), ref)?.messages ?? [];
     const message =
       messageId === null
@@ -131,7 +148,8 @@ export function createReplyReader(core: PhoneCore) {
     if (loading.read() === key || player.getSnapshot().key === key) return stop();
     if (isDictating()) throw readFailure("dictating", t("read.dictating"));
     controller.stop();
-    subject.write({ ...chat, messageId: message.id, key });
+    const about = { ...chat, messageId: message.id, key };
+    subject.write({ ...about, sample: "" });
     let markdown = message.text;
     if (message.textPreview !== undefined) {
       loading.write(key);
@@ -152,6 +170,9 @@ export function createReplyReader(core: PhoneCore) {
       if (loading.read() !== key) return;
       loading.write(null);
     }
+    const { skipCode } = preferences.readAloudSettingsOf();
+    const sample = speakableParagraphs(markdown, { skipCode, isRefined: true }).join(" ");
+    subject.write({ ...about, sample: sample.slice(0, SAMPLE_LENGTH) });
     controller.toggle(key, markdown);
     // A reply of nothing but code has nothing to say.
     if (player.getSnapshot().key !== key) throw readFailure("nothing-to-read", t("read.nothing"));
@@ -173,6 +194,7 @@ export function createReplyReader(core: PhoneCore) {
               threadId: about.threadId,
               messageId: about.messageId,
               phase,
+              sample: about.sample,
               progress: snapshot.total === 0 ? 0 : snapshot.segment / snapshot.total,
             }
           : null,
@@ -193,7 +215,7 @@ export function createReplyReader(core: PhoneCore) {
       rates: (READ_ALOUD_RATE_CHOICES.includes(rate)
         ? READ_ALOUD_RATE_CHOICES
         : [...READ_ALOUD_RATE_CHOICES, rate].toSorted((left, right) => left - right)
-      ).map((choice) => ({ rate: choice, label: `${choice}×`, isSelected: choice === rate })),
+      ).map((choice) => ({ rate: choice, label: rateLabel(choice), isSelected: choice === rate })),
     };
   };
 

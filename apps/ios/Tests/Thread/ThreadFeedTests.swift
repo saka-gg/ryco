@@ -45,6 +45,7 @@ import UIKit
       }
       .environment(core)
       .environment(Router())
+      .environment(ReplyReader(core: core))
     }
   }
 
@@ -115,7 +116,8 @@ import UIKit
       if isPrepared {
         let texts = try JSONDecoder().decode(
           [String].self, from: Data(try await script.play("JSON.stringify(page('old').map(({ text }) => text))").utf8))
-        await ThreadText.prepare(texts, width: 400, typography: RycoTypography())
+        await ThreadText.prepare(
+          texts, width: 400, typography: RycoTypography(), wrapsCode: false)
       }
       let busy = BusyMeter()
       try await script.play(

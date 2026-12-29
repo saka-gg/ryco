@@ -1,7 +1,7 @@
 import {
-  chooseDictationLocale,
   createDictationController,
   isDictationActive,
+  resolveDictationLocale,
   type DictationAnchor,
   type DictationController,
   type DictationEngine,
@@ -28,12 +28,32 @@ function failureText(code: DictationErrorCode | null) {
     case "audio-capture":
       return { text: "dictate.error.microphone", settings: false } as const;
     case "language-not-supported":
-      return { text: "dictate.error.language", settings: true } as const;
+      // Ryco's own page in Settings has nothing that would help.
+      return { text: "dictate.error.language", settings: false } as const;
     case "service-not-allowed":
       return { text: "dictate.error.service", settings: false } as const;
     default:
       return { text: "dictate.error.unknown", settings: false } as const;
   }
+}
+
+/** The Chinese keyboards go by their script, and recognizers by their region. */
+const withRegion = (language: string) =>
+  language.replace(/^zh[-_]Hant$/i, "zh-Hant-TW").replace(/^zh[-_]Hans$/i, "zh-Hans-CN");
+
+/**
+ * What to listen for: the language of the keyboard, or without one the first of the person's own
+ * that the phone recognizes by itself. Never another one, which would write nonsense: then the
+ * person is told instead.
+ */
+function dictationLanguage(
+  keyboard: string | null,
+  preferred: ReadonlyArray<string>,
+  onDevice: ReadonlyArray<string>,
+) {
+  // The emoji keyboard and the system's own dictation go by a name too.
+  const isLanguage = keyboard !== null && /^[a-z]{2,3}(?:[-_]|$)/i.test(keyboard);
+  return resolveDictationLocale((isLanguage ? [keyboard] : preferred).map(withRegion), onDevice);
 }
 
 /**
@@ -160,19 +180,17 @@ export function createDictation(input: { readonly onStart: () => void }) {
     },
     chooseLanguage: (
       id: string,
+      keyboard: string | null,
       preferred: ReadonlyArray<string>,
       onDevice: ReadonlyArray<string>,
     ) => {
-      const choice = chooseDictationLocale(
-        { locales: onDevice, onDeviceLocales: onDevice, preferredLanguages: preferred },
-        i18n.getSnapshot().selection.locale,
-      );
-      if (choice.ok) return choice.lang;
-      if (recording?.id === id) {
-        const { events } = recording;
-        events.onError(choice.code);
-        events.onEnd();
-      }
+      // Ended while the phone looked for its languages: the microphone stays closed.
+      if (recording?.id !== id) return null;
+      const locale = dictationLanguage(keyboard, preferred, onDevice);
+      if (locale !== null) return locale;
+      const { events } = recording;
+      events.onError(onDevice.length === 0 ? "service-not-allowed" : "language-not-supported");
+      events.onEnd();
       return null;
     },
     report: ({ run, event }: DictationEvent) => {

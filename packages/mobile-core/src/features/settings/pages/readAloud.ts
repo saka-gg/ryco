@@ -13,14 +13,13 @@ import {
   type SettingsPage,
 } from "../page.ts";
 import type { DeviceVoice } from "../phoneSettings.ts";
+import { rateLabel } from "../../voice/model/rateLabel.ts";
 
 const QUALITY = {
   default: null,
   enhanced: "readAloud.enhanced",
   premium: "readAloud.premium",
 } as const;
-
-const rateLabel = (rate: number) => `${rate}×`;
 
 /** Read aloud on this device: the voice, the speed and whether code is read. */
 export function readAloudSection(

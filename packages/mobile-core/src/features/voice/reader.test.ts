@@ -40,6 +40,7 @@ describe("reading a reply aloud", () => {
     reader.utteranceEnded(first.id, true);
     const second = state().utterance!;
     expect(second.text).toBe("See the PR.");
+    expect(state().reply?.sample).toBe("Done See the PR.");
     // A late answer about the first piece changes nothing.
     reader.utteranceEnded(first.id, true);
     expect(state().utterance).toEqual(second);
@@ -80,6 +81,23 @@ describe("reading a reply aloud", () => {
     expect(host.core.preferences.readAloudSettingsOf().rate).toBe(1.5);
   });
 
+  it("pauses when the app leaves the screen, as when the phone is locked, and stays so", async () => {
+    const phases = new Set<(event: "background" | "foreground") => void>();
+    vi.spyOn(host.core.platform.appLifecycle, "subscribe").mockImplementation((listener) => {
+      phases.add(listener);
+      return () => phases.delete(listener);
+    });
+    const enter = (phase: "background" | "foreground") =>
+      phases.forEach((listener) => listener(phase));
+    host.sync({ messages: [message("m1", "assistant", "Hello there.")] });
+    const { reader, state } = open();
+    await reader.toggle(HERE, "m1");
+    enter("background");
+    expect(state()).toMatchObject({ reply: { phase: "paused" }, utterance: { isPaused: true } });
+    enter("foreground");
+    expect(state().reply?.phase).toBe("paused");
+  });
+
   it("goes on after a call only when the call was what paused it", async () => {
     host.sync({ messages: [message("m1", "assistant", "Hello there.")] });
     const { reader, state } = open();
@@ -107,6 +125,23 @@ describe("reading a reply aloud", () => {
     expect(state().reply).toBeNull();
   });
 
+  it("stops when sharing mode hides its chat, and reads nothing of a hidden one", async () => {
+    host.sync({
+      tags: ["private"],
+      messages: [message("m1", "assistant", "Hello there.")],
+    });
+    host.core.preferences.updatePreferences({ privateThreadTags: ["private"] });
+    const { reader, state } = open();
+    await reader.toggle(HERE, "m1");
+    expect(state().reply).not.toBeNull();
+    host.core.settings.sharingMode.setCaptured(true);
+    expect(state()).toMatchObject({ reply: null, utterance: null });
+    await expect(reader.toggle(HERE, "m1")).rejects.toMatchObject({ code: "nothing-to-read" });
+    host.core.settings.sharingMode.showAnyway(HERE);
+    await reader.toggle(HERE, "m1");
+    expect(state().reply?.phase).toBe("speaking");
+  });
+
   it("does not talk while somebody dictates, and says when the phone cannot speak", async () => {
     host.sync({ messages: [message("m1", "assistant", "Hello there.")] });
     const { reader, state } = open();
@@ -126,7 +161,8 @@ describe("the feel of an arriving reply", () => {
     const reply = (text: string) =>
       host.sync({ messages: [message("m1", "assistant", text, { streaming: true })] });
     reply("Hel");
-    const source = streamTicksTopic(host.core, HERE);
+    let isDictating = false;
+    const source = streamTicksTopic(host.core, HERE, () => isDictating);
     const stop = source.subscribe(() => undefined);
     const count = () => source.read().state.count;
     reply("Hello");
@@ -136,9 +172,14 @@ describe("the feel of an arriving reply", () => {
     vi.setSystemTime(10_400);
     reply("Hello there");
     expect(count()).toBe(2);
+    isDictating = true;
+    vi.setSystemTime(10_800);
+    reply("Hello there, dear");
+    expect(count()).toBe(2);
+    isDictating = false;
     host.core.preferences.updatePreferences({ streamHaptics: false });
-    vi.setSystemTime(11_000);
-    reply("Hello there, reader");
+    vi.setSystemTime(11_200);
+    reply("Hello there, dear reader");
     expect(count()).toBe(2);
     stop();
     vi.useRealTimers();

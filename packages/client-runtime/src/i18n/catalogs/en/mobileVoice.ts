@@ -32,7 +32,7 @@ export const mobileVoiceMessages = defineMessages("mobileVoice", {
     "To dictate, allow Ryco to use the microphone and speech recognition in Settings. Your voice stays on this iPhone.",
   "dictate.error.microphone": "The microphone is in use or not available. Try again in a moment.",
   "dictate.error.language":
-    "iOS cannot turn speech in your language into text on this iPhone. You can add the language's keyboard and dictation in Settings.",
+    "This iPhone cannot recognize this language by itself. Switch to another keyboard, or add the language in the Settings app under General > Keyboard > Dictation Languages.",
   "dictate.error.service":
     "Dictation on the device is not available on this iPhone. Ryco never sends your voice to a server.",
   "dictate.error.unknown": "Dictation stopped. What you said so far is kept. Try again.",

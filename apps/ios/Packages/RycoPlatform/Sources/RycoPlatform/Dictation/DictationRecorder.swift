@@ -2,36 +2,45 @@
   import AVFoundation
   import Speech
 
-  /// Turns speech into text on this phone, once: from `start` to `ended`.
-  ///
-  /// Every request requires recognition on the device, so iOS refuses instead of sending the
-  /// sound to a server, and nothing is recorded to a file.
-  ///
-  /// iOS closes a piece of speech at each pause and starts the next text from nothing. `heard`
-  /// says which text was a piece's last, and a later piece brings the space before it along.
-  @MainActor
-  public final class DictationRecorder {
-    public enum Problem: Sendable {
-      case aborted, noSpeech, notAllowed, noMicrophone, notOnDevice, unknown
+  /// This phone's microphone and recognizer.
+  public struct SystemDictation: DictationService {
+    public init() {}
+
+    public func requestPermission() async -> Bool {
+      let speech = await Self.requestRecognition()
+      guard speech == .authorized else { return false }
+      return await AVAudioApplication.requestRecordPermission()
     }
 
-    public enum Event: Sendable {
-      /// The microphone is open.
-      case listening
-      case heard(String, isFinal: Bool)
-      /// `ended` still follows.
-      case failed(Problem)
-      case ended
+    /// Outside the main actor: iOS does not promise a thread for the handler.
+    private nonisolated static func requestRecognition() async
+      -> SFSpeechRecognizerAuthorizationStatus
+    {
+      await withCheckedContinuation { continuation in
+        SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+      }
     }
 
-    public let events: AsyncStream<Event>
-    /// How loud it is, from 0 to 1, about twelve times a second.
-    public var onLevel: ((Float) -> Void)?
+    public func onDeviceLocales(for languages: [String]) async -> [String] {
+      await OnDeviceSpeech.locales(for: languages)
+    }
+
+    public func makeRecording() -> any DictationRecording { DictationRecorder() }
+  }
+
+  /// Turns speech into text on this phone, by `OnDeviceSpeech`. Nothing is recorded to a file.
+  ///
+  /// iOS closes a piece of speech at each pause and starts the next text from nothing.
+  @MainActor final class DictationRecorder: DictationRecording {
+    typealias Problem = DictationProblem
+
+    let events: AsyncStream<DictationRecordingEvent>
+    var onLevel: ((Float) -> Void)?
 
     /// How long the last words may take after the microphone closed.
     private static let lastWords = Duration.seconds(2)
 
-    private let send: AsyncStream<Event>.Continuation
+    private let send: AsyncStream<DictationRecordingEvent>.Continuation
     private let audio = AVAudioEngine()
     private let session = AVAudioSession.sharedInstance()
     private let feed = Feed()
@@ -41,47 +50,27 @@
     /// Results of an older task are nobody's.
     private var generation = 0
     private var hasFinalPiece = false
+    /// What stands between two pieces: nothing where the language writes no spaces.
+    private var separator = " "
     private var hasTap = false
     private var isFinishing = false
     private var isOver = false
     private var isListening = false
 
-    public init() {
+    init() {
       (events, send) = AsyncStream.makeStream()
-    }
-
-    // MARK: Before it starts
-
-    /// Asks for the microphone and speech recognition; iOS shows each question once.
-    public nonisolated static func requestPermission() async -> Bool {
-      let speech = await withCheckedContinuation { continuation in
-        SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-      }
-      guard speech == .authorized else { return false }
-      return await AVAudioApplication.requestRecordPermission()
-    }
-
-    /// The locales of these languages (and English) that this phone recognizes by itself.
-    /// Asking about one takes iOS a moment, so only those that can be chosen are asked about.
-    @concurrent public nonisolated static func onDeviceLocales(
-      for languages: [String]
-    ) async -> [String] {
-      let wanted = Set((languages + ["en"]).compactMap { Locale(identifier: $0).language.languageCode })
-      return SFSpeechRecognizer.supportedLocales()
-        .filter { $0.language.languageCode.map(wanted.contains) ?? false }
-        .filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
-        .map { $0.identifier(.bcp47) }
-        .sorted()
     }
 
     // MARK: Recording
 
-    public func start(locale: String) {
+    func start(locale: String) {
       guard !isOver, !isListening else { return }
-      guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)),
-        recognizer.supportsOnDeviceRecognition
-      else { return fail(.notOnDevice) }
+      guard let recognizer = OnDeviceSpeech.recognizer(for: Locale(identifier: locale)) else {
+        return fail(.notOnDevice)
+      }
       self.recognizer = recognizer
+      let language = recognizer.locale.language.languageCode?.identifier ?? ""
+      if ["zh", "yue", "ja", "th"].contains(language) { separator = "" }
       do {
         try session.setCategory(.record, mode: .measurement, options: .duckOthers)
         // Else the phone does not tap when recording begins and ends.
@@ -98,7 +87,7 @@
     }
 
     /// Closes the microphone and waits for the last words.
-    public func finish() {
+    func finish() {
       guard !isOver, !isFinishing else { return }
       guard isListening else { return end() }
       isFinishing = true
@@ -111,7 +100,7 @@
     }
 
     /// Stops at once, without the last words.
-    public func cancel() { end() }
+    func cancel() { end() }
 
     private func fail(_ problem: Problem) {
       guard !isOver else { return }
@@ -206,11 +195,7 @@
     private func recognize() {
       guard let recognizer else { return }
       generation += 1
-      let request = SFSpeechAudioBufferRecognitionRequest()
-      request.requiresOnDeviceRecognition = true
-      request.shouldReportPartialResults = true
-      request.addsPunctuation = true
-      request.taskHint = .dictation
+      let request = OnDeviceSpeech.request()
       feed.use(request)
       task = Self.recognize(request, with: recognizer, generation) { [weak self] in
         self?.received($0, of: $1)
@@ -261,7 +246,7 @@
       case .text(let text, let closes, let ends):
         // An empty end of a piece would wipe what it said.
         if !text.isEmpty {
-          send.yield(.heard(hasFinalPiece ? " " + text : text, isFinal: closes))
+          send.yield(.heard(hasFinalPiece ? separator + text : text, isFinal: closes))
           if closes { hasFinalPiece = true }
         }
         guard ends else { return }

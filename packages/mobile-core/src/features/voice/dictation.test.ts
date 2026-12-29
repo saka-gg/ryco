@@ -78,12 +78,46 @@ describe("dictation", () => {
     expect(state()).toMatchObject({ phase: "idle", run: null });
   });
 
-  it("listens for the keyboard's language first, and only for one the phone knows", () => {
-    const { dictation, state, run } = start();
-    expect(dictation.chooseLanguage(run, ["de-DE", "en-US"], ["de-DE", "en-US"])).toBe("de-DE");
-    expect(dictation.chooseLanguage(run, ["ja-JP"], ["en-US"])).toBe("en-US");
-    expect(dictation.chooseLanguage(run, ["de-DE"], [])).toBeNull();
-    expect(state()).toMatchObject({ phase: "error", run: null });
+  it("listens for the keyboard's language, or without one for the person's first", () => {
+    const { dictation, run } = start();
+    const choose = (keyboard: string | null, preferred: string[], onDevice: string[]) =>
+      dictation.chooseLanguage(run, keyboard, preferred, onDevice);
+    expect(choose("de-AT", ["en-US"], ["de-DE", "en-US"])).toBe("de-DE");
+    expect(choose(null, ["cy", "fr-FR", "en-US"], ["en-US", "fr-FR"])).toBe("fr-FR");
+    expect(choose("emoji", ["fr-FR"], ["en-US", "fr-FR"])).toBe("fr-FR");
+    const chinese = ["en-US", "zh-CN", "zh-HK", "zh-TW"];
+    expect(choose("zh-Hans", ["en-US"], chinese)).toBe("zh-CN");
+    expect(choose("zh-Hant", ["en-US"], chinese)).toBe("zh-TW");
+    expect(choose("zh-Hant-HK", ["en-US"], chinese)).toBe("zh-HK");
+  });
+
+  it("opens no microphone for a recording that ended while the phone was asked", () => {
+    const { dictation, run } = start();
+    dictation.end(CHAT, "keep");
+    expect(dictation.chooseLanguage(run, "en-US", ["en-US"], ["en-US"])).toBeNull();
+  });
+
+  it("refuses a language the phone does not know by itself, and takes no other", () => {
+    const missing = start();
+    expect(
+      missing.dictation.chooseLanguage(missing.run, "ja-JP", ["ja-JP", "en-US"], ["en-US"]),
+    ).toBeNull();
+    expect(missing.state()).toMatchObject({ phase: "error", run: null, settingsLabel: null });
+    expect(missing.state().message).toContain("this language by itself");
+    expect(missing.state().draft).toBeNull();
+
+    const none = start();
+    expect(none.dictation.chooseLanguage(none.run, null, ["de-DE"], [])).toBeNull();
+    expect(none.state().message).toContain("never sends your voice to a server");
+  });
+
+  it("keeps what was heard when the microphone is lost", () => {
+    const { state, say } = start("");
+    say({ kind: "listening" });
+    say({ kind: "heard", text: "Fix the", isFinal: false });
+    say({ kind: "failed", reason: "audio-capture" });
+    say({ kind: "ended" });
+    expect(state()).toMatchObject({ phase: "error", run: null, draft: { text: "Fix the" } });
   });
 
   it("moves to another chat's composer", () => {

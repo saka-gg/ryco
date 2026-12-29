@@ -42,8 +42,6 @@ private struct ThreadConversation: View {
   let topic: ThreadTimelineTopic
   let messageId: String?
 
-  @Environment(Router.self) private var router
-  @Environment(ReplyReader.self) private var reader
   @State private var actions: ThreadActions
   @State private var feed = ThreadFeedModel()
   @State private var requests: TopicStore<ThreadRequestsTopic>?
@@ -94,12 +92,6 @@ private struct ThreadConversation: View {
     .threadDialogs(actions)
     .modifier(
       StreamHaptics(core: core, environmentId: topic.environmentId, threadId: topic.threadId))
-    .onDisappear {
-      // Another screen may only cover it: reading goes on then.
-      if !router.holdsChat(environmentId: topic.environmentId, threadId: topic.threadId) {
-        reader.leave(environmentId: topic.environmentId, threadId: topic.threadId)
-      }
-    }
     .environment(actions)
     .environment(feed)
     .onAppear {

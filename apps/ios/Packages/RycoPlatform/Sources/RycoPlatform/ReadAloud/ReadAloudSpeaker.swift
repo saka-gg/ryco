@@ -1,6 +1,20 @@
 import AVFoundation
 import Foundation
 
+/// What says a reply, one piece after the other. The app has `ReadAloudSpeaker`; a test brings one
+/// that keeps quiet.
+@MainActor public protocol ReplySpeaking: AnyObject {
+  /// A piece's end, by the id `speak` was given.
+  var onUtterance: ((_ id: String, _ outcome: ReadAloudSpeaker.UtteranceOutcome) -> Void)? {
+    get set
+  }
+  var onAudioEvent: ((ReadAloudSpeaker.AudioEvent) -> Void)? { get set }
+  func speak(id: String, text: String, rate: Float, voiceIdentifier: String?, language: String?)
+  func pause()
+  func resume()
+  func stop()
+}
+
 /// Speaks one reply segment at a time with the iOS system voices.
 ///
 /// The audio session, only while a reply is read:
@@ -19,7 +33,7 @@ import Foundation
 ///
 /// Call `stop()` before letting go of a speaker, so the session goes back.
 @MainActor
-public final class ReadAloudSpeaker {
+public final class ReadAloudSpeaker: ReplySpeaking {
   public enum UtteranceOutcome: Equatable, Sendable {
     case finished
     /// Stopped by `stop` or replaced by the next `speak`.
@@ -194,7 +208,8 @@ public final class ReadAloudSpeaker {
     }
     let current = AVSpeechSynthesisVoice.currentLanguageCode()
     // The person's own region of a language comes first: en-GB, not just any English.
-    if let language, !current.hasPrefix(language),
+    if let language = language.map(SpokenLanguage.voiceLanguage),
+      current != language, !current.hasPrefix(language + "-"),
       let voice = AVSpeechSynthesisVoice(language: language)
     {
       return voice

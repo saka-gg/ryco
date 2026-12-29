@@ -15,7 +15,7 @@ export function voiceFeature(core: PhoneCore): Feature {
     topics: {
       reader: () => reader.source,
       dictation: dictation.source,
-      streamTicks: (chat) => streamTicksTopic(core, chat),
+      streamTicks: (chat) => streamTicksTopic(core, chat, dictation.isActive),
     },
     commands: {
       toggleReading: async ({ messageId, ...chat }) => {
@@ -69,8 +69,8 @@ export function voiceFeature(core: PhoneCore): Feature {
         dictation.start(chat, { text, start, end });
         return {};
       },
-      chooseDictationLanguage: ({ run, preferred, onDevice }) => ({
-        locale: dictation.chooseLanguage(run, preferred, onDevice),
+      chooseDictationLanguage: ({ run, keyboard, preferred, onDevice }) => ({
+        locale: dictation.chooseLanguage(run, keyboard, preferred, onDevice),
       }),
       reportDictation: (report) => {
         dictation.report(report);

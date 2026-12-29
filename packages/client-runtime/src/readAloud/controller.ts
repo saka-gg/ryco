@@ -13,6 +13,8 @@ export interface ReadAloudSettings {
   /** The platform's identifier for the chosen voice; empty for the system default. */
   readonly voice: string;
   readonly skipCode: boolean;
+  /** See `SpeakableOptions`. */
+  readonly isRefined?: boolean;
 }
 
 /** Speed choices offered in settings, as multiples of normal speed. */
@@ -61,8 +63,10 @@ export function createReadAloudController(options: {
     toggle: (key, markdown) => {
       current().toggle(key, () => {
         const locale = options.locale();
+        const { skipCode, isRefined = false } = options.settings();
         return speakableSegments(markdown, {
-          skipCode: options.settings().skipCode,
+          skipCode,
+          isRefined,
           ...(locale ? { locale } : {}),
         });
       });

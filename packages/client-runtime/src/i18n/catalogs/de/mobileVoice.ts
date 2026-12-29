@@ -37,7 +37,7 @@ export default {
   "dictate.error.microphone":
     "Das Mikrofon wird gerade benutzt oder ist nicht verfügbar. Versuche es gleich noch einmal.",
   "dictate.error.language":
-    "iOS kann Sprache in deiner Sprache auf diesem iPhone nicht in Text umwandeln. Du kannst die Tastatur und das Diktat der Sprache in den Einstellungen hinzufügen.",
+    "Dieses iPhone kann diese Sprache nicht selbst erkennen. Wechsle die Tastatur oder füge die Sprache in den Einstellungen unter „Allgemein“ > „Tastatur“ > „Diktiersprachen“ hinzu.",
   "dictate.error.service":
     "Diktieren direkt auf dem Gerät ist auf diesem iPhone nicht verfügbar. Ryco sendet deine Stimme nie an einen Server.",
   "dictate.error.unknown":

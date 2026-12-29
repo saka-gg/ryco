@@ -7,6 +7,7 @@
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
  *   [paths]        a reply with tables, narrow and wide, and long paths
+ *   [speech]       a German reply that quotes English, with an emoji, a table and long lines of code
  *   [work]         works until it is stopped
  *   [approve]      asks before it runs a command
  *   [approve 1]    the same with a command whose end matters, as long as a node passes on whole
@@ -217,6 +218,25 @@ The rest of ${"`"}tauri-check-pc${"`"} looks like test material: made-up install
 
 **Question for the PC's owner:** can the saves in ${"`"}D:\GTA6\tauri-check-pc\local-real${"`"} go? First check that the originals are still in ${"`"}/Users/someone/Library/Application Support/Jaxe/profiles/default_profile/saves${"`"}.`;
 
+/** What a voice should not trip over, and code whose lines are wider than any phone. */
+const SPEECH = `## 🚀 Fertig
+
+Der Fehler ist behoben und die Tests laufen wieder, siehe [den Bericht](https://example.com/report).
+
+- ✅ Alle Tests laufen
+- Eine Datei geändert: \`auth.ts\`
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Build | ✅ |
+
+\`\`\`ts
+export function describeEverythingThatHappened(first: string, second: string, third: string): string { return [first, second, third].join(" and then "); }
+const short = 1;
+\`\`\`
+
+The build failed because the file could not be found on this machine, so I restored it from the last commit and ran everything again from the beginning.`;
+
 async function answerPrompt(prompt: string): Promise<string> {
   const word = /\[(\w+)(?: (\d+))?\]/.exec(prompt);
   const count = Number(word?.[2] ?? 0);
@@ -340,6 +360,9 @@ async function answerPrompt(prompt: string): Promise<string> {
       break;
     case "paths":
       say(PATHS);
+      break;
+    case "speech":
+      say(SPEECH);
       break;
     case "work":
       while (!cancelled) await sleep(200);

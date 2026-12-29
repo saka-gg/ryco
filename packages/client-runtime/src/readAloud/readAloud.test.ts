@@ -50,6 +50,52 @@ describe("speakableParagraphs", () => {
   });
 });
 
+describe("speakableParagraphs, refined", () => {
+  const speak = (markdown: string) =>
+    speakableParagraphs(markdown, { skipCode: true, isRefined: true });
+
+  it("leaves emoji out beside words and says one that stands alone", () => {
+    expect(speak("## 🚀 Fertig\n\n- ✅ Tests laufen 👩🏽‍💻\n- 🇩🇪 Deutsch\n\n👍")).toEqual([
+      "Fertig",
+      "Tests laufen",
+      "Deutsch",
+      "👍",
+    ]);
+    expect(speak("| Build | ✅ |\n| --- | --- |\n| 1️⃣ Test | ❌ 2 |")).toEqual([
+      "Build, ✅",
+      "Test, 2",
+    ]);
+    expect(speak("Ryco™ © 2026, C# *5* → 7")).toEqual(["Ryco™ © 2026, C# 5 → 7"]);
+  });
+
+  it("says only the host of an address, in whatever language is around it", () => {
+    expect(
+      speak(
+        "Siehe https://www.example.com/a?b=1 und <https://x.test/1>, the [docs](https://y.test).",
+      ),
+    ).toEqual(["Siehe example.com und x.test, the docs."]);
+  });
+
+  it("reads what is indented under a list item, but no code", () => {
+    const markdown = [
+      "1. First",
+      "",
+      "    More about it.",
+      "",
+      "    - Nested",
+      "    ```sh",
+      "    rm -rf build",
+      "    ```",
+      "",
+      "After the list.",
+      "",
+      "    let code = 1",
+    ].join("\n");
+    expect(speak(markdown)).toEqual(["First", "More about it.", "Nested", "After the list."]);
+    expect(speakableParagraphs(markdown, { skipCode: true })).not.toContain("More about it.");
+  });
+});
+
 describe("speakableSegments", () => {
   it("joins short sentences and splits long ones under the limit", () => {
     const long = `${"word ".repeat(80).trim()}.`;

@@ -14,6 +14,8 @@ import { shouldTickStreamHaptic, streamingReply } from "./model/streamHaptics.ts
 export function streamTicksTopic(
   core: Pick<PhoneCore, "platform" | "preferences">,
   chat: { readonly environmentId: string; readonly threadId: string },
+  /** The microphone would hear every tick. */
+  isDictating: () => boolean,
 ): TopicSource<(typeof voiceContract)["topics"]["streamTicks"]> {
   const selectThread = createThreadSelectorByRef(
     scopeThreadRef(EnvironmentId.make(chat.environmentId), ThreadId.make(chat.threadId)),
@@ -35,6 +37,7 @@ export function streamTicksTopic(
         const now = Date.now();
         const ticks =
           !isFirst &&
+          !isDictating() &&
           core.preferences.isStreamHapticsEnabled() &&
           core.platform.appLifecycle.isForeground() &&
           shouldTickStreamHaptic({ previous, latest, lastTickAt, now });

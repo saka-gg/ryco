@@ -194,7 +194,8 @@ private struct ReplyFooter: View {
   @State private var isAsking = false
 
   var body: some View {
-    HStack(spacing: .ryco.x1) {
+    // The touch areas reach 8 pt beyond the icons and meet halfway.
+    HStack(spacing: .ryco.x4) {
       if message.canCopy {
         MessageCopyButton(messageId: message.messageId)
         ReplyReadButton(messageId: message.messageId)

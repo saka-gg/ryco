@@ -13,6 +13,8 @@ const Reply = Schema.Struct({
   phase: Schema.Literals(["loading", "speaking", "paused"]).annotate({ identifier: "ReadPhase" }),
   /** From 0 to 1. */
   progress: Schema.Number,
+  /** How it begins, to tell its language by. */
+  sample: Schema.String,
 }).annotate({ identifier: "Reply" });
 
 /** What the app's synthesizer says now. A new id is a new piece; the same one goes on. */
@@ -167,7 +169,9 @@ export const voiceContract = defineFeature("voice", {
     chooseDictationLanguage: command({
       payload: Schema.Struct({
         run: Schema.String,
-        /** Best first: the keyboard's, then the phone's. */
+        /** The keyboard's, while one is up. */
+        keyboard: Text,
+        /** The person's own, best first. */
         preferred: Schema.Array(Schema.String),
         /** Those this phone can recognize without a server. */
         onDevice: Schema.Array(Schema.String),

@@ -364,17 +364,35 @@ public struct VoiceStartDictationCommand: BridgeCommand, Codable, Hashable {
 
 public struct VoiceChooseDictationLanguageCommand: BridgeCommand, Codable, Hashable {
   public var run: String
+  public var keyboard: String?
   public var preferred: [String]
   public var onDevice: [String]
 
-  public init(run: String, preferred: [String], onDevice: [String]) {
+  public init(run: String, keyboard: String?, preferred: [String], onDevice: [String]) {
     self.run = run
+    self.keyboard = keyboard
     self.preferred = preferred
     self.onDevice = onDevice
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case run
+    case keyboard
+    case preferred
+    case onDevice
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.run, forKey: .run)
+    try container.encode(self.keyboard, forKey: .keyboard)
+    try container.encode(self.preferred, forKey: .preferred)
+    try container.encode(self.onDevice, forKey: .onDevice)
+  }
+
   public static func == (left: VoiceChooseDictationLanguageCommand, right: VoiceChooseDictationLanguageCommand) -> Bool {
     guard ExactText.equal(left.run, right.run) else { return false }
+    guard ExactText.equal(left.keyboard, right.keyboard) else { return false }
     guard ExactText.equal(left.preferred, right.preferred) else { return false }
     guard ExactText.equal(left.onDevice, right.onDevice) else { return false }
     return true
@@ -466,13 +484,15 @@ public struct VoiceReply: Codable, Hashable, Sendable {
   public var messageId: String
   public var phase: VoiceReadPhase
   public var progress: Double
+  public var sample: String
 
-  public init(environmentId: String, threadId: String, messageId: String, phase: VoiceReadPhase, progress: Double) {
+  public init(environmentId: String, threadId: String, messageId: String, phase: VoiceReadPhase, progress: Double, sample: String) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.messageId = messageId
     self.phase = phase
     self.progress = progress
+    self.sample = sample
   }
 
   public static func == (left: VoiceReply, right: VoiceReply) -> Bool {
@@ -481,6 +501,7 @@ public struct VoiceReply: Codable, Hashable, Sendable {
     guard ExactText.equal(left.messageId, right.messageId) else { return false }
     guard left.phase == right.phase else { return false }
     guard left.progress == right.progress else { return false }
+    guard ExactText.equal(left.sample, right.sample) else { return false }
     return true
   }
 }
@@ -733,5 +754,5 @@ public enum VoiceDictationEnd: String, Codable, Hashable, Sendable, CaseIterable
 }
 
 public enum VoiceContract {
-  public static let fingerprint = "f816741a100c77a4"
+  public static let fingerprint = "e6ba5016cf260d9c"
 }

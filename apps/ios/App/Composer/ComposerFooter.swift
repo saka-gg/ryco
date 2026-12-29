@@ -30,6 +30,8 @@ struct ComposerFooter: View {
         ComposerDictateButton(dictation: model.dictation)
         ComposerRoundButton(model: model)
       }
+      // Without the ring the touch area of the menu would reach into that of the microphone.
+      .padding(.leading, model.startsChat ? .ryco.x6 : 0)
     }
     .padding([.horizontal, .bottom], .ryco.x2)
   }
@@ -80,32 +82,16 @@ private struct ComposerModelPill: View {
     Button {
       model.showsModels = true
     } label: {
-      HStack(spacing: .ryco.x1_5) {
-        RycoProviderIcon(driver: control.provider, size: 16)
-        Text(control.label)
-          .rycoFont(.label, .medium)
-          .foregroundStyle(.ryco.foregroundMuted)
-          .lineLimit(1)
-        if let effort = control.effort {
-          Text(effort.label)
-            .rycoFont(.label, .medium)
-            .foregroundStyle(effort.tone.color)
-            .fixedSize()
-        }
-        speed
-        if let window = control.contextWindow {
-          Text(window)
-            .rycoFont(size: 10, .medium)
-            .foregroundStyle(.ryco.foregroundMuted)
-            .fixedSize()
-            .padding(.horizontal, .ryco.x1)
-            .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.ryco.border, lineWidth: 1) }
-        }
-        RycoSymbol("chevron.down", size: 9).foregroundStyle(.ryco.iconSubtle)
+      // A narrow phone has room for the name and little else; the picker says the rest.
+      ViewThatFits(in: .horizontal) {
+        content(showsEffort: true, showsWindow: true)
+        content(showsEffort: true, showsWindow: false)
+        content(showsEffort: false, showsWindow: false)
       }
-      .padding(.horizontal, .ryco.x1_5)
       .frame(height: 24)
       .composerHitArea()
+      // One line, 24 pt tall.
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong))
     .disabled(!isEnabled)
@@ -115,6 +101,35 @@ private struct ComposerModelPill: View {
     .rycoPopover(isPresented: $model.showsModels, width: ComposerModelPicker.width, arrowEdge: .bottom) {
       ComposerModelPicker(model: model)
     }
+  }
+
+  private func content(showsEffort: Bool, showsWindow: Bool) -> some View {
+    HStack(spacing: .ryco.x1_5) {
+      RycoProviderIcon(driver: control.provider, size: 16)
+      Shortened(to: 36) {
+        Text(control.label)
+          .rycoFont(.label, .medium)
+          .foregroundStyle(.ryco.foregroundMuted)
+          .lineLimit(1)
+      }
+      if showsEffort, let effort = control.effort {
+        Text(effort.label)
+          .rycoFont(.label, .medium)
+          .foregroundStyle(effort.tone.color)
+          .fixedSize()
+      }
+      speed
+      if showsWindow, let window = control.contextWindow {
+        Text(window)
+          .rycoFont(size: 10, .medium)
+          .foregroundStyle(.ryco.foregroundMuted)
+          .fixedSize()
+          .padding(.horizontal, .ryco.x1)
+          .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.ryco.border, lineWidth: 1) }
+      }
+      RycoSymbol("chevron.down", size: 9).foregroundStyle(.ryco.iconSubtle)
+    }
+    .padding(.horizontal, .ryco.x1_5)
   }
 
   @ViewBuilder private var speed: some View {
@@ -131,6 +146,25 @@ private struct ComposerModelPill: View {
         RycoSymbol("bolt.horizontal.fill", size: 11).foregroundStyle(.ryco.ultrafastMode)
       }
     }
+  }
+}
+
+/// Tells `ViewThatFits` that a text still fits when it is cut to this width.
+private struct Shortened: Layout {
+  let width: CGFloat
+
+  init(to width: CGFloat) { self.width = width }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    var size = subviews.first?.sizeThatFits(proposal) ?? .zero
+    if proposal.width == nil { size.width = min(size.width, width) }
+    return size
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }
 

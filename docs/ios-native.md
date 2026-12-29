@@ -678,15 +678,24 @@ CI does not build the app yet.
 
 `features/voice` in the core has three topics, and `App/Voice` and `App/Composer/ComposerDictation.swift` show them.
 
-- **Dictation** (`voice.dictation`): the core owns the phase, where the words go in the draft and what a failure
-  says; Swift owns the microphone (`RycoPlatform/Dictation`). `SFSpeechRecognizer` runs with
-  `requiresOnDeviceRecognition`, so a language the phone cannot recognize by itself is refused rather than sent to
-  Apple. Sound is never written to a file. Typing, sending or leaving the app ends it and keeps the words.
+- **Dictation** (`voice.dictation`): the core owns the phase, the language, where the words go in the draft and what a
+  failure says; Swift owns the microphone (`RycoPlatform/Dictation`). `OnDeviceSpeech.swift` is the only place that
+  makes a recognizer or a request, and it sets `requiresOnDeviceRecognition`, so a language the phone cannot recognize
+  by itself is refused rather than sent to Apple. The language is the keyboard's; only a keyboard without one (emoji)
+  falls back to the person's own languages. Sound is never written to a file. Typing, sending or leaving the app ends
+  it and keeps the words, and closes the microphone without waiting for the core.
 - **Read aloud** (`voice.reader`): the core turns the reply into speakable pieces, and Swift speaks one at a time and
-  reports how it ended. One reply is read at a time; leaving its chat stops it, and the background or a call pauses
-  it. The app has no background audio mode.
-- **Haptics while a reply streams** (`voice.streamTicks`): the core counts ticks, already limited in rate; Swift plays
-  them, but not in Low Power Mode.
+  reports how it ended. `SpokenLanguage.swift` picks the voice's language per piece, so an English paragraph in a
+  German reply sounds English. One reply is read at a time; closing its chat stops it, as sharing mode does when it hides
+  the chat, and the background or a call pauses it. The app has no background audio mode; instead `ScreenAwake.swift`
+  keeps the phone from locking itself while it reads or listens.
+- **Haptics while a reply streams** (`voice.streamTicks`): the core counts ticks, already limited in rate, and none
+  while somebody dictates; Swift plays them, but not in Low Power Mode. iOS itself mutes them with System Haptics off.
+
+Both ends are small protocols (`DictationService`, `ReplySpeaking`), because a simulator hears nothing. A Development
+build takes a script for its ears from `RYCO_DICTATION`, one step per line (`App/Voice/ScriptedVoice.swift` lists them),
+and `RYCO_SILENT_VOICE=1` lets it read without a sound. `[speech]` in the scratch node answers with a reply worth
+reading: German with an English paragraph, emoji, a table and a wide line of code.
 
 ## Open
 

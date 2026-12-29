@@ -70,7 +70,9 @@ import SwiftUI
   }
 
   /// Something in it that the reader would not want to scroll away from.
-  var isInUse: Bool { field.isFocused || hasContent || dictation.isActive || suggestions.state?.open == true }
+  var isInUse: Bool {
+    field.isFocused || hasContent || dictation.isActive || suggestions.state?.open == true
+  }
 
   func draftDidChange() { sync.draftDidChange() }
 
