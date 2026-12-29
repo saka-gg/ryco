@@ -6,6 +6,7 @@ import SwiftUI
 struct ThreadDetailsCard: View {
   let header: ThreadHeaderTopic.State
   let open: (any AppRoute) -> Void
+  let show: (ThreadSheet) -> Void
 
   @Environment(ThreadActions.self) private var actions
 
@@ -65,6 +66,15 @@ struct ThreadDetailsCard: View {
         .padding(.top, .ryco.x2)
         .accessibilityIdentifier("thread.details.source-control")
       }
+      HStack(spacing: .ryco.x1_5) {
+        if header.agents != nil {
+          quickButton(actions.words.agents, "person.2") { show(.agents) }
+            .accessibilityIdentifier("thread.details.agents")
+        }
+        quickButton(actions.words.artifacts, "shippingbox") { show(.artifacts) }
+          .accessibilityIdentifier("thread.details.artifacts")
+      }
+      .padding(.top, .ryco.x2)
     }
     .padding(.ryco.x3_5)
     .accessibilityElement(children: .contain)

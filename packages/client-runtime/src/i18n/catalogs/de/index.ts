@@ -12,6 +12,7 @@ import mobileGit from "./mobileGit.ts";
 import mobileHome from "./mobileHome.ts";
 import mobileMachine from "./mobileMachine.ts";
 import mobileSettings from "./mobileSettings.ts";
+import mobileThreadExtras from "./mobileThreadExtras.ts";
 import mobileVoice from "./mobileVoice.ts";
 import nodeRevoke from "./nodeRevoke.ts";
 import projectSettingsDialog from "./projectSettingsDialog.ts";
@@ -59,6 +60,7 @@ const messages: LocaleMessages = {
   mobileHome,
   mobileMachine,
   mobileSettings,
+  mobileThreadExtras,
   mobileVoice,
   nodeRevoke,
   projectSettingsDialog,

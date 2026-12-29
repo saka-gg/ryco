@@ -7,12 +7,18 @@ import SwiftUI
 /// is a change to this file.
 struct ThreadText: View {
   let text: String
+  /// The row it is all of, for a search to show a match in it.
+  var rowId: String?
 
   @Environment(ThreadActions.self) private var actions
   @Environment(Router.self) private var router
+  @Environment(ThreadFeedModel.self) private var feed
   @Environment(\.openURL) private var openURL
 
-  init(_ text: String) { self.text = text }
+  init(_ text: String, rowId: String? = nil) {
+    self.text = text
+    self.rowId = rowId
+  }
 
   var body: some View {
     let (actions, router, openURL) = (actions, router, openURL)
@@ -29,6 +35,11 @@ struct ThreadText: View {
               line: line.map(String.init)))
         }
       }
+      .markdownHighlight(
+        feed.findPattern.map {
+          MarkdownHighlight($0, current: rowId.flatMap(feed.occurrence(in:)))
+        }, onShow: feed.showMatch
+      )
       .markdownImageLoader { link, asked in try await actions.image(link, asked: asked) }
   }
 

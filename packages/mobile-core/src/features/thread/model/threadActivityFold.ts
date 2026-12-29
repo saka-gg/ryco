@@ -54,6 +54,8 @@ export interface ActivityRow {
   readonly tone: ActivityTone;
   /** False while the activity is still running. */
   readonly completed: boolean;
+  /** It set another agent working. */
+  readonly agentTask?: true;
 }
 
 /** The agent's latest thought, as a gray line among a working fold's rows. */
@@ -225,6 +227,7 @@ function toRow(entry: WorkLogEntry, foldRunning: boolean): ActivityRow {
     changedFiles: entry.changedFiles ?? [],
     tone: entry.tone,
     completed: !live,
+    ...(entry.itemType === "collab_agent_tool_call" ? { agentTask: true as const } : {}),
   };
 }
 

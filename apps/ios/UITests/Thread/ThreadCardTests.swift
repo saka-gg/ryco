@@ -80,7 +80,8 @@ import XCTest
     XCTAssertFalse(submit.isEnabled)
     app.buttons.matching(identifier: "thread.question.option").element(boundBy: 0).tap()
     await fulfillment(
-      of: [expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: submit)], timeout: 5)
+      of: [expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: submit)],
+      timeout: 5)
     screenshotInBothAppearances("card question")
     submit.tap()
     try require(

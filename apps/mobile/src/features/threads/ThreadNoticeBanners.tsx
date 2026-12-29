@@ -8,7 +8,7 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { TemporaryChatBanner } from "./TemporaryChatBanner";
 import type { ThreadCachedViewBanner } from "@ryco/mobile-core/features/thread/model/threadCachedViewModel";
 import { ThreadFindBar } from "./ThreadFindBar";
-import type { ThreadFindMessage } from "./threadFindModel";
+import type { ThreadFindMessage } from "@ryco/mobile-core/features/thread/model/threadFindModel";
 
 /**
  * The cached / degraded strip. Sits with ErrorBanner between the context bar

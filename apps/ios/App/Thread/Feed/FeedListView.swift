@@ -19,6 +19,8 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
   var content: ((RowID) -> AnyView)?
   var onFollowChange: ((Bool) -> Void)?
   var onScroll: ((FeedScroll) -> Void)?
+  /// The reader goes elsewhere themselves.
+  var onReaderScroll: (() -> Void)?
   /// The start of what is loaded comes near. Answers whether it asked for older rows.
   var onReachStart: ((_ readerDragged: Bool) -> Bool)?
 
@@ -117,7 +119,8 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     while index < feedLayout.ids.count {
       let id = feedLayout.ids[index]
       if ids.contains(id) {
-        return FeedLayout.Anchor(id: id, distance: feedLayout.frame(at: index).minY - contentOffset.y)
+        return FeedLayout.Anchor(
+          id: id, distance: feedLayout.frame(at: index).minY - contentOffset.y)
       }
       index += 1
     }
@@ -204,16 +207,32 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     setContentOffset(CGPoint(x: 0, y: endOffset), animated: true)
   }
 
+  func isShowing(_ id: RowID) -> Bool {
+    indexPathsForVisibleItems.contains { feedLayout.ids[$0.item] == id }
+  }
+
   /// Goes to a row and stays there, a third of the way down the screen.
   func scroll(to id: RowID) {
     layoutIfNeeded()
     guard let index = feedLayout.index(of: id) else { return }
+    goTo { self.feedLayout.frame(at: index).minY }
+  }
+
+  /// The same for a place in a row on screen.
+  func scroll(to rect: CGRect, in view: UIView) {
+    layoutIfNeeded()
+    guard view.isDescendant(of: self) else { return }
+    goTo { view.isDescendant(of: self) ? self.convert(rect, from: view).minY : nil }
+  }
+
+  private func goTo(_ top: () -> CGFloat?) {
     send(.leftEnd)
     isJumping = false
     let visible = bounds.height - contentInset.top - contentInset.bottom
     // Again until it stays: the rows around it are measured once they are near.
     for _ in 0..<8 {
-      let wanted = feedLayout.frame(at: index).minY - contentInset.top - visible * 0.3
+      guard let top = top() else { return }
+      let wanted = top - contentInset.top - visible * 0.3
       let target = min(max(wanted, -contentInset.top), endOffset)
       if abs(contentOffset.y - target) < 0.5 { break }
       contentOffset.y = target
@@ -266,6 +285,7 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     readerDragged = true
     isJumping = false
+    onReaderScroll?()
     send(.dragBegan)
   }
 
@@ -300,6 +320,7 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
 
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
     readerDragged = true
+    onReaderScroll?()
     send(.leftEnd)
     return true
   }
@@ -307,6 +328,7 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
   // VoiceOver scrolls a page at a time without a drag.
   override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
     readerDragged = true
+    onReaderScroll?()
     // A page forward from the end goes nowhere.
     if !(isAtEnd && (direction == .down || direction == .next)) { send(.leftEnd) }
     return super.accessibilityScroll(direction)

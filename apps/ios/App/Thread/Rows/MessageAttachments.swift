@@ -51,7 +51,7 @@ private struct ImageTile: View {
       Task {
         if image == nil { await load(asked: true) }
         // The original, which the tile never reads.
-        if image != nil { await actions.open(attachment, of: message.messageId) }
+        if image != nil { actions.opened = ThreadOpened(attachment, of: message.messageId) }
       }
     } label: {
       ZStack {
@@ -137,11 +137,16 @@ private struct FileTile: View {
 
   var body: some View {
     Button {
+      if let viewer = ThreadOpened(attachment, of: message.messageId) {
+        actions.opened = viewer
+        return
+      }
       isLoading = true
       Task {
         defer { isLoading = false }
         do {
-          actions.openedFile = try await actions.file(attachment, of: message.messageId)
+          let file = try await actions.file(attachment, of: message.messageId)
+          actions.opened = ThreadOpened(file: file, attachment, of: message.messageId)
           error = nil
         } catch let failure as CommandError<ThreadReadAttachmentCommand.Failure> {
           error = failure.message
@@ -170,8 +175,7 @@ private struct FileTile: View {
     .accessibilityIdentifier("thread.attachment")
   }
 
-  /// A page an agent made needs a browser of its own, which this app does not have yet.
-  private var opens: Bool { attachment.kind != .page && attachment.kind != .unknown }
+  private var opens: Bool { attachment.kind != .unknown }
 
   private var detail: String {
     if let error { return "\(error) Tap to retry." }

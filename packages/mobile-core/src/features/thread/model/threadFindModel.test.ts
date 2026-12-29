@@ -1,7 +1,7 @@
 import { MessageId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { findLoadedMessages, mergeThreadFindHits, threadFindStatus } from "./threadFindModel";
+import { findLoadedMessages, mergeThreadFindHits, threadFindStatus } from "./threadFindModel.ts";
 
 const message = (id: string, role: string, text: string, createdAt: string) => ({
   id: MessageId.make(id),

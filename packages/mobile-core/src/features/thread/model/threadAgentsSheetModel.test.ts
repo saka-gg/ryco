@@ -16,7 +16,7 @@ import {
   threadAgentsSheetSummary,
   type ThreadAgentsSheetInput,
   type ThreadAgentsSheetModel,
-} from "./threadAgentsSheetModel";
+} from "./threadAgentsSheetModel.ts";
 
 const NODE = "node-a" as EnvironmentId;
 const T0 = "2026-08-10T10:00:00.000Z";

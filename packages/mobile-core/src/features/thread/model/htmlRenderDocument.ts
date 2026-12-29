@@ -36,7 +36,7 @@ import {
   type HtmlRenderTheme,
 } from "@ryco/shared/htmlRender";
 
-import { escapeHtmlAttributeValue, isAllowedHtmlPreviewNavigation } from "../files/htmlPreview";
+import { escapeHtmlAttributeValue, isAllowedHtmlPreviewNavigation } from "./htmlPreview.ts";
 
 /** The page's sandbox tokens. Never add allow-same-origin, allow-popups, or allow-top-navigation. */
 export const HTML_RENDER_FRAME_SANDBOX = "allow-scripts allow-forms";

@@ -14,7 +14,7 @@ import {
   decodeHtmlRenderBytes,
   htmlRenderSourceKey,
   readCachedHtmlRenderSource,
-} from "./htmlRenderSource";
+} from "./htmlRenderSource.ts";
 
 const reference = {
   threadId: ThreadId.make("thread-1"),

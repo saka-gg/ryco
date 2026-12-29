@@ -8,6 +8,27 @@ final class MarkdownContainer: PlatformView {
     didSet { for case let image as ImageSegmentView in views.values { image.retry() } }
   }
   var onResize: (() -> Void)?
+  /// What a search marks.
+  var highlight: MarkdownHighlight? {
+    didSet {
+      guard highlight != oldValue else { return }
+      if highlight?.pattern != oldValue?.pattern {
+        expression = highlight.flatMap {
+          try? NSRegularExpression(pattern: $0.pattern, options: .caseInsensitive)
+        }
+      }
+      reported = nil
+      applyHighlight()
+      redrawAll()
+    }
+  }
+  /// Told where the match the reader is at is.
+  var showMatch: MarkdownMatchAction?
+  private var expression: NSRegularExpression?
+  private var match: LocatedMatch?
+  /// The last place `showMatch` was told.
+  private var reported: CGRect?
+  private var isReporting = false
 
   private var source: MarkdownSource?
   private(set) var document: MarkdownDocument?
@@ -37,7 +58,8 @@ final class MarkdownContainer: PlatformView {
     // layout.
     guard let width = proposal.width, width > 1, width < 10_000 else {
       let width = proposal.width.map { $0 < 10_000 ? max(0, $0) : $0 }
-      return CGSize(width: width ?? document?.width ?? Self.idealWidth, height: document?.height ?? 0)
+      return CGSize(
+        width: width ?? document?.width ?? Self.idealWidth, height: document?.height ?? 0)
     }
     if let document {
       if document.width != width { document.show(source.input(width: width), urgent: true) }
@@ -62,14 +84,65 @@ final class MarkdownContainer: PlatformView {
     scrollObservation = nil
     for view in views.values { view.detach() }
     views = [:]
+    // Another view may show the document next.
+    showMatch = nil
+    highlight = nil
     if let document { DocumentCache.shared.put(document) }
     document = nil
+  }
+
+  private var isHighlighted = false
+
+  private func applyHighlight() {
+    // Nearly all the time nobody searches, and a reply that grows comes here for every word.
+    guard let document, expression != nil || isHighlighted else { return }
+    isHighlighted = expression != nil
+    match = highlight?.current.flatMap { current in
+      expression.flatMap { document.match(current, of: $0) }
+    }
+    for text in document.segments.flatMap(\.texts) {
+      let manager = text.block.layoutManager
+      manager.highlight = expression
+      manager.currentMatch = manager === match?.layoutManager ? match?.range : nil
+    }
+    reportMatch()
+  }
+
+  /// Says where the match is, once the layout or update it was found in is over.
+  private func reportMatch() {
+    guard match != nil, showMatch != nil, window != nil, !isReporting else { return }
+    isReporting = true
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      isReporting = false
+      guard let match, window != nil else { return }
+      let place = match.rect.offsetBy(dx: match.origin.x, dy: match.origin.y)
+      if place == reported { return }
+      reported = place
+      showMatch?(place, self)
+      // There is a view for it now that it is on screen.
+      views[match.segment]?.reveal(match.rect)
+    }
+  }
+
+  /// The text is drawn by views inside the text views.
+  private func redrawAll() {
+    func redraw(_ view: PlatformView) {
+      #if canImport(UIKit)
+        view.setNeedsDisplay()
+      #else
+        view.needsDisplay = true
+      #endif
+      for child in view.subviews { redraw(child) }
+    }
+    for view in views.values { redraw(view) }
   }
 
   // MARK: Views
 
   private func layOutSegments() {
     guard let document else { return }
+    applyHighlight()
     let ids = Set(document.segments.map(\.id))
     for (id, view) in views where !ids.contains(id) {
       view.detach()
@@ -118,7 +191,8 @@ final class MarkdownContainer: PlatformView {
     case .text(let block): return TextSegmentView(block, open: open)
     case .code(let block): return CodeSegmentView(block)
     case .table(let block): return TableSegmentView(block, open: open)
-    case .image(let image): return ImageSegmentView(image) { [weak self] in self?.actions?.loadImage }
+    case .image(let image):
+      return ImageSegmentView(image) { [weak self] in self?.actions?.loadImage }
     case .rule: return RuleSegmentView()
     }
   }
@@ -185,6 +259,8 @@ final class MarkdownContainer: PlatformView {
     #endif
     shownRect = .null
     updateVisibleViews()
+    reported = nil
+    reportMatch()
   }
 
   #if canImport(UIKit)
@@ -220,9 +296,12 @@ protocol SegmentView: PlatformView {
   func update(_ segment: Segment, frame: CGRect, visible: CGRect)
   /// Takes the view off the screen for good.
   func detach()
+  /// Scrolls sideways to a rectangle of what scrolls there.
+  func reveal(_ rect: CGRect)
 }
 
 extension SegmentView {
+  func reveal(_ rect: CGRect) {}
   func detach() { removeFromSuperview() }
 }
 

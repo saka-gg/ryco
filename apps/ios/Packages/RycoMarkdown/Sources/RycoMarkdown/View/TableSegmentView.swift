@@ -57,7 +57,8 @@ final class TableSegmentView: FlippedView, SegmentView {
       while row < table.rows.count, table.offsets[row + 1] - top < Self.bandHeight || row == first {
         row += 1
       }
-      let bottom = row == table.rows.count ? table.size.height : table.offsets[row] - TableBlock.line
+      let bottom =
+        row == table.rows.count ? table.size.height : table.offsets[row] - TableBlock.line
       guard top <= shown.maxY, bottom >= shown.minY else { continue }
       starts.insert(first)
       let area = CGRect(x: 0, y: top, width: table.size.width, height: bottom - top)
@@ -75,6 +76,8 @@ final class TableSegmentView: FlippedView, SegmentView {
       bands[first] = nil
     }
   }
+
+  func reveal(_ rect: CGRect) { scroll.reveal(rect) }
 
   #if canImport(UIKit)
     @objc private func tapped(_ gesture: UIGestureRecognizer) {

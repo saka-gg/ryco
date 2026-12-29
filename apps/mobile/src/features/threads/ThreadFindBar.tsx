@@ -15,7 +15,7 @@ import {
   threadFindStatus,
   type ThreadFindHit,
   type ThreadFindMessage,
-} from "./threadFindModel";
+} from "@ryco/mobile-core/features/thread/model/threadFindModel";
 
 const SEARCH_DELAY_MS = 300;
 const SERVER_LIMIT = 50;

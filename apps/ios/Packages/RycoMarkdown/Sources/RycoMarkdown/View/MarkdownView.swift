@@ -14,6 +14,8 @@ public struct MarkdownView: View {
   @Environment(\.markdownWrapsCode) private var wrapsCode
   @Environment(\.markdownLinkAction) private var linkAction
   @Environment(\.markdownImageLoader) private var imageLoader
+  @Environment(\.markdownHighlight) private var highlight
+  @Environment(\.markdownMatchAction) private var matchAction
   @Environment(\.openURL) private var openURL
   @State private var revision = Revision()
 
@@ -44,6 +46,7 @@ public struct MarkdownView: View {
             openURL(url)
           }
         }, loadImage: imageLoader.load),
+      highlight: highlight, showMatch: matchAction?.show,
       revision: revision, revisionNumber: revision.number)
   }
 
@@ -115,6 +118,10 @@ private struct LinkAction: Sendable {
   var open: @MainActor @Sendable (MarkdownLink) -> Void
 }
 
+private struct MatchAction: Sendable {
+  var show: MarkdownMatchAction
+}
+
 private struct ImageLoader: Sendable {
   /// The text is not the reader's, so nothing is fetched unless the app says how.
   var load: MarkdownImageLoader = { _, _ in throw URLError(.unsupportedURL) }
@@ -123,6 +130,8 @@ private struct ImageLoader: Sendable {
 extension EnvironmentValues {
   @Entry fileprivate var markdownLinkAction: LinkAction?
   @Entry fileprivate var markdownImageLoader = ImageLoader()
+  @Entry fileprivate var markdownHighlight: MarkdownHighlight?
+  @Entry fileprivate var markdownMatchAction: MatchAction?
 }
 
 extension EnvironmentValues {
@@ -149,11 +158,25 @@ extension View {
   public func markdownImageLoader(_ loader: @escaping MarkdownImageLoader) -> some View {
     environment(\.markdownImageLoader, ImageLoader(load: loader))
   }
+
+  /// Marks what a search found in the text.
+  ///
+  /// - Parameter onShow: called with the place of the match the reader is at whenever that
+  ///   changes, for the app to scroll to. The view itself scrolls sideways to it, in code and
+  ///   tables.
+  public func markdownHighlight(
+    _ highlight: MarkdownHighlight?, onShow: (MarkdownMatchAction)? = nil
+  ) -> some View {
+    environment(\.markdownHighlight, highlight)
+      .environment(\.markdownMatchAction, onShow.map { MatchAction(show: $0) })
+  }
 }
 
 private struct MarkdownRepresentable {
   let source: MarkdownSource
   let actions: MarkdownActions
+  let highlight: MarkdownHighlight?
+  let showMatch: MarkdownMatchAction?
   let revision: Revision
   /// Only here so that a new number makes SwiftUI ask for the size again.
   let revisionNumber: Int
@@ -168,6 +191,8 @@ private struct MarkdownRepresentable {
   @MainActor
   func update(_ view: MarkdownContainer) {
     view.actions = actions
+    view.showMatch = showMatch
+    view.highlight = highlight
     view.show(source)
   }
 }

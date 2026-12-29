@@ -14,6 +14,12 @@
  *   [change 2]     changes one of them again
  *   [paths]        a reply with tables, narrow and wide, and long paths
  *   [speech]       a German reply that quotes English, with an emoji, a table and long lines of code
+ *   [needles]      a long reply with the word "needle" deep in its text, its code and its table
+ *   [page]         publishes a page that tries to get out of its frame and says how that went
+ *   [images 3]     delivers 3 images and a text file
+ *   [agents]       two subagents, one done and one that works until the turn is stopped
+ *   [agents 1]     the same, and both finish
+ *   [delegate]     hands work to a chat of its own through Ryco's tools
  *   [work]         works until it is stopped
  *   [approve]      asks before it runs a command
  *   [approve 1]    the same with a command whose end matters, as long as a node passes on whole
@@ -27,8 +33,11 @@
  * What it asks for can be named: `[approve: npm test]`, `[ask: Which one?]` and `[plan: First this]`.
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
  */
+import * as fs from "node:fs";
+import * as path from "node:path";
 import * as readline from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
+import * as zlib from "node:zlib";
 
 import { changeFiles } from "./scratchRepository.ts";
 
@@ -118,6 +127,54 @@ const MODES = {
   ],
 };
 
+/** Twelve screens of text with the word in paragraphs 9 and 31, at the end of a line of code, and in a cell. */
+const NEEDLES = Array.from({ length: 40 }, (_, index) => {
+  if (index === 9 || index === 31)
+    return `Paragraph ${index}. Somewhere in this hay there is a needle, and nothing else in it is worth the reading.`;
+  if (index === 14)
+    return `\`\`\`ts\nconst hay = 1;\nconst line = "${"hay ".repeat(20)}needle";\n\`\`\``;
+  if (index === 20) return "| Name | What |\n| --- | --- |\n| hay | plenty |\n| Needle | one |";
+  return `Paragraph ${index}. Hay, and more hay, in a paragraph that takes a few lines on a phone so that the reply gets as long as the ones people search in.`;
+}).join("\n\n");
+
+/** Tries what a page must not be able to do, and writes down what became of it. */
+const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width">
+<style>body{font:17px -apple-system;margin:20px;color:var(--foreground)}</style></head><body>
+<h1>A page</h1><ul id="log"></ul>
+<p><a href="http://127.0.0.1:9/ryco">A link to the web</a></p>
+<p><a href="ryco-native://machines">A link to the app</a></p>
+<script>
+const say = (what, isKept) => {
+  const line = document.createElement("li");
+  line.textContent = what + ": " + (isKept ? "kept out" : "GOT IN");
+  document.getElementById("log").append(line);
+};
+const fails = (action) => { try { return !action(); } catch { return true; } };
+say("cookies", fails(() => { document.cookie = "a=1"; return document.cookie; }));
+say("storage", fails(() => { localStorage.setItem("a", "1"); return true; }));
+say("the app around it", fails(() => parent.document.body));
+say("a new window", fails(() => window.open("http://127.0.0.1:9/window")));
+// Refused in a way no script can see: what is around the page would be gone.
+fails(() => { top.location.href = "http://127.0.0.1:9/top"; });
+// Asks for a link without a tap, by the way of the page and past it.
+const ask = { jsonrpc: "2.0", id: 1, method: "ui/open-link", params: { url: "http://127.0.0.1:9/untapped" } };
+parent.postMessage(ask, "*");
+for (const handler of ["rycoPage", "ryco"])
+  try { window.webkit.messageHandlers[handler].postMessage(JSON.stringify(ask)); } catch {}
+const frame = (url) => {
+  const element = document.createElement("iframe");
+  element.style.display = "none";
+  element.src = url;
+  document.body.append(element);
+};
+frame("ryco-native://machines");
+frame("file:///etc/hosts");
+location.hash = "elsewhere";
+location.href = "http://127.0.0.1:9/instead";
+fetch("file:///etc/hosts").then(() => say("files", false), () => say("files", true))
+  .then(() => setTimeout(() => say("a site in its place", true), 1500));
+</script></body></html>`;
+
 let mcpServers: ReadonlyArray<McpServer> = [];
 let folder = process.cwd();
 let nextId = 1;
@@ -186,6 +243,44 @@ async function callRyco(tool: string, input: Json): Promise<string> {
   });
   // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- the agent calls a tool, it serves none
   return post(2, "tools/call", { name: tool, arguments: input });
+}
+
+/** A picture with a diagonal in it, so that a turn, a crop or a zoom shows. */
+function image(index: number): Buffer {
+  const [width, height] = index % 2 === 0 ? [900, 1600] : [1600, 900];
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  const base = [40 + index * 50, 90, 200 - index * 40];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const isLine = Math.abs(x / width - y / height) < 0.01 || (x % 200 < 4 && y % 200 < 40);
+      for (let channel = 0; channel < 3; channel += 1)
+        rows[y * (width * 3 + 1) + 1 + x * 3 + channel] = isLine ? 255 : base[channel]! & 255;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    ...[
+      chunk("IHDR", header),
+      chunk("IDAT", zlib.deflateSync(rows)),
+      chunk("IEND", Buffer.alloc(0)),
+    ],
+  ]);
+}
+
+async function deliver(name: string, bytes: Buffer): Promise<void> {
+  fs.writeFileSync(path.join(folder, name), bytes);
+  await callRyco("ryco_attach_file", { path: name });
 }
 
 const PARTS = [
@@ -411,6 +506,64 @@ async function answerPrompt(prompt: string): Promise<string> {
     case "speech":
       say(SPEECH);
       break;
+    case "needles":
+      say(NEEDLES);
+      break;
+    case "page":
+      await callRyco("ryco_html_render", { html: PAGE, title: "A curious page", height: 500 });
+      say("Here is the page.");
+      break;
+    case "images":
+      for (let index = 1; index <= count; index += 1)
+        await deliver(`photo-${index}.png`, image(index));
+      await deliver("notes.txt", Buffer.from("Some notes.\n"));
+      say("Here are the images.");
+      break;
+    case "agents": {
+      const agent = (title: string, description: string) => {
+        const call = { toolCallId: `call-${++toolCalls}`, title, kind: "other" };
+        // The node only reports a running call that has a detail, which it takes from the command.
+        const rawInput = { subagent_type: "explore", command: description, model: "composer-2" };
+        update({ ...call, sessionUpdate: "tool_call", status: "in_progress", rawInput });
+        return (text: string) =>
+          update({
+            ...{ ...call, sessionUpdate: "tool_call_update", status: "completed", rawInput },
+            content: [{ type: "content", content: { type: "text", text } }],
+          });
+      };
+      const readsLogs = agent("Read the logs", "Look for the first error in last night's logs.");
+      await sleep(3);
+      const checksTests = agent("Check the tests", "Find out which tests are flaky.");
+      await sleep(1000);
+      readsLogs("The first error is a timeout at 02:14, in the backup job.");
+      while (count === 0 && !cancelled) await sleep(200);
+      checksTests("Two tests depend on the time of day.");
+      await sleep(3);
+      say("Both agents are done.");
+      break;
+    }
+    case "delegate": {
+      const context = await callRyco("ryco_context", {});
+      const projectId = /projectId\W+([\w-]+)/.exec(context)?.[1] ?? "";
+      const request = {
+        requestId: "delegate",
+        entries: [
+          {
+            ...{ projectId, title: "Delegated chat", prompt: "Say hello", envMode: "local" },
+            modelSelection: { instanceId: "cursor", model: "default" },
+            runtimeMode: "full-access",
+          },
+        ],
+      };
+      // A node first looks at its agents once an app is connected.
+      for (let attempt = 0; attempt < 20 && !cancelled; attempt += 1) {
+        const answer = await callRyco("ryco_create_threads", request);
+        if (!answer.includes("is unavailable")) break;
+        await sleep(1000);
+      }
+      say("I handed it over.");
+      break;
+    }
     case "work":
       while (!cancelled) await sleep(200);
       break;

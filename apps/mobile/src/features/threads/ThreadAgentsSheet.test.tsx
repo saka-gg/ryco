@@ -43,7 +43,7 @@ vi.mock("../../state/threadsRuntime", () => ({
 vi.mock("./sessionActions", () => ({ stopThreadSubagent: async () => undefined }));
 
 import { ThreadAgentRowView } from "./ThreadAgentsSheet";
-import type { ThreadAgentRow } from "./threadAgentsSheetModel";
+import type { ThreadAgentRow } from "@ryco/mobile-core/features/thread/model/threadAgentsSheetModel";
 
 function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   if (!node || typeof node !== "object" || !("props" in node)) return [];

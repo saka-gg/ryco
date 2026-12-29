@@ -49,6 +49,8 @@
 	<string>Allow Ryco to use the microphone while you dictate a message. The sound stays on this iPhone and is not saved.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Allow Ryco to turn what you dictate into text. This happens on your iPhone; nothing is sent to a server.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Allow Ryco to save images from a chat to your photo library.</string>
 	<key>RycoAppGroup</key>
 	<string>$(RYCO_APP_GROUP)</string>
 	<key>RycoHubRelyingParty</key>

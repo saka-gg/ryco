@@ -158,9 +158,12 @@ function createMachine() {
       getMessageText: vi.fn(),
       getThreadWindow: vi.fn(),
       getActivityPayload: vi.fn(),
+      searchThreadMessages: vi.fn(async (): Promise<ReadonlyArray<Fields>> => []),
+      getThreadHistoryPage: vi.fn(),
     },
     chatAttachments: { readChunk: vi.fn() },
-    threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn() },
+    threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn(), fork: vi.fn() },
+    vcs: { refreshStatus: vi.fn(), onStatus: vi.fn(() => () => undefined) },
     projects: {
       writeFile: vi.fn(async () => ({})),
       readFileBinary: vi.fn(async () => ({

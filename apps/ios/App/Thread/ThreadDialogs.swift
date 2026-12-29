@@ -1,4 +1,3 @@
-import QuickLook
 import RycoDesign
 import RycoRuntime
 import SwiftUI
@@ -47,32 +46,14 @@ private struct ThreadDialogs: ViewModifier {
       } message: { _ in
         Text("Where to write the plan, from the chat's folder.")
       }
-      .quickLookPreview($actions.openedFile)
-      .sheet(isPresented: $actions.sharedFile.isSome()) {
-        if let file = actions.sharedFile {
-          ShareSheet(file: file).presentationDetents([.medium, .large])
+      .threadViewer($actions.opened)
+      .threadShare($actions.sharedFile)
+      .sheet(item: $actions.sheet) { sheet in
+        switch sheet {
+        case .agents: ThreadAgentsSheet()
+        case .artifacts: ThreadArtifactsSheet()
+        case .fork(let messageId): ThreadForkSheet(messageId: messageId)
         }
       }
   }
-}
-
-extension Binding {
-  /// Whether there is a value; false takes it away.
-  fileprivate func isSome<Wrapped>() -> Binding<Bool> where Value == Wrapped? {
-    Binding<Bool> {
-      wrappedValue != nil
-    } set: {
-      if !$0 { wrappedValue = nil }
-    }
-  }
-}
-
-private struct ShareSheet: UIViewControllerRepresentable {
-  let file: URL
-
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    UIActivityViewController(activityItems: [file], applicationActivities: nil)
-  }
-
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

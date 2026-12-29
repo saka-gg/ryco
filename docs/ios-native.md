@@ -352,6 +352,32 @@ A reply has a copy button only when it is the last one with text of a turn that 
 The line that sums up an agent's work comes in several lengths (`foldLabelsToFit`), and the row shows the
 longest that fits. Never let a line of text the core wrote be cut where it happens to end: send shorter ones.
 
+### What opens from a chat
+
+`App/Thread/Extras/` draws what a chat opens beside its conversation. The rules are in `features/thread`.
+
+- **Find in chat** (`find.ts`). The core searches the loaded messages and asks the machine for older ones; the
+  topic `thread.find` names the message, which match in it the reader is at, and a regular expression. A cut
+  message is read whole when the reader gets to it. Texts mark every match while they draw, so the cached
+  layouts stay as they are, and report where the current one is (`MarkdownView.markdownHighlight`, `FoundText`);
+  `ThreadFeedModel.showMatch` scrolls the conversation there. Code and tables scroll sideways to it themselves.
+- **Agents** (`agents.ts`). One list of a chat's subagents and of the chats it handed work to. A row with a
+  `threadId` opens that chat, the others open in place. A chat that has a parent says so under its header.
+- **Artifacts** (`artifacts.ts`). The pages and files the agent published, read from the messages: there is no
+  request of their own. Asking for older ones reads older messages.
+- **Pages** (`ThreadPageScreen`). The core wraps a page in the document of `model/htmlRenderDocument.ts`, where it
+  is a sandboxed frame. The web view keeps nothing, its top frame never leaves that document, and one message
+  handler takes text from the top frame only. A link opens outside the app when it follows a tap within a
+  second. Do not give the web view anything else: a page is another program's work. `PageViewTests` and
+  `ThreadExtrasTests.testKeepsAPageInItsFrame` hold a page to that.
+- **Gallery** (`ThreadGallery`). The images of the loaded conversation. It reads the originals of the image on
+  screen and of its neighbours, those only when they are small enough to load unasked.
+- **Forks** (`fork.ts`, `forkOffer.ts`). A reply has the button when `forkMessageId` is there. A fork's name is
+  given to it afterwards, because the machine's request has no field for one.
+
+Their words come from the catalog `mobileThreadExtras`. Swift reads the fixed ones from the topic `thread.words`
+as `actions.words`; add one to `features/thread/words.ts`.
+
 ### A new task
 
 `App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
@@ -838,9 +864,9 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   naming a branch, and the notice of runs missed while a machine was off are missing; one set up elsewhere keeps
   its values. A machine on the Hub that is asleep is not woken up to be asked. The names of permissions are English.
   A notification or link that opens another screen closes a form without asking.
-- **Thread**: the "Started by" line of a chat a connected app started, forks, side chats, subagents, artifacts,
-  find in chat and pull request watches are not in the core yet. Images open in the
-  system's preview instead of the Expo app's gallery.
+- **Thread**: the "Started by" line of a chat a connected app started, side chats and pull request watches are not
+  in the core yet. A subagent cannot be stopped or written to from the list of agents. A page cannot send a message
+  to the chat (`ryco.send`), and shows as a tile in the conversation, not in place.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: a machine's own settings are a placeholder. The workspace page misses Expo's "Update everything".

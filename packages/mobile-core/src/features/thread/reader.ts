@@ -109,6 +109,11 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       detailLoaded: selectThreadDetailLoaded(state, ref),
       /** What is here of the chat came from its machine since it connected, not from a saved copy. */
       liveDetailLoaded,
+      online,
+      /** Messages before the ones held here are only on the machine. */
+      hasOlderMessages:
+        state.environmentStateById[environmentId]?.threadHistoryByThreadId?.[threadId]?.messages
+          ?.hasMoreBefore === true,
       /** The machine's own window says what waits here, also to a phone that may only read. */
       detailIsCurrent: online && liveDetailLoaded && !cached.promptsDisabled,
       cached,

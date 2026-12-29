@@ -17,7 +17,7 @@ struct MessageRow: View {
 
   var body: some View {
     VStack(alignment: isUser ? .trailing : .leading, spacing: 0) {
-      if let fold = message.fold, !feed.isOpen(row.id) {
+      if let fold = message.fold, !feed.isOpen(row.id), feed.found?.row != row.id {
         BubbleWidth { foldedMessage(fold) }
       } else {
         if let fold = message.fold { closeFold(fold) }
@@ -28,7 +28,9 @@ struct MessageRow: View {
           content
             .padding(Self.replyInset)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if message.canCopy || message.canUndoFiles || message.changes != nil {
+          if message.canCopy || message.canUndoFiles || message.changes != nil
+            || message.forkMessageId != nil
+          {
             ReplyFooter(message: message)
           }
         }
@@ -77,12 +79,15 @@ struct MessageRow: View {
 
   @ViewBuilder private var text: some View {
     if isUser {
-      Text(row.text)
-        .rycoFont(.body)
-        .textSelection(.enabled)
-        .accessibilityIdentifier("thread.user")
+      FoundText(
+        text: row.text, pattern: feed.findPattern, current: feed.occurrence(in: row.id),
+        onShow: feed.showMatch
+      )
+      .rycoFont(.body)
+      .textSelection(.enabled)
+      .accessibilityIdentifier("thread.user")
     } else {
-      ThreadText(row.text.isEmpty && row.streaming ? "…" : row.text)
+      ThreadText(row.text.isEmpty && row.streaming ? "…" : row.text, rowId: row.id)
         .accessibilityIdentifier("thread.\(row.kind.rawValue)")
     }
   }
@@ -90,7 +95,9 @@ struct MessageRow: View {
   // MARK: A message from another chat's agent
 
   private func foldedMessage(_ fold: ThreadMessageFold) -> some View {
-    Button { feed.toggle(row.id) } label: {
+    Button {
+      feed.toggle(row.id)
+    } label: {
       HStack(spacing: .ryco.x2) {
         Text(fold.label).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
         if !fold.summary.isEmpty {
@@ -109,7 +116,9 @@ struct MessageRow: View {
   }
 
   private func closeFold(_ fold: ThreadMessageFold) -> some View {
-    Button { feed.toggle(row.id) } label: {
+    Button {
+      feed.toggle(row.id)
+    } label: {
       HStack(spacing: .ryco.x1) {
         Text(fold.label).rycoFont(.caption, .medium).foregroundStyle(.ryco.foregroundMuted)
         RycoSymbol("chevron.up", size: 10).foregroundStyle(.ryco.foregroundTertiary)
@@ -196,51 +205,83 @@ private struct ReplyFooter: View {
   @State private var isAsking = false
 
   var body: some View {
-    // The touch areas reach 8 pt beyond the icons and meet halfway.
-    HStack(spacing: .ryco.x4) {
-      if message.canCopy {
-        MessageCopyButton(messageId: message.messageId)
-        ReplyReadButton(messageId: message.messageId)
+    // Side by side as far as they fit; the words go under the icons before they break.
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: .ryco.x4) {
+        icons
+        labels
       }
-      if let changes = message.changes {
-        RouteLink(
-          ThreadReviewRoute(
-            environmentId: actions.environmentId, threadId: actions.threadId, scope: changes.scope)
-        ) {
-          HStack(spacing: .ryco.x1) {
-            RycoSymbol("doc.text.magnifyingglass", size: 12)
-            Text(changes.label).rycoFont(.caption, .medium)
-          }
-          .foregroundStyle(.ryco.foregroundMuted)
-          .padding(.horizontal, .ryco.x2)
-          .frame(minHeight: 28)
-          .contentShape(RycoTouchShape(.rect))
-        }
-        .buttonStyle(.rycoPress)
-        .accessibilityIdentifier("thread.changes")
+      VStack(alignment: .leading, spacing: .ryco.x2) {
+        HStack(spacing: .ryco.x4) { icons }
+        HStack(spacing: .ryco.x4) { labels }
       }
-      if message.canUndoFiles {
-        Button {
-          isAsking = true
-          Task {
-            await actions.askRevert(.undoFiles, messageId: message.messageId)
-            isAsking = false
-          }
-        } label: {
-          HStack(spacing: .ryco.x1) {
-            RycoSymbol("arrow.uturn.backward", size: 12)
-            Text("Undo file changes").rycoFont(.caption, .medium)
-          }
-          .foregroundStyle(.ryco.foregroundTertiary)
-          .padding(.horizontal, .ryco.x2)
-          .frame(height: 28)
-          .contentShape(RycoTouchShape(.rect))
-        }
-        .buttonStyle(.rycoPress)
-        .disabled(isAsking)
+      VStack(alignment: .leading, spacing: .ryco.x2) {
+        HStack(spacing: .ryco.x4) { icons }
+        labels
       }
     }
     .padding(.top, .ryco.x1)
+  }
+
+  /// The touch areas reach 8 pt beyond the icons and meet halfway.
+  @ViewBuilder private var icons: some View {
+    if message.canCopy {
+      MessageCopyButton(messageId: message.messageId)
+      ReplyReadButton(messageId: message.messageId)
+    }
+    if let messageId = message.forkMessageId {
+      Button {
+        actions.sheet = .fork(messageId: messageId)
+      } label: {
+        RycoSymbol("arrow.triangle.branch", size: 12)
+          .foregroundStyle(.ryco.foregroundTertiary)
+          .frame(width: 28, height: 28)
+          .contentShape(Circle().inset(by: -8))
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityLabel(actions.words.forkFromHere)
+      .accessibilityIdentifier("thread.fork")
+    }
+  }
+
+  @ViewBuilder private var labels: some View {
+    if let changes = message.changes {
+      RouteLink(
+        ThreadReviewRoute(
+          environmentId: actions.environmentId, threadId: actions.threadId, scope: changes.scope)
+      ) {
+        HStack(spacing: .ryco.x1) {
+          RycoSymbol("doc.text.magnifyingglass", size: 12)
+          Text(changes.label).rycoFont(.caption, .medium)
+        }
+        .foregroundStyle(.ryco.foregroundMuted)
+        .padding(.horizontal, .ryco.x2)
+        .frame(minHeight: 28)
+        .contentShape(RycoTouchShape(.rect))
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityIdentifier("thread.changes")
+    }
+    if message.canUndoFiles {
+      Button {
+        isAsking = true
+        Task {
+          await actions.askRevert(.undoFiles, messageId: message.messageId)
+          isAsking = false
+        }
+      } label: {
+        HStack(spacing: .ryco.x1) {
+          RycoSymbol("arrow.uturn.backward", size: 12)
+          Text("Undo file changes").rycoFont(.caption, .medium)
+        }
+        .foregroundStyle(.ryco.foregroundTertiary)
+        .padding(.horizontal, .ryco.x2)
+        .frame(height: 28)
+        .contentShape(RycoTouchShape(.rect))
+      }
+      .buttonStyle(.rycoPress)
+      .disabled(isAsking)
+    }
   }
 }
 

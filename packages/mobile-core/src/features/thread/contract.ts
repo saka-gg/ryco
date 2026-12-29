@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { THREAD_WORDS } from "./words.ts";
 
 // The chat screen: the conversation, what waits on the reader, and the header. Every text is
 // worded here and every `can…` is the answer to "may this be offered right now"; the commands
@@ -79,6 +80,8 @@ const Message = Schema.Struct({
       identifier: "MessageChanges",
     }),
   ),
+  /** "Fork from here" forks from this message; null while the chat cannot be forked at this row. */
+  forkMessageId: Text,
 }).annotate({ identifier: "Message" });
 
 const Work = Schema.Struct({
@@ -88,6 +91,8 @@ const Work = Schema.Struct({
   /** "12s", or "3 steps" when the label does not say how much it was. */
   trailingLabel: Schema.String,
   accessibilityLabel: Schema.String,
+  /** "Agents", on the button to what the steps that set agents working started. */
+  agentsLabel: Text,
   /** The agent's latest thought, above the step it belongs to (or last). */
   thought: Schema.NullOr(
     Schema.Struct({ text: Schema.String, beforeStepId: Text }).annotate({
@@ -351,6 +356,74 @@ const Proposal = Schema.Struct({
 }).annotate({ identifier: "Proposal" });
 
 // ---------------------------------------------------------------------------
+// Agents, artifacts and forks
+// ---------------------------------------------------------------------------
+
+const AgentDetails = Schema.Struct({
+  /** The agent's task in full, when its row leads with a shorter label. */
+  title: Text,
+  /** Model, tokens and tool calls. */
+  facts: Schema.Array(Schema.String),
+  /** What it did most recently, oldest first. */
+  recent: Schema.Array(Schema.String),
+  outcome: Text,
+  outcomeFailed: Schema.Boolean,
+}).annotate({ identifier: "AgentDetails" });
+
+const Agent = Schema.Struct({
+  id: Schema.String,
+  /** The section of the topic's state it belongs to. */
+  sectionId: Schema.String,
+  label: Schema.String,
+  role: Text,
+  statusLabel: Schema.String,
+  tone: Schema.Literals(["working", "attention", "done", "failed", "muted"]).annotate({
+    identifier: "AgentTone",
+  }),
+  /** What it is doing now, or how it ended. */
+  activity: Text,
+  activityFailed: Schema.Boolean,
+  /** When it started, for a running clock; null once it settled. */
+  runningSince: Text,
+  /** How long it ran, once it settled. */
+  elapsedLabel: Text,
+  /** A delegated task's own chat, which the row opens; the others unfold `details`. */
+  threadId: Text,
+  details: Schema.NullOr(AgentDetails),
+}).annotate({ identifier: "Agent" });
+
+const AgentSection = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** "2 working · 1 failed". */
+  status: Text,
+}).annotate({ identifier: "AgentSection" });
+
+const Artifact = Schema.Struct({
+  id: Schema.String,
+  messageId: Schema.String,
+  title: Schema.String,
+  detail: Schema.String,
+  /** What its menu is called. */
+  moreLabel: Schema.String,
+  /** Small pictures of a page, as base64; null when the machine made none. */
+  darkThumbnail: Text,
+  lightThumbnail: Text,
+  attachment: Attachment,
+}).annotate({ identifier: "Artifact" });
+
+const ForkOption = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  /** What it does, or why it cannot be chosen. */
+  detail: Schema.String,
+  /** An SF Symbol. */
+  icon: Text,
+  selected: Schema.Boolean,
+  enabled: Schema.Boolean,
+}).annotate({ identifier: "ForkOption" });
+
+// ---------------------------------------------------------------------------
 // The header
 // ---------------------------------------------------------------------------
 
@@ -387,6 +460,9 @@ const Banner = Schema.Struct({
 
 const MenuItem = Schema.Struct({
   id: Schema.Literals([
+    "find",
+    "artifacts",
+    "fork",
     "rename",
     "copy-reference",
     "copy-task-id",
@@ -443,8 +519,17 @@ const ACTION_ERRORS = ["not-ready", "failed"] as const;
 /** False when the machine did not take it: the card or banner says so and offers it again. */
 const Delivered = Schema.Struct({ delivered: Schema.Boolean });
 
+const Words = Schema.Struct(
+  Object.fromEntries(THREAD_WORDS.map((word) => [word, Schema.String])) as Record<
+    (typeof THREAD_WORDS)[number],
+    typeof Schema.String
+  >,
+);
+
 export const threadContract = defineFeature("thread", {
   topics: {
+    /** The fixed labels of what opens from a chat, in the person's language. */
+    words: topic({ params: Empty, state: Words, lists: {} }),
     /**
      * One chat's conversation, live while subscribed: the subscription is what keeps the machine
      * streaming it. `steps` lists the steps of all `work` rows, in order.
@@ -555,6 +640,26 @@ export const threadContract = defineFeature("thread", {
           }).annotate({ identifier: "SourceControl" }),
         ),
         menu: Schema.Array(MenuSection),
+        /** The way to the agents and chats this one set working; null while there are none. */
+        agents: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            live: Schema.Boolean,
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "AgentsEntry" }),
+        ),
+        /** The chat this one was started or forked from: the way back. */
+        parent: Schema.NullOr(
+          Schema.Struct({
+            threadId: Schema.String,
+            /** The message a fork was made at. */
+            messageId: Text,
+            label: Schema.String,
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "Parent" }),
+        ),
+        /** The reply "Fork from latest reply" forks from. */
+        forkMessageId: Text,
         /** What the menu's copy items put on the clipboard. */
         copyReference: Schema.String,
         taskId: Schema.String,
@@ -565,6 +670,93 @@ export const threadContract = defineFeature("thread", {
         }).annotate({ identifier: "Confirmation" }),
       }),
       lists: { banners: list(Banner) },
+    }),
+    /**
+     * Find in this chat, while its bar is open: `find` says what for. The search starts at the
+     * newest match, and every match counts, also several in one message.
+     */
+    find: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        /** "3 of 12", "Searching…", "No results"; empty before anything is typed. */
+        statusLabel: Schema.String,
+        canStep: Schema.Boolean,
+        /** The message with the match to show, and which of the matches in it that is. */
+        messageId: Text,
+        occurrence: Schema.Int,
+        /** Its row shows the match; else, as with a link's address, the row itself is marked. */
+        isShown: Schema.Boolean,
+        /** Changes with every step: with a single match, a step goes back to it. */
+        step: Schema.Int,
+        /** What to mark in the messages: a regular expression, ignoring case. */
+        pattern: Text,
+      }),
+      lists: {},
+    }),
+    /** Every agent and delegated chat this one set working. */
+    agents: topic({
+      params: ThreadReference,
+      state: Schema.Struct({ summary: Schema.String, sections: Schema.Array(AgentSection) }),
+      lists: { agents: list(Agent) },
+    }),
+    /**
+     * The pages and files the agent published, newest first. Subscribing also reads the ones
+     * before the messages held here.
+     */
+    artifacts: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        /** What to say while there are none. */
+        emptyLabel: Schema.String,
+        older: Schema.Struct({
+          available: Schema.Boolean,
+          loading: Schema.Boolean,
+          failed: Schema.Boolean,
+          label: Schema.String,
+        }).annotate({ identifier: "Older" }),
+      }),
+      lists: { artifacts: list(Artifact) },
+    }),
+    /** The form that forks the chat at one reply. */
+    fork: topic({
+      params: inThread({ messageId: Schema.String }),
+      state: Schema.Struct({
+        title: Schema.String,
+        description: Schema.String,
+        sourceTitle: Schema.String,
+        /** The reply it forks at. */
+        excerpt: Schema.String,
+        nameLabel: Schema.String,
+        namePlaceholder: Schema.String,
+        destinationLabel: Schema.String,
+        destinations: Schema.Array(ForkOption),
+        startLabel: Schema.String,
+        /** Empty unless a new worktree is chosen. */
+        starts: Schema.Array(ForkOption),
+        /** The branch or commit a worktree starts from; null while that is not asked. */
+        baseRef: Text,
+        /** False while the machine may hold a request already. */
+        editable: Schema.Boolean,
+        canSubmit: Schema.Boolean,
+        busy: Schema.Boolean,
+        submitLabel: Schema.String,
+        canDismiss: Schema.Boolean,
+        notice: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            message: Schema.String,
+            warning: Schema.Boolean,
+          }).annotate({ identifier: "ForkNotice" }),
+        ),
+        /** Why it cannot be sent. */
+        problem: Text,
+        providerNote: Schema.String,
+        /** The fork, once it can be opened. */
+        forkedThreadId: Text,
+        /** The fork is there, but its name is not. */
+        nameProblem: Text,
+      }),
+      lists: {},
     }),
   },
   commands: {
@@ -741,6 +933,57 @@ export const threadContract = defineFeature("thread", {
       errors: ACTION_ERRORS,
     }),
 
+    /** What the open find bar looks for; empty shows no matches. */
+    find: command({ payload: inThread({ query: Schema.String }), result: Empty }),
+    findStep: command({
+      payload: inThread({
+        /** `older` goes up the chat. Both go around at the end. */
+        direction: Schema.Literals(["older", "newer"]).annotate({ identifier: "FindDirection" }),
+      }),
+      result: Empty,
+    }),
+    /** Reads artifacts further back, or again after a failure. */
+    loadOlderArtifacts: command({ payload: ThreadReference, result: Empty }),
+    /**
+     * A page an agent made, as the document its web view shows. The page itself runs in a frame
+     * with no origin inside it. The web view must have no cookies, no storage and no bridge but
+     * the one `pageLink` reads.
+     */
+    readPage: command({
+      payload: inThread({
+        messageId: Schema.String,
+        attachmentId: Schema.String,
+        dark: Schema.Boolean,
+      }),
+      result: Schema.Struct({ html: Schema.String }),
+      errors: ["failed"],
+    }),
+    /** What a page posted: the web address it asks to open, or null for anything else. */
+    pageLink: command({
+      payload: Schema.Struct({ message: Schema.String }),
+      result: Schema.Struct({ url: Text }),
+    }),
+    /** Changes the open fork form; null leaves a field as it is. */
+    editFork: command({
+      payload: inThread({
+        messageId: Schema.String,
+        destination: Text,
+        start: Text,
+        baseRef: Text,
+      }),
+      result: Empty,
+    }),
+    /** Forks, or asks again after an unclear answer. The `fork` topic says how it went. */
+    submitFork: command({
+      payload: inThread({
+        messageId: Schema.String,
+        /** What to call it; blank keeps the machine's own name. */
+        name: Schema.String,
+      }),
+      result: Empty,
+      errors: ["not-ready"],
+    }),
+
     rename: command({
       payload: inThread({ title: Schema.String }),
       result: Empty,
@@ -777,6 +1020,10 @@ export type WireRow = Topics["timeline"]["lists"]["rows"]["item"]["Type"];
 export type WireStep = Topics["timeline"]["lists"]["steps"]["item"]["Type"];
 export type WireBanner = Topics["header"]["lists"]["banners"]["item"]["Type"];
 export type WireMenuSection = Topics["header"]["state"]["Type"]["menu"][number];
+export type WireAttachment = NonNullable<WireRow["message"]>["attachments"][number];
+export type WireAgent = Topics["agents"]["lists"]["agents"]["item"]["Type"];
+export type WireArtifact = Topics["artifacts"]["lists"]["artifacts"]["item"]["Type"];
+export type WireForkOption = Topics["fork"]["state"]["Type"]["destinations"][number];
 type RequestLists = Topics["requests"]["lists"];
 export type WireApproval = RequestLists["approvals"]["item"]["Type"];
 export type WireQuestion = RequestLists["questions"]["item"]["Type"];

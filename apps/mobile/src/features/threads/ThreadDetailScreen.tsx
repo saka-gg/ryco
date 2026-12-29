@@ -139,7 +139,7 @@ import {
   summarizeContextWindow,
 } from "@ryco/mobile-core/features/composer/model/contextWindowSummary";
 import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
-import type { ThreadFindMessage } from "./threadFindModel";
+import type { ThreadFindMessage } from "@ryco/mobile-core/features/thread/model/threadFindModel";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
 import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import type { CommandId, ThreadForkResult } from "@ryco/contracts";
@@ -438,7 +438,7 @@ import {
   buildForkSheetSource,
   initialForkSheetSelection,
   isThreadForkOffered,
-} from "./forkDestinationModel";
+} from "@ryco/mobile-core/features/thread/model/forkDestinationModel";
 import { useForkSheetState } from "./useForkSheetState";
 import {
   nextThreadMessageAnchorStep,

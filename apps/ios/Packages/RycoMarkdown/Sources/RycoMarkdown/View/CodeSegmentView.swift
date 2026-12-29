@@ -40,7 +40,8 @@ final class CodeSegmentView: CardView, SegmentView {
     let text = block.textSize
     let padding = CodeBlock.padding
     let content = CGSize(
-      width: max(frame.width, text.width + 2 * padding.width), height: text.height + 2 * padding.height)
+      width: max(frame.width, text.width + 2 * padding.width),
+      height: text.height + 2 * padding.height)
     scroll.layOut(
       CGRect(x: 0, y: header + 1, width: frame.width, height: content.height),
       contentSize: content)
@@ -74,6 +75,8 @@ final class CodeSegmentView: CardView, SegmentView {
       textViews.removeValue(forKey: index)?.view.release()
     }
   }
+
+  func reveal(_ rect: CGRect) { scroll.reveal(rect) }
 
   func detach() {
     for shown in textViews.values { shown.view.release() }

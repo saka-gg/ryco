@@ -1,0 +1,174 @@
+import {
+  selectAgentControlProposalsForThread,
+  selectCompletionReturnsByChildThreadId,
+  useAgentControlStore,
+} from "@ryco/client-runtime/state/agentControl";
+import {
+  deriveThreadAgentPanelModel,
+  deriveThreadSubagents,
+  emptyAgentPanelModel,
+  hasThreadAgentActivity,
+  isThreadAgentSessionLive,
+} from "@ryco/client-runtime/state/session";
+import {
+  isArchivedThreadStub,
+  isDelegatedThreadLineage,
+  selectDelegatedChildThreadsForThreadRef,
+  selectSidebarThreadSummaryByRef,
+  useStore,
+  type SidebarThreadSummary,
+  type Thread,
+} from "@ryco/client-runtime/state/threads";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+
+import type { TopicSource } from "../../bridge/implement.ts";
+import { derived, subscribeAll } from "../../bridge/source.ts";
+import type { threadContract, ThreadParams, WireAgent } from "./contract.ts";
+import {
+  buildThreadAgentsSheetModel,
+  threadAgentsSheetSummary,
+  type ThreadAgentRow,
+  type ThreadAgentsSheetInput,
+} from "./model/threadAgentsSheetModel.ts";
+import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
+import type { ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
+
+type AgentsTopic = (typeof threadContract)["topics"]["agents"];
+type Activities = Thread["activities"];
+type Queue = ReturnType<typeof useAgentControlStore.getState>["queueByEnvironmentId"][string];
+
+const NO_ACTIVITIES: Activities = [];
+
+/** Every agent and chat this one set working, by the rules of web's Agents panel. */
+export function createThreadAgents(reader: ThreadReader) {
+  const panelOf = derived(
+    (input: {
+      readonly activities: Activities;
+      readonly sessionLive: boolean;
+      readonly parentTurnState: NonNullable<Thread["latestTurn"]>["state"] | null;
+    }) =>
+      hasThreadAgentActivity(input.activities)
+        ? deriveThreadAgentPanelModel({
+            activities: input.activities,
+            transcriptSubagents: deriveThreadSubagents(input.activities, input),
+            sessionLive: input.sessionLive,
+          })
+        : emptyAgentPanelModel(),
+  );
+  const childrenOf = derived(
+    ({ rows }: { readonly rows: ReturnType<typeof selectDelegatedChildThreadsForThreadRef> }) =>
+      rows.filter((thread): thread is SidebarThreadSummary => !isArchivedThreadStub(thread)),
+  );
+  const returnsOf = derived(({ queue }: { readonly queue: Queue | undefined }) =>
+    selectCompletionReturnsByChildThreadId(
+      queue === undefined ? [] : selectAgentControlProposalsForThread(queue, reader.threadId),
+      reader.threadId,
+    ),
+  );
+  const build = derived(
+    (input: { readonly [Key in keyof ThreadAgentsSheetInput]: ThreadAgentsSheetInput[Key] }) =>
+      buildThreadAgentsSheetModel(input),
+  );
+  return (view: ThreadView) => {
+    const { chrome } = view;
+    return build({
+      panel: panelOf({
+        activities: chrome?.activities ?? NO_ACTIVITIES,
+        sessionLive: isThreadAgentSessionLive(chrome?.session),
+        parentTurnState: chrome?.latestTurn?.state ?? null,
+      }),
+      delegatedChildren: childrenOf({
+        rows: selectDelegatedChildThreadsForThreadRef(useStore.getState(), reader.ref),
+      }),
+      environment: view.environment ?? undefined,
+      // Stopping an agent and writing to one are not in this app yet.
+      runtimeSessionId: null,
+      stopReady: false,
+      offline: view.cached.headerForcedOffline,
+      completionReturns: returnsOf({
+        queue: useAgentControlStore.getState().queueByEnvironmentId[reader.environmentId],
+      }),
+    });
+  };
+}
+
+/** The chat this one was delegated by or forked from, while its machine still has it. */
+export function parentOf(reader: ThreadReader, view: ThreadView) {
+  const lineage = view.chrome?.lineage;
+  if (!lineage) return null;
+  const parent = selectSidebarThreadSummaryByRef(
+    useStore.getState(),
+    scopeThreadRef(reader.environmentId, lineage.parentThreadId),
+  );
+  if (!parent) return null;
+  const t = threadTexts.read();
+  const title = parent.title.trim() || t("parent.untitled");
+  const { sourceMessageId } = lineage;
+  const delegated = isDelegatedThreadLineage(lineage);
+  return {
+    threadId: parent.id,
+    messageId: delegated ? null : (sourceMessageId ?? null),
+    label: title,
+    accessibilityLabel: t(delegated ? "parent.delegated" : "parent.forked", { title }),
+  };
+}
+
+const wireAgent = (sectionId: string, row: ThreadAgentRow): WireAgent => ({
+  id: row.key,
+  sectionId,
+  label: row.label,
+  role: row.role,
+  statusLabel: row.statusLabel,
+  tone: row.tone,
+  // A finished agent can be named after its result: once is enough.
+  activity: row.activity === row.label ? null : row.activity,
+  activityFailed: row.activityFailed,
+  runningSince: row.elapsed?.kind === "live" ? row.elapsed.since : null,
+  elapsedLabel: row.elapsed?.kind === "frozen" ? row.elapsed.text : null,
+  threadId: row.childThreadId,
+  details: row.details && {
+    title: row.details.title,
+    facts: row.details.facts,
+    // Its result ends the list below, and a step can be reported twice.
+    recent: row.details.recentActivity
+      .map(({ summary }) => summary)
+      .filter(
+        (summary, index, all) =>
+          summary !== all[index - 1] && summary !== row.details?.outcome?.text,
+      ),
+    outcome: row.details.outcome?.text ?? null,
+    outcomeFailed: row.details.outcome?.failed === true,
+  },
+});
+
+export function agentsTopic(
+  services: ThreadServices,
+  params: ThreadParams,
+): TopicSource<AgentsTopic> {
+  const reader = createThreadReader(services, params);
+  const readAgents = createThreadAgents(reader);
+  const wire = derived(({ model }: { readonly model: ReturnType<typeof readAgents> }) => ({
+    state: {
+      summary: threadAgentsSheetSummary(model),
+      sections: model.sections.map(({ key, title, status }) => ({ id: key, title, status })),
+    },
+    lists: {
+      agents: model.sections.flatMap(({ key, rows }) => rows.map((row) => wireAgent(key, row))),
+    },
+  }));
+  return {
+    read: () => wire({ model: readAgents(reader.read()) }),
+    subscribe: (onChange) => {
+      const release = reader.retain(false);
+      const stop = subscribeAll(
+        [reader.subscribe, (listener) => useAgentControlStore.subscribe(listener)],
+        onChange,
+      );
+      return () => {
+        stop();
+        release();
+      };
+    },
+  };
+}

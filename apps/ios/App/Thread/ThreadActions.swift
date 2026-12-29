@@ -4,6 +4,22 @@ import RycoPlatform
 import RycoRuntime
 import SwiftUI
 
+enum ThreadSheet: Identifiable, Hashable {
+  case agents, artifacts
+  /// A new chat from the reply with this id.
+  case fork(messageId: String)
+
+  var id: Self { self }
+}
+
+@dynamicMemberLookup struct ThreadWords {
+  fileprivate let state: ThreadWordsTopic.State?
+
+  subscript(dynamicMember word: KeyPath<ThreadWordsTopic.State, String>) -> String {
+    state?[keyPath: word] ?? ""
+  }
+}
+
 /// What the reader can do in one chat. Every rule about whether it may be done is the core's; this
 /// runs the commands and holds what they ask or answer with while it is on screen.
 @MainActor @Observable final class ThreadActions {
@@ -33,12 +49,23 @@ import SwiftUI
   /// The plan whose place in the workspace is being typed.
   var planFile: PlanFile?
   /// The attachment open over the screen.
-  var openedFile: URL?
+  var opened: ThreadOpened?
+  /// What is open beside the conversation.
+  var sheet: ThreadSheet?
+  /// Whether the reader is looking for a text in the chat.
+  var isFinding = false
   /// A plan on its way to the share sheet.
   var sharedFile: URL?
 
+  /// The images in the conversation as it is loaded, for the gallery. The feed knows them.
+  @ObservationIgnored var images: () -> [ThreadOpened] = { [] }
   /// The tiles read so far: a row that scrolls back does not ask the machine again.
   @ObservationIgnored let tiles = NSCache<NSString, UIImage>()
+
+  /// The fixed labels of what opens from a chat, in the reader's language.
+  var words: ThreadWords { ThreadWords(state: wordStore?.state) }
+  /// Set once the screen shows, and kept with it.
+  var wordStore: TopicStore<ThreadWordsTopic>?
 
   @ObservationIgnored private let core: RycoCore
   @ObservationIgnored private let files: ThreadFiles
@@ -66,8 +93,9 @@ import SwiftUI
   }
 
   /// The row that shows a message, once the history around it is there.
-  func row(showing messageId: String) async -> String? {
-    let title = "Message not found"
+  func row(
+    showing messageId: String, orSay title: String = "Message not found"
+  ) async -> String? {
     guard
       let result = await core.attempt(
         ThreadShowMessageCommand(
@@ -77,6 +105,33 @@ import SwiftUI
       notice = Notice(title: title, detail: "It is no longer in this chat.")
     }
     return result.rowId
+  }
+
+  // MARK: Finding
+
+  func find(_ query: String) {
+    core.send(
+      ThreadFindCommand(environmentId: environmentId, threadId: threadId, query: query),
+      orSay: words.searchFailed)
+  }
+
+  func findStep(_ direction: ThreadFindDirection) {
+    core.send(
+      ThreadFindStepCommand(
+        environmentId: environmentId, threadId: threadId, direction: direction),
+      orSay: words.searchFailed)
+  }
+
+  /// The row of a match, or nil after saying why there is none.
+  func foundRow(of messageId: String) async -> String? {
+    await row(showing: messageId, orSay: words.matchFailed)
+  }
+
+  func loadOlderArtifacts() {
+    // The row that asked says when the machine did not answer.
+    core.send(
+      ThreadLoadOlderArtifactsCommand(environmentId: environmentId, threadId: threadId),
+      orSay: words.olderArtifactsFailed)
   }
 
   func text(of messageId: String) async throws -> String {
@@ -116,18 +171,21 @@ import SwiftUI
     return try await files.save(answer.base64, of: attachment)
   }
 
-  /// Shows an attachment over the screen.
-  func open(_ attachment: ThreadAttachment, of messageId: String) async {
+  func tile(of image: ThreadOpened) -> UIImage? { tiles.object(forKey: image.id as NSString) }
+
+  /// An attachment as a file, or nil once it was said why not.
+  func readable(_ attachment: ThreadAttachment, of messageId: String) async -> URL? {
     do {
-      openedFile = try await file(attachment, of: messageId)
+      return try await file(attachment, of: messageId)
     } catch let error as CommandError<ThreadReadAttachmentCommand.Failure> {
       if error != .cancelled {
-        CoreNotices.shared.say("Could not open \(attachment.name)", detail: error.message)
+        CoreNotices.shared.say(words.openFailed, detail: error.message)
       }
     } catch {
       CoreNotices.shared.say(
-        "Could not open \(attachment.name)", detail: error.localizedDescription)
+        words.openFailed, detail: error.localizedDescription)
     }
+    return nil
   }
 
   /// A small copy of an image, for its tile. Nil when only a large original is there, which the
@@ -333,9 +391,14 @@ import SwiftUI
 }
 
 /// The files of one open chat, in a folder that goes when the chat closes.
-private final class ThreadFiles: Sendable {
-  private let folder = FileManager.default.temporaryDirectory
-    .appending(path: "thread-files/\(UUID().uuidString)", directoryHint: .isDirectory)
+final class ThreadFiles: Sendable {
+  private static let all = FileManager.default.temporaryDirectory
+    .appending(path: "thread-files", directoryHint: .isDirectory)
+
+  private let folder = all.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+
+  /// What an app that was ended with a chat open left behind. For the start of the app.
+  static func removeAll() { try? FileManager.default.removeItem(at: all) }
 
   deinit { try? FileManager.default.removeItem(at: folder) }
 

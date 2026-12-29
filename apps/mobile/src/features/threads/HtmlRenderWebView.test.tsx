@@ -61,7 +61,7 @@ vi.mock("../../lib/htmlRenderTheme", async () => {
 
 import { defaultHtmlRenderTheme, htmlRenderThemeWindowName } from "@ryco/shared/htmlRender";
 
-import { escapeHtmlAttributeValue } from "../files/htmlPreview";
+import { escapeHtmlAttributeValue } from "@ryco/mobile-core/features/thread/model/htmlPreview";
 import { HtmlRenderLoadingIndicator, HtmlRenderWebView } from "./HtmlRenderWebView";
 
 function isElement(value: unknown): value is ReactElement {

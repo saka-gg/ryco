@@ -169,6 +169,12 @@ final class FixedTextContainer: NSTextContainer {
 final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
   static let barWidth: CGFloat = 2
 
+  /// What is marked behind the text. Looked for as the text is drawn, so it needs no layout and
+  /// follows a text that grows.
+  var highlight: NSRegularExpression?
+  /// The one of those the reader is at, which stands out from the others.
+  var currentMatch: NSRange?
+
   override init() {
     super.init()
     delegate = self
@@ -225,6 +231,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     super.drawBackground(forGlyphRange: glyphs, at: origin)
     guard let storage = textStorage else { return }
     let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+    drawHighlight(in: characters, of: storage, at: origin)
     storage.enumerateAttribute(.quoteBars, in: characters) { value, range, _ in
       guard let bars = (value as? Box<[QuoteBar]>)?.value else { return }
       RycoColorToken.mdBlockquoteBorder.sharedColor.setFill()
@@ -239,6 +246,43 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
       }
     }
+  }
+}
+
+extension MarkdownLayoutManager {
+  fileprivate func drawHighlight(
+    in characters: NSRange, of storage: NSTextStorage, at origin: CGPoint
+  ) {
+    guard let highlight, let container = textContainers.first else { return }
+    // The whole text: a match may start above what is drawn now.
+    highlight.enumerateMatches(
+      in: storage.string, range: NSRange(location: 0, length: storage.length)
+    ) { match, _, stop in
+      guard let match, match.range.length > 0 else { return }
+      if match.range.location >= characters.upperBound { stop.pointee = true }
+      guard NSIntersectionRange(match.range, characters).length > 0 else { return }
+      enumerateEnclosingRects(
+        forGlyphRange: glyphRange(forCharacterRange: match.range, actualCharacterRange: nil),
+        withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
+      ) { rect, _ in
+        MatchLook.draw(
+          rect.offsetBy(dx: origin.x, dy: origin.y), isCurrent: match.range == self.currentMatch)
+      }
+    }
+  }
+
+  /// Where the first line of a range is.
+  func firstRect(of characters: NSRange) -> CGRect {
+    guard let container = textContainers.first else { return .zero }
+    var first: CGRect?
+    enumerateEnclosingRects(
+      forGlyphRange: glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
+      withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
+    ) { rect, stop in
+      first = rect
+      stop.pointee = true
+    }
+    return first ?? .zero
   }
 }
 

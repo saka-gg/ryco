@@ -9,6 +9,7 @@ struct WorkRow: View {
   let steps: KeyedList<ThreadStep>
 
   @Environment(ThreadFeedModel.self) private var feed
+  @Environment(ThreadActions.self) private var actions
 
   var body: some View {
     let isOpen = feed.isOpen(row.id)
@@ -19,6 +20,22 @@ struct WorkRow: View {
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
         .accessibilityIdentifier("thread.work")
       if isOpen { openSteps }
+      if let label = work.agentsLabel {
+        Button { actions.sheet = .agents } label: {
+          HStack(spacing: .ryco.x1) {
+            RycoSymbol("person.2", size: 11).foregroundStyle(.ryco.iconMuted)
+            Text(label).rycoFont(.caption, .medium).foregroundStyle(.ryco.foregroundMuted)
+          }
+          .padding(.horizontal, .ryco.x2_5)
+          .frame(minHeight: 28)
+          .background(.ryco.subtle, in: .capsule)
+          .contentShape(Rectangle().inset(by: -8))
+        }
+        .buttonStyle(.rycoPress)
+        .padding(.leading, .ryco.x4)
+        .padding(.bottom, .ryco.x1)
+        .accessibilityIdentifier("thread.work.agents")
+      }
     }
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x0_5)

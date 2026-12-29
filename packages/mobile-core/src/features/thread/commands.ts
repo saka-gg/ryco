@@ -12,7 +12,6 @@ import {
   resolveWorkspaceImageReference,
 } from "@ryco/client-runtime/state/files";
 import {
-  loadWholeMessageText,
   MESSAGE_TEXT_PREVIEW_COPY,
   revertKeptChangesDiscardedBy,
   selectConversationRevertSupported,
@@ -25,7 +24,6 @@ import {
   selectSubscribedClaudeReviewState,
   selectThreadByRef,
   selectThreadExistsByRef,
-  setWholeMessageText,
   useStore,
   waitForStoreCondition,
   type Thread,
@@ -47,7 +45,15 @@ import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
 import { bytesToBase64 } from "@ryco/shared/voicePcm";
 
 import { CommandFailure, type FeatureHandlers } from "../../bridge/implement.ts";
+import {
+  earlierArtifactMessage,
+  pageLinkOf,
+  readOlderArtifacts,
+  readPageDocument,
+} from "./artifacts.ts";
 import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
+import { find, findStep } from "./find.ts";
+import { editFork, submitFork } from "./fork.ts";
 import { bannerKey, createThreadHeader, failedTurnSubject } from "./header.ts";
 import {
   acceptAgentControlProposal,
@@ -100,7 +106,9 @@ import {
 } from "./requests.ts";
 import { requestKey, type ThreadServices } from "./services.ts";
 import { retryStep } from "./stepTopic.ts";
+import { threadTexts } from "./texts.ts";
 import { AUTO_LOAD_MAX_BYTES } from "./timelineRows.ts";
+import { readWholeMessage } from "./wholeMessage.ts";
 
 type Commands = FeatureHandlers<typeof threadContract>["commands"];
 type RevertTarget = "edit" | "undo-files";
@@ -153,7 +161,9 @@ export function createThreadCommands(services: ThreadServices): Commands {
     payload: ThreadParams & { readonly messageId: string; readonly attachmentId: string },
   ) => {
     const { reader, view } = open(payload);
-    const message = messageOf(view, payload.messageId);
+    const message =
+      earlierArtifactMessage(services, reader, payload.messageId) ??
+      messageOf(view, payload.messageId);
     const attachment = message.attachments?.find(({ id }) => id === payload.attachmentId);
     const { sizeBytes } = attachment ?? {};
     if (attachment === undefined || sizeBytes === undefined) {
@@ -473,7 +483,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const { reader, view } = open(payload);
       const message = messageOf(view, payload.messageId);
       if (message.textPreview === undefined) return { text: message.text, truncated: false };
-      const { text, truncated } = await wholeText(reader, message.id);
+      const { text, truncated } = await readWholeMessage(services, reader, message.id);
       return { text, truncated };
     },
     readAttachment: async (payload) => {
@@ -530,7 +540,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const { reader, view } = open(payload);
       const message = messageOf(view, payload.messageId);
       if (message.textPreview === undefined) return {};
-      if ((await wholeText(reader, message.id)).truncated) {
+      if ((await readWholeMessage(services, reader, message.id)).truncated) {
         throw failed(MESSAGE_TEXT_PREVIEW_COPY.tooLong);
       }
       return {};
@@ -848,6 +858,38 @@ export function createThreadCommands(services: ThreadServices): Commands {
       });
     },
 
+    find: (payload) => {
+      find(services, payload, payload.query);
+      return {};
+    },
+    findStep: (payload) => {
+      findStep(services, payload, payload.direction);
+      return {};
+    },
+    loadOlderArtifacts: (payload) => {
+      readOlderArtifacts(services, createThreadReader(services, payload), true);
+      return {};
+    },
+    readPage: async (payload) => {
+      const { attachment, read } = openAttachment(payload);
+      try {
+        const title = attachment.name ?? threadTexts.read()("artifacts.page");
+        const html = await readPageDocument(payload.environmentId, read, title, payload.dark);
+        return { html };
+      } catch (error) {
+        throw failed(threadTexts.read()("page.loadFailed"), error);
+      }
+    },
+    pageLink: (payload) => ({ url: pageLinkOf(payload.message) }),
+    editFork: (payload) => {
+      editFork(services, payload);
+      return {};
+    },
+    submitFork: (payload) => {
+      if (!submitFork(services, payload)) throw notReady(threadTexts.read()("fork.notNow"));
+      return {};
+    },
+
     rename: async (payload) => {
       const { reader, view } = open(payload);
       const { model, title: current } = createThreadHeader(services, reader)(view);
@@ -941,21 +983,6 @@ export function createThreadCommands(services: ThreadServices): Commands {
       }
     },
   };
-
-  async function wholeText(reader: ThreadReader, messageId: MessageId) {
-    try {
-      return await loadWholeMessageText({
-        environmentId: reader.environmentId,
-        threadId: reader.threadId,
-        messageId,
-        read: services.readApi(reader.environmentId)?.orchestration.getMessageText,
-        apply: (text) =>
-          useStore.setState((state) => setWholeMessageText(state, reader.ref, messageId, text)),
-      });
-    } catch (error) {
-      throw failed(MESSAGE_TEXT_PREVIEW_COPY.failed, error);
-    }
-  }
 
   /** The value stays in this call: no error, log or overlay ever holds it. */
   async function answerSecret(

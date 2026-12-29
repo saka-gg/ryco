@@ -14,6 +14,9 @@ import { threadComposerSeat } from "./composerPort.ts";
 import type { PendingRename } from "./model/optimisticThreadActionsModel.ts";
 import { createThreadSessionActions } from "./model/sessionActions.ts";
 import { createOverlay } from "./overlay.ts";
+import type { ArtifactRead } from "./artifacts.ts";
+import type { FindSession } from "./find.ts";
+import type { ForkSession } from "./fork.ts";
 
 /** The host installs it (`host/polyfills/crypto.ts`); this package compiles without DOM types. */
 declare const crypto: { readonly randomUUID: () => string };
@@ -80,6 +83,12 @@ function createThreadServices(core: PhoneCore) {
       /** The header's one action at a time, and one plan implementation at a time. */
       busy: createOverlay<true>(),
       implementing: createOverlay<true>(),
+      /** What the chat's open find bar looks for. */
+      finds: createOverlay<FindSession>(),
+      /** The artifacts read further back than the messages held. */
+      artifacts: createOverlay<ArtifactRead>(),
+      /** The open fork form, by its reply. */
+      forks: createOverlay<ForkSession>(),
     },
   };
 }
