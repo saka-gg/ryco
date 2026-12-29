@@ -214,20 +214,21 @@ import XCTest
   }
 
   func testSaysThatFilesComeLater() async throws {
-    try await openTask()
-    try openPicker()
-    try choose("pr:51")
-    UIPasteboard.general.image = UIGraphicsImageRenderer(size: .init(width: 40, height: 40)).image {
+    let picture = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+    let image = UIGraphicsImageRenderer(size: .init(width: 40, height: 40)).image {
       UIColor.systemOrange.setFill()
       $0.fill(.init(x: 0, y: 0, width: 40, height: 40))
     }
+    try XCTUnwrap(image.pngData()).write(to: picture)
+    app.launchEnvironment["RYCO_PICKED_FILES"] = picture.path
+    try await openTask()
+    try openPicker()
+    try choose("pr:51")
     type("Look at it")
     app.buttons["composer.attach"].tap()
-    let paste = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'paste'")).firstMatch
-    try require(paste, "The attach menu does not offer to paste.")
-    paste.tap()
-    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
-    if allow.waitForExistence(timeout: 5) { allow.tap() }
+    let files = app.buttons["Choose Files"]
+    try require(files, "The attach menu did not open.")
+    files.tap()
     try require(app.buttons["composer.attachment.remove"].firstMatch, "The picture is missing.")
     let why = app.staticTexts["composer.note"]
     let blocked = why.waitForExistence(timeout: 20)
@@ -293,7 +294,14 @@ import XCTest
   }
 
   private func choose(_ id: String) throws {
-    try require(source(id), "\(id) is not listed.", within: 60)
+    let list = app.scrollViews["newtask.source.list"]
+    try require(list, "The list is missing.", within: 60)
+    let end = Date.now.addingTimeInterval(60)
+    // The rows below the screen are not made before they are needed.
+    while !(source(id).exists && source(id).isHittable), Date.now < end {
+      if !source(id).waitForExistence(timeout: 3) || !source(id).isHittable { list.swipeUp() }
+    }
+    try require(source(id), "\(id) is not listed.", within: 1)
     source(id).tap()
     try waitUntil(location, "is still covered") { $0.isHittable }
   }

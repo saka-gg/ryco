@@ -92,7 +92,7 @@ import {
 } from "./pullRequestActions.ts";
 import { displayedSavedAt, mismatchedPullRequestHead } from "./pullRequestAnswers.ts";
 import { followSourceControlProvider } from "./sourceControlProvider.ts";
-import { pullRequestText } from "./presentation.ts";
+import { hostReason, pullRequestText } from "./presentation.ts";
 import { createSync, type ScreenView } from "./view.ts";
 
 type DetailParams = (typeof pullRequestsContract)["topics"]["detail"]["params"]["Type"];
@@ -569,13 +569,13 @@ export function openPullRequestDetail(
       const { data, error } = people.read();
       return {
         items: data?.filter((person) => person.login !== detail?.author).map(personItem) ?? null,
-        error: error?.message ?? null,
+        error: hostReason(error?.message ?? null),
       } satisfies PickerAnswer;
     }
     const { data, error } = labels.read();
     return {
       items: data?.map(labelItem) ?? null,
-      error: error?.message ?? null,
+      error: hostReason(error?.message ?? null),
     } satisfies PickerAnswer;
   }
 
@@ -674,10 +674,13 @@ export function openPullRequestDetail(
     { control, rechecking }: Snapshot,
     bar: State["bar"],
     form: OpenSheet | null,
+    noticed: boolean,
   ): State["message"] {
-    if (control.error !== null && form === null) return { text: control.error, tone: "danger" };
+    if (control.error !== null && form === null)
+      return { text: hostReason(control.error), tone: "danger" };
     if (control.notice !== null) return { text: control.notice, tone: "success" };
-    return control.blockedReason !== null && bar !== null && !rechecking
+    // The notice above the pull request says it already.
+    return control.blockedReason !== null && bar !== null && !rechecking && !noticed
       ? { text: control.blockedReason, tone: "neutral" }
       : null;
   }
@@ -723,7 +726,7 @@ export function openPullRequestDetail(
         title: number === null ? t("detail.title") : `#${number}`,
         blocked,
         notice: notice && {
-          text: freshnessNoticeText(notice.savedAt, notice.message),
+          text: freshnessNoticeText(notice.savedAt, hostReason(notice.message)),
           action: notice.action && {
             kind: notice.action,
             label: READ_NOTICE_ACTION[notice.action],
@@ -740,7 +743,7 @@ export function openPullRequestDetail(
             canCopyWebLink: webLinkOf(now) !== null,
             canEdit: control.edits.edit && offering,
           }),
-        loadError: data === null ? (detail.error?.message ?? null) : null,
+        loadError: data === null ? hostReason(detail.error?.message ?? null) : null,
         checks: data && detailChecks(checks),
         people:
           data &&
@@ -773,7 +776,7 @@ export function openPullRequestDetail(
           checks,
         ),
         loading: detail.isLoading || (shownTab === "conversation" && activity.isLoading),
-        message: messageOf(now, bar, form),
+        message: messageOf(now, bar, form, notice !== null),
         bar,
         sheet:
           form === null || picker === null

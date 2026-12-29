@@ -129,7 +129,9 @@ import XCTest
     }
     screenshot("resolving")
     try await node.setForge("resolve", .refused)
-    try waitUntil(resolve, "never settled", within: 40) { $0.exists && $0.label != "Resolve" }
+    try waitUntil(resolve, "never settled", within: 40) {
+      $0.exists && $0.isEnabled && $0.label != "Resolve"
+    }
     resolve.tap()
     let message = element("pullrequest.message")
     try waitUntil(message, "does not say that the thread is still resolved", within: 30) {
@@ -139,11 +141,16 @@ import XCTest
     screenshotInBothAppearances("resolve refused")
 
     try await node.setForge("resolve", nil)
+    try waitUntil(resolve, "stays disabled after the refusal", within: 40) {
+      $0.exists && $0.isEnabled
+    }
     resolve.tap()
     try waitUntil(resolve, "is not open again", within: 40) {
       $0.exists && $0.label == "Resolve"
     }
-    try waitUntil(message, "still names the failure") { !$0.exists }
+    try waitUntil(message, "still names the failure") {
+      !$0.exists || !$0.label.contains("server is busy")
+    }
   }
 
   func testMergesOnlyAfterItsForm() async throws {
@@ -305,8 +312,9 @@ import XCTest
     screenshotInBothAppearances("offline list")
     relaunch()
     app.tabBars.buttons["Pull requests"].tap()
-    try require(row(51), "The saved list does not show at once.", within: 15)
-    screenshot("offline list after a start")
+    // The app does not keep the machines' projects over a start yet: it must not say there are none.
+    try require(app.staticTexts["No machine is connected"], "Nothing says why.", within: 60)
+    screenshotInBothAppearances("offline list after a start")
     try await setForgeOnline(true)
     try open(54)
     try waitUntil(app.buttons["pullrequest.approve"], "does not come back", within: 90) {

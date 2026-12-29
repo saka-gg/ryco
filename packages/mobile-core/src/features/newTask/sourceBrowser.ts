@@ -7,6 +7,7 @@ import type { TopicValue } from "../../bridge/implement.ts";
 import { createCell, derived, subscribeAll } from "../../bridge/source.ts";
 import { createMobileQueryReader } from "../../persistence/mobileQueryReader.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { hostReason } from "../pullRequests/presentation.ts";
 import { createSync, type ScreenView } from "../pullRequests/view.ts";
 import type { newTaskContract } from "./contract.ts";
 import type { NewTaskForm } from "./form.ts";
@@ -206,7 +207,7 @@ export function openTaskSourceBrowser(
 
   const reasonOf = (cause: unknown) =>
     cause instanceof Error && cause.message.trim() !== ""
-      ? cause.message
+      ? hostReason(cause.message)
       : taskSourceText()("failedDetail");
 
   /** The rows on screen now: the page's, or what the host found. */

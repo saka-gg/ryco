@@ -26,6 +26,12 @@ export const mobilePullRequestsMessages = defineMessages("mobilePullRequests", {
   "filters.drafts": "Hide drafts",
   "filters.reset": "Reset",
   "filters.resetAll": "Reset filters",
+  "host.timedOut": "The command on the machine took too long.",
+  "host.notStarted": "The command could not be started on the machine.",
+  "empty.retry": "Try again",
+  "empty.unreachable": "No machine is connected",
+  "empty.unreachableDetail":
+    "The repositories of your machines show here once one of them can be reached.",
   labels: "Labels",
   "labels.change": "Change the labels.",
   "labels.none": "None",

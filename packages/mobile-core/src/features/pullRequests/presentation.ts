@@ -22,6 +22,29 @@ import type { PullRequestCheckCounts, PullRequestRowReview } from "./model/pullR
 export const pullRequestText = () =>
   i18n.translator(i18n.getSnapshot(), mobilePullRequestsMessages);
 
+/** What the machine puts around the host's words: which operation, which command, which folder. */
+const MACHINE_WORDS = [
+  /Source control provider \S+ failed in \S+?: /gu,
+  /Source control repository operation \S+ failed for \S+?: /gu,
+  /Git command failed in .+? \((?:[A-Za-z]:|\/).*?\) - /gu,
+  /VCS process failed in .+? exited with \d+ - /gu,
+  /VCS (?:output decode|repository detection) failed in .+? - /gu,
+];
+
+/** The host's own words for a failure, each sentence once. */
+export function hostReason<Text extends string | null>(text: Text): Text {
+  if (text === null) return text;
+  const t = pullRequestText();
+  const plain = text
+    .replace(/VCS process timed out in .+? after \d+ms/gu, t("host.timedOut"))
+    .replace(/VCS process failed to spawn in \S+: .+/gu, t("host.notStarted"));
+  const said = MACHINE_WORDS.reduce<string>((rest, words) => rest.replace(words, ""), plain)
+    .split("\n")
+    .map((line) => line.trim().replace(/^(?:fatal|error): /u, ""))
+    .filter((line) => line !== "" && !/^[A-Za-z]+Error$/u.test(line));
+  return ([...new Set(said)].join("\n") || text) as Text;
+}
+
 export type Tone = PullRequestReadinessTone;
 
 const STATE_TONE: Readonly<Record<PullRequestGlyphTone, Tone>> = {

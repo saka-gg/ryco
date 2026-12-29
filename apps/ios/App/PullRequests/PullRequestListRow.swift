@@ -68,7 +68,7 @@ private struct PullRequestRow: View {
           Text(pullRequest.title)
             .rycoFont(.body, .medium)
             .foregroundStyle(.ryco.foreground)
-            .lineLimit(textSize.isAccessibilitySize ? 4 : 2)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 2)
             .multilineTextAlignment(.leading)
           facts
         }
@@ -107,19 +107,35 @@ private struct PullRequestRow: View {
     .accessibilityIdentifier("pullrequests.row.\(pullRequest.number)")
   }
 
-  private var origin: some View {
-    HStack(spacing: .ryco.x1_5) {
-      Text(pullRequest.reference).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted)
+  @ViewBuilder private var origin: some View {
+    if textSize.isAccessibilitySize {
+      RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x1) {
+        author
+        time
+      }
+    } else {
+      HStack(spacing: .ryco.x1_5) {
+        author
+        Spacer(minLength: 0)
+        time
+      }
+    }
+  }
+
+  @ViewBuilder private var author: some View {
+    Text(pullRequest.reference).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted)
+      .lineLimit(1).fixedSize()
+    if let author = pullRequest.author {
+      Text(author).rycoFont(.label).foregroundStyle(.ryco.foregroundTertiary)
+        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+    }
+    if let stack = pullRequest.stack { count(stack, symbol: "square.stack.3d.up") }
+  }
+
+  @ViewBuilder private var time: some View {
+    if let time = pullRequest.time {
+      Text(time).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
         .lineLimit(1).fixedSize()
-      if let author = pullRequest.author {
-        Text(author).rycoFont(.label).foregroundStyle(.ryco.foregroundTertiary).lineLimit(1)
-      }
-      if let stack = pullRequest.stack { count(stack, symbol: "square.stack.3d.up") }
-      Spacer(minLength: 0)
-      if let time = pullRequest.time {
-        Text(time).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
-          .lineLimit(1).fixedSize()
-      }
     }
   }
 

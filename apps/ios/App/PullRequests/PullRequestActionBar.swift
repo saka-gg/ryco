@@ -105,7 +105,8 @@ struct PullRequestActionBar: View {
   @ViewBuilder private func messageView(_ message: PullRequestsMessage) -> some View {
     Group {
       switch message.tone {
-      case .danger: RycoErrorBanner(message.text)
+      // Its color lets through what scrolls below.
+      case .danger: RycoErrorBanner(message.text).background(.ryco.screen, in: .ryco(.card))
       case .success, .merged:
         Text(message.text)
           .rycoFont(.label, .bold)

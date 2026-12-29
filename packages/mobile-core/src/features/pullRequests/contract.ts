@@ -613,6 +613,8 @@ export const pullRequestsContract = defineFeature("pullRequests", {
             title: Schema.String,
             detail: Schema.String,
             resetLabel: Text,
+            /** Reads the list again; null where that would not help. */
+            retryLabel: Text,
           }).annotate({ identifier: "Empty" }),
         ),
         /** Whose checkout a row opens through. */

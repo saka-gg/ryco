@@ -49,6 +49,7 @@ import {
   unstartedChatRef,
   type UnstartedChat,
 } from "../composer/unstartedChats.ts";
+import { hostReason } from "../pullRequests/presentation.ts";
 import { resolveMobileNewTaskTarget, type NewTaskAttempt } from "./delivery/newTaskController.ts";
 import { readNewTaskLaunch, readNewTaskLaunchDraftForEdit } from "./delivery/newTaskLaunch.ts";
 import { newTaskSourceAttempt } from "./delivery/newTaskSourceStart.ts";
@@ -516,11 +517,15 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
           const attempt = newTaskSourceAttempt(launched.attempt, created.sessionId);
           launches.start({ ...launched, attempt });
           return attempt;
-        } catch (error) {
+        } catch (cause) {
+          const error = new Error(
+            hostReason(cause instanceof Error ? cause.message : t("failedDetail")),
+            { cause },
+          );
           if (!closed) throw error;
           const answer = await questions.ask({
             title: t("lost.title", { source: source.label }),
-            message: error instanceof Error ? error.message : t("failedDetail"),
+            message: error.message,
             choices: [
               { id: "retry", label: t("retry"), role: "default" },
               { id: "discard", label: t("lost.discard"), role: "cancel" },

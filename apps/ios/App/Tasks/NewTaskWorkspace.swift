@@ -10,9 +10,16 @@ struct NewTaskLocationButton: View {
 
   @Environment(\.dynamicTypeSize) private var textSize
   @State private var isOpen = false
+  // The sheet's own state would not do: SwiftUI builds its content anew when the phone turns dark
+  // or light, and the reader would be back at its first page.
+  @State private var choosesSource = false
+  @State private var detent = PresentationDetent.medium
 
   var body: some View {
     Button {
+      choosesSource = false
+      // The names of a new worktree need the room of the whole sheet.
+      detent = location.kind == .newWorktree ? .large : .medium
       isOpen = true
     } label: {
       VStack(spacing: .ryco.x0_5) {
@@ -42,7 +49,8 @@ struct NewTaskLocationButton: View {
           RycoSymbol("chevron.down", size: 10).foregroundStyle(.ryco.iconSubtle)
         }
         .rycoFont(.footnote, .medium)
-        if let source = location.source {
+        // While the worktree is made, the note above the text says so.
+        if let source = location.source, !source.busy {
           Text(source.detail)
             .rycoFont(.caption)
             .foregroundStyle(.ryco.foregroundMuted)
@@ -71,7 +79,9 @@ struct NewTaskLocationButton: View {
     )
     .accessibilityIdentifier("newtask.location")
     .sheet(isPresented: $isOpen) {
-      NewTaskWorkspaceSheet(formId: formId, location: location, worktrees: worktrees)
+      NewTaskWorkspaceSheet(
+        formId: formId, location: location, worktrees: worktrees,
+        detent: $detent, choosesSource: $choosesSource)
     }
   }
 
@@ -86,21 +96,12 @@ private struct NewTaskWorkspaceSheet: View {
   let formId: String
   let location: NewTaskLocation
   let worktrees: [KeyedRow<NewTaskWorktree>]
+  @Binding var detent: PresentationDetent
+  /// Not a link in the row: the row changes while the reader looks for a source.
+  @Binding var choosesSource: Bool
 
   @Environment(RycoCore.self) private var core
   @Environment(\.dismiss) private var dismiss
-  /// The names of a new worktree need the room of the whole sheet.
-  @State private var detent: PresentationDetent
-  /// Kept here, not by a link in the row: the row changes while the reader looks for a source.
-  @State private var choosesSource = false
-
-  init(formId: String, location: NewTaskLocation, worktrees: [KeyedRow<NewTaskWorktree>]) {
-    self.formId = formId
-    self.location = location
-    self.worktrees = worktrees
-    _detent = State(initialValue: location.kind == .newWorktree ? .large : .medium)
-  }
-
   var body: some View {
     NavigationStack {
       ScrollView {
@@ -147,12 +148,15 @@ private struct NewTaskWorkspaceSheet: View {
       }
     }
     .presentationDetents([.medium, .large], selection: $detent)
+    // Pulling a list down reads it again; it does not close the sheet.
+    .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
   }
 
   /// The pull request, issue or work item it starts from, and the way to another one.
   private func sourceEntry(_ entry: NewTaskSourceEntry) -> some View {
     Button {
+      detent = .large
       choosesSource = true
     } label: {
       HStack(spacing: .ryco.x3) {

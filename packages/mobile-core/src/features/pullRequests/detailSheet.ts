@@ -18,7 +18,7 @@ import {
   pullRequestListEdit,
   requestedReviewerLogins,
 } from "./model/pullRequestPeopleModel.ts";
-import { pullRequestText } from "./presentation.ts";
+import { hostReason, pullRequestText } from "./presentation.ts";
 import type {
   PullRequestActionsControl,
   PullRequestReviewDraftControl,
@@ -129,7 +129,7 @@ export function sheetState(
     canSubmit: false,
     busy: control.pending !== null,
     notes: control.blockedReason === null || context.rechecking ? [] : [control.blockedReason],
-    error: control.error,
+    error: hostReason(control.error),
     titleText: null,
     titleLabel: t("edit.titleField"),
     bodyText: null,

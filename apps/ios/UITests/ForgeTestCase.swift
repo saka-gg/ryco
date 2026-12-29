@@ -46,6 +46,8 @@ import XCTest
   func reach(_ element: XCUIElement) throws {
     let end = Date.now.addingTimeInterval(60)
     let window = app.windows.firstMatch
+    // One that does not exist may be on either side: look below first, then above.
+    var tries = 0
     while Date.now < end {
       let top = app.navigationBars.firstMatch.frame.maxY
       let bar = app.buttons["pullrequest.approve"]
@@ -56,7 +58,8 @@ import XCTest
       {
         return
       }
-      let goesUp = element.exists ? element.frame.minY < top : false
+      let goesUp = element.exists ? element.frame.minY < top : tries >= 6
+      tries += 1
       let from = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: goesUp ? 0.35 : 0.65))
       let to = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: goesUp ? 0.65 : 0.35))
       from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)

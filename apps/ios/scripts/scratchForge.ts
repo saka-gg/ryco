@@ -770,7 +770,11 @@ function graph(query: string, variables: Variables): unknown {
     };
   }
   if (/nodes\(ids: ?\$ids\)/u.test(query)) return { nodes: [] };
-  if (query.includes("issues(") || query.includes("type: ISSUE, first: $first, after: $after")) {
+  // GitHub searches pull requests as issues too: the words tell them apart.
+  const searchesPulls = String(variables["q"] ?? "")
+    .split(/\s+/u)
+    .includes("type:pr");
+  if (query.includes("issues(") || (query.includes("search(") && !searchesPulls)) {
     meetTrouble("issues");
     const words = String(variables["q"] ?? "")
       .toLowerCase()
@@ -877,10 +881,11 @@ function api(args: ReadonlyArray<string>): unknown {
   const [, number, action] = /^pulls\/(\d+)\/(merge-async|reviews)$/u.exec(rest) ?? [];
   if (action === "merge-async") {
     const pull = find(pulls, Number(number));
-    if (input()["sha"] !== pull.headSha) {
+    const asked = input();
+    if (asked["sha"] !== pull.headSha) {
       return { status: "failed", details: { message: "The head changed." } };
     }
-    if (pull.mergesBy !== undefined && input()["merge_method"] !== pull.mergesBy) {
+    if (pull.mergesBy !== undefined && asked["merge_method"] !== pull.mergesBy) {
       return { status: "failed", details: { message: `Merge this one by ${pull.mergesBy}.` } };
     }
     pull.state = "MERGED";
@@ -942,6 +947,15 @@ function answer(args: ReadonlyArray<string>): unknown {
         .filter((pull) => head === undefined || pull.head === head)
         .slice(0, Number(flags(args, "--limit")[0] ?? 30))
         .map(forCommand);
+    }
+    case "issue list": {
+      meetTrouble("issues");
+      const words = (flags(args, "--search")[0] ?? "").toLowerCase().split(/\s+/u);
+      return ISSUES.filter((issue) =>
+        words.every((word) => issue.title.toLowerCase().includes(word)),
+      )
+        .slice(0, Number(flags(args, "--limit")[0] ?? 30))
+        .map((issue) => ({ ...issueRow(issue), labels: [], assignees: [], comments: [] }));
     }
     case "pr comment": {
       const pulls = load();

@@ -8,6 +8,10 @@ import {
   type StackFootPartTone,
   type StackSpineTone,
 } from "@ryco/client-runtime/state/pull-request-review";
+import {
+  selectBootstrapCompleteForEnvironment,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 
 import type { TopicValue } from "../../bridge/implement.ts";
@@ -58,6 +62,7 @@ import {
 import {
   checkCounts,
   diffStats,
+  hostReason,
   labelOf,
   mention,
   pullRequestText,
@@ -350,6 +355,35 @@ export function openPullRequestList(
     return { environments, choice, choices, machineIds, machineId };
   }
 
+  /**
+   * No machine has said yet which repositories it has: nothing is known of them,
+   * which is not the same as there being none.
+   */
+  function awaitedMachines() {
+    const { environments, projects } = workspace.read();
+    const known = useStore.getState();
+    if (
+      projects.length > 0 ||
+      environments.length === 0 ||
+      environments.some(({ environmentId }) =>
+        selectBootstrapCompleteForEnvironment(known, environmentId),
+      )
+    ) {
+      return null;
+    }
+    const t = pullRequestText();
+    const expected = environments.some(
+      ({ connectionState }) =>
+        connectionState === "reconnecting" || readablePullRequestConnection(connectionState),
+    );
+    return {
+      kind: expected ? "loading-rows" : "plain",
+      title: expected ? t("loading") : t("empty.unreachable"),
+      detail: expected ? "" : t("empty.unreachableDetail"),
+      offersReset: false,
+    } as const;
+  }
+
   function target() {
     const { choice } = selection();
     return { environmentId: choice?.environmentId ?? null, cwd: choice?.cwd ?? null };
@@ -445,16 +479,20 @@ export function openPullRequestList(
     const offline = choice !== null && !choice.connected;
     const shown = filtersOf(chosen, screen, derivePullRequestsCapabilities(host).listCheckRollup);
     const searched = query.read();
-    const empty = pullRequestListEmptyState({
-      hasRepository: choice !== null,
-      decided: tabState.isLoaded() || fixed !== null,
-      offline,
-      machine: machine?.label ?? null,
-      searching: searched !== null && searched.trim().length > 0,
-      segment: chosen.segment,
-      activeFilters: shown.active,
-      screen,
-    });
+    // The reads for "Mine" and "To review" may have answered where the whole list did not.
+    const hasRows = screen.items.length > 0;
+    const empty =
+      (choice === null && fixed === null && awaitedMachines()) ||
+      pullRequestListEmptyState({
+        hasRepository: choice !== null,
+        decided: tabState.isLoaded() || fixed !== null,
+        offline,
+        machine: machine?.label ?? null,
+        searching: searched !== null && searched.trim().length > 0,
+        segment: chosen.segment,
+        activeFilters: shown.active,
+        screen,
+      });
     const factsOf = facts.read();
     const machines =
       machineIds === null
@@ -469,7 +507,7 @@ export function openPullRequestList(
     const t = pullRequestText();
     const notice = offline
       ? t("machine.offline", { machine: machine?.label ?? t("machine.unnamed") })
-      : freshness.refreshNotice;
+      : (freshness.refreshNotice ?? (hasRows && screen.status === "error" ? screen.error : null));
     return {
       state: {
         words: listWords(),
@@ -507,7 +545,7 @@ export function openPullRequestList(
           notice === null
             ? null
             : {
-                text: freshnessNoticeText(freshness.savedAt, notice),
+                text: freshnessNoticeText(freshness.savedAt, hostReason(notice)),
                 action:
                   offline || freshness.refreshing
                     ? null
@@ -517,14 +555,17 @@ export function openPullRequestList(
           choice?.connected && !choice.canAct && machine?.role === "viewer"
             ? pullRequestViewerNotice(machine.label)
             : null,
-        error: screen.status !== "error" && notice === null ? screen.error : null,
+        error: screen.status !== "error" && notice === null ? hostReason(screen.error) : null,
         paused: screen.paused ? PULL_REQUESTS_PAUSED : null,
-        empty: empty && {
-          kind: empty.kind,
-          title: empty.title,
-          detail: empty.detail,
-          resetLabel: empty.offersReset ? t("filters.resetAll") : null,
-        },
+        empty: hasRows
+          ? null
+          : empty && {
+              kind: empty.kind,
+              title: empty.title,
+              detail: hostReason(empty.detail),
+              resetLabel: empty.offersReset ? t("filters.resetAll") : null,
+              retryLabel: screen.status === "error" && !offline ? t("empty.retry") : null,
+            },
         project: choice && {
           environmentId: choice.environmentId,
           projectId: choice.projectId,

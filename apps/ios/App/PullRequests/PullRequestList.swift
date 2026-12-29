@@ -27,7 +27,7 @@ struct PullRequestList: View {
         if let project = state.project {
           ForEach(store.lists.rows.rows) { PullRequestListRowView(row: $0, project: project, words: state.words) }
         }
-        if let empty = state.empty { EmptyPullRequests(empty: empty, loading: state.words.loading) }
+        if let empty = state.empty { EmptyPullRequests(empty: empty, viewId: viewId, loading: state.words.loading) }
       }
       .padding(.bottom, .ryco.x10)
     }
@@ -254,6 +254,7 @@ private struct RepositoryPicker: View {
 
 private struct EmptyPullRequests: View {
   let empty: PullRequestsEmpty
+  let viewId: String
   /// What VoiceOver says while the first read is under way.
   let loading: String
 
@@ -266,8 +267,14 @@ private struct EmptyPullRequests: View {
     case .plain, .card:
       RycoEmptyState(
         empty.title, detail: empty.detail, variant: empty.kind == .card ? .card : .plain,
-        actionTitle: empty.resetLabel
-      ) { core.send(PullRequestsChangeFilterCommand(change: .reset(.init()))) }
+        actionTitle: empty.retryLabel ?? empty.resetLabel
+      ) {
+        if empty.retryLabel != nil {
+          core.send(PullRequestsRefreshCommand(viewId: viewId))
+        } else {
+          core.send(PullRequestsChangeFilterCommand(change: .reset(.init())))
+        }
+      }
       .padding(.horizontal, .ryco.x6)
       .padding(.vertical, 56)
       .accessibilityIdentifier("pullrequests.empty")

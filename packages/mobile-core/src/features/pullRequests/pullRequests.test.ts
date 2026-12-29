@@ -1,4 +1,5 @@
 import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
+import { useStore } from "@ryco/client-runtime/state/threads";
 import type {
   ChangeRequest,
   ChangeRequestActivity,
@@ -326,6 +327,63 @@ describe("the list", () => {
     await machines.run("refresh", { viewId: "list" });
     expect(list.mock.calls.length).toBeGreaterThan(asked);
     expect(list.mock.calls.length - asked).toBeLessThanOrEqual(3);
+  });
+
+  it("says why the list cannot be read, in the host's words, and reads it again", async () => {
+    const answers = list.getMockImplementation()!;
+    list.mockRejectedValue(
+      new Error("Source control provider github failed in listChangeRequests: The server is busy."),
+    );
+    const topic = openList();
+    await eventually(() =>
+      expect(topic.read().state.empty).toMatchObject({
+        kind: "card",
+        detail: "The server is busy.",
+        retryLabel: "Try again",
+        resetLabel: null,
+      }),
+    );
+    list.mockImplementation(answers);
+    await machines.run("refresh", { viewId: "list" });
+    await eventually(() => expect(numbers(topic)).toContain("#7"));
+    expect(topic.read().state.empty).toBeNull();
+  });
+
+  it("keeps the rows that were read when the whole list was refused", async () => {
+    const answers = list.getMockImplementation()!;
+    list.mockImplementation(async (input) => {
+      if (input.involvement === undefined) throw new Error("The server is busy.");
+      return answers(input);
+    });
+    const topic = openList();
+    await eventually(() => expect(numbers(topic)).toEqual(expect.arrayContaining(["#8", "#9"])));
+    await eventually(() =>
+      expect(topic.read().state).toMatchObject({
+        empty: null,
+        notice: { text: "The server is busy.", action: { kind: "retry" } },
+      }),
+    );
+    list.mockImplementation(answers);
+  });
+
+  it("does not say there are no repositories before a machine was reached", async () => {
+    machines.addMachine(LAPTOP, "MacBook");
+    machines.goOffline(LAPTOP);
+    machines.goOffline(STUDIO);
+    useStore.setState(useStore.getInitialState(), true);
+    const topic = openList();
+    await eventually(() =>
+      expect(topic.read().state.empty).toMatchObject({
+        kind: "plain",
+        title: "No machine is connected",
+        retryLabel: null,
+      }),
+    );
+    // Reached, but its list has not arrived.
+    machines.addMachine(STUDIO, "Mac Studio");
+    await eventually(() => expect(topic.read().state.empty?.kind).toBe("loading-rows"));
+    machines.sync([], { projects: [] });
+    await eventually(() => expect(topic.read().state.empty?.title).toBe("No repositories"));
   });
 
   it("offers no segments where the host cannot tell them apart", async () => {

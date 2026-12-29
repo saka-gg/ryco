@@ -1794,12 +1794,14 @@ public struct PullRequestsEmpty: Codable, Hashable, Sendable {
   public var title: String
   public var detail: String
   public var resetLabel: String?
+  public var retryLabel: String?
 
-  public init(kind: PullRequestsEmptyKind, title: String, detail: String, resetLabel: String?) {
+  public init(kind: PullRequestsEmptyKind, title: String, detail: String, resetLabel: String?, retryLabel: String?) {
     self.kind = kind
     self.title = title
     self.detail = detail
     self.resetLabel = resetLabel
+    self.retryLabel = retryLabel
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1807,6 +1809,7 @@ public struct PullRequestsEmpty: Codable, Hashable, Sendable {
     case title
     case detail
     case resetLabel
+    case retryLabel
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1815,6 +1818,7 @@ public struct PullRequestsEmpty: Codable, Hashable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encode(self.detail, forKey: .detail)
     try container.encode(self.resetLabel, forKey: .resetLabel)
+    try container.encode(self.retryLabel, forKey: .retryLabel)
   }
 
   public static func == (left: PullRequestsEmpty, right: PullRequestsEmpty) -> Bool {
@@ -1822,6 +1826,7 @@ public struct PullRequestsEmpty: Codable, Hashable, Sendable {
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.detail, right.detail) else { return false }
     guard ExactText.equal(left.resetLabel, right.resetLabel) else { return false }
+    guard ExactText.equal(left.retryLabel, right.retryLabel) else { return false }
     return true
   }
 }
@@ -3431,5 +3436,5 @@ public struct PullRequestsSuggestion: Codable, Hashable, Sendable {
 }
 
 public enum PullRequestsContract {
-  public static let fingerprint = "fe8dfba10ecc1985"
+  public static let fingerprint = "777e9f0fe107311b"
 }

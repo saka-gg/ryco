@@ -1,5 +1,9 @@
 import SwiftUI
 
+#if canImport(UIKit)
+  import UIKit
+#endif
+
 extension View {
   /// The system's popover in Ryco's grey, also on iPhone, up to 480 pt tall.
   ///
@@ -74,6 +78,18 @@ struct RycoDismissControl: View {
 
   @Environment(\.dynamicTypeSize) private var textSize
 
+  /// A bar tells its items a smaller size than the one their text is drawn at.
+  private var isLargeText: Bool {
+    // Read first: a change of the size draws the button again.
+    let isLarge = textSize.isAccessibilitySize
+    #if canImport(UIKit)
+      return isLarge
+        || UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
+    #else
+      return isLarge
+    #endif
+  }
+
   var body: some View {
     Group {
       switch label {
@@ -81,10 +97,10 @@ struct RycoDismissControl: View {
         Button("Close", systemImage: "xmark", action: action)
           .accessibilityIdentifier("shell.close")
       // The bar does not grow with the text and cuts a word at the largest sizes; a symbol fits.
-      case .cancel where textSize.isAccessibilitySize:
+      case .cancel where isLargeText:
         Button("Cancel", systemImage: "xmark", action: action).labelStyle(.iconOnly)
       case .cancel: Button("Cancel", action: action)
-      case .done where textSize.isAccessibilitySize:
+      case .done where isLargeText:
         Button("Done", systemImage: "checkmark", action: action).labelStyle(.iconOnly)
           .accessibilityIdentifier("shell.done")
       case .done: Button("Done", action: action).accessibilityIdentifier("shell.done")

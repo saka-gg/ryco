@@ -30,6 +30,12 @@ export default {
   "filters.drafts": "Entwürfe ausblenden",
   "filters.reset": "Zurücksetzen",
   "filters.resetAll": "Filter zurücksetzen",
+  "host.timedOut": "Der Befehl auf dem Rechner hat zu lange gedauert.",
+  "host.notStarted": "Der Befehl konnte auf dem Rechner nicht gestartet werden.",
+  "empty.retry": "Erneut versuchen",
+  "empty.unreachable": "Kein Rechner ist verbunden",
+  "empty.unreachableDetail":
+    "Die Repositorys deiner Rechner erscheinen hier, sobald einer von ihnen erreichbar ist.",
   labels: "Labels",
   "labels.change": "Labels ändern.",
   "labels.none": "Keine",
