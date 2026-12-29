@@ -12,7 +12,13 @@ import type { PhoneCore } from "../../runtime.ts";
 import { workspaceSource } from "../chats/sources.ts";
 import { scriptsContract } from "./contract.ts";
 import { scriptRows, scriptRunRequest } from "./model/projectScriptsModel.ts";
-import { isMachineOnline, MAX_SCRIPT_RUNS, scriptRuns, type ScriptRun } from "./runs.ts";
+import {
+  isMachineOnline,
+  MAX_SCRIPT_RUNS,
+  scriptRuns,
+  takesTerminals,
+  type ScriptRun,
+} from "./runs.ts";
 
 const runFailure = failureOf(scriptsContract.commands.run);
 const stopFailure = failureOf(scriptsContract.commands.stop);
@@ -60,7 +66,7 @@ export function scriptsFeature(core: PhoneCore): Feature {
         machine?.role !== undefined &&
         nodeRoleAllows(machine.role, WS_METHODS.terminalWrite) &&
         (capability.allowed || capability.kind !== "role"),
-      isReady: machine?.mutationReady === true && capability.allowed,
+      isReady: machine !== null && takesTerminals(core, machine),
     };
   }
   type Place = ReturnType<typeof placeOf>;
@@ -181,7 +187,7 @@ export function scriptsFeature(core: PhoneCore): Feature {
         read: () => {
           const t = translator();
           const run = find(params)?.read() ?? null;
-          const { isOnline } = placeOf(params);
+          const { isReady } = placeOf(params);
           const isAlive = run?.phase === "running" || run?.phase === "starting";
           return {
             state: {
@@ -200,7 +206,7 @@ export function scriptsFeature(core: PhoneCore): Feature {
                     ? (run.error ?? t("scripts.failedDetail"))
                     : run.phase === "lost"
                       ? t("scripts.lostDetail")
-                      : isAlive && !isOnline
+                      : isAlive && !isReady
                         ? t("scripts.disconnected")
                         : null,
               cut: run?.isCut === true ? t("scripts.cut") : null,
@@ -210,8 +216,8 @@ export function scriptsFeature(core: PhoneCore): Feature {
                     ? t("scripts.noOutputYet")
                     : t("scripts.noOutput")
                   : null,
-              canStop: run?.phase === "running" && !run.stopping && isOnline,
-              canForce: run?.phase === "running" && run.stopping && isOnline,
+              canStop: run?.phase === "running" && !run.stopping && isReady,
+              canForce: run?.phase === "running" && run.stopping && isReady,
               canClose: run !== null && !isAlive,
               texts: {
                 stop: t("scripts.stop"),

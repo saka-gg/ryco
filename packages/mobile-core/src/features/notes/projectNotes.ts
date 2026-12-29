@@ -484,16 +484,20 @@ export function createProjectNotes(options: {
       const draft = drafts.get(key);
       const document = documentOf(address);
       if (draft === undefined && document === undefined) return;
-      const isMachines = text === (document?.body ?? "");
+      // Without the machine's answer nobody knows, not even about an empty text.
+      const isMachines = document !== undefined && text === (document?.body ?? "");
       if (draft === undefined) {
         if (isMachines) return;
         const { bases = [] } = replaced.get(key) ?? {};
         const isOld = textRevision < (replaced.get(key)?.revision ?? 0);
+        // Typed while a newer text arrived: the save finds that out and asks.
+        const baseRevision = (isOld ? bases[textRevision] : undefined) ?? document?.revision ?? 0;
+        // The field may show the newer text by now, and has to go back to what was typed.
+        if (isOld) textReplaced(key, baseRevision);
         drafts.set(key, {
           address,
           body: text,
-          // Typed while a newer text arrived: the save finds that out and asks.
-          baseRevision: (isOld ? bases[textRevision] : undefined) ?? document?.revision ?? 0,
+          baseRevision,
           other: null,
           saving: false,
           problem: null,

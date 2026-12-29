@@ -1,6 +1,9 @@
+import type { AgentControlClientExecutionPreviewState } from "@ryco/client-runtime/projectCopy/agentControlExecutor";
 import {
   AgentControlProposalId,
   AgentControlRequestId,
+  EnvironmentId,
+  ProjectId,
   ProviderInstanceId,
   THREAD_FILES_ARRIVING_ACTIVITY_KIND,
   ThreadId,
@@ -858,6 +861,89 @@ describe("Agent Control proposals", () => {
     expect(host.machine.agentControl.acceptProposal).not.toHaveBeenCalled();
   });
 
+  const copyPlan = {
+    kind: "copyProjectToNode",
+    source: {
+      kind: "project",
+      projectId: ProjectId.make("project-1"),
+      title: "ryco",
+      expectedUpdatedAt: at(1),
+    },
+    target: { environmentId: EnvironmentId.make("mini"), label: "Mac mini" },
+    destination: { kind: "default" },
+    bringCommits: true,
+    bringChanges: false,
+    copySettings: true,
+    setup: null,
+    followUpThread: null,
+  } satisfies Partial<AgentControlProposalView["plan"]>;
+
+  it("leaves a project copy to an app that reaches the target", async () => {
+    host.showProposals([proposal(copyPlan)]);
+    const [card] = host.open("requests").read().lists.proposals;
+    expect(card).toMatchObject({ canApprove: false, canReject: true, copyPreview: null });
+    expect(card?.approveUnavailableLabel).toContain("Mac mini");
+    expect((await decide(true)).error?.code).toBe("not-ready");
+  });
+
+  it("shows where a project copy goes, and runs it from here once it is approved", async () => {
+    const approve = vi.fn(async () => undefined);
+    const load = vi.fn();
+    let state: AgentControlClientExecutionPreviewState | null = null;
+    let changed = () => {};
+    vi.spyOn(host.core.copies.executor, "read").mockReturnValue({
+      canExecute: ({ environmentId }) => environmentId === "mini",
+      approve,
+      previews: {
+        load,
+        read: () => state,
+        subscribe: (listener) => {
+          changed = listener;
+          return () => undefined;
+        },
+      },
+    });
+    host.showProposals([proposal(copyPlan)]);
+    const requests = host.open("requests");
+    expect(requests.read().lists.proposals[0]?.copyPreview?.path).toBeNull();
+    expect(load).toHaveBeenCalledOnce();
+    state = {
+      status: "ready",
+      preview: {
+        targetLabel: "Mac mini",
+        destination: { path: "/srv/ryco", tag: "new folder", note: null },
+        followUpModel: null,
+        problem: null,
+      },
+    };
+    changed();
+    await host.settle();
+    expect(requests.read().lists.proposals[0]).toMatchObject({
+      canApprove: true,
+      copyPreview: { title: "On Mac mini", path: "/srv/ryco", tag: "new folder", problem: null },
+    });
+    expect(await decide(true)).toEqual({ value: { delivered: true } });
+    expect(approve).toHaveBeenCalledOnce();
+    expect(host.machine.agentControl.acceptProposal).not.toHaveBeenCalled();
+  });
+
+  it("asks where a project copy goes once its target is known", () => {
+    const load = vi.fn();
+    let known = false;
+    vi.spyOn(host.core.copies.executor, "read").mockReturnValue({
+      canExecute: () => known,
+      approve: vi.fn(async () => undefined),
+      previews: { load, read: () => null, subscribe: () => () => undefined },
+    });
+    const watch = vi.spyOn(host.core.copyNodes.catalog, "subscribe");
+    host.showProposals([proposal(copyPlan)]);
+    host.open("requests");
+    expect(load).not.toHaveBeenCalled();
+    known = true;
+    for (const [listener] of watch.mock.calls) listener();
+    expect(load).toHaveBeenCalled();
+  });
+
   it("shows none while the machine has Agent Control switched off", async () => {
     host.setConfig((config) => ({
       ...config,
@@ -922,7 +1008,7 @@ describe("the header", () => {
       state: { cached: true, statusLabel: "Offline", statusTone: "muted" },
       lists: { banners: [{ id: "cached", placement: "top", tone: "info" }] },
     });
-    const copies = ["copy-reference", "copy-task-id", "scripts", "notes"];
+    const copies = ["copy-reference", "copy-task-id", "scripts", "notes", "copy-project"];
     expect(items(header).every(({ id, enabled }) => enabled === copies.includes(id))).toBe(true);
     for (const [command, payload] of [
       ["rename", { title: "Other" }],

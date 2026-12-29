@@ -6,10 +6,12 @@ import { connectionContract } from "./features/connection/contract.ts";
 import { continueElsewhereContract } from "./features/continueElsewhere/contract.ts";
 import { diagnosticsContract } from "./features/diagnostics/contract.ts";
 import { hubContract } from "./features/hub/contract.ts";
+import { keyboardContract } from "./features/keyboard/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
 import { newTaskContract } from "./features/newTask/contract.ts";
 import { notesContract } from "./features/notes/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
+import { projectCopyContract } from "./features/projectCopy/contract.ts";
 import { scriptsContract } from "./features/scripts/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
@@ -23,10 +25,12 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   continueElsewhereContract,
   diagnosticsContract,
   hubContract,
+  keyboardContract,
   navigationContract,
   newTaskContract,
   notesContract,
   notificationsContract,
+  projectCopyContract,
   scriptsContract,
   settingsContract,
   threadContract,

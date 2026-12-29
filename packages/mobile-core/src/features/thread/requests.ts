@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import {
   agentControlCardDecisions,
   buildAgentControlProposalCardModel,
@@ -29,6 +31,7 @@ import {
   userActionRequestLabel,
 } from "@ryco/client-runtime/userActionRequests";
 import type { AgentControlProposalView } from "@ryco/contracts";
+import { displayProjectPath } from "@ryco/shared/projectPaths";
 import { USER_ACTION_HINT_INTERNATIONAL_NOTE } from "@ryco/shared/userActionHints";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
@@ -281,18 +284,75 @@ export function pendingProposals(
       );
 }
 
-export function proposalDecisions(proposal: AgentControlProposalView) {
+/** A project copy is approved, and run, here when this phone may write to its target. */
+export function proposalDecisions(services: ThreadServices, proposal: AgentControlProposalView) {
   const model = buildAgentControlProposalCardModel(proposal);
-  // This app cannot run a project copy itself, so such a plan can only be turned down.
-  return { model, decisions: agentControlCardDecisions(model, null) };
+  const executor = model.requiresClientExecutor ? services.core.copies.executor.read() : null;
+  return {
+    model,
+    executor,
+    decisions: agentControlCardDecisions(model, executor?.canExecute ?? null),
+  };
+}
+
+/** Where approving puts the copy, resolved on its target before Approve. */
+function copyPreview(
+  { model, executor, decisions }: ReturnType<typeof proposalDecisions>,
+  proposal: AgentControlProposalView,
+): WireProposal["copyPreview"] {
+  if (executor?.previews === undefined || !model.isPending || !decisions.canApprove) return null;
+  const t = i18n.translator(i18n.getSnapshot(), mobileProjectToolsMessages);
+  const state = executor.previews.read(proposal.proposalId);
+  if (state === null || state.status === "loading") {
+    return { title: t("copy.preview.checking"), path: null, tag: null, lines: [], problem: null };
+  }
+  const { targetLabel, destination, sends, followUpModel, problem } = state.preview;
+  return {
+    title: t("copy.preview.on", { machine: targetLabel }),
+    path: destination && displayProjectPath(destination.path),
+    tag: destination?.tag ?? null,
+    lines: [
+      ...(destination?.note ? [destination.note] : []),
+      ...(sends ? [t("copy.preview.sends", { what: sends })] : []),
+      ...(followUpModel ? [t("copy.preview.agent", { model: followUpModel })] : []),
+    ],
+    problem,
+  };
+}
+
+/** Asks the target of each project copy that can be approved here where it would go. */
+function followCopyPreviews(services: ThreadServices, reader: ThreadReader, onChange: () => void) {
+  const { executor } = services.core.copies;
+  let stop: (() => void) | null = null;
+  const load = () => {
+    const wanted = pendingProposals(reader, reader.read()).filter((proposal) => {
+      const { model, decisions } = proposalDecisions(services, proposal);
+      return model.requiresClientExecutor && decisions.canApprove;
+    });
+    if (wanted.length === 0) return;
+    const previews = executor.read().previews;
+    stop ??= subscribeAll([executor.subscribe, ...(previews ? [previews.subscribe] : [])], () => {
+      load();
+      onChange();
+    });
+    for (const proposal of wanted) {
+      // Dropped ones are resolved again, such as after the machine came back.
+      if (previews?.read(proposal.proposalId) === null) {
+        previews.load({ environmentId: reader.environmentId, proposal });
+      }
+    }
+  };
+  return { load, stop: () => stop?.() };
 }
 
 function wireProposal(
+  services: ThreadServices,
   proposal: AgentControlProposalView,
   view: ThreadView,
   pending: PendingAnswer = IDLE,
 ): WireProposal {
-  const { model, decisions } = proposalDecisions(proposal);
+  const decided = proposalDecisions(services, proposal);
+  const { model, decisions } = decided;
   const open = model.isPending && proposalsAnswerable(view) && pending.sending === null;
   return {
     id: proposal.proposalId,
@@ -305,6 +365,7 @@ function wireProposal(
     summary: model.summary,
     facts: model.keyFacts.map(({ label, value, format }) => ({ label, value, format })),
     details: model.detailSections.map(({ heading, lines }) => ({ heading, lines: [...lines] })),
+    copyPreview: copyPreview(decided, proposal),
     canApprove: open && decisions.canApprove,
     approveUnavailableLabel: decisions.approveUnavailableLabel,
     canReject: open,
@@ -407,7 +468,7 @@ export function requestsTopic(
             wireUserAction(request, userActions, answerOf("user-action", request.requestId)),
           ),
           proposals: proposals.map((proposal) =>
-            wireProposal(proposal, view, answerOf("proposal", proposal.proposalId)),
+            wireProposal(services, proposal, view, answerOf("proposal", proposal.proposalId)),
           ),
         },
       };
@@ -432,6 +493,8 @@ export function requestsTopic(
         }
       };
       followProposals();
+      const previews = followCopyPreviews(services, reader, onChange);
+      previews.load();
       const stop = subscribeAll(
         [
           (listener) =>
@@ -441,7 +504,18 @@ export function requestsTopic(
               listener();
             }),
           subscribeQuestionDrafts,
-          (listener) => useAgentControlStore.subscribe(listener),
+          (listener) =>
+            useAgentControlStore.subscribe(() => {
+              previews.load();
+              listener();
+            }),
+          // Which machines this phone may write to decides who can approve a copy.
+          (listener) =>
+            services.core.copyNodes.catalog.subscribe(() => {
+              // A copy's destination may have just become known.
+              previews.load();
+              listener();
+            }),
           services.overlays.answers.subscribe,
           // Requests expire with time alone.
           every(USER_ACTION_EXPIRY_RECHECK_MS),
@@ -451,6 +525,7 @@ export function requestsTopic(
       return () => {
         stop();
         stopProposals?.();
+        previews.stop();
         alert.stop();
         excerpt = null;
         release();

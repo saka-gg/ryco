@@ -8,8 +8,10 @@ import type {
   TerminalSessionSnapshot,
   ThreadId,
 } from "@ryco/contracts";
+import { WS_METHODS } from "@ryco/contracts/rpc";
 
 import { subscribeAll } from "../../bridge/source.ts";
+import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 import { registerEnvironmentDevicePurge } from "../../persistence/environmentDevicePurge.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
@@ -63,6 +65,18 @@ const cwdFields = (request: ScriptRunRequest) => ({
 /** A phone that may only read is connected too. */
 export const isMachineOnline = (state: string | undefined) =>
   state === "connected" || state === "read-only";
+
+/** The machine takes a terminal from this phone now. A terminal can be asked for only then. */
+export const takesTerminals = (
+  core: PhoneCore,
+  machine: { readonly environmentId: EnvironmentId; readonly mutationReady?: boolean | undefined },
+): boolean =>
+  machine.mutationReady === true &&
+  readNodeMethodCapability(
+    core.composer.services.apis.readConnection(machine.environmentId),
+    machine.environmentId,
+    WS_METHODS.terminalOpen,
+  ).allowed;
 
 const isAlive = ({ phase }: ScriptRun) => phase === "starting" || phase === "running";
 
@@ -354,14 +368,16 @@ function createScriptRuns(core: PhoneCore) {
         stopWatching = null;
         return;
       }
-      const online = new Set(
+      const ready = new Set(
         environments
           .read()
-          .filter(({ connectionState }) => isMachineOnline(connectionState))
+          .filter(
+            (machine) => isMachineOnline(machine.connectionState) && takesTerminals(core, machine),
+          )
           .map(({ environmentId }) => environmentId),
       );
       for (const run of [...runs.values()]) {
-        run.connectionChanged(online.has(run.read().environmentId));
+        run.connectionChanged(ready.has(run.read().environmentId));
       }
     });
   };

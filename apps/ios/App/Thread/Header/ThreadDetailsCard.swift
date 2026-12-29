@@ -140,6 +140,8 @@ extension ThreadHeaderTopic.State {
     case .continueElsewhere:
       return ThreadContinueElsewhereRoute(
         environmentId: chat.environmentId, threadId: chat.threadId)
+    case .copyProject:
+      return projectId.map { CopyProjectRoute(environmentId: chat.environmentId, projectId: $0) }
     default: return nil
     }
   }

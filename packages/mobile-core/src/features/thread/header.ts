@@ -8,6 +8,8 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import { CONTINUE_ELSEWHERE_COPY } from "@ryco/client-runtime/state/threads/continueElsewhere";
 import { continueElsewhereBlockedReason } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import { isChatProject } from "@ryco/shared/projectKind";
@@ -87,6 +89,7 @@ function menuItemId(
     case "scripts":
     case "notes":
     case "continue-elsewhere":
+    case "copy-project":
       return action.id;
     case "settlement":
       return model.settlementAction?.kind ?? null;
@@ -369,6 +372,15 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
                 summary: view.summary,
               }),
             },
+            copyProject:
+              view.project !== null && !isChatProject(view.project)
+                ? {
+                    title: i18n.translator(
+                      i18n.getSnapshot(),
+                      mobileProjectToolsMessages,
+                    )("copy.menu"),
+                  }
+                : null,
             // The live thread, not its list row: the row's session lags a Stop.
             sessionStoppable:
               view.summary !== null &&

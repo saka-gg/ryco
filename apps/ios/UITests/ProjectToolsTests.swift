@@ -76,24 +76,25 @@ import XCTest
     try waitUntil(status, "does not say that it saved") { $0.label == "Saved" }
   }
 
-  func testMovesAChatToAnotherMachine() async throws {
+  func testHardwareKeyboardGoesPlaces() async throws {
     let node = try ScratchNode()
-    let second = try await node.secondNodePairingLink()
-    let chat = try await node.startChat("Move me", "Say hello before the move")
+    let chat = try await node.startChat("Keys", "Say hello")
     launchFresh(pairingLink: try await node.pairingLink())
-    try open(chat: chat)
-    app.launchEnvironment["RYCO_PAIRING_URL"] = second
-    relaunch()
-    app.launchEnvironment = [:]
-    try require(app.staticTexts["2 online"], "The second machine is not connected.", within: 30)
-    try open(chat: chat)
-    app.buttons["thread.menu"].firstMatch.tap()
-    let more = app.buttons["More"].firstMatch
-    try require(more, "The menu has no more actions.")
-    more.tap()
-    let item = app.buttons["Continue on another computer…"].firstMatch
-    try require(item, "The menu does not offer to move the chat.")
-    item.tap()
+    try require(app.staticTexts[chat].firstMatch, "The chat is not listed.")
+
+    app.typeKey("n", modifierFlags: .command)
+    try require(app.navigationBars["New Task"], "Command-N opened nothing.")
+    // From the sheet: the newest chat is the first one.
+    app.typeKey("1", modifierFlags: .command)
+    let menu = app.buttons["thread.menu"].firstMatch
+    try require(menu, "Command-1 opened no chat.")
+    app.typeKey("[", modifierFlags: .command)
+    try waitUntil(menu, "is still there after Command-[") { !$0.exists }
+  }
+
+  func testMovesAChatToAnotherMachine() async throws {
+    try await openMoreTool(
+      "Continue on another computer…", ofNewChat: "Move me", "Say hello before the move")
 
     let start = app.buttons["move.start"]
     try require(start, "The move has no screen.")
@@ -106,6 +107,61 @@ import XCTest
       sent(containing: "Say hello before the move").firstMatch,
       "The chat did not open on the other machine.", within: 60)
     screenshot("moved")
+  }
+
+  func testCopiesAProjectToAnotherMachine() async throws {
+    try await openMoreTool(
+      "Copy project to another machine…", ofNewChat: "Copy me", "Say hello")
+
+    let start = app.buttons["copy.start"]
+    try require(start, "The copy has no screen.")
+    try waitUntil(start, "cannot be tapped", within: 60) { $0.isEnabled }
+    screenshotInBothAppearances("copy")
+
+    // The suggested folder is the original's own place, so this Mac's copy needs another one.
+    app.buttons["copy.folder.change"].tap()
+    let parent = app.textFields["copy.folder.parent"]
+    try require(parent, "The folder cannot be changed.")
+    parent.tap()
+    parent.typeText("/copies")
+    app.buttons["copy.folder.use"].tap()
+    let path = app.staticTexts["copy.folder.path"]
+    try waitUntil(path, "does not follow what was typed", within: 30) {
+      $0.label.contains("/copies/")
+    }
+    try waitUntil(start, "cannot be tapped", within: 30) { $0.isEnabled }
+    start.tap()
+
+    try require(app.staticTexts["copy.progress"], "The copy shows no progress.", within: 30)
+    screenshot("copying")
+    let task = app.buttons["copy.startTask"]
+    try require(task, "The copy did not end well.", within: 120)
+    screenshotInBothAppearances("copied")
+    task.tap()
+    try waitUntil(task, "is still there") { !$0.exists }
+  }
+
+  /// Starts a chat, pairs a second machine and picks an action behind the menu's More.
+  private func openMoreTool(_ title: String, ofNewChat name: String, _ prompt: String)
+    async throws
+  {
+    let node = try ScratchNode()
+    let second = try await node.secondNodePairingLink()
+    let chat = try await node.startChat(name, prompt)
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    app.launchEnvironment["RYCO_PAIRING_URL"] = second
+    relaunch()
+    app.launchEnvironment = [:]
+    try require(app.staticTexts["2 online"], "The second machine is not connected.", within: 30)
+    try open(chat: chat)
+    app.buttons["thread.menu"].firstMatch.tap()
+    let more = app.buttons["More"].firstMatch
+    try require(more, "The menu has no more actions.")
+    more.tap()
+    let item = app.buttons[title].firstMatch
+    try require(item, "The menu does not offer \(title)")
+    item.tap()
   }
 
   private func line(_ text: String) -> XCUIElement {

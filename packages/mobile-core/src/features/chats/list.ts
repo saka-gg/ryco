@@ -22,7 +22,7 @@ import { chatsHasScope, chatsListKey } from "./model/chatsState.ts";
 import { resolveHomeGroupingMode } from "./model/homeGrouping.ts";
 import { HOME_PREFETCH_TOP_ROWS } from "./model/homeThreadPrefetchModel.ts";
 import { nestDelegatedInboxRows } from "./model/inboxDelegationModel.ts";
-import { flattenInboxSections } from "./model/inboxListModel.ts";
+import { flattenInboxSections, inboxThreadAtPosition } from "./model/inboxListModel.ts";
 import {
   buildInboxSections,
   createInboxSectionStabilizer,
@@ -146,6 +146,7 @@ export function createChatsList(session: ChatsSession) {
 
   let rowsById: ReadonlyMap<string, InboxThreadRow> = new Map();
   let topRows: ReadonlyArray<InboxThreadRow> = [];
+  let items: ReturnType<typeof flattenInboxSections> = [];
 
   const build = derived((input: ListInput): ListValue => {
     const { chats, openHosts, openShelves, settledVisibleCount } = input.view;
@@ -179,17 +180,15 @@ export function createChatsList(session: ChatsSession) {
         ["connected", "read-only"].includes(environmentById.get(id)?.connectionState ?? "") &&
         input.configs.get(EnvironmentId.make(id))?.environment.capabilities.projectIcons === true,
     };
-    const { rows, actionSets } = writeRows(
-      flattenInboxSections({
-        sections,
-        settledOpen: openShelves.has("settled"),
-        snoozedOpen: openShelves.has("snoozed"),
-        hiddenOpen: openShelves.has("hidden"),
-        settledVisibleCount,
-        openDelegatedHostKeys: openHosts,
-      }),
-      context,
-    );
+    items = flattenInboxSections({
+      sections,
+      settledOpen: openShelves.has("settled"),
+      snoozedOpen: openShelves.has("snoozed"),
+      hiddenOpen: openShelves.has("hidden"),
+      settledVisibleCount,
+      openDelegatedHostKeys: openHosts,
+    });
+    const { rows, actionSets } = writeRows(items, context);
     const projectRows = byProject
       ? buildProjectRows({
           projects,
@@ -446,6 +445,11 @@ export function createChatsList(session: ChatsSession) {
     row: (id: string): InboxThreadRow | undefined => {
       read();
       return rowsById.get(id);
+    },
+    /** The chat at this place of the list as it is shown, from 0; null past its end. */
+    rowAt: (position: number): InboxThreadRow | null => {
+      read();
+      return inboxThreadAtPosition(items, position);
     },
   };
 }

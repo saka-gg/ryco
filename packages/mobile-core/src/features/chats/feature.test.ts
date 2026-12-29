@@ -366,6 +366,27 @@ describe("waking from a snooze", () => {
   });
 });
 
+describe("Command-1 to Command-9", () => {
+  const openAt = async (position: number) => (await host.run("openAt", { position })).value;
+
+  it("opens the chats as the list shows them, folded ones left out", async () => {
+    host.addMachine(STUDIO, "Studio");
+    host.sync([
+      thread("idle"),
+      thread("works", running("works")),
+      thread("over", settled),
+      thread("later", { snoozedUntil: minutesAgo(-90), snoozedAt: minutesAgo(5) }),
+    ]);
+    const list = openList();
+    expect(await openAt(0)).toEqual({ chat: { environmentId: STUDIO, threadId: "works" } });
+    expect(await openAt(1)).toEqual({ chat: { environmentId: STUDIO, threadId: "idle" } });
+    expect(await openAt(2)).toEqual({ chat: null });
+    await host.run("toggleShelf", { shelf: "settled" });
+    await eventually(() => expect(lines(list)).toContain("over"));
+    expect(await openAt(2)).toEqual({ chat: { environmentId: STUDIO, threadId: "over" } });
+  });
+});
+
 describe("the custom snooze form", () => {
   it("steps a draft and resolves it", async () => {
     const edit = async (payload: Record<string, unknown>) =>

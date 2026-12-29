@@ -380,6 +380,18 @@ export const chatsContract = defineFeature("chats", {
     pressIn: command({ payload: RowReference, result: Empty }),
     /** The row's chat was opened: it no longer says "Woke". */
     opened: command({ payload: RowReference, result: Empty }),
+    /** The same for the chat at a place of the list, from 0: Command-1 to Command-9. */
+    openAt: command({
+      payload: Schema.Struct({ position: Schema.Int }),
+      result: Schema.Struct({
+        /** Null when the list is shorter. */
+        chat: Schema.NullOr(
+          Schema.Struct({ environmentId: Schema.String, threadId: Schema.String }).annotate({
+            identifier: "OpenedChat",
+          }),
+        ),
+      }),
+    }),
     /** Runs one entry of a row's `actionSets`, by the row as it is now. */
     runAction: command({
       payload: Schema.Struct({ rowId: Schema.String, actionId: Schema.String }),

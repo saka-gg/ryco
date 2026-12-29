@@ -172,6 +172,19 @@ describe("a project's scripts", () => {
     expect(output.read().state).toMatchObject({ notice: null, tone: "working" });
   });
 
+  it("asks for its terminal only once the machine takes one", async () => {
+    const { output } = await started();
+    host.goOffline(STUDIO);
+    await settle();
+    shell.terminal.open.mockClear();
+    host.setConnected(STUDIO, true, "client");
+    await settle();
+    expect(shell.terminal.open).not.toHaveBeenCalled();
+    expect(output.read().state.canStop).toBe(false);
+    host.setConnected(STUDIO, true);
+    await eventually(() => expect(shell.terminal.open).toHaveBeenCalledOnce());
+  });
+
   it("says that a terminal was gone, and leaves none behind that asking started", async () => {
     const { output, lines } = await started();
     shell.print("one\r\n");

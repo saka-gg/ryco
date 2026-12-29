@@ -12,6 +12,7 @@ struct NotesScreen: View {
   @State private var scope = NotesScope.worktree
   @State private var fields = Fields()
   @State private var showsOther = false
+  @State private var headHeight: CGFloat = 0
   @FocusState private var isTyping: Bool
 
   @MainActor private final class Fields {
@@ -49,17 +50,19 @@ struct NotesScreen: View {
 
   private func page(_ document: NotesDocument, _ state: NotesPageTopic.State) -> some View {
     VStack(spacing: 0) {
-      VStack(alignment: .leading, spacing: .ryco.x2_5) {
-        RycoSegmentedControl(
-          state.documents.map { RycoChoice($0.label, value: $0.scope) }, selection: $scope
-        )
-        .accessibilityIdentifier("notes.scope")
-        status(document, state)
-        if let choice = document.choice { choiceCard(choice, document.scope) }
+      // As tall as it is, and scrolled where the text is so large that nothing would be left to
+      // write in.
+      ScrollView {
+        head(document, state).onGeometryChange(for: CGFloat.self) {
+          $0.size.height
+        } action: {
+          headHeight = $0
+        }
       }
-      .padding(.horizontal, .ryco.pageInset)
-      .padding(.vertical, .ryco.x3)
-      editor(document)
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxHeight: headHeight)
+      .layoutPriority(1)
+      editor(document).frame(minHeight: 120)
     }
     .toolbar {
       if isTyping {
@@ -68,6 +71,19 @@ struct NotesScreen: View {
         }
       }
     }
+  }
+
+  private func head(_ document: NotesDocument, _ state: NotesPageTopic.State) -> some View {
+    VStack(alignment: .leading, spacing: .ryco.x2_5) {
+      RycoSegmentedControl(
+        state.documents.map { RycoChoice($0.label, value: $0.scope) }, selection: $scope
+      )
+      .accessibilityIdentifier("notes.scope")
+      status(document, state)
+      if let choice = document.choice { choiceCard(choice, document.scope) }
+    }
+    .padding(.horizontal, .ryco.pageInset)
+    .padding(.vertical, .ryco.x3)
   }
 
   private func status(_ document: NotesDocument, _ state: NotesPageTopic.State) -> some View {

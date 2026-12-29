@@ -120,7 +120,7 @@ private struct ThreadHeader: ViewModifier {
     case .archive: leave { await actions.setArchived(true) }
     case .unarchive: Task { _ = await actions.setArchived(false) }
     case .delete: deletes = true
-    case .scripts, .notes, .continueElsewhere:
+    case .scripts, .notes, .continueElsewhere, .copyProject:
       if let route = header.route(for: item, in: actions) { router.open(route) }
     }
   }

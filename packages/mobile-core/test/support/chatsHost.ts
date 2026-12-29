@@ -259,6 +259,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
         kind: "saved",
         environmentId,
         client,
+        ensureBootstrapped: async () => undefined,
         knownEnvironment: { id: environmentId, label: environmentId, source, target },
         sessionReadiness: { read: () => true, subscribe: () => () => undefined },
         shellSnapshotReadiness: { read: () => generation, subscribe: () => () => undefined },

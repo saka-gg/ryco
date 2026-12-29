@@ -39,7 +39,9 @@ import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen
 import { createDeviceThreadPinStore } from "./features/chats/model/threadPinStore.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { createProjectNotes, type ProjectNotes } from "./features/notes/projectNotes.ts";
+import { startPhoneNodeDirectory } from "./features/projectCopy/nodeDirectory.ts";
 import { createCopyNodes, type CopyNodes } from "./features/projectCopy/copies.ts";
+import { createPhoneCopies, type PhoneCopies } from "./features/projectCopy/phoneCopies.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
@@ -94,6 +96,8 @@ export interface PhoneCore {
   readonly notes: ProjectNotes;
   /** Holds two machines while work goes from one to the other. */
   readonly copyNodes: CopyNodes;
+  /** The projects on their way to another machine. */
+  readonly copies: PhoneCopies;
   /** The chats on their way to another machine. */
   readonly moves: PhoneMoves;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
@@ -178,6 +182,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   });
   const pins = createDeviceThreadPinStore(platform.kv);
   const copyNodes = createCopyNodes({ platform, registry, hub, apis: composer.services.apis });
+  const copies = createPhoneCopies({ platform, apis: composer.services.apis, copyNodes });
   const moves = createPhoneMoves({ platform, registry, composer, pins, copyNodes });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   /** Everything this phone holds of a machine beside the live stores. */
@@ -187,6 +192,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     newTaskLaunches.forgetEnvironment(environmentId);
     notes.forgetEnvironment(environmentId);
     moves.forgetEnvironment(environmentId);
+    copies.forgetEnvironment(environmentId);
   };
 
   return {
@@ -201,6 +207,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     newTaskLaunches,
     notes,
     copyNodes,
+    copies,
     moves,
     environmentActions: createEnvironmentActions({
       registry,
@@ -222,6 +229,12 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         composer.start(),
         newTaskLaunches.run(),
         notes.start(),
+        copies.start(),
+        startPhoneNodeDirectory({
+          catalog: copyNodes.catalog,
+          supervisor: registry.driver.supervisor,
+          readApi: composer.services.apis.read,
+        }),
         settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),

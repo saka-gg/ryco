@@ -1,14 +1,14 @@
 import type { ProjectCopyOptionsPlan } from "@ryco/client-runtime/projectCopy";
 import type { Project } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   changedFilesLabel,
   copyMembersOf,
   copyModeRows,
   copyStartLabel,
-} from "./copyProjectScreenModel";
+} from "./copyScreenModel.ts";
 
 const MINI = "env-mini" as EnvironmentId;
 const LAPTOP = "env-laptop" as EnvironmentId;

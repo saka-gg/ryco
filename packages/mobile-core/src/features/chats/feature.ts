@@ -130,6 +130,13 @@ export function chatsFeature(core: PhoneCore): Feature {
         if (row?.wokeAt) session.wokeSeen.mark(row.key, row.wokeAt);
         return {};
       },
+      openAt: ({ position }) => {
+        const row = chats.rowAt(position);
+        if (row?.wokeAt) session.wokeSeen.mark(row.key, row.wokeAt);
+        return {
+          chat: row && { environmentId: row.environmentId, threadId: row.threadId },
+        };
+      },
       runAction: async ({ rowId, actionId }) => ({ outcome: await runAction(rowId, actionId) }),
       snoozeUntil: async ({ rowId, until }) => {
         const row = chats.row(rowId);

@@ -194,6 +194,8 @@ describe("a project's notes", () => {
     await type("first, typed on", textRevision);
     await eventually(() => expect(document().choice?.other).toBe("theirs"));
     expect(document().text).toBe("first, typed on");
+    // A field that took the newer text already learns that it was replaced again.
+    expect(document().textRevision).toBeGreaterThan(textRevision + 1);
   });
 
   it("keeps the text while the machine is away and saves it once it is back", async () => {
@@ -210,6 +212,27 @@ describe("a project's notes", () => {
     host = await start(storage);
     await eventually(() => expect(machine.body()).toEqual([["worktree", "typed offline"]]));
     await eventually(() => expect(storage.has(STORED)).toBe(false));
+  });
+
+  it("keeps a text that was emptied before the machine answered", async () => {
+    const { page, document, type } = openPage();
+    await eventually(() => expect(document().text).toBe("first"));
+    host.goOffline(STUDIO);
+    await type("typed offline");
+    page.close();
+    const { storage } = host;
+    await eventually(() => expect(storage.get(STORED)).toContain("typed offline"));
+    host.dispose();
+    const away = async () => Promise.reject(new Error("Socket closed."));
+    machine.command.mockImplementation(away);
+    machine.list.mockImplementation(away);
+    host = await start(storage);
+    const again = openPage();
+    await eventually(() => expect(again.document().text).toBe("typed offline"));
+    await again.type("");
+    expect(again.document()).toMatchObject({ text: "", canEdit: true });
+    await again.type("something else");
+    expect(again.document().text).toBe("something else");
   });
 
   it("sends a save again whose answer was lost, without asking about its own text", async () => {
