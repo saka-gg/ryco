@@ -119,6 +119,23 @@ describe("bulk sidebar actions", () => {
     expect(s.dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("archives several threads with one way back", async () => {
+    const s = setup();
+    const result = await s.run([ref("a"), ref("b", nodeB)], (target) => ({
+      type: "thread.archive",
+      commandId: CommandId.make(`archive-${target.threadId}`),
+      threadId: target.threadId,
+    }));
+    expect(result).toMatchObject({ applied: [ref("a"), ref("b", nodeB)], withoutUndo: 0 });
+    expect(s.read()).toMatchObject([{ action: "archive", count: 2, pending: false }]);
+    await s.history.undo(s.read()[0]!.id);
+    expect(s.sent("thread.sidebar.undo")).toMatchObject([
+      { threadId: "a", undoCommandId: "archive-a" },
+      { threadId: "b", undoCommandId: "archive-b" },
+    ]);
+    s.history.dispose();
+  });
+
   it("sends nothing more to a node that reconnects mid-batch", async () => {
     const s = setup();
     // node-a reconnects while its first command is out.

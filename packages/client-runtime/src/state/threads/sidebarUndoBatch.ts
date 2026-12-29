@@ -4,6 +4,7 @@ import { scopedThreadKey } from "../../scoped.ts";
 import {
   SIDEBAR_UNDO_BATCH_LIMIT,
   type SidebarActionCommand,
+  type SidebarUndoAction,
   type SidebarUndoContext,
   type SidebarUndoDescribe,
   type SidebarUndoHistory,
@@ -17,8 +18,24 @@ export const SIDEBAR_UNDO_BATCH_CONCURRENCY = 4;
 
 export type SidebarBatchCommand = Extract<
   SidebarActionCommand,
-  { type: "thread.settle" | "thread.unsettle" | "thread.snooze" | "thread.unsnooze" }
+  {
+    type:
+      | "thread.archive"
+      | "thread.settle"
+      | "thread.unsettle"
+      | "thread.snooze"
+      | "thread.unsnooze";
+  }
 >;
+
+/** What the notice of a command that can be undone calls it. */
+const UNDOABLE = {
+  "thread.archive": "archive",
+  "thread.settle": "settle",
+  "thread.snooze": "snooze",
+  "thread.unsettle": null,
+  "thread.unsnooze": null,
+} as const satisfies Record<SidebarBatchCommand["type"], SidebarUndoAction | null>;
 
 /**
  * Runs `run` for each item, at most SIDEBAR_UNDO_BATCH_CONCURRENCY at once; `run` handles its
@@ -58,8 +75,8 @@ export interface SidebarUndoBatchResult {
  * Sends one lifecycle command to each target through `history`, a few at a time. A target
  * whose node is not ready (`readContext` returns null), or reconnects before its command
  * goes out, is skipped. So is one that a newer action (a later bulk action's included) changes
- * before its command goes out: that action stands. One notice undoes every applied settle or
- * snooze its node can undo; a failed command leaves the notice.
+ * before its command goes out: that action stands. One notice undoes every applied
+ * archive, settle or snooze its node can undo; a failed command leaves the notice.
  */
 export async function dispatchSidebarUndoBatch(input: {
   readonly history: SidebarUndoHistory;
@@ -103,8 +120,8 @@ export async function dispatchSidebarUndoBatch(input: {
   }
   const queue = [...sent.values()];
 
-  const undoable = commandType === "thread.settle" || commandType === "thread.snooze";
-  const members = undoable
+  const action = commandType === undefined ? null : UNDOABLE[commandType];
+  const members = action
     ? queue.filter(({ context }) => context.supported).map(({ target }) => target)
     : [];
   // Every command, Undo included, goes out only while its node is still on the
@@ -160,9 +177,9 @@ export async function dispatchSidebarUndoBatch(input: {
     finish = resolve;
   });
   const notice =
-    members.length > 0
+    action !== null && members.length > 0
       ? input.history.track({
-          action: commandType === "thread.settle" ? "settle" : "snooze",
+          action,
           members,
           ready,
           valid,
@@ -188,7 +205,7 @@ export async function dispatchSidebarUndoBatch(input: {
     try {
       await context.api.orchestration.dispatchCommand(command);
       applied.push(target);
-      if (undoable && !context.supported) withoutUndo += 1;
+      if (action !== null && !context.supported) withoutUndo += 1;
     } catch (error) {
       failed.push({ target, error });
       notice?.drop(target);
