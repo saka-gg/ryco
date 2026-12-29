@@ -82,6 +82,9 @@ const Words = Schema.Struct({
   search: Schema.String,
   /** In the empty search field. */
   searchPrompt: Schema.String,
+  clearSearch: Schema.String,
+  /** For VoiceOver: a swipe's button has more under a hold. */
+  holdForMore: Schema.String,
   cancelSearch: Schema.String,
   newTask: Schema.String,
   newTaskDetail: Schema.String,
@@ -114,6 +117,8 @@ const Line = Schema.Struct({
 /** The Hub's machines whose chats stay away until they are verified. */
 const NeedsVerification = Schema.Struct({
   title: Schema.String,
+  /** Over what went wrong when one could not be reached. */
+  failureTitle: Schema.String,
   machines: Schema.Array(
     Schema.Struct({
       nodeId: Schema.String,
@@ -329,11 +334,12 @@ const ArchivedRow = Schema.Struct({
       environmentId: Schema.String,
       threadId: Schema.String,
       title: Schema.String,
-      /** "Archived 2h". */
+      /** "Archived 2 h ago". */
       archived: Schema.String,
       canRestore: Schema.Boolean,
       accessibilityLabel: Schema.String,
       accessibilityHint: Schema.NullOr(Schema.String),
+      restoreLabel: Schema.String,
     }),
   ]).annotate({ identifier: "ArchivedContent" }),
 }).annotate({ identifier: "ArchivedRow" });
@@ -342,10 +348,31 @@ const UndoNotice = Schema.Struct({
   id: Schema.Int,
   message: Schema.String,
   detail: Schema.NullOr(Schema.String),
-  /** What VoiceOver reads for the button: "Undo archive Fix login". */
+  /** "Undo", or that it is on its way. */
+  actionLabel: Schema.String,
+  /** What VoiceOver reads for the button: "Undo. Archived: Fix login". */
   undoLabel: Schema.String,
   undoDisabled: Schema.Boolean,
 }).annotate({ identifier: "UndoNotice" });
+
+/** What the actions of a row say, wherever the row is. */
+const ActionWords = Schema.Struct({
+  /** Over an answer that is no alert of its own. */
+  failed: Schema.String,
+  cancel: Schema.String,
+  snooze: Schema.String,
+  snoozeTitle: Schema.String,
+  snoozeDetail: Schema.String,
+  date: Schema.String,
+  duration: Schema.String,
+  day: Schema.String,
+  time: Schema.String,
+  /** What VoiceOver reads for the amount of a duration. */
+  snoozeFor: Schema.String,
+  minutes: Schema.String,
+  hours: Schema.String,
+  days: Schema.String,
+}).annotate({ identifier: "ActionWords" });
 
 /** An alert to show. */
 const Failure = Schema.Struct({ title: Schema.String, message: Schema.String }).annotate({
@@ -442,13 +469,21 @@ export const chatsContract = defineFeature("chats", {
             identifier: "ArchivedEmptyState",
           }),
         ),
+        words: Schema.Struct({
+          title: Schema.String,
+          search: Schema.String,
+          clearSearch: Schema.String,
+          allMachines: Schema.String,
+          restore: Schema.String,
+          copyId: Schema.String,
+        }).annotate({ identifier: "ArchivedWords" }),
       }),
       lists: { rows: list(ArchivedRow) },
     }),
     /** The newest action that can still be undone. */
     undo: topic({
       params: Empty,
-      state: Schema.Struct({ notice: Schema.NullOr(UndoNotice) }),
+      state: Schema.Struct({ notice: Schema.NullOr(UndoNotice), words: ActionWords }),
       lists: {},
     }),
   },

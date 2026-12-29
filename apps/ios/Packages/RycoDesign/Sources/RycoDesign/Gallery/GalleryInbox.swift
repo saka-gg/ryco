@@ -32,7 +32,7 @@ struct GalleryInbox: View {
             .rycoInboxCard(isFirst: false, isLast: true)
         }
       }
-      GalleryItem("RycoInboxFold, compact rows, a swiped row's blocks") {
+      GalleryItem("RycoInboxFold, compact rows, RycoInboxGroup, a swiped row's blocks") {
         VStack(spacing: 0) {
           RycoInboxFold(
             "Working", count: 4, isExpanded: isExpanded, detail: "longest",
@@ -42,11 +42,13 @@ struct GalleryInbox: View {
             "Working", count: 4, isExpanded: false, detail: "longest",
             detailStart: Self.now.addingTimeInterval(-7_500)) {}
           working
+          RycoInboxGroup("3 delegated · 1 working · 2 done", isExpanded: false)
           BlockStill()
         }
       }
       GalleryItem("Regular rows, a search's hits, RycoInboxFoot, RycoInboxNote") {
         VStack(spacing: 0) {
+          RycoInboxHeading("2 chats", isQuiet: true)
           RycoSwipeRow(row, leading: Self.pin, primary: Self.archive, style: .blocks) { failed }
           found
           RycoInboxFoot("Snoozed 2", glyph: .clock, trailing: .folds(isExpanded: false))

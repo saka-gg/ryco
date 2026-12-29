@@ -8,7 +8,8 @@ import SwiftUI
   static let distance: CGFloat = 24
 
   private(set) var isHidden = false
-  @ObservationIgnored private var last: CGFloat = 0
+  /// Nil until the list says where it stands.
+  @ObservationIgnored private var last: CGFloat?
   /// Where the list last changed its direction.
   @ObservationIgnored private var turn: CGFloat = 0
 
@@ -17,8 +18,14 @@ import SwiftUI
   ///   - end: the offset at which it ends. What goes past it bounces back and means nothing.
   func scrolled(to offset: CGFloat, end: CGFloat) {
     let offset = min(offset, max(0, end))
+    // Another list may start far down, where it was left.
+    guard let last else {
+      self.last = offset
+      turn = offset
+      return
+    }
     if (offset > last) == isHidden { turn = offset }
-    last = offset
+    self.last = offset
     if offset < 12 {
       show()
     } else if !isHidden, offset - turn > Self.distance {
@@ -32,7 +39,7 @@ import SwiftUI
 
   /// Another list came in.
   func reset() {
-    last = 0
+    last = nil
     turn = 0
     show()
   }

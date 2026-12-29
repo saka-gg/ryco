@@ -1,21 +1,20 @@
 import {
   applicableUsageLimit,
-  delegatedTasksSummaryText,
   deriveThreadActivityStatus,
   isDelegatedThreadLineage,
   isThreadFailed,
   planDelegatedNesting,
-  resolveRunningSince,
   sessionFailureDetail,
   type DelegatedNestingItem,
   type DelegatedNestingUrgency,
   type SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
 import { sanitizeThreadErrorMessage } from "@ryco/client-runtime/errors";
+import { deriveActiveWorkStartedAt } from "@ryco/client-runtime/state/session";
 import type { ThreadLineage } from "@ryco/contracts/orchestration";
 
 import type { ChatsFilter } from "./chatsListModel.ts";
-import { epochOf } from "./homeWords.ts";
+import { epochOf, type HomeTexts } from "./homeWords.ts";
 import type { ChangeRequestBadge } from "./changeRequestBadge.ts";
 import type { InboxThreadRow } from "./inboxModel.ts";
 
@@ -56,6 +55,8 @@ export interface HomeChat {
   readonly changedAt: number;
   /** When its work began; null when it does not work, or its machine does not say. */
   readonly startedAt: string | null;
+  /** Its turn is over, and what it left running in the background still works. */
+  readonly background: boolean;
   /** When it last had something to show for: the end of its last turn, else its last change. */
   readonly restedAt: number;
   /** The error a failed chat ended in, as one line; null when there is none to show. */
@@ -101,6 +102,40 @@ function statusOf(row: InboxThreadRow, thread: SidebarThreadSummary): HomeStatus
   }
 }
 
+/**
+ * When what a chat does now began. A turn says it itself. Some agents call a turn complete after
+ * each reply while the session goes on, a new turn is known later than its message, and work in
+ * the background outlives its turn: none of them has a start of its own, so the row takes the
+ * nearest instant its machine names.
+ */
+export function workOf(
+  thread: Pick<
+    SidebarThreadSummary,
+    "backgroundLiveness" | "latestTurn" | "latestUserMessageAt" | "session"
+  >,
+): { readonly startedAt: string | null; readonly background: boolean } {
+  const { latestTurn, session } = thread;
+  const running = session?.orchestrationStatus === "running";
+  if (latestTurn?.state === "running") {
+    return { startedAt: latestTurn.startedAt ?? latestTurn.requestedAt, background: false };
+  }
+  const endedAt = latestTurn?.completedAt ?? null;
+  if (!running) {
+    return thread.backgroundLiveness === "working"
+      ? { startedAt: endedAt, background: true }
+      : { startedAt: null, background: false };
+  }
+  // The message that began it, unless the last turn has already answered it.
+  const askedAt = epochOf(thread.latestUserMessageAt);
+  const asked =
+    askedAt !== null && askedAt > (epochOf(endedAt) ?? 0) ? thread.latestUserMessageAt : null;
+  return {
+    startedAt:
+      asked ?? deriveActiveWorkStartedAt(latestTurn ?? null, session, session.updatedAt ?? null),
+    background: false,
+  };
+}
+
 export interface HomeProject {
   readonly key: string;
   readonly label: string;
@@ -118,6 +153,8 @@ export function buildHomeChat(
     status === "failed" && limit === null
       ? sanitizeThreadErrorMessage(sessionFailureDetail(thread.session))
       : null;
+  const work =
+    status === "working" ? workOf(thread) : ({ startedAt: null, background: false } as const);
   const changedAt = epochOf(thread.updatedAt) ?? epochOf(row.updatedAt) ?? 0;
   return {
     key: row.key,
@@ -125,7 +162,7 @@ export function buildHomeChat(
     status,
     shelf: row.attentionState === "active" ? null : row.attentionState,
     changedAt,
-    startedAt: status === "working" ? resolveRunningSince(thread) : null,
+    ...work,
     restedAt: epochOf(thread.latestTurn?.completedAt) ?? epochOf(row.updatedAt) ?? changedAt,
     failure: error?.trim() ? oneLine(error) : null,
     limit: limit === null ? null : { resetAt: limit.resetAt },
@@ -291,13 +328,16 @@ export function groupByProject(sections: HomeSections): ReadonlyArray<HomeProjec
 }
 
 /** "4 delegated · 2 working · 2 done", for the chats folded under one. */
-export function delegatedLine(children: ReadonlyArray<HomeChat>): string {
-  const count = (matches: (chat: HomeChat) => boolean) => children.filter(matches).length;
-  const working = count((chat) => chat.status === "working" || chat.status === "connecting");
-  return delegatedTasksSummaryText(
-    { working, needsYou: 0, failed: 0, done: children.length - working, returned: 0, returning: 0 },
-    children.length,
-  );
+export function delegatedLine(children: ReadonlyArray<HomeChat>, t: HomeTexts): string {
+  const working = children.filter(
+    ({ status }) => status === "working" || status === "connecting",
+  ).length;
+  const done = children.length - working;
+  return [
+    t("delegated.count", { count: children.length }),
+    ...(working > 0 ? [t("delegated.working", { count: working })] : []),
+    ...(done > 0 ? [t("delegated.done", { count: done })] : []),
+  ].join(" · ");
 }
 
 /** What stands next to a chat: its section, its project's group, or a search's hits. */
@@ -325,7 +365,7 @@ export type HomeItem =
       readonly key: string;
       readonly count: number;
       readonly expanded: boolean;
-      readonly longest: HomeChat;
+      readonly chats: ReadonlyArray<HomeChat>;
     }
   | {
       readonly kind: "chat";
@@ -379,11 +419,12 @@ export interface HomeItemsInput {
   readonly openHosts: ReadonlySet<string>;
   readonly settledVisibleCount: number;
   readonly archivedCount: number;
+  readonly t: HomeTexts;
 }
 
 /** The list as it stands, from the top. */
 export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
-  const { sections, filter, outside } = input;
+  const { sections, filter, outside, t } = input;
   const rows = (chats: ReadonlyArray<HomeChat>, layout: HomeLayout) =>
     chats.flatMap((chat): ReadonlyArray<Unplaced<HomeItem>> => {
       const row = { kind: "chat", key: chat.key, chat, layout, nested: false } as const;
@@ -444,15 +485,15 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
 
   switch (filter) {
     case "needs-you":
-      return needsYou.length > 0 ? needsYou : [note("Nothing waits for you.")];
+      return needsYou.length > 0 ? needsYou : [note(t("note.waiting"))];
     case "working":
       return sections.working.length > 0
         ? placed(rows(sections.working, "section"))
-        : [note("Nothing is running.")];
+        : [note(t("note.working"))];
     case "done": {
       const done = settledRows(sections.recent.filter((chat) => chat.status === "done"));
       return [
-        ...(done.length > 0 ? done : [note("Nothing finished here this week.")]),
+        ...(done.length > 0 ? done : [note(t("note.done"))]),
         ...shelf("snoozed"),
         ...archived,
       ];
@@ -474,7 +515,7 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
     case "all": {
       const { working } = sections;
       return [
-        ...(needsYou.length > 0 ? [heading("needs-you", "Needs you"), ...needsYou] : []),
+        ...(needsYou.length > 0 ? [heading("needs-you", t("section.needsYou")), ...needsYou] : []),
         ...(working.length > 0
           ? [
               {
@@ -482,15 +523,15 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
                 key: "section:working",
                 count: working.length,
                 expanded: !input.workingFolded,
-                longest: working.at(-1)!,
+                chats: working,
               },
             ]
           : []),
         ...(input.workingFolded ? [] : placed(rows(working, "section"))),
-        heading("recent", "Recent"),
+        heading("recent", t("section.recent")),
         ...(sections.recent.length > 0
           ? placed(rows(sections.recent, "section"))
-          : [note("Nothing finished here this week.")]),
+          : [note(t("note.done"))]),
         ...shelf("snoozed"),
         ...shelf("settled"),
         ...shelf("hidden"),

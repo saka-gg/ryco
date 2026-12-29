@@ -12,7 +12,7 @@ struct ArchivedChatsScreen: View {
     LatestTopicReader(topic: ChatsArchivedTopic(query: query, machineId: machineId)) { shown in
       ScrollView {
         LazyVStack(spacing: 0) {
-          header(shown?.state?.machines ?? [])
+          if let state = shown?.state { header(state) }
           if let shown { results(shown) } else { ProgressView().tint(.ryco.spinner).padding(48) }
         }
         .padding(.bottom, .ryco.x10)
@@ -20,6 +20,7 @@ struct ArchivedChatsScreen: View {
       .scrollDismissesKeyboard(.immediately)
       .accessibilityIdentifier("chats.archived.list")
       .topicFailureBanner(shown)
+      .navigationTitle(shown?.state?.words.title ?? SettingsArchivedRoute.title)
     }
     .chatUndoToast()
     .chatActions(actions)
@@ -27,15 +28,17 @@ struct ArchivedChatsScreen: View {
 
   // MARK: Search and machines
 
-  private func header(_ machines: [ChatsArchivedMachine]) -> some View {
+  private func header(_ state: ChatsArchivedTopic.State) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      RycoSearchField("Search archived tasks", text: $query)
+      RycoSearchField(
+        state.words.search, text: $query, clearLabel: state.words.clearSearch
+      )
         .accessibilityIdentifier("chats.archived.search")
-      if !machines.isEmpty {
+      if !state.machines.isEmpty {
         ScrollView(.horizontal) {
           HStack(spacing: .ryco.x2) {
-            machineChip("All machines", id: nil)
-            ForEach(machines, id: \.id) { machineChip($0.label, id: $0.id, kind: $0.kind) }
+            machineChip(state.words.allMachines, id: nil)
+            ForEach(state.machines, id: \.id) { machineChip($0.label, id: $0.id, kind: $0.kind) }
           }
           .padding(.vertical, .ryco.x1)
         }
@@ -79,7 +82,7 @@ struct ArchivedChatsScreen: View {
       ForEach(archived.lists.rows.rows) { row in
         switch row.value.content {
         case .section(let section): SectionHeading(section: section)
-        case .chat(let chat): ArchivedRow(rowId: row.value.id, chat: chat)
+        case .chat(let chat): ArchivedRow(rowId: row.value.id, chat: chat, words: state.words)
         }
       }
       if let empty = state.emptyState {
@@ -112,6 +115,7 @@ private struct SectionHeading: View {
 private struct ArchivedRow: View {
   let rowId: String
   let chat: ChatsArchivedContentChat
+  let words: ChatsArchivedWords
 
   @Environment(Router.self) private var router
   @Environment(ChatActions.self) private var runner
@@ -148,19 +152,19 @@ private struct ArchivedRow: View {
           Button(action: restore) { restoreLabel }
             .buttonStyle(.rycoPress(opacity: 0.7))
             .padding(.trailing, .ryco.x3_5)
-            .accessibilityLabel("Restore \(chat.title)")
+            .accessibilityLabel(chat.restoreLabel)
         }
       }
       .contentShape(.contextMenuPreview, .ryco(.card))
       .contextMenu {
-        Button("Restore to Inbox", action: restore).disabled(!chat.canRestore)
-        Button("Copy task ID") { ChatActions.copy(chat.threadId) }
+        Button(words.restore, action: restore).disabled(!chat.canRestore)
+        Button(words.copyId) { ChatActions.copy(chat.threadId) }
       }
     }
   }
 
   private var restoreLabel: some View {
-    Text("Restore")
+    Text(words.restore)
       .rycoFont(.label, .medium)
       .foregroundStyle(.ryco.foreground)
       .padding(.horizontal, .ryco.x3)
@@ -171,8 +175,8 @@ private struct ArchivedRow: View {
 
   private var restoreAction: RycoSwipeAction {
     RycoSwipeAction(
-      "Restore", systemImage: "arrow.uturn.backward", tone: .primary,
-      accessibilityLabel: "Restore \(chat.title)", dismissesRow: true, action: restore)
+      words.restore, systemImage: "arrow.uturn.backward", tone: .primary,
+      accessibilityLabel: chat.restoreLabel, dismissesRow: true, action: restore)
   }
 
   private func restore() { runner.restore(rowId: rowId, swipe: swipe) }

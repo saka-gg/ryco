@@ -254,6 +254,21 @@ describe("the list", () => {
     expect(lines(list)).toEqual(["a", "b"]);
   });
 
+  it("leaves out of the longest what a machine that is away last said", async () => {
+    host.addMachine(LAPTOP, "Laptop");
+    host.sync([thread("a", running("a"))]);
+    const old = running("b");
+    host.sync(
+      [thread("b", { ...old, latestTurn: { ...old.latestTurn, startedAt: minutesAgo(90) } })],
+      { environmentId: LAPTOP },
+    );
+    const list = openList();
+    const heading = () => list.read().lists.rows[0]!.content;
+    expect(heading()).toMatchObject({ kind: "working", longestStartedAt: minutesAgo(90) });
+    host.goOffline(LAPTOP);
+    await eventually(() => expect(heading()).toMatchObject({ longestStartedAt: minutesAgo(1) }));
+  });
+
   it("finds a chat by title, project and branch", async () => {
     host.sync([
       thread("a", { title: "Fix the login", branch: "fix/oauth" }),
@@ -313,7 +328,7 @@ describe("the list", () => {
       "b",
       "1 more waits outside this filter",
       "Recent",
-      "Nothing finished here this week.",
+      "Nothing recent.",
     ]);
     await host.run("clearScope");
     expect(chips(list)["needs-you"]).toBe(2);
@@ -351,7 +366,7 @@ describe("the list", () => {
     expect(lines(list)).toEqual(["Recent", "b"]);
     // The project stays while the machine changes: its chip says so, and drops it.
     await host.run("selectMachine", { machineId: LAPTOP });
-    expect(lines(list)).toEqual(["Recent", "Nothing finished here this week."]);
+    expect(lines(list)).toEqual(["Recent", "Nothing recent."]);
     expect(list.read().state).toMatchObject({
       projectChip: { label: "site" },
       projectMenu: { choices: [{ id: null }, { title: "site", count: 0 }, { title: "ryco" }] },
@@ -438,7 +453,11 @@ describe("the list", () => {
     );
     expect(list.read().state.machineControl).toMatchObject({ detail: "Offline", warns: true });
     // Nobody knows whether it still works, so its time does not run on.
-    expect(chat(list, "a").now).toMatchObject({ label: "Working", tone: "plain", startedAt: null });
+    expect(chat(list, "a").now).toMatchObject({
+      label: "5 min ago",
+      tone: "plain",
+      startedAt: null,
+    });
     expect(actionsOf(list, "a")).toMatchObject({
       archive: null,
       snooze: null,
@@ -539,7 +558,7 @@ describe("a row's actions", () => {
     expect(notice).toMatchObject({
       message: "Archived",
       detail: null,
-      undoLabel: "Undo archive Chat a",
+      undoLabel: "Undo. Archived: Chat a",
       undoDisabled: false,
     });
     expect(await host.run("undo", { noticeId: notice!.id })).toMatchObject({
@@ -559,7 +578,7 @@ describe("a row's actions", () => {
     expect(await act("a", "archive")).toEqual({
       outcome: {
         kind: "failed",
-        failure: { title: "Could not archive task", message: "Disk full." },
+        failure: { title: "Could not archive chat", message: "Disk full." },
       },
     });
     const undo = host.open("undo", {});
@@ -568,7 +587,7 @@ describe("a row's actions", () => {
     host.dispatchCommand.mockRejectedValueOnce(new Error("Too late."));
     const noticeId = undo.read().state.notice!.id;
     expect((await host.run("undo", { noticeId })).value).toEqual({
-      failure: { title: "Could not undo task action", message: "Too late." },
+      failure: { title: "Could not undo that", message: "Too late." },
     });
   });
 
@@ -594,7 +613,7 @@ describe("a row's actions", () => {
   it("copies an id and asks for a snooze time", async () => {
     openList();
     expect(await act("a", "copy-id")).toEqual({
-      outcome: { kind: "copy", text: "a", message: "Task ID copied" },
+      outcome: { kind: "copy", text: "a", message: "Chat ID copied" },
     });
     expect(await act("a", "snooze-custom")).toEqual({ outcome: { kind: "ask-snooze-time" } });
     const until = minutesAgo(-120);
@@ -610,7 +629,7 @@ describe("a row's actions", () => {
     expect(await act("missing", "archive")).toMatchObject({ outcome: { kind: "failed" } });
     expect(
       (await host.run("snoozeUntil", { rowId: "missing", until: minutesAgo(-5) })).value,
-    ).toMatchObject({ failure: { title: "Could not update task" } });
+    ).toMatchObject({ failure: { title: "Could not update chat" } });
   });
 
   it("offers a device that may only read no change", () => {
@@ -677,7 +696,7 @@ describe("the archive", () => {
       { content: { kind: "section", title: "ryco" } },
       {
         id: rowId("a"),
-        content: { kind: "chat", archived: "Archived 2h", canRestore: true },
+        content: { kind: "chat", archived: "Archived 2 h ago", canRestore: true },
       },
     ]);
     const none = host.open("archived", { query: "zzz", machineId: null });
@@ -694,7 +713,7 @@ describe("the archive", () => {
     const archive = host.open("archived", { query: "", machineId: null });
     expect(archive.read().lists.rows.at(-1)?.content).toMatchObject({ canRestore: false });
     expect((await host.run("restore", { rowId: rowId("a") })).value).toMatchObject({
-      failure: { title: "Could not update task" },
+      failure: { title: "Could not update chat" },
     });
     expect(host.commands()).toEqual([]);
   });

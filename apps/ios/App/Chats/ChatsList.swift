@@ -5,7 +5,7 @@ import SwiftUI
 /// One filter's list, under the header and the chips.
 struct ChatsList: View {
   /// The room below the last row, above the tab bar: it scrolls clear of the button over the list.
-  static let bottomInset: CGFloat = 90
+  private static let bottomInset: CGFloat = 90
   /// How far the list is pulled down before letting go asks for the machines.
   private static let pullDistance: CGFloat = 70
 
@@ -30,6 +30,7 @@ struct ChatsList: View {
   @Environment(RycoCore.self) private var core
   @Environment(Stage.self) private var stage
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var position: ScrollPosition
   @State private var slides = RowSlides()
 
@@ -71,7 +72,8 @@ struct ChatsList: View {
         value: ids)
     }
     .contentMargins(.top, chipsHeight, for: .scrollContent)
-    .contentMargins(.bottom, Self.bottomInset, for: .scrollContent)
+    .contentMargins(
+      .bottom, dynamicTypeSize.isAccessibilitySize ? .ryco.x6 : Self.bottomInset, for: .scrollContent)
     .scrollPosition($position)
     .onScrollGeometryChange(for: Place.self, of: Place.init) { _, place in
       memory.record(place.offset, of: state.filter, listKey: state.listKey)

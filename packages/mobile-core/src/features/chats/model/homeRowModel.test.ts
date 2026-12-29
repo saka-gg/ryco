@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ChangeRequestTone } from "./changeRequestBadge.ts";
-import { homeChat } from "./homeChatFixture.ts";
+import { homeChat, t } from "./homeChatFixture.ts";
 import type { HomeChat } from "./homeListModel.ts";
 import { chatFacts, rowNow, rowParts, rowSentence, type HomeRowFacts } from "./homeRowModel.ts";
 import type { InboxThreadRow } from "./inboxModel.ts";
@@ -23,6 +23,7 @@ const chat = (fields: Partial<HomeChat> = {}, row: Partial<InboxThreadRow> = {})
     { title: "Fix login", ...row },
   );
 const facts = (fields: Partial<HomeRowFacts> = {}): HomeRowFacts => ({
+  t,
   nowMs: NOW,
   layout: "section",
   query: "",
@@ -76,9 +77,28 @@ describe("a working row", () => {
     expect(rowNow(chat({ status: "connecting" }), facts())!.label).toBe("Starting");
   });
 
+  it("does not say again what its heading says, but when it was last heard of", () => {
+    expect(rowNow(chat({ status: "working" }), facts())).toMatchObject({
+      label: "3 min ago",
+      tone: "plain",
+      startedAt: null,
+    });
+    // Without a heading the word is news.
+    expect(line(chat({ status: "working" }), facts({ layout: "search" }))).toBe("ryco · Working");
+  });
+
+  it("says that only something in the background goes on", () => {
+    const background = { ...works, background: true };
+    expect(rowNow(background, facts())!.startedAt).toBe(works.startedAt);
+    expect(line(background)).toBe("ryco · In the background");
+    expect(rowSentence(background, facts())).toMatch(
+      /^Fix login\. Working in the background for 14 minutes\./u,
+    );
+  });
+
   it("does not count on while its machine is away", () => {
     expect(rowNow(works, facts({ away: "offline" }))).toMatchObject({
-      label: "Working",
+      label: "3 min ago",
       tone: "plain",
       startedAt: null,
     });
@@ -89,7 +109,7 @@ describe("a working row", () => {
 
   it("says its pull request and its queue", () => {
     const busy = chat(
-      { status: "working", pullRequest: badge("draft") },
+      { status: "working", queued: 1, pullRequest: badge("draft") },
       { followUpQueue: { label: "1 queued", title: "1 follow-up queued", held: false } },
     );
     expect(line(busy)).toBe("ryco · #662 draft · 1 queued");
@@ -139,7 +159,7 @@ it("says everything in one sentence, also what the row leaves out", () => {
     facts(),
   );
   expect(sentence).toBe(
-    "Fix login. Working for 2 hours 5 minutes. Pinned. Project: ryco. Branch: fix/login. Machine: Studio. Agent: Claude. Pull request #662.. Delegated from Ship it",
+    "Fix login. Working for 2 hours 5 minutes. Pinned. Project: ryco. Branch: fix/login. Machine: Studio. Agent: Claude. Pull request #662, open, last known state. Delegated from Ship it",
   );
 });
 

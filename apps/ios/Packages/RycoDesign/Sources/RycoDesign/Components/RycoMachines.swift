@@ -231,7 +231,7 @@ public struct RycoMachineControl: View {
       .padding(.horizontal, 11)
       .frame(width: dynamicTypeSize.isAccessibilitySize ? 170 : 162, height: 42)
       .rycoGlass(in: .capsule)
-      .contentShape(.capsule)
+      .contentShape(RycoTouchShape(.capsule))
     }
     .buttonStyle(.rycoPress)
   }
@@ -274,7 +274,7 @@ public struct RycoMachinePanel: View {
         RycoPanelRow(isSelected: selection == nil, minHeight: 48) {
           onSelect(nil)
         } label: {
-          RycoLineIcon(.machines).foregroundStyle(.ryco.foregroundSecondary)
+          if !isLarge { RycoLineIcon(.machines).foregroundStyle(.ryco.foregroundSecondary) }
           pair {
             Text(all.title).rycoFont(size: 15, lineHeight: 20, .medium)
           } end: {
@@ -292,13 +292,20 @@ public struct RycoMachinePanel: View {
         ) {
           onSelect(machine.id)
         } label: {
-          RycoLineIcon(machine.kind.lineGlyph).foregroundStyle(.ryco.foregroundSecondary)
+          if !isLarge {
+            RycoLineIcon(machine.kind.lineGlyph).foregroundStyle(.ryco.foregroundSecondary)
+          }
           pair {
             VStack(alignment: .leading, spacing: 0) {
-              Text(machine.name).rycoFont(size: 15, lineHeight: 20)
-              Text(machine.kindName)
-                .rycoFont(size: 12, lineHeight: 16)
-                .foregroundStyle(.ryco.foregroundSecondary)
+              Text(machine.name)
+                .rycoFont(size: 15, lineHeight: 20)
+                .lineLimit(2)
+              // The largest text has room for what tells the machines apart, and how they are.
+              if !isLarge {
+                Text(machine.kindName)
+                  .rycoFont(size: 12, lineHeight: 16)
+                  .foregroundStyle(.ryco.foregroundSecondary)
+              }
             }
           } end: {
             state(of: machine)
@@ -309,18 +316,20 @@ public struct RycoMachinePanel: View {
       line
       if let retryTitle {
         RycoPanelRow(action: onRetry) {
-          RycoLineIcon(.retry, size: 18).foregroundStyle(.ryco.foregroundSecondary)
+          if !isLarge { RycoLineIcon(.retry, size: 18).foregroundStyle(.ryco.foregroundSecondary) }
           Text(retryTitle).rycoFont(size: 15, lineHeight: 20)
         }
         .accessibilityIdentifier("machines.retry")
       }
       RycoPanelRow(action: onManage) {
-        RycoLineIcon(.gear, size: 18).foregroundStyle(.ryco.foregroundSecondary)
+        if !isLarge { RycoLineIcon(.gear, size: 18).foregroundStyle(.ryco.foregroundSecondary) }
         Text(manageTitle).rycoFont(size: 15, lineHeight: 20)
       }
       .accessibilityIdentifier("machines.manage")
     }
   }
+
+  private var isLarge: Bool { dynamicTypeSize.isAccessibilitySize }
 
   private var line: some View {
     RycoInboxLine().padding(.vertical, 5)
@@ -331,7 +340,7 @@ public struct RycoMachinePanel: View {
     @ViewBuilder _ start: () -> some View, @ViewBuilder end: () -> some View
   ) -> some View {
     let layout =
-      dynamicTypeSize.isAccessibilitySize
+      isLarge
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
       : AnyLayout(HStackLayout(spacing: .ryco.x2))
     return layout {

@@ -12,16 +12,35 @@ export function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): bool
   );
 }
 
-export function workspaceConnectionStatusLabel(state: WorkspaceState): string {
-  if (state.networkStatus === "offline") return "You are offline";
-  if (state.connectionError !== null) return state.connectionError;
-  if (state.hasLoadedShellSnapshot && !state.hasReadyEnvironment)
-    return "Saved view · Machines unavailable";
-  if (state.hasConnectingEnvironment) return "Loading workspace...";
+/** Why the workspace is not live, for whoever has words of their own for it. */
+export type WorkspaceConnectionState =
+  | { readonly kind: "offline" | "saved" | "connecting" | "syncing" | "loading" | "none" }
+  /** What a paired machine says went wrong. */
+  | { readonly kind: "error"; readonly message: string };
+
+export function workspaceConnectionStateOf(state: WorkspaceState): WorkspaceConnectionState {
+  if (state.networkStatus === "offline") return { kind: "offline" };
+  if (state.connectionError !== null) return { kind: "error", message: state.connectionError };
+  if (state.hasLoadedShellSnapshot && !state.hasReadyEnvironment) return { kind: "saved" };
+  if (state.hasConnectingEnvironment) return { kind: "connecting" };
   if (state.hasPendingShellSnapshot) {
-    return state.hasLoadedShellSnapshot ? "Syncing threads..." : "Loading threads...";
+    return { kind: state.hasLoadedShellSnapshot ? "syncing" : "loading" };
   }
-  return "Not connected";
+  return { kind: "none" };
+}
+
+const STATUS_LABEL = {
+  offline: "You are offline",
+  saved: "Saved view · Machines unavailable",
+  connecting: "Loading workspace...",
+  syncing: "Syncing threads...",
+  loading: "Loading threads...",
+  none: "Not connected",
+} as const;
+
+export function workspaceConnectionStatusLabel(state: WorkspaceState): string {
+  const connection = workspaceConnectionStateOf(state);
+  return connection.kind === "error" ? connection.message : STATUS_LABEL[connection.kind];
 }
 
 /** Whether the first list is still on its way: the line shows a spinner. */

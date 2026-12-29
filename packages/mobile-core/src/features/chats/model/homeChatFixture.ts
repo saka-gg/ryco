@@ -1,8 +1,13 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileHomeMessages } from "@ryco/client-runtime/i18n/messages/mobileHome";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 
 import type { HomeChat } from "./homeListModel.ts";
 import type { InboxThreadRow } from "./inboxModel.ts";
+
+/** The English texts. */
+export const t = sourceTranslator(mobileHomeMessages);
 
 const STUDIO = EnvironmentId.make("studio");
 
@@ -51,6 +56,7 @@ export const homeChat = (
   shelf: null,
   changedAt: 0,
   startedAt: null,
+  background: false,
   restedAt: 0,
   failure: null,
   limit: null,

@@ -7,6 +7,7 @@ import {
   resetLabel,
   spokenDuration,
   untilLabel,
+  type HomeTexts,
 } from "./homeWords.ts";
 
 // What one row of the native home says. Line 1 is the title and, in the two upper sections, what
@@ -52,6 +53,7 @@ export interface RowRequest {
 }
 
 export interface HomeRowFacts {
+  readonly t: HomeTexts;
   readonly nowMs: number;
   readonly layout: HomeLayout;
   readonly query: string;
@@ -78,12 +80,12 @@ const part = (text: string, fields: Partial<RowPart> = {}): RowPart => ({
 });
 
 type WaitingStatus = Extract<HomeStatus, "approval" | "question" | "plan" | "delivery">;
-const WAITING_WORDS: Readonly<Record<WaitingStatus, string>> = {
-  approval: "Approval",
-  question: "Question",
-  plan: "Plan ready",
-  delivery: "Check delivery",
-};
+const WAITING_WORDS = {
+  approval: "row.approval",
+  question: "row.question",
+  plan: "row.plan",
+  delivery: "row.delivery",
+} as const satisfies Record<WaitingStatus, string>;
 const isWaitingStatus = (status: HomeStatus): status is WaitingStatus =>
   Object.hasOwn(WAITING_WORDS, status);
 
@@ -95,196 +97,249 @@ function waitedMs(chat: HomeChat, nowMs: number): number | null {
 }
 
 /** "Usage limit reached, resets 18:00", or the error a chat ended in. */
-function failureReason(chat: HomeChat, nowMs: number): string | null {
+function failureReason(chat: HomeChat, { nowMs, t }: HomeRowFacts): string | null {
   if (chat.limit === null) return chat.failure;
   const resetAt = epochOf(chat.limit.resetAt);
-  if (resetAt === null) return "Usage limit reached";
+  if (resetAt === null) return t("row.limit");
   return resetAt <= nowMs
-    ? "Usage limit reset"
-    : `Usage limit reached, resets ${resetLabel(resetAt, nowMs)}`;
+    ? t("row.limitReset")
+    : t("row.limitResets", { time: resetLabel(resetAt, nowMs, t) });
 }
 
-function snoozedLabel(chat: HomeChat, nowMs: number): string | null {
+function snoozedLabel(chat: HomeChat, { nowMs, t }: HomeRowFacts): string | null {
   const until = epochOf(chat.row.snoozedUntil);
-  return until === null ? null : `Snoozed until ${untilLabel(until, nowMs)}`;
+  return until === null ? null : t("row.snoozedUntil", { time: untilLabel(until, nowMs, t) });
 }
 
 /** The end of the title's line: only for a chat that waits or works. */
 export function rowNow(chat: HomeChat, facts: HomeRowFacts): RowNow | null {
   const { status } = chat;
+  const { nowMs, t } = facts;
   if (facts.layout !== "section") return null;
   if (isWaitingStatus(status)) {
-    const waited = waitedMs(chat, facts.nowMs);
+    const waited = waitedMs(chat, nowMs);
     return {
       icon: status,
-      label: WAITING_WORDS[status],
+      label: t(WAITING_WORDS[status]),
       tone: "warning",
-      waited: waited === null ? null : durationLabel(waited),
+      waited: waited === null ? null : durationLabel(waited, t),
       startedAt: null,
     };
   }
   if (status !== "working" && status !== "connecting") return null;
-  const base = { icon: null, waited: null } as const;
-  // Whether it still works nobody knows, so its time does not run on.
-  if (facts.away !== null) {
-    return { ...base, label: "Working", tone: "plain", startedAt: null };
+  const base = { icon: null, waited: null, startedAt: null } as const;
+  if (facts.away === null) {
+    if (status === "connecting") return { ...base, label: t("row.starting"), tone: "accent" };
+    if (chat.startedAt !== null) {
+      return { ...base, label: "", tone: "accent", startedAt: chat.startedAt };
+    }
   }
-  if (status === "connecting")
-    return { ...base, label: "Starting", tone: "accent", startedAt: null };
-  return chat.startedAt === null
-    ? { ...base, label: "Working", tone: "accent", startedAt: null }
-    : { ...base, label: "", tone: "accent", startedAt: chat.startedAt };
+  // The heading says that it works. How long nobody knows, or whether it still does while its
+  // machine is away, so the row says when it was last heard of.
+  return { ...base, label: agoLabel(chat.changedAt, nowMs, t), tone: "plain" };
 }
 
-const PULL_REQUEST_LOOK: Readonly<
-  Record<NonNullable<HomeChat["pullRequest"]>["badge"]["tone"], readonly [RowIcon, Tone, string]>
-> = {
-  open: ["pull-request", "open", "open"],
-  draft: ["pull-request-draft", "plain", "draft"],
-  merged: ["pull-request-merged", "merged", "merged"],
-  closed: ["pull-request-closed", "danger", "closed"],
-  neutral: ["pull-request", "plain", ""],
+const CHANGE_WORDS = {
+  open: "change.open",
+  draft: "change.draft",
+  merged: "change.merged",
+  closed: "change.closed",
+} as const;
+type Change = NonNullable<HomeChat["pullRequest"]>["badge"];
+
+/** Null while nobody knows it. */
+function changeState({ kind, tone }: Change, t: HomeTexts): string | null {
+  if (tone === "neutral") return null;
+  // An issue or a work item is done, not merged.
+  return t(tone === "merged" && kind !== "pull-request" ? "change.done" : CHANGE_WORDS[tone]);
+}
+
+const PULL_REQUEST_LOOK: Readonly<Record<Change["tone"], readonly [RowIcon, Tone]>> = {
+  open: ["pull-request", "open"],
+  draft: ["pull-request-draft", "plain"],
+  merged: ["pull-request-merged", "merged"],
+  closed: ["pull-request-closed", "danger"],
+  neutral: ["pull-request", "plain"],
 };
 
 /** The state is the last one this machine heard, except for the checks of a watched one. */
-function pullRequestParts(chat: HomeChat): ReadonlyArray<RowPart> {
+function pullRequestParts(chat: HomeChat, t: HomeTexts): ReadonlyArray<RowPart> {
   const request = chat.pullRequest;
   if (request?.badge.kind !== "pull-request") return [];
-  const [icon, iconTone, state] = PULL_REQUEST_LOOK[request.badge.tone];
+  const [icon, iconTone] = PULL_REQUEST_LOOK[request.badge.tone];
   const { label } = request.badge;
   return request.failing
-    ? [part(label, { icon, iconTone }), part("checks failing", { tone: "danger", joined: true })]
-    : [part(`${label} ${state}`.trim(), { icon, iconTone })];
+    ? [
+        part(label, { icon, iconTone }),
+        part(t("row.checksFailing"), { tone: "danger", joined: true }),
+      ]
+    : [part([label, changeState(request.badge, t)].filter(Boolean).join(" "), { icon, iconTone })];
 }
+
+const awayWord = (away: NonNullable<HomeRowFacts["away"]>, t: HomeTexts) =>
+  t(away === "offline" ? "machine.awayOffline" : "machine.awayReconnecting");
 
 /** The row's second line. */
 export function rowParts(chat: HomeChat, facts: HomeRowFacts): ReadonlyArray<RowPart> {
   const { row, status } = chat;
-  const { nowMs, layout, query } = facts;
+  const { nowMs, layout, query, t } = facts;
   const parts: RowPart[] = [];
   if (layout !== "project") {
     parts.push(part(chat.projectLabel, { hit: hitIn(chat.projectLabel, query) }));
   }
+  const live = facts.away === null;
   if (layout !== "section") {
     // Without an end of its title's line, the row says here what happens.
     if (isWaitingStatus(status)) {
       const waited = waitedMs(chat, nowMs);
-      parts.push(part(WAITING_WORDS[status], { tone: "warning" }));
-      if (waited !== null) parts.push(part(durationLabel(waited), { joined: true }));
+      parts.push(part(t(WAITING_WORDS[status]), { tone: "warning" }));
+      if (waited !== null) parts.push(part(durationLabel(waited, t), { joined: true }));
     } else if (status === "working" || status === "connecting") {
-      const live = facts.away === null;
       parts.push(
-        part(live && status === "connecting" ? "Starting" : "Working", {
+        part(t(live && status === "connecting" ? "row.starting" : "row.working"), {
           tone: live ? "accent" : "plain",
           startedAt: live ? chat.startedAt : null,
         }),
       );
     }
   }
+  if (live && status === "working" && chat.background) parts.push(part(t("row.background")));
   if (chat.shelf === "snoozed") {
-    const snoozed = snoozedLabel(chat, nowMs);
+    const snoozed = snoozedLabel(chat, facts);
     if (snoozed !== null) parts.push(part(snoozed));
   }
   if (row.woke === true) {
     const woke = epochOf(row.wokeAt);
-    parts.push(part("Woke", { tone: "warning" }));
-    if (woke !== null) parts.push(part(agoLabel(woke, nowMs), { joined: true }));
+    parts.push(part(t("row.woke"), { tone: "warning" }));
+    if (woke !== null) parts.push(part(agoLabel(woke, nowMs, t, true), { joined: true }));
   }
   if (status === "failed") {
     parts.push(
-      part("Failed", { tone: "danger" }),
-      part(agoLabel(chat.restedAt, nowMs), { joined: true }),
+      part(t("row.failed"), { tone: "danger" }),
+      part(agoLabel(chat.restedAt, nowMs, t, true), { joined: true }),
     );
-    const reason = failureReason(chat, nowMs);
+    const reason = failureReason(chat, facts);
     if (reason !== null) parts.push(part(reason));
   } else if (facts.away !== null && facts.namesMachine) {
-    parts.push(part(`${row.nodeLabel} ${facts.away}`, { tone: "warning" }));
+    const machine = { machine: row.nodeLabel };
+    parts.push(
+      part(facts.away === "offline" ? t("row.offline", machine) : t("row.reconnecting", machine), {
+        tone: "warning",
+      }),
+    );
   }
   if (isWaitingStatus(status)) {
     if (facts.request.loading) parts.push(part("", { loading: true }));
     else if (facts.request.text !== null) parts.push(part(facts.request.text));
   }
   if (row.pinned && (status === "failed" || status === "done")) {
-    parts.push(part("Pinned", { icon: "pinned" }));
+    parts.push(part(t("row.pinned"), { icon: "pinned" }));
   }
   if (status === "done" && chat.shelf !== "snoozed" && row.woke !== true) {
-    parts.push(part(agoLabel(chat.restedAt, nowMs)));
+    parts.push(part(agoLabel(chat.restedAt, nowMs, t)));
   }
-  parts.push(...pullRequestParts(chat));
-  if (row.followUpQueue !== null) {
+  parts.push(...pullRequestParts(chat, t));
+  if (chat.queued > 0) {
+    const held = row.followUpQueue?.held === true;
     parts.push(
-      part(row.followUpQueue.label, {
+      part(t(held ? "row.held" : "row.queued", { count: chat.queued }), {
         icon: "queued",
-        tone: row.followUpQueue.held ? "warning" : "plain",
-        iconTone: row.followUpQueue.held ? "warning" : "plain",
+        tone: held ? "warning" : "plain",
+        iconTone: held ? "warning" : "plain",
       }),
     );
   }
-  if (row.filed === true) parts.push(part("Settles when done"));
-  if (!facts.nested && row.parentTitle) parts.push(part(`from ${row.parentTitle}`));
+  if (row.filed === true) parts.push(part(t("row.settlesWhenDone")));
+  if (!facts.nested && row.parentTitle) {
+    parts.push(part(t("row.from", { title: row.parentTitle })));
+  }
   const branchHit = hitIn(chat.branch, query);
   if (branchHit !== null) parts.push(part(chat.branch!, { hit: branchHit }));
   return parts;
 }
 
 /** What the chat does, as a sentence: "Approval, waiting 3 min", "Working for 2 h 5 min". */
-function stateSentence(chat: HomeChat, facts: HomeRowFacts, duration: (ms: number) => string) {
+function stateSentence(chat: HomeChat, facts: HomeRowFacts, durationOf: typeof durationLabel) {
   const { status, row } = chat;
-  const { nowMs } = facts;
+  const { nowMs, t } = facts;
   if (isWaitingStatus(status)) {
+    const state = t(WAITING_WORDS[status]);
     const waited = waitedMs(chat, nowMs);
-    return `${WAITING_WORDS[status]}${waited === null ? "" : `, waiting ${duration(waited)}`}`;
+    return waited === null ? state : t("say.waiting", { state, duration: durationOf(waited, t) });
   }
   switch (status) {
     case "working": {
+      if (facts.away !== null) return t("say.wasWorking");
       const startedAt = epochOf(chat.startedAt);
-      if (facts.away !== null) return "Was working when this phone last heard of it";
-      return startedAt === null ? "Working" : `Working for ${duration(nowMs - startedAt)}`;
+      if (startedAt === null) return t(chat.background ? "row.background" : "row.working");
+      const duration = durationOf(nowMs - startedAt, t);
+      return chat.background ? t("say.background", { duration }) : t("say.working", { duration });
     }
     case "connecting":
-      return "Starting";
+      return t(facts.away === null ? "row.starting" : "say.wasWorking");
     case "failed": {
-      const reason = failureReason(chat, nowMs);
-      return reason === null ? "Failed" : `Failed: ${reason}`;
+      const reason = failureReason(chat, facts);
+      return reason === null ? t("row.failed") : t("say.failed", { reason });
     }
     default:
       return (
-        snoozedLabel(chat, nowMs) ??
+        snoozedLabel(chat, facts) ??
         (row.woke === true
-          ? "Woke from snooze"
+          ? t("say.woke")
           : chat.shelf === "settled"
-            ? "Settled"
+            ? t("shelf.settled")
             : chat.shelf === "hidden"
-              ? "Hidden"
-              : "Done")
+              ? t("shelf.hidden")
+              : t("chip.done"))
       );
   }
+}
+
+const withAway = (text: string, { away, t }: HomeRowFacts) =>
+  away === null ? text : `${text}, ${awayWord(away, t)}`;
+
+const SAY_CHANGE = {
+  "pull-request": "say.pullRequest",
+  issue: "say.issue",
+  "work-item": "say.workItem",
+} as const;
+
+/** "Pull request #42, open, last known state". */
+function changeSentence({ badge, failing }: NonNullable<HomeChat["pullRequest"]>, t: HomeTexts) {
+  return [
+    t(SAY_CHANGE[badge.kind], { label: badge.label }),
+    changeState(badge, t),
+    t("say.lastKnown"),
+    failing ? t("row.checksFailing") : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** Everything about a chat, for VoiceOver. */
 export function rowSentence(chat: HomeChat, facts: HomeRowFacts): string {
   const { row, status } = chat;
-  const { request, nowMs } = facts;
+  const { request, nowMs, t } = facts;
   return [
     row.title,
     stateSentence(chat, facts, spokenDuration),
-    isWaitingStatus(status) && request.loading ? "Request loading" : null,
+    isWaitingStatus(status) && request.loading ? t("say.requestLoading") : null,
     isWaitingStatus(status) ? request.text : null,
-    status === "done" || status === "failed" ? agoLabel(chat.restedAt, nowMs) : null,
-    row.pinned ? "Pinned" : null,
-    `Project: ${chat.projectLabel}`,
-    chat.branch === null ? null : `Branch: ${chat.branch}`,
-    `Machine: ${row.nodeLabel}${facts.away === null ? "" : `, ${facts.away}`}`,
-    chat.providerLabel === null ? null : `Agent: ${chat.providerLabel}`,
-    chat.pullRequest === null
+    status === "done" || status === "failed" ? agoLabel(chat.restedAt, nowMs, t) : null,
+    row.pinned ? t("row.pinned") : null,
+    t("say.project", { name: chat.projectLabel }),
+    chat.branch === null ? null : t("say.branch", { name: chat.branch }),
+    withAway(t("say.machine", { name: row.nodeLabel }), facts),
+    chat.providerLabel === null ? null : t("say.agent", { name: chat.providerLabel }),
+    chat.pullRequest === null ? null : changeSentence(chat.pullRequest, t),
+    chat.queued === 0
       ? null
-      : `${chat.pullRequest.badge.accessibilityLabel}${
-          chat.pullRequest.failing ? " Checks failing." : ""
+      : `${t("say.followUps", { count: chat.queued })}${
+          row.followUpQueue?.held === true ? `, ${t("say.held")}` : ""
         }`,
-    row.followUpQueue?.title,
-    row.filed === true ? "Settles when done" : null,
-    !facts.nested && row.parentTitle ? `Delegated from ${row.parentTitle}` : null,
-    row.roleLabel === null ? null : "View only",
+    row.filed === true ? t("row.settlesWhenDone") : null,
+    !facts.nested && row.parentTitle ? t("say.delegatedFrom", { title: row.parentTitle }) : null,
+    row.roleLabel === null ? null : t("fact.viewOnly"),
   ]
     .filter(Boolean)
     .join(". ");
@@ -295,38 +350,38 @@ export interface DetailsFact {
   readonly value: string;
 }
 
-const BADGE_LABEL = {
-  "pull-request": "Pull request",
-  issue: "Issue",
-  "work-item": "Work item",
+const CHANGE_FACT = {
+  "pull-request": "fact.pullRequest",
+  issue: "fact.issue",
+  "work-item": "fact.workItem",
 } as const;
 
 /** What a long press lists: all that the row leaves out. */
 export function chatFacts(chat: HomeChat, facts: HomeRowFacts): ReadonlyArray<DetailsFact> {
-  const { row, pullRequest } = chat;
-  const fact = (label: string, value: string | null | undefined) =>
-    value ? [{ label, value }] : [];
-  const state = pullRequest ? PULL_REQUEST_LOOK[pullRequest.badge.tone][2] : "";
-  return [
-    ...fact("State", stateSentence(chat, facts, durationLabel)),
-    ...fact("Project", row.isChat ? "None" : chat.projectLabel),
-    ...fact("Branch", chat.branch),
-    ...fact("Machine", `${row.nodeLabel}${facts.away === null ? "" : `, ${facts.away}`}`),
-    ...fact("Agent", chat.providerLabel),
-    ...fact(
-      pullRequest === null ? "" : BADGE_LABEL[pullRequest.badge.kind],
-      pullRequest &&
-        `${pullRequest.badge.label} ${state}${pullRequest.failing ? ", checks failing" : ""}`.trim(),
-    ),
-    ...fact(
-      "Queued",
-      chat.queued === 0
+  const { row, pullRequest, queued } = chat;
+  const { t } = facts;
+  const change =
+    pullRequest &&
+    `${[pullRequest.badge.label, changeState(pullRequest.badge, t)].filter(Boolean).join(" ")}${
+      pullRequest.failing ? `, ${t("row.checksFailing")}` : ""
+    }`;
+  const listed: ReadonlyArray<readonly [string, string | null | undefined]> = [
+    [t("fact.state"), stateSentence(chat, facts, durationLabel)],
+    [t("fact.project"), row.isChat ? t("fact.noProject") : chat.projectLabel],
+    [t("fact.branch"), chat.branch],
+    [t("fact.machine"), withAway(row.nodeLabel, facts)],
+    [t("fact.agent"), chat.providerLabel],
+    [pullRequest === null ? "" : t(CHANGE_FACT[pullRequest.badge.kind]), change],
+    [
+      t("fact.queued"),
+      queued === 0
         ? null
-        : `${chat.queued} ${chat.queued === 1 ? "follow-up" : "follow-ups"}${
-            row.followUpQueue?.held ? ", held" : ""
+        : `${t("fact.followUps", { count: queued })}${
+            row.followUpQueue?.held === true ? `, ${t("say.held")}` : ""
           }`,
-    ),
-    ...fact("Delegated by", row.parentTitle),
-    ...fact("Access", row.roleLabel === null ? null : "View only"),
+    ],
+    [t("fact.delegatedBy"), row.parentTitle],
+    [t("fact.access"), row.roleLabel === null ? null : t("fact.viewOnly")],
   ];
+  return listed.flatMap(([label, value]) => (value ? [{ label, value }] : []));
 }

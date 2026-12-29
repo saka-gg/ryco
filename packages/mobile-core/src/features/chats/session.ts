@@ -25,18 +25,14 @@ import {
   type ChatsAction,
   type ChatsState,
 } from "./model/chatsState.ts";
-import { epochOf, untilLabel } from "./model/homeWords.ts";
+import { epochOf, untilLabel, type HomeTexts } from "./model/homeWords.ts";
 import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
 import { MOBILE_SETTLED_PAGE_SIZE } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
-import { presentUndoNotice } from "./model/sidebarUndoNoticeModel.ts";
 import { createDeviceThreadPinStore } from "./model/threadPinStore.ts";
-import {
-  mayDispatchThreadCommands,
-  readThreadUndoContext,
-  undoFailureAlert,
-} from "./model/undoContext.ts";
+import { mayDispatchThreadCommands, readThreadUndoContext } from "./model/undoContext.ts";
+import { homeTexts } from "./texts.ts";
 
 /** The host installs it (`host/polyfills/crypto.ts`); this package compiles without DOM types. */
 declare const crypto: { readonly randomUUID: () => string };
@@ -69,13 +65,28 @@ function toggled<Value>(values: ReadonlySet<Value>, value: Value): ReadonlySet<V
   return next;
 }
 
-const DONE_WORD: Readonly<Record<SidebarUndoNotice["action"], string>> = {
-  archive: "Archived",
-  settle: "Settled",
-  snooze: "Snoozed",
-  hide: "Hidden",
-  unpin: "Unpinned",
-};
+const DONE_WORD = {
+  archive: "undo.archived",
+  settle: "undo.settled",
+  snooze: "undo.snoozed",
+  hide: "undo.hidden",
+  unpin: "undo.unpinned",
+} as const satisfies Record<SidebarUndoNotice["action"], string>;
+
+const FAILURE_TITLE = {
+  "thread.archive": "failure.archive",
+  "thread.unarchive": "failure.restore",
+  "thread.snooze": "failure.snooze",
+  "thread.unsnooze": "failure.snooze",
+} as const;
+
+/** What failed, by the command that did. */
+const failureTitle = (type: InboxRowCommand["command"]["type"], t: HomeTexts) =>
+  t(
+    Object.hasOwn(FAILURE_TITLE, type)
+      ? FAILURE_TITLE[type as keyof typeof FAILURE_TITLE]
+      : "failure.update",
+  );
 
 export interface AlertCopy {
   readonly title: string;
@@ -93,10 +104,10 @@ export function createChatsSession(core: PhoneCore) {
   const pins = createDeviceThreadPinStore(core.platform.kv);
   const { wokeSeen } = core;
   const notices = createCell<readonly SidebarUndoNotice[]>([]);
-  /** The list was pulled down, and the machines are asked. */
-  const checking = createCell(false);
-  /** Waiting chats whose loaded conversation, if any, does not hold what they ask yet. */
-  const awaitsRequest = new Set<string>();
+  /** How often the list was pulled down for which the machines are still asked. */
+  const checking = createCell(0);
+  /** Waiting chats. A conversation that is no longer followed may hold what was asked before. */
+  const waits = new Set<string>();
   /** Until when each chat was last snoozed here, for the notice that says so. */
   const snoozedUntil = new Map<string, string>();
   const apis = createEnvironmentApiLookup({
@@ -133,7 +144,11 @@ export function createChatsSession(core: PhoneCore) {
     newCommandId,
     changed: notices.write,
     failed: (error) => {
-      undoFailure = undoFailureAlert(error);
+      const t = homeTexts.read();
+      undoFailure = {
+        title: t("failure.undo"),
+        message: error instanceof Error ? error.message : t("failure.undoRequest"),
+      };
     },
   });
 
@@ -143,8 +158,7 @@ export function createChatsSession(core: PhoneCore) {
         speculative: true,
       }),
     isDetailLoaded: (ref) =>
-      !awaitsRequest.has(scopedThreadKey(ref)) &&
-      selectThreadLiveDetailLoaded(useStore.getState(), ref),
+      !waits.has(scopedThreadKey(ref)) && selectThreadLiveDetailLoaded(useStore.getState(), ref),
     // Only a machine that is live already: a prefetch never asks for a connection.
     canRetain: (ref) => readEnvironmentMutationReady(ref.environmentId),
     keyOf: scopedThreadKey,
@@ -174,7 +188,7 @@ export function createChatsSession(core: PhoneCore) {
     wokeSeen,
     notices,
     checking,
-    awaitsRequest,
+    waits,
     prefetch,
     readApi: apis.read,
     selectFilter: (filter: ChatsFilter) => preferences.updatePreferences({ chatsFilter: filter }),
@@ -228,9 +242,10 @@ export function createChatsSession(core: PhoneCore) {
         await history.dispatch(ref, command);
         return null;
       } catch (error) {
+        const t = homeTexts.read();
         return {
-          title: request.failureTitle,
-          message: error instanceof Error ? error.message : "The request failed.",
+          title: failureTitle(command.type, t),
+          message: error instanceof Error ? error.message : t("failure.request"),
         };
       }
     },
@@ -242,23 +257,27 @@ export function createChatsSession(core: PhoneCore) {
       return true;
     },
     /** The newest action that can be undone, in the words of the list. */
-    notice: () => {
+    notice: (t: HomeTexts) => {
       const notice = notices.read().at(-1);
-      const shown = presentUndoNotice(notices.read());
-      if (!notice || !shown) return null;
+      if (!notice) return null;
       const until = epochOf(snoozedUntil.get(scopedThreadKey(notice.target)));
-      const message =
-        notice.applying || notice.copy
-          ? shown.message
-          : notice.action === "snooze" && until !== null
-            ? `Snoozed until ${untilLabel(until, Date.now())}`
-            : DONE_WORD[notice.action];
+      const done = t(DONE_WORD[notice.action]);
       return {
-        id: shown.id,
-        message,
-        detail: notice.copy ? (shown.detail ?? null) : null,
-        undoLabel: shown.undoLabel,
-        undoDisabled: shown.undoDisabled,
+        id: notice.id,
+        message: notice.applying
+          ? t("undo.updating")
+          : (notice.copy?.title ??
+            (notice.action === "snooze" && until !== null
+              ? t("row.snoozedUntil", { time: untilLabel(until, Date.now(), t) })
+              : done)),
+        detail: notice.copy?.description ?? null,
+        actionLabel: t(notice.pending ? "undo.running" : "undo.action"),
+        undoLabel:
+          notice.copy?.undoLabel ??
+          (notice.threadTitle
+            ? t("undo.label", { action: done, title: notice.threadTitle })
+            : t("undo.action")),
+        undoDisabled: notice.pending,
       };
     },
     undo: async (noticeId: number): Promise<AlertCopy | null> => {

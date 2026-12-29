@@ -397,24 +397,27 @@ private struct OptionRowStyle: ButtonStyle {
 public struct RycoFloatingActionButton: View {
   private let title: String
   private let glyph: RycoLineGlyph
+  private let size: CGFloat
   private let action: () -> Void
   private let onHold: (() -> Void)?
 
+  /// - Parameter size: 44 in a header.
   public init(
-    _ title: String, glyph: RycoLineGlyph, action: @escaping () -> Void,
+    _ title: String, glyph: RycoLineGlyph, size: CGFloat = 56, action: @escaping () -> Void,
     onHold: (() -> Void)? = nil
   ) {
     self.title = title
     self.glyph = glyph
+    self.size = size
     self.action = action
     self.onHold = onHold
   }
 
   public var body: some View {
     RycoHoldButton(action: action, onHold: onHold) {
-      RycoLineIcon(glyph, size: 26)
+      RycoLineIcon(glyph, size: (size * 0.46).rounded())
         .foregroundStyle(.ryco.primaryForeground)
-        .frame(width: 56, height: 56)
+        .frame(width: size, height: size)
         .background {
           Circle()
             .fill(.ryco.primary)

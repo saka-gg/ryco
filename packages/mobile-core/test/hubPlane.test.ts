@@ -133,7 +133,7 @@ describe("the Hub plane in the phone core", () => {
       expect(phone.list().state).toMatchObject({
         loading: true,
         emptyState: null,
-        line: { text: "Loading machines...", action: null },
+        line: { text: "Loading machines…", action: null },
       });
     }, WAIT);
     // Without a network nothing is on its way, so nothing says it is.

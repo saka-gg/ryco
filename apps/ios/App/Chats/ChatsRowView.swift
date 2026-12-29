@@ -201,7 +201,8 @@ private struct ChatRow: View {
     RycoSwipeAction(
       action.shortTitle, glyph: .init(action.icon), tone: tone,
       accessibilityLabel: "\(action.title) \(chat.title)", dismissesRow: action.dismisses,
-      menu: menu.map(RycoMenuAction.init), menuTitle: words.snoozeUntil
+      menu: menu.map(RycoMenuAction.init), menuTitle: words.snoozeUntil,
+      menuHint: words.holdForMore
     ) { id in
       if let time = menu.first(where: { $0.id == id }) { run(time) }
     } action: {

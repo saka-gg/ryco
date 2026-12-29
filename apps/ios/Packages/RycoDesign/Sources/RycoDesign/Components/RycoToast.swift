@@ -12,7 +12,7 @@ public struct RycoToast: Identifiable, Equatable, Sendable {
   public var isActionDisabled: Bool
 
   public init(
-    id: Int, message: String, detail: String? = nil, actionTitle: String? = "Undo",
+    id: Int, message: String, detail: String? = nil, actionTitle: String? = nil,
     actionAccessibilityLabel: String? = nil, isActionDisabled: Bool = false
   ) {
     self.id = id
@@ -70,7 +70,7 @@ private struct RycoToastHost: View {
       // Announced once its action can run.
       guard let new, !new.isActionDisabled, old != new || old == nil else { return }
       let text = [new.message, new.detail].compactMap(\.self).joined(separator: ": ")
-      let action = new.actionTitle.map { " \($0) available." } ?? ""
+      let action = new.actionTitle.map { " \($0)." } ?? ""
       AccessibilityNotification.Announcement("\(text).\(action)").post()
     }
   }

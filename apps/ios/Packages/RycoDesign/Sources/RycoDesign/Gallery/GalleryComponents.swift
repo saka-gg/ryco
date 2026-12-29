@@ -199,12 +199,12 @@ struct GalleryOverlays: View {
           .rycoSurface(.ryco.screen, border: .ryco.border, radius: .sheet)
       }
       GalleryItem("RycoToastView") {
-        RycoToastView(RycoToast(id: 1, message: "Task archived", detail: "Fix the login")) {}
+        RycoToastView(RycoToast(id: 1, message: "Task archived", detail: "Fix the login", actionTitle: "Undo")) {}
         RycoToastView(
           RycoToast(
             id: 2, message: "Updating task…", actionTitle: "Undoing…", isActionDisabled: true)
         ) {}
-        RycoToastView(RycoToast(id: 3, message: "Connecting again", actionTitle: nil)) {}
+        RycoToastView(RycoToast(id: 3, message: "Connecting again")) {}
       }
     }
   }
@@ -224,7 +224,7 @@ struct GalleryOverlays: View {
       Button("rycoSheet") { showsSheet = true }
         .rycoSheet(isPresented: $showsSheet, label: "Context") { sheetContent }
       Button("rycoToast") {
-        toast = RycoToast(id: (toast?.id ?? 0) + 1, message: "Task archived", detail: "Fix login")
+        toast = RycoToast(id: (toast?.id ?? 0) + 1, message: "Task archived", detail: "Fix login", actionTitle: "Undo")
       }
       Color.clear
         .frame(height: 72)

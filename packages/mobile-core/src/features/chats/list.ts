@@ -35,8 +35,10 @@ import {
   type HomeItem,
   type HomeSections,
 } from "./model/homeListModel.ts";
-import { chatFacts, type HomeRowFacts, type RowRequest } from "./model/homeRowModel.ts";
+import { chatFacts, type RowRequest } from "./model/homeRowModel.ts";
+import type { HomeTexts } from "./model/homeWords.ts";
 import {
+  connectionText,
   homeLine,
   homeMachineControl,
   homeMachinePicker,
@@ -44,16 +46,13 @@ import {
   type ReportedProviders,
 } from "./model/homeStatusModel.ts";
 import { HOME_PREFETCH_TOP_ROWS } from "./model/homeThreadPrefetchModel.ts";
-import { INBOX_EMPTY_COPY, type InboxThreadRow } from "./model/inboxModel.ts";
+import type { InboxThreadRow } from "./model/inboxModel.ts";
 import { resolveSnoozeMenuPresets } from "./model/inboxRowActions.ts";
-import {
-  buildNeedsVerificationRows,
-  LOCKED_HISTORY_WARNING,
-  NEEDS_VERIFICATION_TITLE,
-} from "./model/needsVerificationModel.ts";
+import { buildNeedsVerificationRows } from "./model/needsVerificationModel.ts";
 import { createRequestTexts } from "./requestText.ts";
-import { createRowWriter, rowActions, type RowContext } from "./rows.ts";
+import { createRowWriter, rowActions, type RowContext, type RowFacts } from "./rows.ts";
 import type { ChatsSession, ChatsView } from "./session.ts";
+import { homeTexts } from "./texts.ts";
 
 type Topics = (typeof chatsContract)["topics"];
 type ListValue = TopicValue<Topics["list"]>;
@@ -63,52 +62,41 @@ type Configs = ReturnType<typeof getEnvironmentServerConfigsSnapshot>;
 /** Snoozes end, threads auto-settle, limits lift and ages grow with time alone. */
 const CLOCK_MS = 30_000;
 
-const CHIP_LABEL: Readonly<Record<ChatsFilter, string>> = {
-  all: "All",
-  "needs-you": "Needs you",
-  working: "Working",
-  done: "Done",
-  "by-project": "By project",
-};
+const CHIP_LABEL = {
+  all: "chip.all",
+  "needs-you": "chip.needsYou",
+  working: "chip.working",
+  done: "chip.done",
+  "by-project": "chip.byProject",
+} as const satisfies Record<ChatsFilter, string>;
 
 const NO_REQUEST: RowRequest = { text: null, loading: false };
-const NO_CHATS = {
-  action: "new-chat",
-  title: "No chats yet",
-  detail:
-    "Tap + to start a task in one of your projects. It runs on your machine, and what it needs from you shows up here.",
-  actionLabel: "Chat without a project",
-} as const;
-const MACHINE_AWAY = {
-  action: "retry",
-  title: "Your machine is offline",
-  detail:
-    "Its chats show up here as soon as this phone reaches it. Check that it is awake and Ryco runs on it.",
-  actionLabel: "Try again",
-} as const;
-const MACHINES_AWAY = {
-  ...MACHINE_AWAY,
-  title: "Your machines are offline",
-  detail:
-    "Their chats show up here as soon as this phone reaches one. Check that they are awake and Ryco runs on them.",
-} as const;
-const WORDS: ListState["words"] = {
-  filters: "Show chats",
-  search: "Search",
-  searchPrompt: "Search chats",
-  cancelSearch: "Cancel",
-  newTask: "New task",
-  newTaskDetail: "In a project",
-  newChat: "New chat",
-  newChatDetail: "No project",
-  snoozeUntil: "Snooze until",
-  showDetails: "Show details",
-  expanded: "Expanded",
-  collapsed: "Collapsed",
-};
-const SEARCH_HINT = "Titles, projects and branches";
+const wordsOf = (t: HomeTexts): ListState["words"] => ({
+  filters: t("words.filters"),
+  search: t("words.search"),
+  searchPrompt: t("words.searchPrompt"),
+  clearSearch: t("words.clearSearch"),
+  holdForMore: t("words.holdForMore"),
+  cancelSearch: t("words.cancel"),
+  newTask: t("words.newTask"),
+  newTaskDetail: t("words.newTaskDetail"),
+  newChat: t("words.newChat"),
+  newChatDetail: t("words.newChatDetail"),
+  snoozeUntil: t("snooze.until"),
+  showDetails: t("words.showDetails"),
+  expanded: t("words.expanded"),
+  collapsed: t("words.collapsed"),
+});
 
-const chatCount = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
+const TRUST_LABEL = {
+  "identity-conflict": "verify.identityChanged",
+  unknown: "verify.unavailable",
+} as const;
+const ROLE_LABEL = {
+  viewer: "verify.viewer",
+  operator: "verify.operator",
+  owner: "verify.owner",
+} as const;
 
 /** What every row of a list says the same way. */
 function rowFacts(
@@ -116,7 +104,7 @@ function rowFacts(
   nowMs: number,
   query: string,
   requestOf: (chat: HomeChat) => RowRequest,
-): (chat: HomeChat) => Omit<HomeRowFacts, "layout" | "nested"> {
+): (chat: HomeChat) => RowFacts {
   // While all are away, or there is one, the machine control says it for every row.
   const namesMachine = machines.all.length > 1 && machines.away.size < machines.all.length;
   return (chat) => {
@@ -128,7 +116,7 @@ function rowFacts(
 
 /** The Chats tab, its search and the number on it, with the chats a command names by id. */
 export function createChatsList(session: ChatsSession) {
-  const { core, view, focused, checking, awaitsRequest, prefetch } = session;
+  const { core, view, focused, checking, waits, prefetch } = session;
   const { catalog } = core.registry;
   const { appLifecycle } = core.platform;
   const { preferences } = core;
@@ -196,6 +184,7 @@ export function createChatsList(session: ChatsSession) {
       readonly view: ChatsView;
       readonly workingFolded: boolean;
       readonly archivedCount: number;
+      readonly t: HomeTexts;
     }): ReadonlyArray<HomeItem> =>
       homeItems({
         ...input.view,
@@ -204,6 +193,7 @@ export function createChatsList(session: ChatsSession) {
         outside: input.home.chats.filter(isWaiting).length - input.sections.needsYou.length,
         workingFolded: input.workingFolded,
         archivedCount: input.archivedCount,
+        t: input.t,
       }),
   );
   /** The first chats of the list, those that wait before the others: they are loaded ahead. */
@@ -225,6 +215,7 @@ export function createChatsList(session: ChatsSession) {
       readonly noticeCanRetry: boolean;
       readonly configs: Configs;
       readonly nowMs: number;
+      readonly t: HomeTexts;
     }): HomeLine | null => {
       const { machines, selected } = input;
       return homeLine({
@@ -268,14 +259,16 @@ export function createChatsList(session: ChatsSession) {
       readonly view: ChatsView;
       readonly configs: Configs;
       readonly nowMs: number;
+      readonly t: HomeTexts;
     }): ListValue => {
-      const { machines, onMachine, shown } = input;
+      const { machines, onMachine, shown, t } = input;
       const { chats } = input.view;
       const { workspace } = input.home;
       const empty = input.home.chats.length === 0;
       const { rows, actionSets } = writeRows(
         empty ? input.items.filter(({ kind }) => kind === "archived") : input.items,
         {
+          t,
           presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
           factsOf: rowFacts(machines, input.nowMs, "", ({ key }) => {
             const text = input.texts.get(key);
@@ -319,19 +312,36 @@ export function createChatsList(session: ChatsSession) {
         // A list on its way is not an empty one.
         if (!empty || input.loading) return null;
         if (machines.all.length === 0) {
-          return { action: "connect-node", ...INBOX_EMPTY_COPY["connect-node"] };
+          return {
+            action: "connect-node",
+            title: t("empty.machine.title"),
+            detail: t("empty.machine.detail"),
+            actionLabel: t("empty.machine.title"),
+          };
         }
         // What an unreached machine has nobody knows, so nothing is said to be missing.
         if (machines.all.every(({ state }) => state === "offline")) {
-          return machines.all.length === 1 ? MACHINE_AWAY : MACHINES_AWAY;
+          const count = machines.all.length;
+          return {
+            action: "retry",
+            title: t("empty.away.title", { count }),
+            detail: t("empty.away.detail", { count }),
+            actionLabel: t("words.tryAgain"),
+          };
         }
         return excludeChatProjects(workspace.projects).length === 0
           ? {
               action: "add-project",
-              ...INBOX_EMPTY_COPY["add-project"],
-              actionLabel: "Add project",
+              title: t("empty.projects.title"),
+              detail: t("empty.projects.detail"),
+              actionLabel: t("addProject"),
             }
-          : NO_CHATS;
+          : {
+              action: "new-chat",
+              title: t("empty.chats.title"),
+              detail: t("empty.chats.detail"),
+              actionLabel: t("empty.chats.action"),
+            };
       };
 
       return {
@@ -343,22 +353,27 @@ export function createChatsList(session: ChatsSession) {
             ? []
             : CHATS_FILTERS.map((filter) => {
                 const counted = count(filter);
-                const label = CHIP_LABEL[filter];
+                const label = t(CHIP_LABEL[filter]);
                 return {
                   filter,
                   label,
                   count: counted,
-                  accessibilityLabel: counted === null ? label : `${label}, ${chatCount(counted)}`,
+                  accessibilityLabel:
+                    counted === null
+                      ? label
+                      : t("chip.counted", { chip: label, chats: t("chats", { count: counted }) }),
                 };
               }),
-          machineControl: homeMachineControl(machines.all, chats.nodeScope),
-          machinePicker: homeMachinePicker(machines.all),
+          machineControl: homeMachineControl(machines.all, chats.nodeScope, t),
+          machinePicker: homeMachinePicker(machines.all, t),
           selectedMachineId: chats.nodeScope,
           projectMenu: {
-            title: "Show chats of",
-            buttonLabel: chosen ? `Filter by project, ${chosen.title}` : "Filter by project",
+            title: t("projects.title"),
+            buttonLabel: chosen
+              ? t("projects.filtered", { project: chosen.title })
+              : t("projects.filter"),
             choices: [
-              { id: null, title: "All projects", count: null, isChat: false },
+              { id: null, title: t("projects.all"), count: null, isChat: false },
               ...[...projects].map(([id, project]) => ({ id, ...project })),
             ],
           },
@@ -366,13 +381,13 @@ export function createChatsList(session: ChatsSession) {
           projectChip: chosen
             ? {
                 label: chosen.title,
-                accessibilityLabel: `Only ${chosen.title}. Show all projects`,
+                accessibilityLabel: t("projects.only", { project: chosen.title }),
               }
             : null,
           line: input.line,
           needsVerification: input.needsVerification,
           actionSets,
-          words: WORDS,
+          words: wordsOf(t),
           emptyState: emptyState(),
         },
         lists: { rows },
@@ -384,18 +399,29 @@ export function createChatsList(session: ChatsSession) {
     (input: {
       readonly nodes: ReturnType<typeof settledHubNodes>;
       readonly trustByEnvironmentId: ReturnType<typeof core.hub.trust.read>;
+      readonly t: HomeTexts;
     }): ListState["needsVerification"] => {
+      const { t } = input;
       const machines = buildNeedsVerificationRows(input);
       if (machines.length === 0) return null;
       return {
-        title: NEEDS_VERIFICATION_TITLE,
-        machines: machines.map(({ nodeId, environmentId, label, detail, lockedHistory }) => ({
+        title: t("verify.title"),
+        failureTitle: t("words.couldNotConnect"),
+        machines: machines.map(({ nodeId, environmentId, label, lockedHistory, ...machine }) => ({
           nodeId,
           environmentId,
           label,
-          detail,
-          warning: lockedHistory ? LOCKED_HISTORY_WARNING : null,
-          accessibilityLabel: `Verify ${label}`,
+          detail: [
+            t(
+              machine.trust === "identity-conflict" || machine.trust === "unknown"
+                ? TRUST_LABEL[machine.trust]
+                : "verify.notVerified",
+            ),
+            t(machine.online ? "machine.online" : "machine.offline"),
+            t(ROLE_LABEL[machine.role]),
+          ].join(" · "),
+          warning: lockedHistory ? t("verify.locked") : null,
+          accessibilityLabel: t("verify.label", { machine: label }),
         })),
       };
     },
@@ -424,6 +450,7 @@ export function createChatsList(session: ChatsSession) {
   };
 
   const read = (): { readonly value: ListValue; readonly top: ReadonlyArray<HomeChat> } => {
+    const t = homeTexts.read();
     const listed = home.read();
     const { environments, threads } = listed.workspace;
     const reached = reach.read(environments);
@@ -442,24 +469,30 @@ export function createChatsList(session: ChatsSession) {
       view: current,
       workingFolded: preferences.getPreferencesSnapshot().chatsWorkingFolded === true,
       archivedCount: countArchivedThreads(threads, nodeScope),
+      t,
     });
     const top = topOf({ items });
     const waiting = top.filter(isWaiting);
-    const texts = requestTexts.read(waiting);
-    awaitsRequest.clear();
-    for (const { key } of waiting) if (!texts.has(key)) awaitsRequest.add(key);
+    const texts = requestTexts.read(waiting, t);
+    waits.clear();
+    for (const { key } of waiting) waits.add(key);
     // Machines at hand are listed; only a phone without one waits for the Hub's.
     const awaitingMachines = environments.length === 0 && isAwaitingHubMachines(trust);
     const line = lineOf({
       machines,
       selected: nodeScope,
-      checking: checking.read(),
+      checking: checking.read() > 0,
       phoneOffline: reached.phoneOffline,
       stopped: reached.stopped,
-      noticeLabel: notice?.label ?? (awaitingMachines ? "Loading machines..." : null),
+      noticeLabel: notice
+        ? connectionText(notice.state, t)
+        : awaitingMachines
+          ? t("line.loadingMachines")
+          : null,
       noticeCanRetry: notice?.canRetry ?? false,
       configs,
       nowMs,
+      t,
     });
     const value = build({
       home: listed,
@@ -480,10 +513,12 @@ export function createChatsList(session: ChatsSession) {
       needsVerification: needsVerificationOf({
         nodes: settledHubNodes(trust),
         trustByEnvironmentId: trust,
+        t,
       }),
       view: current,
       configs,
       nowMs,
+      t,
     });
     return { value, top };
   };
@@ -494,7 +529,7 @@ export function createChatsList(session: ChatsSession) {
     const state = useStore.getState();
     const { environments } = home.read().workspace;
     const wanted = JSON.stringify([
-      top.map(({ key }) => [key, awaitsRequest.has(key)]),
+      top.map(({ key }) => [key, waits.has(key)]),
       environments.map((environment) => [
         environment.environmentId,
         environment.mutationReady === true,
@@ -542,6 +577,7 @@ export function createChatsList(session: ChatsSession) {
         [
           home.subscribe,
           reach.subscribe,
+          homeTexts.subscribe,
           catalog.subscribeHydration,
           (changed) => hostedHubStore.subscribe(changed),
           subscribeHubLaunchState,
@@ -574,13 +610,13 @@ export function createChatsList(session: ChatsSession) {
   };
 
   const waitingOf = derived(
-    (input: { readonly home: HomeChats }): TopicValue<Topics["waiting"]> => {
+    (input: { readonly home: HomeChats; readonly t: HomeTexts }): TopicValue<Topics["waiting"]> => {
       const count = input.home.chats.filter(isWaiting).length;
+      const chats = input.t("chats", { count });
       return {
         state: {
           count,
-          accessibilityLabel:
-            count === 0 ? "" : `${chatCount(count)} ${count === 1 ? "needs" : "need"} you`,
+          accessibilityLabel: count === 0 ? "" : input.t("needsYou", { count, chats }),
         },
         lists: {},
       };
@@ -594,8 +630,8 @@ export function createChatsList(session: ChatsSession) {
       return source;
     },
     waiting: (): TopicSource<Topics["waiting"]> => ({
-      read: () => waitingOf({ home: home.read() }),
-      subscribe: home.subscribe,
+      read: () => waitingOf({ home: home.read(), t: homeTexts.read() }),
+      subscribe: (onChange) => subscribeAll([home.subscribe, homeTexts.subscribe], onChange),
     }),
     search: ({ query }: Topics["search"]["params"]["Type"]): TopicSource<Topics["search"]> => {
       const write = createRowWriter();
@@ -604,6 +640,7 @@ export function createChatsList(session: ChatsSession) {
           readonly home: HomeChats;
           readonly machines: HomeMachines;
           readonly nowMs: number;
+          readonly t: HomeTexts;
         }): TopicValue<Topics["search"]> => {
           const found = searchHomeChats(buildHomeSections(input.home.chats), query);
           const { rows, actionSets } = write(
@@ -616,6 +653,7 @@ export function createChatsList(session: ChatsSession) {
               place: { card: false, first: index === 0, last: index === found.chats.length - 1 },
             })),
             {
+              t: input.t,
               presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
               factsOf: rowFacts(input.machines, input.nowMs, query, () => NO_REQUEST),
               readsIcons: () => false,
@@ -623,7 +661,10 @@ export function createChatsList(session: ChatsSession) {
           );
           return {
             state: {
-              heading: query.trim() === "" ? SEARCH_HINT : chatCount(found.count),
+              heading:
+                query.trim() === ""
+                  ? input.t("words.searchHint")
+                  : input.t("chats", { count: found.count }),
               actionSets,
             },
             lists: { rows },
@@ -634,9 +675,10 @@ export function createChatsList(session: ChatsSession) {
         read: () => {
           const listed = home.read();
           const { machines } = reach.read(listed.workspace.environments);
-          return find({ home: listed, machines, nowMs: home.now() });
+          return find({ home: listed, machines, nowMs: home.now(), t: homeTexts.read() });
         },
-        subscribe: (onChange) => subscribeAll([home.subscribe, reach.subscribe], onChange),
+        subscribe: (onChange) =>
+          subscribeAll([home.subscribe, reach.subscribe, homeTexts.subscribe], onChange),
       };
     },
     /** The row as it is now; undefined once its chat is archived or gone. */
@@ -646,12 +688,13 @@ export function createChatsList(session: ChatsSession) {
       const chat = listed.byKey.get(id);
       if (chat === undefined) return null;
       const nowMs = Date.now();
+      const t = homeTexts.read();
       const { machines } = reach.read(listed.workspace.environments);
       const facts = rowFacts(machines, nowMs, "", () => NO_REQUEST)(chat);
       return {
         title: chat.row.title,
-        facts: chatFacts(chat, { ...facts, layout: "section", nested: false }),
-        actions: rowActions(chat.row, resolveSnoozeMenuPresets(new Date(nowMs))).menu,
+        facts: chatFacts(chat, { ...facts, t, layout: "section", nested: false }),
+        actions: rowActions(chat.row, resolveSnoozeMenuPresets(new Date(nowMs)), t).menu,
       };
     },
   };

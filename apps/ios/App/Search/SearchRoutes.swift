@@ -18,7 +18,10 @@ private struct SearchScreen: View {
   var body: some View {
     TopicReader(ChatsListTopic()) { _, state in
       VStack(spacing: 0) {
-        RycoSearchField(state.words.searchPrompt, text: $query, look: .header)
+        RycoSearchField(
+          state.words.searchPrompt, text: $query, look: .header,
+          clearLabel: state.words.clearSearch
+        )
           .focused($isTyping)
           .padding(.horizontal, .ryco.x4)
           .onAppear { isTyping = true }
@@ -26,7 +29,8 @@ private struct SearchScreen: View {
         ChatsSearchResults(query: query, words: state.words)
       }
     }
-    .chatActions(actions)
+    // The toast tells the actions their words, so it stands inside them.
     .chatUndoToast(bottomInset: .ryco.x4)
+    .chatActions(actions)
   }
 }

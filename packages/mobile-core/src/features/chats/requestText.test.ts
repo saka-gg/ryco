@@ -1,6 +1,7 @@
 import { EventId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
+import { t } from "./model/homeChatFixture.ts";
 import { requestTextOf } from "./requestText.ts";
 
 type Conversation = Parameters<typeof requestTextOf>[0];
@@ -42,7 +43,7 @@ describe("one line of what a chat asks", () => {
         activity("approval.requested", { requestKind: "command", detail: "bun run\n  test" }),
       ],
     });
-    expect(requestTextOf(asks, "approval")).toBe("bun run test");
+    expect(requestTextOf(asks, "approval", t)).toBe("bun run test");
   });
 
   it("is a question's own words", () => {
@@ -63,18 +64,18 @@ describe("one line of what a chat asks", () => {
         }),
       ],
     });
-    expect(requestTextOf(asks, "question")).toBe("SQLite, or Postgres?");
+    expect(requestTextOf(asks, "question", t)).toBe("SQLite, or Postgres?");
   });
 
   it("is what a plan does, not its title", () => {
-    expect(requestTextOf(plan("# Billing\n\n1. Copy **invoices**\n2. Switch"), "plan")).toBe(
+    expect(requestTextOf(plan("# Billing\n\n1. Copy **invoices**\n2. Switch"), "plan", t)).toBe(
       "Copy invoices",
     );
-    expect(requestTextOf(plan("# Billing"), "plan")).toBe("Billing");
+    expect(requestTextOf(plan("# Billing"), "plan", t)).toBe("Billing");
   });
 
   it("is nothing while the conversation is not there, or the chat asks nothing", () => {
-    expect(requestTextOf(conversation(), "approval")).toBeNull();
-    expect(requestTextOf(conversation(), "done")).toBeNull();
+    expect(requestTextOf(conversation(), "approval", t)).toBeNull();
+    expect(requestTextOf(conversation(), "done", t)).toBeNull();
   });
 });

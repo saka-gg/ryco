@@ -2,7 +2,9 @@ import type { EnvironmentId, ServerProvider } from "@ryco/contracts";
 import { ProviderDriverKind, ProviderInstanceId } from "@ryco/contracts/provider-instance";
 import { describe, expect, it } from "vite-plus/test";
 
+import { t } from "./homeChatFixture.ts";
 import {
+  connectionText,
   homeLine,
   homeMachineControl,
   homeMachinePicker,
@@ -33,40 +35,40 @@ const SEVEN = [
 
 describe("the machine control", () => {
   it("says how many are reached, or the one", () => {
-    expect(homeMachineControl(SEVEN.slice(0, 3), null)).toMatchObject({
+    expect(homeMachineControl(SEVEN.slice(0, 3), null, t)).toMatchObject({
       title: "3 machines",
       detail: "All online",
       kind: null,
       warns: false,
     });
-    expect(homeMachineControl(SEVEN, null)).toMatchObject({
+    expect(homeMachineControl(SEVEN, null, t)).toMatchObject({
       title: "7 machines",
       detail: "4 of 7 online",
       warns: true,
     });
-    expect(homeMachineControl(SEVEN, id("Studio"))).toMatchObject({
+    expect(homeMachineControl(SEVEN, id("Studio"), t)).toMatchObject({
       title: "Studio",
       detail: "Offline",
       kind: "laptop",
       warns: true,
     });
-    expect(homeMachineControl([machine("Studio")], null)).toMatchObject({
+    expect(homeMachineControl([machine("Studio")], null, t)).toMatchObject({
       title: "Studio",
       detail: "Online",
     });
-    expect(homeMachineControl([], null)).toBeNull();
+    expect(homeMachineControl([], null, t)).toBeNull();
   });
 
   it("says that they come back while none is reached", () => {
     const back = [machine("a", { state: "reconnecting" }), machine("b", { state: "offline" })];
-    expect(homeMachineControl(back, null)!.detail).toBe("Reconnecting");
+    expect(homeMachineControl(back, null, t)!.detail).toBe("Reconnecting");
     expect(
-      homeMachineControl([machine("a", { state: "reconnecting", isNew: true })], null)!.detail,
+      homeMachineControl([machine("a", { state: "reconnecting", isNew: true })], null, t)!.detail,
     ).toBe("Connecting");
   });
 
   it("lists seven machines with what each is", () => {
-    const picker = homeMachinePicker(SEVEN);
+    const picker = homeMachinePicker(SEVEN, t);
     expect(picker.all).toEqual({ label: "All machines", detail: "4 of 7 online" });
     expect(picker.machines).toHaveLength(7);
     expect(picker.machines[4]).toMatchObject({
@@ -75,7 +77,7 @@ describe("the machine control", () => {
       stateLabel: "Reconnecting",
     });
     expect(picker.retryLabel).toBe("Try again");
-    expect(homeMachinePicker([machine("a", { viewOnly: true })])).toMatchObject({
+    expect(homeMachinePicker([machine("a", { viewOnly: true })], t)).toMatchObject({
       all: null,
       machines: [{ kindLabel: "Laptop · view only" }],
       retryLabel: null,
@@ -123,6 +125,7 @@ describe("the slim line", () => {
       notice: null,
       reported: [],
       nowMs: NOW,
+      t,
       ...input,
     });
   };
@@ -163,5 +166,15 @@ describe("the slim line", () => {
       rateLimits: { primary: { usedPercent: 100, windowDurationMins: 300 } },
     };
     expect(line({ reported: [codex("MacBook M5", old)] })).toBeNull();
+  });
+
+  it("speaks of chats while the first list is on its way, and lets a machine's error speak", () => {
+    expect(connectionText({ kind: "loading" }, t)).toBe("Loading chats…");
+    expect(connectionText({ kind: "connecting" }, t)).toBe("Loading chats…");
+    expect(connectionText({ kind: "error", message: "Port closed" }, t)).toBe("Port closed");
+    expect(line({ stopped: "Could not reach your Hub." })).toMatchObject({
+      text: "Could not reach your Hub.",
+      action: "retry",
+    });
   });
 });

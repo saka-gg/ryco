@@ -1,6 +1,5 @@
 import type { TopicValue } from "../../bridge/implement.ts";
 import type { chatsContract } from "./contract.ts";
-import { showMoreLabel } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import {
   ARCHIVE_TASK_ACTION_ID,
@@ -14,6 +13,8 @@ import {
 } from "./model/inboxRowActions.ts";
 import { inboxRowDismisses } from "./model/inboxRowCommand.ts";
 import { delegatedLine, hitIn, type HomeChat, type HomeItem } from "./model/homeListModel.ts";
+import { snoozeTimeText } from "./model/homeSnooze.ts";
+import type { HomeTexts } from "./model/homeWords.ts";
 import { rowNow, rowParts, rowSentence, type HomeRowFacts } from "./model/homeRowModel.ts";
 
 type ListTopic = (typeof chatsContract)["topics"]["list"];
@@ -29,6 +30,7 @@ const TOMORROW = "tomorrow";
 export function rowActions(
   row: InboxThreadRow,
   presets: ReadonlyArray<InboxSnoozeMenuPreset>,
+  t: HomeTexts,
 ): WireActions {
   const action = (
     id: string,
@@ -40,28 +42,36 @@ export function rowActions(
   const canSettle = row.mutationEnabled && row.canSettle;
   // Pins live on this phone, so they work offline too.
   const pin = row.pinned
-    ? action(UNPIN_TASK_ACTION_ID, "Unpin", "pin")
-    : action(PIN_TASK_ACTION_ID, "Pin", "pin");
+    ? action(UNPIN_TASK_ACTION_ID, t("action.unpin"), "pin")
+    : action(PIN_TASK_ACTION_ID, t("action.pin"), "pin");
   const snooze = row.snoozedUntil
-    ? action("unsnooze", "Unsnooze", "clock", row.canUnsnooze === true)
-    : action(TOMORROW, "Snooze until tomorrow", "clock", row.canSnooze === true, "Snooze");
-  const archive = action(ARCHIVE_TASK_ACTION_ID, "Archive", "archive", row.canArchive);
+    ? action("unsnooze", t("action.unsnooze"), "clock", row.canUnsnooze === true)
+    : action(
+        TOMORROW,
+        t("action.snoozeTomorrow"),
+        "clock",
+        row.canSnooze === true,
+        t("action.snooze"),
+      );
+  const archive = action(ARCHIVE_TASK_ACTION_ID, t("action.archive"), "archive", row.canArchive);
   const menu = [
     pin,
     snooze,
     row.attentionState === "settled"
-      ? action("unsettle", "Move to Active", "check", canSettle)
-      : action("settle", "Settle", "check", canSettle),
+      ? action("unsettle", t("action.unsettle"), "check", canSettle)
+      : action("settle", t("action.settle"), "check", canSettle),
     row.hiddenByUser === true
-      ? action("unhide", "Show in list", "eye", row.hideActionEnabled === true)
-      : action("hide", "Hide", "eye", row.hideActionEnabled === true),
+      ? action("unhide", t("action.unhide"), "eye", row.hideActionEnabled === true)
+      : action("hide", t("action.hide"), "eye", row.hideActionEnabled === true),
     archive,
     // Reads nothing from the machine, so it works offline too.
-    action(COPY_TASK_ID_ACTION_ID, "Copy task ID", "copy"),
+    action(COPY_TASK_ID_ACTION_ID, t("action.copyId"), "copy"),
   ];
   const snoozes = snooze.id === TOMORROW && snooze.enabled;
   const snoozeTimes = snoozes
-    ? buildInboxSnoozeMenuActions(row, presets).map(({ id, title }) => action(id, title, "clock"))
+    ? buildInboxSnoozeMenuActions(row, presets).map(({ id, title }) =>
+        action(id, snoozeTimeText(id, title, t), "clock"),
+      )
     : [];
   return {
     id: [...menu, ...snoozeTimes].map(({ id, enabled }) => `${id}${enabled ? "" : "-"}`).join(" "),
@@ -73,11 +83,24 @@ export function rowActions(
   };
 }
 
+/** What a list knows of a row whatever the row stands next to. */
+export type RowFacts = Omit<HomeRowFacts, "layout" | "nested" | "t">;
+
 export interface RowContext {
+  readonly t: HomeTexts;
   readonly presets: ReadonlyArray<InboxSnoozeMenuPreset>;
-  readonly factsOf: (chat: HomeChat) => Omit<HomeRowFacts, "layout" | "nested">;
+  readonly factsOf: (chat: HomeChat) => RowFacts;
   /** Whether the machine answers `projectIcon` now. */
   readonly readsIcons: (environmentId: string) => boolean;
+}
+
+/** Since when the longest work runs, of what is known to run: nobody knows it of a machine that is away. */
+function longestStart(chats: ReadonlyArray<HomeChat>, context: RowContext): string | null {
+  return chats.reduce<string | null>((longest, chat) => {
+    const { startedAt } = chat;
+    if (startedAt === null || context.factsOf(chat).away !== null) return longest;
+    return longest === null || Date.parse(startedAt) < Date.parse(longest) ? startedAt : longest;
+  }, null);
 }
 
 function wireChat(chat: HomeChat, facts: HomeRowFacts, actionsId: string, titleHit: string | null) {
@@ -98,8 +121,11 @@ function wireChat(chat: HomeChat, facts: HomeRowFacts, actionsId: string, titleH
   };
 }
 
-const chats = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
-const SHELF_TITLE = { snoozed: "Snoozed", settled: "Settled", hidden: "Hidden" } as const;
+const SHELF_TITLE = {
+  snoozed: "shelf.snoozed",
+  settled: "shelf.settled",
+  hidden: "shelf.hidden",
+} as const;
 
 interface Written {
   readonly chat: HomeChat | null;
@@ -125,11 +151,12 @@ export function createRowWriter() {
 
     const chatRow = (item: Extract<HomeItem, { kind: "chat" }>): Written => {
       const { chat, layout, nested, place } = item;
-      const facts = { ...context.factsOf(chat), layout, nested };
-      const key = JSON.stringify([facts, place, presetsKey]);
+      const facts = { ...context.factsOf(chat), t: context.t, layout, nested };
+      // The texts are a function: their language stands for them.
+      const key = JSON.stringify([facts, context.t.locale, place, presetsKey]);
       const known = written.get(item.key);
       if (known?.chat === chat && known.key === key) return known;
-      const actions = rowActions(chat.row, context.presets);
+      const actions = rowActions(chat.row, context.presets, context.t);
       const row = {
         id: item.key,
         ...place,
@@ -162,6 +189,8 @@ function otherContent(
   item: Exclude<HomeItem, { kind: "chat" }>,
   context: RowContext,
 ): WireRow["content"] {
+  const { t } = context;
+  const chats = (count: number) => t("chats", { count });
   switch (item.kind) {
     case "heading": {
       const project = item.project?.row.project ?? null;
@@ -183,50 +212,50 @@ function otherContent(
     case "working":
       return {
         kind: "working",
-        title: "Working",
+        title: t("section.working"),
         count: item.count,
         expanded: item.expanded,
-        longestLabel: "longest",
-        longestStartedAt: item.longest.startedAt,
-        accessibilityLabel: `Working, ${chats(item.count)}`,
+        longestLabel: t("longest"),
+        longestStartedAt: longestStart(item.chats, context),
+        accessibilityLabel: t("section.workingLabel", { chats: chats(item.count) }),
       };
     case "delegated": {
-      const summary = delegatedLine(item.host.children);
+      const summary = delegatedLine(item.host.children, t);
       return {
         kind: "delegated",
         hostId: item.host.key,
         summary,
-        accessibilityLabel: `${summary}, from ${item.host.row.title}`,
+        accessibilityLabel: t("delegated.label", { summary, title: item.host.row.title }),
         expanded: item.expanded,
       };
     }
     case "outside":
       return {
         kind: "outside",
-        label: `${item.count} more ${item.count === 1 ? "waits" : "wait"} outside this filter`,
-        actionLabel: "Show",
+        label: t("outside", { count: item.count }),
+        actionLabel: t("outside.show"),
       };
     case "note":
       return { kind: "note", text: item.text };
     case "shelf": {
-      const title = SHELF_TITLE[item.shelf];
+      const shelf = t(SHELF_TITLE[item.shelf]);
       return {
         kind: "shelf",
         shelf: item.shelf,
-        label: `${title} ${item.count}`,
-        accessibilityLabel: `${title}, ${chats(item.count)}`,
+        label: t("shelf.counted", { shelf, count: item.count }),
+        accessibilityLabel: t("shelf.label", { shelf, chats: chats(item.count) }),
         expanded: item.expanded,
       };
     }
     case "show-more":
-      return { kind: "show-more", label: showMoreLabel(item.remaining) };
+      return { kind: "show-more", label: t("showMore", { count: item.remaining }) };
     case "archived":
       return {
         kind: "archived",
-        label: `Archived ${item.count}`,
-        accessibilityLabel: `Archived, ${chats(item.count)}`,
+        label: t("shelf.counted", { shelf: t("archived"), count: item.count }),
+        accessibilityLabel: t("shelf.label", { shelf: t("archived"), chats: chats(item.count) }),
       };
     case "add-project":
-      return { kind: "add-project", label: "Add project" };
+      return { kind: "add-project", label: t("addProject") };
   }
 }

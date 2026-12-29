@@ -87,10 +87,11 @@ public struct RycoInboxFold: View {
         InboxTitle(title)
         if !isExpanded { Text(count, format: .number.grouping(.never)) }
         Spacer(minLength: 0)
-        if !isExpanded, let detailStart {
+        // The largest text has room for the name and the count only.
+        if !isExpanded, !isLarge, let detailStart {
           RycoRunningTimeView(start: detailStart) { Text("\(detail) \($0)").monospacedDigit() }
         }
-        RycoLineIcon(.chevronDown, size: 16)
+        RycoLineIcon(.chevronDown, size: isLarge ? 28 : 16)
           .rotationEffect(.degrees(isExpanded ? 0 : -90))
           // Its own turn, whatever moves the rows below.
           .animation(
@@ -133,17 +134,18 @@ public struct RycoInboxFoot: View {
   }
 
   public var body: some View {
-    HStack(spacing: .ryco.x2) {
-      RycoLineIcon(glyph, size: 16)
+    let isLarge = dynamicTypeSize.isAccessibilitySize
+    HStack(spacing: isLarge ? .ryco.x3 : .ryco.x2) {
+      RycoLineIcon(glyph, size: isLarge ? 28 : 16)
       Text(title)
         .rycoFont(size: 13, lineHeight: 17)
         .multilineTextAlignment(.leading)
       Spacer(minLength: 0)
       switch trailing {
       case .none: EmptyView()
-      case .opens: RycoLineIcon(.chevronRight, size: 14)
+      case .opens: RycoLineIcon(.chevronRight, size: isLarge ? 24 : 14)
       case .folds(let isExpanded):
-        RycoLineIcon(.chevronDown, size: 14)
+        RycoLineIcon(.chevronDown, size: isLarge ? 24 : 14)
           .rotationEffect(.degrees(isExpanded ? 0 : -90))
           .animation(
             reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.22),
@@ -151,7 +153,7 @@ public struct RycoInboxFoot: View {
       }
     }
     .foregroundStyle(.ryco.foregroundSecondary)
-    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? .ryco.x2_5 : 0)
+    .padding(.vertical, isLarge ? .ryco.x2_5 : 0)
     .padding(.horizontal, .ryco.x5)
     .frame(minHeight: .ryco.touchTarget)
     .overlay(alignment: .top) { RycoInboxLine() }
@@ -162,6 +164,7 @@ public struct RycoInboxFoot: View {
 /// The line under a row that folds the rows belonging to it: "3 delegated · 2 working".
 public struct RycoInboxGroup: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   private let title: String
   private let isExpanded: Bool
   private let isInCard: Bool
@@ -174,8 +177,9 @@ public struct RycoInboxGroup: View {
   }
 
   public var body: some View {
-    HStack(spacing: .ryco.x1) {
-      RycoLineIcon(.chevronDown, size: 13)
+    let isLarge = dynamicTypeSize.isAccessibilitySize
+    HStack(spacing: isLarge ? .ryco.x2 : .ryco.x1) {
+      RycoLineIcon(.chevronDown, size: isLarge ? 24 : 13)
         .rotationEffect(.degrees(isExpanded ? 0 : -90))
         .animation(
           reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.22), value: isExpanded)
@@ -190,7 +194,7 @@ public struct RycoInboxGroup: View {
     .frame(minHeight: 24, alignment: .top)
     .background(isInCard ? Color.ryco.card : .ryco.screen)
     // It belongs to the row above, so it stays close to it; a finger reaches a little around it.
-    .contentShape(Rectangle().inset(by: -.ryco.x2))
+    .contentShape(RycoReach(above: 14, below: 6))
   }
 }
 
@@ -208,18 +212,24 @@ public struct RycoInboxMore: View {
   }
 
   public var body: some View {
-    HStack(spacing: .ryco.x2_5) {
+    let isLarge = dynamicTypeSize.isAccessibilitySize
+    // The largest text has the action under the sentence.
+    let layout =
+      isLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: .ryco.x1))
+      : AnyLayout(HStackLayout(spacing: .ryco.x2_5))
+    layout {
       Text(title)
         .rycoFont(size: 13, lineHeight: 17)
         .foregroundStyle(.ryco.foregroundSecondary)
         .multilineTextAlignment(.leading)
-      Spacer(minLength: 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
       Text(actionTitle)
         .rycoFont(size: 13, lineHeight: 17, .medium)
         .foregroundStyle(.ryco.accentStrong)
         .fixedSize()
     }
-    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? .ryco.x2_5 : 0)
+    .padding(.vertical, isLarge ? .ryco.x2_5 : 0)
     .padding(.horizontal, .ryco.x3)
     .frame(minHeight: .ryco.touchTarget)
     .background(.ryco.card)
@@ -279,7 +289,12 @@ public struct RycoSlimLine: View {
 
   private var label: some View {
     let isLarge = dynamicTypeSize.isAccessibilitySize
-    return HStack(spacing: 7) {
+    // The largest text has the action under the sentence.
+    let layout =
+      isLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 7))
+    return layout {
       if let glyph, !isLarge {
         RycoLineIcon(glyph, size: 15).foregroundStyle(.ryco.warning)
       }
@@ -301,7 +316,7 @@ public struct RycoSlimLine: View {
     .padding(.horizontal, .ryco.x5)
     .frame(minHeight: 28)
     // It is slim: a finger reaches it down to the next line's text.
-    .contentShape(RycoReach(below: 16))
+    .contentShape(RycoReach(above: 0, below: 16))
   }
 
   private var sentence: some View {
@@ -313,11 +328,14 @@ public struct RycoSlimLine: View {
   private var strongFont: Font { .dmSans(.medium, size: 12 * dynamicTypeSize.rycoScale) }
 }
 
-/// A rectangle that reaches below its view.
+/// A rectangle that reaches out of its view.
 private struct RycoReach: Shape {
+  let above: CGFloat
   let below: CGFloat
 
   func path(in rect: CGRect) -> Path {
-    Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + below))
+    Path(
+      CGRect(
+        x: rect.minX, y: rect.minY - above, width: rect.width, height: rect.height + above + below))
   }
 }

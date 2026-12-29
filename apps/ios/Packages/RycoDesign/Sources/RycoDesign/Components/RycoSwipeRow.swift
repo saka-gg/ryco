@@ -53,6 +53,8 @@ public struct RycoSwipeAction {
   let accessibilityLabel: String
   /// The action slides the row out itself (``RycoSwipeRowState/dismiss()``), so it must not close.
   let dismissesRow: Bool
+  /// For VoiceOver: that holding it shows more.
+  private(set) var menuHint: String?
   fileprivate let kind: Kind
 
   /// - Parameter dismissesRow: the action takes the row out of the list, sliding it out with
@@ -88,13 +90,14 @@ public struct RycoSwipeAction {
   public init(
     _ title: String, glyph: RycoLineGlyph, tone: Tone, accessibilityLabel: String,
     dismissesRow: Bool = false, menu: [RycoMenuAction] = [], menuTitle: String? = nil,
-    onSelect: @escaping @MainActor (String) -> Void = { _ in },
+    menuHint: String? = nil, onSelect: @escaping @MainActor (String) -> Void = { _ in },
     action: @escaping @MainActor () -> Void
   ) {
     self.title = title
     icon = .line(glyph)
     self.tone = tone
     self.accessibilityLabel = accessibilityLabel
+    self.menuHint = menuHint
     self.dismissesRow = dismissesRow
     kind =
       menu.isEmpty
@@ -564,7 +567,7 @@ struct SwipeBlock: View {
           run(nil)
         }
         .menuStyle(.button)
-        .accessibilityHint("Touch and hold for more.")
+        .accessibilityHint(action.menuHint ?? "")
       case .menu(let entries, let title, _):
         RycoMenu(entries, title: title, onSelect: run) { label }.menuStyle(.button)
       }

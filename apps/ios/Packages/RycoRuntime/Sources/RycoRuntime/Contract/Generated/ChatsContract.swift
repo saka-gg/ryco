@@ -243,21 +243,25 @@ public struct ChatsArchivedTopic: BridgeTopic, Codable, Hashable {
   public struct State: Codable, Hashable, Sendable {
     public var machines: [ChatsArchivedMachine]
     public var emptyState: ChatsArchivedEmptyState?
+    public var words: ChatsArchivedWords
 
-    public init(machines: [ChatsArchivedMachine], emptyState: ChatsArchivedEmptyState?) {
+    public init(machines: [ChatsArchivedMachine], emptyState: ChatsArchivedEmptyState?, words: ChatsArchivedWords) {
       self.machines = machines
       self.emptyState = emptyState
+      self.words = words
     }
 
     private enum CodingKeys: String, CodingKey {
       case machines
       case emptyState
+      case words
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.machines, forKey: .machines)
       try container.encode(self.emptyState, forKey: .emptyState)
+      try container.encode(self.words, forKey: .words)
     }
   }
 
@@ -291,18 +295,22 @@ public struct ChatsUndoTopic: BridgeTopic, Codable, Hashable {
 
   public struct State: Codable, Hashable, Sendable {
     public var notice: ChatsUndoNotice?
+    public var words: ChatsActionWords
 
-    public init(notice: ChatsUndoNotice?) {
+    public init(notice: ChatsUndoNotice?, words: ChatsActionWords) {
       self.notice = notice
+      self.words = words
     }
 
     private enum CodingKeys: String, CodingKey {
       case notice
+      case words
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.notice, forKey: .notice)
+      try container.encode(self.words, forKey: .words)
     }
   }
 
@@ -1764,15 +1772,18 @@ public struct ChatsUnverifiedMachine: Codable, Hashable, Sendable {
 
 public struct ChatsNeedsVerification: Codable, Hashable, Sendable {
   public var title: String
+  public var failureTitle: String
   public var machines: [ChatsUnverifiedMachine]
 
-  public init(title: String, machines: [ChatsUnverifiedMachine]) {
+  public init(title: String, failureTitle: String, machines: [ChatsUnverifiedMachine]) {
     self.title = title
+    self.failureTitle = failureTitle
     self.machines = machines
   }
 
   public static func == (left: ChatsNeedsVerification, right: ChatsNeedsVerification) -> Bool {
     guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.failureTitle, right.failureTitle) else { return false }
     guard left.machines == right.machines else { return false }
     return true
   }
@@ -1866,6 +1877,8 @@ public struct ChatsWords: Codable, Hashable, Sendable {
   public var filters: String
   public var search: String
   public var searchPrompt: String
+  public var clearSearch: String
+  public var holdForMore: String
   public var cancelSearch: String
   public var newTask: String
   public var newTaskDetail: String
@@ -1876,10 +1889,12 @@ public struct ChatsWords: Codable, Hashable, Sendable {
   public var expanded: String
   public var collapsed: String
 
-  public init(filters: String, search: String, searchPrompt: String, cancelSearch: String, newTask: String, newTaskDetail: String, newChat: String, newChatDetail: String, snoozeUntil: String, showDetails: String, expanded: String, collapsed: String) {
+  public init(filters: String, search: String, searchPrompt: String, clearSearch: String, holdForMore: String, cancelSearch: String, newTask: String, newTaskDetail: String, newChat: String, newChatDetail: String, snoozeUntil: String, showDetails: String, expanded: String, collapsed: String) {
     self.filters = filters
     self.search = search
     self.searchPrompt = searchPrompt
+    self.clearSearch = clearSearch
+    self.holdForMore = holdForMore
     self.cancelSearch = cancelSearch
     self.newTask = newTask
     self.newTaskDetail = newTaskDetail
@@ -1895,6 +1910,8 @@ public struct ChatsWords: Codable, Hashable, Sendable {
     guard ExactText.equal(left.filters, right.filters) else { return false }
     guard ExactText.equal(left.search, right.search) else { return false }
     guard ExactText.equal(left.searchPrompt, right.searchPrompt) else { return false }
+    guard ExactText.equal(left.clearSearch, right.clearSearch) else { return false }
+    guard ExactText.equal(left.holdForMore, right.holdForMore) else { return false }
     guard ExactText.equal(left.cancelSearch, right.cancelSearch) else { return false }
     guard ExactText.equal(left.newTask, right.newTask) else { return false }
     guard ExactText.equal(left.newTaskDetail, right.newTaskDetail) else { return false }
@@ -1961,8 +1978,9 @@ public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
   public var canRestore: Bool
   public var accessibilityLabel: String
   public var accessibilityHint: String?
+  public var restoreLabel: String
 
-  public init(environmentId: String, threadId: String, title: String, archived: String, canRestore: Bool, accessibilityLabel: String, accessibilityHint: String?) {
+  public init(environmentId: String, threadId: String, title: String, archived: String, canRestore: Bool, accessibilityLabel: String, accessibilityHint: String?, restoreLabel: String) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.title = title
@@ -1970,6 +1988,7 @@ public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
     self.canRestore = canRestore
     self.accessibilityLabel = accessibilityLabel
     self.accessibilityHint = accessibilityHint
+    self.restoreLabel = restoreLabel
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1980,6 +1999,7 @@ public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
     case canRestore
     case accessibilityLabel
     case accessibilityHint
+    case restoreLabel
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1991,6 +2011,7 @@ public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
     try container.encode(self.canRestore, forKey: .canRestore)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
     try container.encode(self.accessibilityHint, forKey: .accessibilityHint)
+    try container.encode(self.restoreLabel, forKey: .restoreLabel)
   }
 
   public static func == (left: ChatsArchivedContentChat, right: ChatsArchivedContentChat) -> Bool {
@@ -2001,6 +2022,7 @@ public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
     guard left.canRestore == right.canRestore else { return false }
     guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
     guard ExactText.equal(left.accessibilityHint, right.accessibilityHint) else { return false }
+    guard ExactText.equal(left.restoreLabel, right.restoreLabel) else { return false }
     return true
   }
 }
@@ -2091,17 +2113,47 @@ public struct ChatsArchivedEmptyState: Codable, Hashable, Sendable {
   }
 }
 
+public struct ChatsArchivedWords: Codable, Hashable, Sendable {
+  public var title: String
+  public var search: String
+  public var clearSearch: String
+  public var allMachines: String
+  public var restore: String
+  public var copyId: String
+
+  public init(title: String, search: String, clearSearch: String, allMachines: String, restore: String, copyId: String) {
+    self.title = title
+    self.search = search
+    self.clearSearch = clearSearch
+    self.allMachines = allMachines
+    self.restore = restore
+    self.copyId = copyId
+  }
+
+  public static func == (left: ChatsArchivedWords, right: ChatsArchivedWords) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.search, right.search) else { return false }
+    guard ExactText.equal(left.clearSearch, right.clearSearch) else { return false }
+    guard ExactText.equal(left.allMachines, right.allMachines) else { return false }
+    guard ExactText.equal(left.restore, right.restore) else { return false }
+    guard ExactText.equal(left.copyId, right.copyId) else { return false }
+    return true
+  }
+}
+
 public struct ChatsUndoNotice: Codable, Hashable, Sendable {
   public var id: Int
   public var message: String
   public var detail: String?
+  public var actionLabel: String
   public var undoLabel: String
   public var undoDisabled: Bool
 
-  public init(id: Int, message: String, detail: String?, undoLabel: String, undoDisabled: Bool) {
+  public init(id: Int, message: String, detail: String?, actionLabel: String, undoLabel: String, undoDisabled: Bool) {
     self.id = id
     self.message = message
     self.detail = detail
+    self.actionLabel = actionLabel
     self.undoLabel = undoLabel
     self.undoDisabled = undoDisabled
   }
@@ -2110,6 +2162,7 @@ public struct ChatsUndoNotice: Codable, Hashable, Sendable {
     case id
     case message
     case detail
+    case actionLabel
     case undoLabel
     case undoDisabled
   }
@@ -2119,6 +2172,7 @@ public struct ChatsUndoNotice: Codable, Hashable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encode(self.message, forKey: .message)
     try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.actionLabel, forKey: .actionLabel)
     try container.encode(self.undoLabel, forKey: .undoLabel)
     try container.encode(self.undoDisabled, forKey: .undoDisabled)
   }
@@ -2127,8 +2181,58 @@ public struct ChatsUndoNotice: Codable, Hashable, Sendable {
     guard left.id == right.id else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
     guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.actionLabel, right.actionLabel) else { return false }
     guard ExactText.equal(left.undoLabel, right.undoLabel) else { return false }
     guard left.undoDisabled == right.undoDisabled else { return false }
+    return true
+  }
+}
+
+public struct ChatsActionWords: Codable, Hashable, Sendable {
+  public var failed: String
+  public var cancel: String
+  public var snooze: String
+  public var snoozeTitle: String
+  public var snoozeDetail: String
+  public var date: String
+  public var duration: String
+  public var day: String
+  public var time: String
+  public var snoozeFor: String
+  public var minutes: String
+  public var hours: String
+  public var days: String
+
+  public init(failed: String, cancel: String, snooze: String, snoozeTitle: String, snoozeDetail: String, date: String, duration: String, day: String, time: String, snoozeFor: String, minutes: String, hours: String, days: String) {
+    self.failed = failed
+    self.cancel = cancel
+    self.snooze = snooze
+    self.snoozeTitle = snoozeTitle
+    self.snoozeDetail = snoozeDetail
+    self.date = date
+    self.duration = duration
+    self.day = day
+    self.time = time
+    self.snoozeFor = snoozeFor
+    self.minutes = minutes
+    self.hours = hours
+    self.days = days
+  }
+
+  public static func == (left: ChatsActionWords, right: ChatsActionWords) -> Bool {
+    guard ExactText.equal(left.failed, right.failed) else { return false }
+    guard ExactText.equal(left.cancel, right.cancel) else { return false }
+    guard ExactText.equal(left.snooze, right.snooze) else { return false }
+    guard ExactText.equal(left.snoozeTitle, right.snoozeTitle) else { return false }
+    guard ExactText.equal(left.snoozeDetail, right.snoozeDetail) else { return false }
+    guard ExactText.equal(left.date, right.date) else { return false }
+    guard ExactText.equal(left.duration, right.duration) else { return false }
+    guard ExactText.equal(left.day, right.day) else { return false }
+    guard ExactText.equal(left.time, right.time) else { return false }
+    guard ExactText.equal(left.snoozeFor, right.snoozeFor) else { return false }
+    guard ExactText.equal(left.minutes, right.minutes) else { return false }
+    guard ExactText.equal(left.hours, right.hours) else { return false }
+    guard ExactText.equal(left.days, right.days) else { return false }
     return true
   }
 }
@@ -2305,5 +2409,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "6975a1e9d08b7f17"
+  public static let fingerprint = "21cadfaf5888f9fb"
 }

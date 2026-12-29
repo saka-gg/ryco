@@ -366,6 +366,22 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### The chats list
+
+`App/Chats/` draws the `chats` feature. `model/homeListModel.ts` puts every chat of the chosen machines into
+one section: Needs you (the longest wait first), Working (the latest start first), Recent (failures, pins,
+then the rest). A chip shows one section.
+
+- A count is the number of chats its section lists on their own; chip, heading and rows read the same
+  sections. A delegated chat folded under its parent does not count. One that waits, failed, is pinned or
+  works under a resting parent stands on its own and does.
+- A wait counts from the chat's last change.
+- A row under Working never repeats the word: it says for how long (`workOf`). A session can go on after its
+  turn is over, and work in the background outlives it, so the time then comes from the message, the session
+  or the end of the turn. What a machine that is away last said gets "5 min ago" and no running clock.
+- The words are in the `mobileHome` catalog and reach Swift with the topics.
+- In the accessibility text sizes the + stands in the header, where it covers nothing.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -664,6 +680,8 @@ A test asks `ScratchNode` for a pairing link, a chat of its own, a second node w
 same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
+`ScratchNode.startScene` brings about a whole day on up to three machines (`scripts/busyDay.ts`: `busy`,
+`quiet`, `one`, `empty`, and `many` with hundreds of chats); `HomeTests` runs on them.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
@@ -757,22 +775,20 @@ CI does not build the app yet.
   `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
   `App/Support/TopicReader.swift`,
-  `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
+  `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`,
   `App/Tasks/NewTaskScreen.swift` and `NewTaskPickers.swift` (no machine),
   `App/Settings/ProviderSignInView.swift`. They stay English when the
   person chooses another language. So do labels and buttons, on the newest screens these: the new task's form, its
   pickers and its Workspace sheet (`App/Tasks/NewTaskScreen.swift`, `NewTaskPickers.swift`, `NewTaskWorkspace.swift`), "Retry", "Edit
-  task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`), and "Try again" beside the connection line
-  (`App/Chats/ChatsList.swift`).
+  task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`).
 - **Touch areas under 44 pt**, or running into a neighbour's: the clip and the model in the composer's footer, whose
   neighbours leave no more width, the model picker's tabs and stars, the buttons of its dial, and the copy and edit
   buttons under a message. More needs more room between them.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- **Languages**: only Settings has a text catalog, so with the phone in German the rest is English: the tabs and
-  their names for VoiceOver, Chats and a chat, Tasks, Pull requests, Statistics, Machines, the Hub account, pairing and
-  access, archived chats, a machine's own page, node verification and the title of the licenses. In Settings the
+- **Languages**: only Settings and the chats list have text catalogs, so with the phone in German the rest is English: the tabs and
+  their names for VoiceOver, a chat, Tasks, Pull requests, Statistics, Machines, the Hub account, pairing and
+  access, a machine's own page, node verification and the title of the licenses. In Settings the
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
   storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
-- **Largest text sizes**: the title "Chats" is cut once the list is scrolled, and a chat row cuts the names of its
-  machine and project.
+- **Largest text sizes**: the machine picker lists about three machines before it has to be scrolled.

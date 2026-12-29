@@ -1,7 +1,7 @@
-import { ThreadId } from "@ryco/contracts/base-schemas";
+import { ThreadId, TurnId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { homeChat, homeChatKey } from "./homeChatFixture.ts";
+import { homeChat, homeChatKey, t } from "./homeChatFixture.ts";
 import {
   buildHomeSections,
   delegatedLine,
@@ -10,6 +10,7 @@ import {
   nestHomeChats,
   oneLine,
   searchHomeChats,
+  workOf,
   type HomeChat,
   type HomeItemsInput,
 } from "./homeListModel.ts";
@@ -44,6 +45,7 @@ const list = (chats: ReadonlyArray<HomeChat>, input: Partial<HomeItemsInput> = {
     openHosts: new Set(),
     settledVisibleCount: 20,
     archivedCount: 0,
+    t,
     ...input,
   });
 
@@ -86,6 +88,60 @@ describe("the order of the sections", () => {
   });
 });
 
+describe("when the work of a chat began", () => {
+  const at = (minute: number) => `2026-10-15T14:${String(minute).padStart(2, "0")}:00.000Z`;
+  const turn = (state: "running" | "completed", fields = {}) => ({
+    turnId: TurnId.make("one"),
+    state,
+    requestedAt: at(1),
+    startedAt: at(2),
+    completedAt: state === "running" ? null : at(5),
+    assistantMessageId: null,
+    ...fields,
+  });
+  const session = (fields = {}) =>
+    ({
+      orchestrationStatus: "running",
+      activeTurnId: TurnId.make("one"),
+      updatedAt: at(9),
+      ...fields,
+    }) as NonNullable<Parameters<typeof workOf>[0]["session"]>;
+  const began = (thread: Partial<Parameters<typeof workOf>[0]>) =>
+    workOf({ latestTurn: null, latestUserMessageAt: at(1), session: null, ...thread });
+
+  it("is the turn's own start, or its request until it started", () => {
+    expect(began({ latestTurn: turn("running") }).startedAt).toBe(at(2));
+    expect(began({ latestTurn: turn("running", { startedAt: null }) }).startedAt).toBe(at(1));
+  });
+
+  it("stays the turn's start when the agent called it complete and goes on", () => {
+    const latestTurn = turn("completed");
+    expect(began({ latestTurn, session: session() }).startedAt).toBe(at(2));
+    expect(began({ latestTurn, session: session({ activeTurnId: undefined }) }).startedAt).toBe(
+      at(2),
+    );
+  });
+
+  it("is the new message until the turn it began is known", () => {
+    const next = session({ activeTurnId: TurnId.make("two") });
+    const latestTurn = turn("completed");
+    expect(began({ latestTurn, session: next, latestUserMessageAt: at(7) }).startedAt).toBe(at(7));
+    // Nobody wrote: an agent woke itself, and its session says since when.
+    expect(began({ latestTurn, session: next }).startedAt).toBe(at(9));
+  });
+
+  it("is the end of the turn for what goes on in the background", () => {
+    expect(began({ latestTurn: turn("completed"), backgroundLiveness: "working" })).toEqual({
+      startedAt: at(5),
+      background: true,
+    });
+    expect(began({ latestTurn: turn("completed") })).toEqual({
+      startedAt: null,
+      background: false,
+    });
+  });
+});
+
 describe("delegated chats", () => {
   it("fold where that hides nothing, and stand alone where it would", () => {
     const sections = sectionsOf([
@@ -104,7 +160,7 @@ describe("delegated chats", () => {
     expect(keys(sections.recent)).toEqual(["failed", "pinned", "rests", "woke"]);
     const { children } = sections.working.find(({ row }) => row.title === "host")!;
     expect(keys(children).toSorted()).toEqual(["done", "works"]);
-    expect(delegatedLine(children)).toBe("2 delegated · 1 working · 1 done");
+    expect(delegatedLine(children, t)).toBe("2 delegated · 1 working · 1 done");
   });
 
   it("fold with a parent that works only while it works", () => {
@@ -153,7 +209,7 @@ describe("the list", () => {
       chat("long", { status: "working", startedAt: "2026-01-01T08:00:00Z" }),
     ];
     const [heading, next] = list(chats, { workingFolded: true });
-    expect(heading).toMatchObject({ count: 2, expanded: false, longest: { key: keyOf("long") } });
+    expect(heading).toMatchObject({ count: 2, expanded: false });
     expect(next).toMatchObject({ kind: "heading", title: "Recent" });
     // The chip lists them whatever is folded.
     expect(list(chats, { workingFolded: true, filter: "working" })).toHaveLength(2);

@@ -15,6 +15,7 @@ import { derived, subscribeAll } from "../../bridge/source.ts";
 import type { Preferences } from "../../preferences/preferences.ts";
 import { resolveHomeGroupingMode } from "./model/homeGrouping.ts";
 import { buildHomeChat, type HomeChat, type HomeProject } from "./model/homeListModel.ts";
+import type { HomeTexts } from "./model/homeWords.ts";
 import {
   buildInboxSections,
   createInboxSectionStabilizer,
@@ -22,6 +23,7 @@ import {
 } from "./model/inboxModel.ts";
 import type { ChatsSession } from "./session.ts";
 import { workspaceSource, type Workspace } from "./sources.ts";
+import { homeTexts } from "./texts.ts";
 
 /** Every chat but the archived ones, each on its own. */
 export interface HomeChats {
@@ -38,6 +40,7 @@ const NO_PROJECT = "no-project";
 function projectNames(
   projects: Workspace["projects"],
   grouping: Preferences["projectGroupingEnabled"],
+  t: HomeTexts,
 ): (row: InboxThreadRow) => HomeProject {
   const groupingMode = resolveHomeGroupingMode(grouping);
   const members = new Map<string, Array<Workspace["projects"][number]>>();
@@ -55,8 +58,8 @@ function projectNames(
     ]),
   );
   return ({ project, isChat, projectLabel, environmentId }) => {
-    if (project === null) return { key: `${environmentId}:?`, label: projectLabel };
-    if (isChat) return { key: NO_PROJECT, label: projectLabel };
+    if (project === null) return { key: `${environmentId}:?`, label: t("project.unknown") };
+    if (isChat) return { key: NO_PROJECT, label: t("project.none") };
     const key = deriveLogicalProjectKey(project, { groupingMode });
     return { key, label: labels.get(key) ?? projectLabel };
   };
@@ -73,7 +76,8 @@ export function createHomeChats({ core, pins, wokeSeen }: ChatsSession) {
     (input: {
       readonly projects: Workspace["projects"];
       readonly grouping: Preferences["projectGroupingEnabled"];
-    }) => projectNames(input.projects, input.grouping),
+      readonly t: HomeTexts;
+    }) => projectNames(input.projects, input.grouping, input.t),
   );
   const build = derived(
     (input: {
@@ -150,13 +154,23 @@ export function createHomeChats({ core, pins, wokeSeen }: ChatsSession) {
         pins: pins.read(),
         wokeSeen: wokeSeen.read(),
         autoSettleAfterDays: sidebarAutoSettleAfterDays,
-        nameOf: namesOf({ projects: listed.projects, grouping: projectGroupingEnabled }),
+        nameOf: namesOf({
+          projects: listed.projects,
+          grouping: projectGroupingEnabled,
+          t: homeTexts.read(),
+        }),
         nowMs,
       });
     },
     subscribe: (listener: () => void) =>
       subscribeAll(
-        [workspace.subscribe, pins.subscribe, wokeSeen.subscribe, preferences.subscribePreferences],
+        [
+          workspace.subscribe,
+          pins.subscribe,
+          wokeSeen.subscribe,
+          preferences.subscribePreferences,
+          homeTexts.subscribe,
+        ],
         listener,
       ),
   };

@@ -58,6 +58,7 @@ private struct ChatsHome: View {
   @Environment(Router.self) private var router
   @Environment(ChatActions.self) private var actions
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var memory = ChatsScrollMemory()
   @State private var reveal = ChipsReveal()
   @State private var chipsHeight: CGFloat = 44
@@ -68,6 +69,8 @@ private struct ChatsHome: View {
   @State private var query: String?
 
   private var words: ChatsWords { state.words }
+  /// Over text this large the button would always cover a word: it stands in the header instead.
+  private var isButtonInHeader: Bool { dynamicTypeSize.isAccessibilitySize }
 
   var body: some View {
     // Read here, so that the panel over the button opens where the button is now.
@@ -86,12 +89,25 @@ private struct ChatsHome: View {
       }
     }
     .safeAreaInset(edge: .top, spacing: 0) {
-      ChatsHeader(state: state, query: $query, open: { panel = $0 == .machines ? .machines : .projects })
+      ChatsHeader(
+        state: state, query: $query, open: { panel = $0 == .machines ? .machines : .projects }
+      ) {
+        if isButtonInHeader { button(size: 44) }
+      }
     }
-    .overlay(alignment: .bottomTrailing) { if query == nil { button } }
+    .overlay(alignment: .bottomTrailing) {
+      if query == nil, !isButtonInHeader {
+        button(size: 56)
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+            self.buttonTop = $0
+          }
+          .padding(.trailing, .ryco.x5)
+          .padding(.bottom, Self.buttonInset)
+      }
+    }
     // The keyboard of the snooze form does not push up what is under it.
     .ignoresSafeArea(query == nil ? .keyboard : [])
-    .chatUndoToast(bottomInset: Self.buttonInset, trailingInset: 88)
+    .chatUndoToast(bottomInset: Self.buttonInset, trailingInset: isButtonInHeader ? 21 : 88)
     .rycoPanel(item: $panel, place: { place($0, buttonTop: buttonTop) }) { panel in
       switch panel {
       case .machines: machinePanel
@@ -144,15 +160,12 @@ private struct ChatsHome: View {
 
   // MARK: The button
 
-  private var button: some View {
+  private func button(size: CGFloat) -> some View {
     RycoFloatingActionButton(
-      words.newTask, glyph: .plus, action: { create() }, onHold: { panel = .create }
+      words.newTask, glyph: .plus, size: size, action: { create() }, onHold: { panel = .create }
     )
     .accessibilityAction(named: words.newChat) { create(chat: true) }
     .accessibilityIdentifier("chats.new")
-    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { buttonTop = $0 }
-    .padding(.trailing, .ryco.x5)
-    .padding(.bottom, Self.buttonInset)
   }
 
   private func create(chat: Bool = false) {
@@ -165,7 +178,7 @@ private struct ChatsHome: View {
     switch panel {
     case .machines: .header(.leading, width: 316)
     case .projects: .header(.trailing, width: 268)
-    case .create: .above(buttonTop)
+    case .create: isButtonInHeader ? .header(.trailing, width: 268) : .above(buttonTop)
     }
   }
 

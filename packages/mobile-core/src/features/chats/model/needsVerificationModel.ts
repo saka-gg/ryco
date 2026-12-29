@@ -10,6 +10,10 @@ export interface NeedsVerificationRow {
   readonly detail: string;
   readonly route: { readonly nodeId: string; readonly environmentId: string };
   readonly lockedHistory: boolean;
+  /** What `detail` says, for whoever has words of their own for it. */
+  readonly trust: WorkspaceNativeTrustState;
+  readonly online: boolean;
+  readonly role: HostedHubNode["effectiveRole"];
 }
 
 export const NEEDS_VERIFICATION_TITLE = "Needs verification";
@@ -60,6 +64,9 @@ export function buildNeedsVerificationRows(input: {
         detail: `${trustLabel(trust)} · ${node.presence.online ? "Online" : "Offline"} · ${ROLE_LABELS[node.effectiveRole]}`,
         route: exactNodeRouteParams(node),
         lockedHistory: trust === "identity-conflict",
+        trust,
+        online: node.presence.online,
+        role: node.effectiveRole,
       };
     })
     .toSorted(

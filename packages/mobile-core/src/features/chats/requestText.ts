@@ -13,20 +13,27 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@ryco/contracts";
 
-import { APPROVAL_KIND_LABEL } from "../notifications/model/approvalAlert.ts";
 import { oneLine, type HomeChat, type HomeStatus } from "./model/homeListModel.ts";
+import type { HomeTexts } from "./model/homeWords.ts";
+
+const APPROVAL_KIND = {
+  command: "request.command",
+  "file-read": "request.fileRead",
+  "file-change": "request.fileChange",
+} as const;
 
 /** One line of what a waiting chat asks, from its loaded conversation; null when it is not there. */
 export function requestTextOf(
   thread: Pick<Thread, "activities" | "proposedPlans" | "latestTurn">,
   status: HomeStatus,
+  t: HomeTexts,
 ): string | null {
   switch (status) {
     case "approval": {
       const approval = derivePendingApprovals(thread.activities)[0];
       if (approval === undefined) return null;
       const asked = approval.detail?.trim() || pendingApprovalReason(approval);
-      return oneLine(asked || APPROVAL_KIND_LABEL[approval.requestKind]);
+      return oneLine(asked || t(APPROVAL_KIND[approval.requestKind]));
     }
     case "question": {
       const question = derivePendingUserInputs(thread.activities)[0]?.questions[0];
@@ -57,11 +64,12 @@ export function createRequestTexts() {
     readonly select: Select;
     thread?: Thread | undefined;
     status?: HomeStatus;
+    t?: HomeTexts;
     text: string | null;
   }
   let known = new Map<string, Known>();
 
-  const readOne = (ref: ScopedThreadRef, status: HomeStatus): string | null => {
+  const readOne = (ref: ScopedThreadRef, status: HomeStatus, t: HomeTexts): string | null => {
     const key = scopedThreadKey(ref);
     let entry = known.get(key);
     if (entry === undefined) {
@@ -69,22 +77,23 @@ export function createRequestTexts() {
       known.set(key, entry);
     }
     const thread = entry.select(useStore.getState());
-    if (thread !== entry.thread || status !== entry.status) {
+    if (thread !== entry.thread || status !== entry.status || t !== entry.t) {
       entry.thread = thread;
       entry.status = status;
-      entry.text = thread === undefined ? null : requestTextOf(thread, status);
+      entry.t = t;
+      entry.text = thread === undefined ? null : requestTextOf(thread, status, t);
     }
     return entry.text;
   };
 
   return {
     /** The text of each chat that has one. Chats that are not asked for are forgotten. */
-    read: (chats: ReadonlyArray<HomeChat>): ReadonlyMap<string, string> => {
+    read: (chats: ReadonlyArray<HomeChat>, t: HomeTexts): ReadonlyMap<string, string> => {
       const wanted = new Set(chats.map((chat) => chat.key));
       known = new Map([...known].filter(([key]) => wanted.has(key)));
       return new Map(
         chats.flatMap(({ key, row, status }) => {
-          const text = readOne(row, status);
+          const text = readOne(row, status, t);
           return text === null ? [] : [[key, text] as const];
         }),
       );

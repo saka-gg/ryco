@@ -27,6 +27,8 @@ import UIKit
   fileprivate(set) var note: RycoToast?
   /// The chat to ask a snooze time for.
   var snoozing: SnoozeRequest?
+  /// What the forms and alerts of an action say. They come with the way back.
+  fileprivate(set) var words: ChatsActionWords?
   @ObservationIgnored fileprivate var core: RycoCore?
   @ObservationIgnored private var forgetting: Task<Void, Never>?
 
@@ -115,8 +117,12 @@ import UIKit
       }
     } catch {
       swipe?.restore()
-      failure = ChatsFailure(title: "That did not work", message: error.message)
+      failure = failed(error)
     }
+  }
+
+  fileprivate func failed(_ error: CommandError<NoFailure>) -> ChatsFailure {
+    ChatsFailure(title: words?.failed ?? "", message: error.message)
   }
 }
 
@@ -127,6 +133,7 @@ extension View {
   }
 
   /// The way back from the last action, and what else is worth a word, above the bottom edge.
+  /// Inside ``chatActions(_:)``, which has its words from here.
   /// - Parameter trailingInset: the room of a button beside it.
   func chatUndoToast(bottomInset: CGFloat = 76, trailingInset: CGFloat = 21) -> some View {
     modifier(ChatUndoToast(bottomInset: bottomInset, trailingInset: trailingInset))
@@ -143,14 +150,17 @@ private struct ChatActionsModifier: ViewModifier {
       .environment(actions)
       .onChange(of: ObjectIdentifier(core), initial: true) { actions.core = core }
       .rycoDialog(item: $actions.snoozing) { request in
-        CustomSnoozeForm(
-          onCancel: { actions.snoozing = nil },
-          onSnooze: { until in
-            // Cancelled while the answer was on its way.
-            guard actions.snoozing?.id == request.id else { return }
-            actions.snoozing = nil
-            actions.snooze(request, until: until)
-          })
+        if let words = actions.words {
+          CustomSnoozeForm(
+            words: words,
+            onCancel: { actions.snoozing = nil },
+            onSnooze: { until in
+              // Cancelled while the answer was on its way.
+              guard actions.snoozing?.id == request.id else { return }
+              actions.snoozing = nil
+              actions.snooze(request, until: until)
+            })
+        }
       }
       .rycoPanel(item: $actions.details, place: { _ in .front }) { shown in
         RycoDetailsPanel(
@@ -197,6 +207,9 @@ private struct ChatUndoToast: ViewModifier {
       .onChange(of: ObjectIdentifier(core), initial: true) {
         store = store ?? core.subscribe(to: ChatsUndoTopic())
       }
+      .onChange(of: store?.state?.words, initial: true) { _, words in
+        if let words { actions.words = words }
+      }
       .rycoAlert(
         failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } },
         presenting: failure
@@ -210,7 +223,7 @@ private struct ChatUndoToast: ViewModifier {
     store?.state?.notice.map {
       RycoToast(
         id: $0.id, message: $0.message, detail: $0.detail,
-        actionTitle: $0.undoDisabled ? "Undoing…" : "Undo", actionAccessibilityLabel: $0.undoLabel,
+        actionTitle: $0.actionLabel, actionAccessibilityLabel: $0.undoLabel,
         isActionDisabled: $0.undoDisabled)
     }
   }
@@ -220,7 +233,7 @@ private struct ChatUndoToast: ViewModifier {
       do throws(CommandError<NoFailure>) {
         failure = try await core.run(ChatsUndoCommand(noticeId: toast.id)).failure
       } catch {
-        failure = ChatsFailure(title: "That did not work", message: error.message)
+        failure = actions.failed(error)
       }
     }
   }

@@ -2,18 +2,20 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
+enum ChatsHeaderMenu {
+  case machines
+  case projects
+}
+
 /// The top of the Chats tab: which machines it shows, search, and the project. While someone
 /// searches, the field takes the whole line.
-struct ChatsHeader: View {
-  enum Menu {
-    case machines
-    case projects
-  }
-
+struct ChatsHeader<Extra: View>: View {
   let state: ChatsListTopic.State
   /// Nil while nobody searches.
   @Binding var query: String?
-  let open: (Menu) -> Void
+  let open: (ChatsHeaderMenu) -> Void
+  /// At its end, while nobody searches.
+  @ViewBuilder let extra: Extra
 
   @FocusState private var isTyping: Bool
 
@@ -61,6 +63,7 @@ struct ChatsHeader: View {
       }
       .rycoGlass(in: .capsule)
     }
+    extra
   }
 
   private func button(
@@ -76,7 +79,7 @@ struct ChatsHeader: View {
             Circle().fill(.ryco.accentStrong).frame(width: 7, height: 7).padding(9)
           }
         }
-        .contentShape(.rect)
+        .contentShape(RycoTouchShape(.rect))
     }
     .buttonStyle(.rycoPress(opacity: 0.6))
   }
@@ -84,7 +87,7 @@ struct ChatsHeader: View {
   @ViewBuilder private var search: some View {
     RycoSearchField(
       state.words.searchPrompt, text: Binding { query ?? "" } set: { if query != nil { query = $0 } },
-      look: .header
+      look: .header, clearLabel: state.words.clearSearch
     )
     .focused($isTyping)
     .accessibilityIdentifier("chats.search.field")

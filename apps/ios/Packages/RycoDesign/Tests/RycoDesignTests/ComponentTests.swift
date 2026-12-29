@@ -274,6 +274,8 @@ import Testing
     #expect(height(row(.regular)) == 52)
     #expect(height(RycoInboxHeading("Recent")) == 34)
     #expect(height(RycoInboxHeading("Needs you", isTop: true)) == 30)
+    #expect(height(RycoInboxHeading("2 chats", isQuiet: true)) == 34)
+    #expect(height(RycoInboxGroup("3 delegated", isExpanded: false)) == 24)
     #expect(
       height(RycoInboxFold("Working", count: 1, isExpanded: true, detail: "", detailStart: nil) {})
         == 38)
