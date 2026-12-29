@@ -49,13 +49,36 @@ function taskFileMimeType(file: Pick<TaskFileSource, "type">): string {
   return mimeType.length <= 100 && MIME_TYPE_PATTERN.test(mimeType) ? mimeType : FALLBACK_MIME_TYPE;
 }
 
-const megabytes = (bytes: number) => `${Math.round(bytes / (1024 * 1024))}MB`;
+const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
 
 export interface TaskFileCandidate<F extends TaskFileSource = TaskFileSource> {
   readonly file: F;
   readonly name: string;
   readonly mimeType: string;
   readonly type: "image" | "file";
+}
+
+/** Why a file was refused, for an app with its own words; sizes in MB. */
+export type TaskFileProblem =
+  | {
+      readonly kind: "tooLargeForConnection" | "size";
+      readonly name: string;
+      readonly megabytes: number;
+    }
+  | { readonly kind: "count"; readonly count: number }
+  | { readonly kind: "total"; readonly megabytes: number };
+
+function taskFileProblemText(problem: TaskFileProblem): string {
+  switch (problem.kind) {
+    case "tooLargeForConnection":
+      return `'${problem.name}' is larger than ${problem.megabytes}MB, the most this connection can send.`;
+    case "size":
+      return `'${problem.name}' must be non-empty and no larger than ${problem.megabytes}MB.`;
+    case "count":
+      return `A task holds up to ${problem.count} files.`;
+    case "total":
+      return `A task’s files can total at most ${problem.megabytes}MB.`;
+  }
 }
 
 /**
@@ -72,11 +95,16 @@ export function planTaskFileAdds<F extends TaskFileSource>(input: {
   readonly streamingMaxBytes: number | null;
   /** The most one file can be when it goes inline (`TASK_FILE_INLINE_MAX_BYTES`), when it does. */
   readonly inlineMaxBytes: number | null;
-}): { readonly accepted: ReadonlyArray<TaskFileCandidate<F>>; readonly error: string | null } {
+}): {
+  readonly accepted: ReadonlyArray<TaskFileCandidate<F>>;
+  readonly problem: TaskFileProblem | null;
+  /** The problem in English. */
+  readonly error: string | null;
+} {
   const accepted: TaskFileCandidate<F>[] = [];
   let count = input.heldCount;
   let bytes = input.heldBytes;
-  let error: string | null = null;
+  let problem: TaskFileProblem | null = null;
   for (const file of input.files) {
     const type = file.type.startsWith("image/") ? "image" : "file";
     const name = sanitizeTaskFileName(file.name, type);
@@ -89,23 +117,24 @@ export function planTaskFileAdds<F extends TaskFileSource>(input: {
           );
     const limit = Math.min(messageLimit, input.inlineMaxBytes ?? messageLimit);
     if (file.size <= 0 || file.size > limit) {
-      error =
-        file.size > 0 && limit < messageLimit
-          ? `'${name}' is larger than ${megabytes(limit)}, the most this connection can send.`
-          : `'${name}' must be non-empty and no larger than ${megabytes(limit)}.`;
+      problem = {
+        kind: file.size > 0 && limit < messageLimit ? "tooLargeForConnection" : "size",
+        name,
+        megabytes: megabytes(limit),
+      };
       continue;
     }
     if (count >= LOCAL_TASK_MAX_FILES) {
-      error = `A task holds up to ${LOCAL_TASK_MAX_FILES} files.`;
+      problem = { kind: "count", count: LOCAL_TASK_MAX_FILES };
       break;
     }
     if (bytes + file.size > LOCAL_TASK_MAX_FILE_TOTAL_BYTES) {
-      error = `A task’s files can total at most ${megabytes(LOCAL_TASK_MAX_FILE_TOTAL_BYTES)}.`;
+      problem = { kind: "total", megabytes: megabytes(LOCAL_TASK_MAX_FILE_TOTAL_BYTES) };
       continue;
     }
     accepted.push({ file, name, mimeType: taskFileMimeType(file), type });
     count += 1;
     bytes += file.size;
   }
-  return { accepted, error };
+  return { accepted, problem, error: problem === null ? null : taskFileProblemText(problem) };
 }

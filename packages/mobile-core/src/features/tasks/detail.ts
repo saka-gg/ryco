@@ -50,16 +50,11 @@ import {
   titleToSave,
 } from "./model/taskDetailModel.ts";
 import {
-  assigneeProblem,
   DETAIL_PRIORITIES,
-  FILES_NOT_ADDED_TITLE,
-  formatTaskFileSize,
-  groupChatText,
   type LINK_PROMPTS,
   linkFromPrompt,
   NOTES_SAVE_DELAY_MS,
   THREAD_GROUP_CHOICES,
-  TOO_MANY_LINKS,
 } from "./model/taskDetailText.ts";
 import { canEditTaskGroup, isCurrentGroupTask } from "./model/taskGroupsModel.ts";
 import { TASK_CHAT_WORDS, type TaskPriority } from "./model/tasksListModel.ts";
@@ -67,7 +62,17 @@ import { taskDueChoices } from "./model/tasksListView.ts";
 import type { TaskMachine } from "./model/tasksMachinesModel.ts";
 import type { TaskGroupEdit } from "./actions.ts";
 import { createTaskProjects } from "./slices.ts";
-import { dueChoiceText, dueDayText, taskTexts, type TaskTexts } from "./texts.ts";
+import {
+  assigneeProblemText,
+  detailNames,
+  dueChoiceText,
+  dueDayText,
+  groupThreadText,
+  readAtText,
+  taskFileSizeText,
+  taskTexts,
+  type TaskTexts,
+} from "./texts.ts";
 
 type DetailTopic = (typeof tasksContract)["topics"]["detail"];
 type DetailValue = TopicValue<DetailTopic>;
@@ -241,7 +246,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
               saving,
               canSave,
               canClear: canSave && !!task.assignee,
-              problem: assigneeProblem(result === "saved" || saving ? null : result, stale),
+              problem: assigneeProblemText(result === "saved" || saving ? null : result, stale, t),
             },
     };
   };
@@ -283,19 +288,24 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     const savedReadAt = environment.saved?.ids.has(taskId) ? environment.saved.readAt : null;
     const readOnly =
       savedReadAt !== null
-        ? t("detail.saved", { when: new Date(savedReadAt).toLocaleString() })
+        ? t("detail.saved", { when: readAtText(savedReadAt) })
         : machine?.reachable
           ? null
           : t("detail.offline", { machine: machine?.label ?? t("detail.itsMachine") });
     const readThread = threadReader(summaries, privacy);
     const done = task.state === "done";
-    const chats = taskChatRows(task, readThread, readThread, privacy);
-    const links = taskLinkRows(task.links, readThread, (linkedId) =>
-      input.environments.some(
-        (candidate) =>
-          candidate.environmentId === linkedId &&
-          (candidate.connectionState === "connected" || candidate.connectionState === "read-only"),
-      ),
+    const chats = taskChatRows(task, readThread, readThread, privacy, detailNames(t));
+    const links = taskLinkRows(
+      task.links,
+      readThread,
+      (linkedId) =>
+        input.environments.some(
+          (candidate) =>
+            candidate.environmentId === linkedId &&
+            (candidate.connectionState === "connected" ||
+              candidate.connectionState === "read-only"),
+        ),
+      detailNames(t),
     );
     const latest = chats.find((chat) => chat.openable && chat.tone !== "gone");
     const project = projects.find((candidate) => candidate.id === task.projectId);
@@ -422,7 +432,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           detail: chat.error ?? chat.branch,
           status:
             chat.tone === "gone"
-              ? { label: chat.word, tone: "unavailable" as const }
+              ? { label: t("chat.gone"), tone: "unavailable" as const }
               : { label: t(`chat.${chat.tone}`), tone: chat.tone },
           linked: chat.linked,
           chat: chat.openable ? { environmentId, threadId: chat.threadId } : null,
@@ -446,7 +456,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           ...task.files.map((file) => ({
             id: file.fileId as string,
             name: file.name,
-            detail: formatTaskFileSize(file.sizeBytes),
+            detail: taskFileSizeText(file.sizeBytes),
             state: file.type,
             removeLabel: t("removeLink", { name: file.name }),
           })),
@@ -461,17 +471,17 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         ],
         groupMembers: linked.map(({ key, chat }, position) => ({
           id: key,
-          ...groupChatText(chat),
+          ...groupThreadText(chat, t),
           canMoveUp: canEditGroup && position > 0,
           canMoveDown: canEditGroup && position < linked.length - 1,
-          moveUpLabel: t("moveUp", { name: groupChatText(chat).title }),
-          moveDownLabel: t("moveDown", { name: groupChatText(chat).title }),
-          unlinkLabel: t("unlink", { name: groupChatText(chat).title }),
+          moveUpLabel: t("moveUp", { name: groupThreadText(chat, t).title }),
+          moveDownLabel: t("moveDown", { name: groupThreadText(chat, t).title }),
+          unlinkLabel: t("unlink", { name: groupThreadText(chat, t).title }),
         })),
         groupSuggestions: suggestions.map((chat) => ({
           id: scopedThreadKey(chat.ref),
-          ...groupChatText(chat),
-          accessibilityLabel: `Link ${chat.title} from ${chat.machine}`,
+          ...groupThreadText(chat, t),
+          accessibilityLabel: t("group.linkThread", { title: chat.title, machine: chat.machine }),
         })),
       },
     };
@@ -540,7 +550,11 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     const task = readTask();
     if (!task || hasTaskLink(task.links, link)) return;
     if (task.links.length >= LOCAL_TASK_MAX_LINKS) {
-      tasks.reportFailure(TOO_MANY_LINKS.title, TOO_MANY_LINKS.message);
+      const t = taskTexts.read();
+      tasks.reportFailure(
+        t("link.full.title"),
+        t("link.full.message", { count: LOCAL_TASK_MAX_LINKS }),
+      );
       return;
     }
     setLinks([...task.links, link]);
@@ -616,7 +630,10 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     addLink: (kind: keyof typeof LINK_PROMPTS, text: string): void => {
       const answer = linkFromPrompt(kind, text);
       if ("link" in answer) addLink(answer.link);
-      else if (answer.problem) tasks.reportFailure(answer.problem.title, answer.problem.message);
+      else if (answer.problem) {
+        const t = taskTexts.read();
+        tasks.reportFailure(t("link.none.title"), t("link.none.message"));
+      }
     },
     linkChat: (threadId: string) => addLink({ kind: "thread", threadId: ThreadId.make(threadId) }),
     removeLink: (id: string): void => {
@@ -631,7 +648,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       const taken = picked.flatMap((file): PickedTaskFile[] => {
         const kind = classifyPickedDocument({ ...file, fileUploadMaxBytes: streamingMaxBytes });
         if (typeof kind === "object") {
-          refused = kind.error;
+          refused = taskTexts.read()("files.imagesOnly", { name: file.name });
           return [];
         }
         return [
@@ -643,7 +660,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           },
         ];
       });
-      if (refused !== null) tasks.reportFailure(FILES_NOT_ADDED_TITLE, refused);
+      if (refused !== null) tasks.reportFailure(taskTexts.read()("files.refused"), refused);
       files.addPickedTaskFiles({
         environmentId,
         taskId,

@@ -60,6 +60,8 @@ export interface TaskChipModel {
   readonly key: string;
   readonly kind: TaskChipKind;
   readonly label: string;
+  /** Of the chats or files, for an app with its own words. */
+  readonly count?: number;
 }
 
 /** The word a task's live chats show, most urgent chat first. */
@@ -182,12 +184,14 @@ export function taskChips(
       key: "chats",
       kind: "chats",
       label: chatCount === 1 ? "1 chat" : `${chatCount} chats`,
+      count: chatCount,
     });
   if (task.files.length > 0)
     chips.push({
       key: "files",
       kind: "files",
       label: task.files.length === 1 ? "1 file" : `${task.files.length} files`,
+      count: task.files.length,
     });
   return chips;
 }

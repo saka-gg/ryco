@@ -36,7 +36,7 @@ import {
 } from "./model/tasksMachinesModel.ts";
 import { wireRow, type ListItem } from "./rows.ts";
 import { createTaskSlices } from "./slices.ts";
-import { dueChoiceText, taskTexts, type TaskTexts } from "./texts.ts";
+import { dueChoiceText, readAtText, taskTexts, type TaskTexts } from "./texts.ts";
 
 type ListTopic = (typeof tasksContract)["topics"]["list"];
 type ListValue = TopicValue<ListTopic>;
@@ -122,7 +122,10 @@ export function createTasksList(
   let itemsById: ReadonlyMap<string, ListItem> = new Map();
   const itemsOf = derived(
     (
-      input: Pick<ListInput, "machines" | "slices" | "tabState" | "view" | "privacy" | "nowMs">,
+      input: Pick<
+        ListInput,
+        "machines" | "slices" | "tabState" | "view" | "privacy" | "nowMs" | "t"
+      >,
     ): ReadonlyArray<ListItem> => {
       const { machine, projectId } = filterOf(input);
       const filter = {
@@ -142,6 +145,7 @@ export function createTasksList(
             nowMs: input.nowMs,
             showAllDone: input.tabState.showAllDone,
             privacy: input.privacy,
+            savedLabel: (readAt) => input.t("row.saved", { when: readAtText(readAt) }),
           }).items;
     },
   );
@@ -157,6 +161,7 @@ export function createTasksList(
       view: input.view,
       privacy: input.privacy,
       nowMs: input.nowMs,
+      t,
     });
     itemsById = new Map(items.map((item) => [item.key, item]));
     const picker = buildMachinePickerModel({

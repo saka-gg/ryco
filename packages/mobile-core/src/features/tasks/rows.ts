@@ -1,18 +1,16 @@
 import type { TopicValue } from "../../bridge/implement.ts";
 import type { tasksContract } from "./contract.ts";
-import { groupChatText } from "./model/taskDetailText.ts";
 import type { TaskGroupItem } from "./model/taskGroupsModel.ts";
 import { type TaskChatWord, type TaskRowModel } from "./model/tasksListModel.ts";
+import { TASK_ROW_CHIP_LIMIT, type TaskListItem } from "./model/tasksListView.ts";
 import {
-  EMPTY_TASK_GROUP,
-  TASK_ROW_CHIP_LIMIT,
-  taskGroupAttention,
-  taskGroupInfo,
-  taskGroupPinLabel,
-  taskSavedLabel,
-  type TaskListItem,
-} from "./model/tasksListView.ts";
-import { dueRowText, type TaskTexts } from "./texts.ts";
+  dueRowText,
+  groupInfoText,
+  groupThreadText,
+  readAtText,
+  taskChipText,
+  type TaskTexts,
+} from "./texts.ts";
 
 type WireRow = TopicValue<(typeof tasksContract)["topics"]["list"]>["lists"]["rows"][number];
 export type ListItem = TaskListItem | TaskGroupItem;
@@ -58,7 +56,10 @@ function taskContent(
           : { mark: "!", isUrgent: false },
     place,
     due: due === null || row.dueTone === null ? null : { label: due, tone: row.dueTone },
-    chips: row.chips.slice(0, TASK_ROW_CHIP_LIMIT).map(({ kind, label }) => ({ kind, label })),
+    chips: row.chips.slice(0, TASK_ROW_CHIP_LIMIT).map((chip) => ({
+      kind: chip.kind,
+      label: taskChipText(chip, t),
+    })),
     moreChips: hidden > 0 ? `+${hidden}` : null,
     status: status,
     button:
@@ -125,18 +126,20 @@ function rowContent(
         environmentId: group.owner,
         taskId: group.task.taskId,
         title: group.task.title,
-        info: taskGroupInfo(group),
-        attention: taskGroupAttention(group),
-        saved: group.savedAt === null ? null : taskSavedLabel(group.savedAt),
+        info: groupInfoText(group, t),
+        attention: group.attention === 0 ? null : t("group.attention", { count: group.attention }),
+        saved: group.savedAt === null ? null : t("row.saved", { when: readAtText(group.savedAt) }),
         expanded,
-        emptyNote: expanded && group.members.length === 0 ? EMPTY_TASK_GROUP : null,
-        pinLabel: group.writable ? taskGroupPinLabel(group.task.threadGroup === "pinned") : null,
+        emptyNote: expanded && group.members.length === 0 ? t("group.empty") : null,
+        pinLabel: group.writable
+          ? t(group.task.threadGroup === "pinned" ? "group.unpin" : "group.pin")
+          : null,
       };
     }
     case "member": {
       const { chat, last } = item;
       const status = chat === null || chat.status === "unavailable" ? null : chat.status;
-      const text = groupChatText(status === null ? null : chat);
+      const text = groupThreadText(status === null ? null : chat, t);
       return {
         kind: "member",
         title: text.title,

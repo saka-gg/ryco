@@ -10,7 +10,6 @@ import {
   CAPTURE_PRIORITIES,
   CAPTURE_TEXT_MAX_LENGTH,
   dueAtOfChoice,
-  noCaptureMachine,
   taskCaptureChoices,
   taskCaptureInputs,
 } from "./model/taskCaptureModel.ts";
@@ -150,8 +149,8 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
     },
     subscribe: (onChange) => {
       if (environmentId === null) {
-        const { title, message } = noCaptureMachine(null);
-        tasks.reportFailure(title, message);
+        const t = taskTexts.read();
+        tasks.reportFailure(t("capture.noMachine"), t("capture.noMachineDetail"));
         return () => undefined;
       }
       const surface = tasks.openSurface();

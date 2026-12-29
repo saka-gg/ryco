@@ -99,6 +99,8 @@ export function taskListItems(input: {
   readonly nowMs: number;
   readonly showAllDone: boolean;
   readonly privacy: SharingPrivacy;
+  /** What a row says of a copy read then; English by default. */
+  readonly savedLabel?: (readAt: number) => string;
 }): {
   readonly items: ReadonlyArray<TaskListItem>;
   readonly taskByKey: ReadonlyMap<string, LocalTaskView>;
@@ -117,7 +119,7 @@ export function taskListItems(input: {
       saved: slice.environment.saved
         ? {
             ids: slice.environment.saved.ids,
-            label: taskSavedLabel(slice.environment.saved.readAt),
+            label: (input.savedLabel ?? taskSavedLabel)(slice.environment.saved.readAt),
           }
         : null,
       nowMs,

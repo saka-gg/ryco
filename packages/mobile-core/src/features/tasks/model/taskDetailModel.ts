@@ -3,7 +3,7 @@ import {
   listTaskChats,
   TASK_ELSEWHERE_COPY,
   taskLinkKey,
-  taskLinkLabelIn,
+  taskLinkLabel,
   taskThreadLinkTarget,
   type LocalTaskThreadSummaryReader,
   type LocalTaskView,
@@ -41,11 +41,33 @@ export interface TaskChatRow {
   readonly openable: boolean;
 }
 
+/** The names of chats and links that have none of their own. */
+export interface TaskDetailNames {
+  readonly linkedChat: string;
+  readonly chat: (number: number) => string;
+  readonly chatOn: (machine: string | undefined) => string;
+  readonly link: (link: LocalTaskLink, label: string) => string;
+  readonly openOn: (machine: string | undefined) => string;
+  readonly livesOn: (machine: string | undefined) => string;
+}
+
+const machineName = (machine: string | undefined) => machine ?? "another machine";
+
+const ENGLISH_NAMES: TaskDetailNames = {
+  linkedChat: "Linked chat",
+  chat: (number) => `Chat ${number}`,
+  chatOn: (machine) => `Chat on ${machineName(machine)}`,
+  link: describeTaskLink,
+  openOn: (machine) => TASK_ELSEWHERE_COPY.open(machineName(machine)),
+  livesOn: (machine) => TASK_ELSEWHERE_COPY.offline(machineName(machine)),
+};
+
 export function taskChatRows(
   task: LocalTaskView,
   getSummary: LocalTaskThreadSummaryReader,
   readThread: (threadId: ThreadId) => TaskThreadInfo | undefined,
   privacy?: SharingPrivacy,
+  names: TaskDetailNames = ENGLISH_NAMES,
 ): ReadonlyArray<TaskChatRow> {
   return listTaskChats(task, getSummary, privacy).map((chat, index) => {
     const thread = readThread(chat.threadId);
@@ -53,7 +75,7 @@ export function taskChatRows(
     return {
       key: chat.key,
       threadId: chat.threadId,
-      title: thread?.title ?? (chat.linked ? "Linked chat" : `Chat ${index + 1}`),
+      title: thread?.title ?? (chat.linked ? names.linkedChat : names.chat(index + 1)),
       word: gone ? "Gone" : TASK_CHAT_WORDS[chat.status as TaskChatWord],
       tone: gone ? "gone" : (chat.status as TaskChatWord),
       branch: chat.branch,
@@ -96,6 +118,7 @@ export function taskLinkRows(
   readThread: (threadId: ThreadId) => TaskThreadInfo | undefined,
   /** The phone is connected to that machine now (a chat moved there opens only then). */
   isConnected: (environmentId: EnvironmentId) => boolean,
+  names: TaskDetailNames = ENGLISH_NAMES,
 ): ReadonlyArray<TaskLinkRow> {
   const chats = links.flatMap((link) => {
     if (link.kind !== "thread" || link.environmentId) return [];
@@ -105,28 +128,36 @@ export function taskLinkRows(
   return links.map((link, index) => {
     const titled = "title" in link && link.title ? link.title : null;
     const url = "url" in link && link.url ? link.url : null;
+    const chatTitle = chats.find(
+      (chat) => link.kind === "thread" && !link.environmentId && chat.threadId === link.threadId,
+    )?.title;
+    const label =
+      link.kind !== "thread"
+        ? taskLinkLabel(link)
+        : (chatTitle ?? (link.environmentId ? names.chatOn(link.machineLabel) : names.linkedChat));
     const row = {
       key: taskLinkRowKey(link, index),
       index,
       kind: link.kind === "thread" ? ("thread" as const) : link.kind,
-      label: taskLinkLabelIn(link, chats),
-      detail: titled ?? describeTaskLink(link),
+      label,
+      detail: titled ?? names.link(link, label),
     };
     // A chat moved to another machine ("Continue on another computer") opens there when the
     // phone reaches it, and otherwise says where it lives: never a dead row.
     const chat = taskThreadLinkTarget(link, isConnected);
     if (chat?.kind === "elsewhere") {
+      const machine = link.kind === "thread" ? link.machineLabel : undefined;
       return chat.connected
         ? {
             ...row,
-            detail: TASK_ELSEWHERE_COPY.open(chat.machineLabel),
+            detail: names.openOn(machine),
             target: {
               kind: "elsewhere" as const,
               environmentId: chat.environmentId,
               threadId: chat.threadId,
             },
           }
-        : { ...row, detail: TASK_ELSEWHERE_COPY.offline(chat.machineLabel), target: null };
+        : { ...row, detail: names.livesOn(machine), target: null };
     }
     return {
       ...row,

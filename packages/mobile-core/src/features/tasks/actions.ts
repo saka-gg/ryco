@@ -24,10 +24,10 @@ import { WS_METHODS } from "@ryco/contracts/rpc";
 import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import type { NodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 import type { TaskCaptureInput } from "./model/taskCaptureModel.ts";
-import { removeTaskFileQuestion } from "./model/taskDetailText.ts";
 import { isCurrentGroupTask } from "./model/taskGroupsModel.ts";
 import { offerTaskUndo } from "./model/taskUndo.ts";
 import type { TaskRuntime } from "./runtime.ts";
+import type { TaskTexts } from "./texts.ts";
 
 type TaskRevision = { readonly taskId: string; readonly revision: number };
 type TaskEditCapability = "localTaskThreadGroups" | "localTaskAssignees";
@@ -43,6 +43,8 @@ export type TaskGroupEdit =
 export function createTaskActions(deps: {
   readonly runtime: Pick<TaskRuntime, "mobileLocalTaskWriter">;
   readonly newId: () => string;
+  /** What it says and asks, in the words of the app. */
+  readonly texts: () => TaskTexts;
   /** Identity of the accepted shell on the machine's current socket attempt. */
   readonly readSession: (environmentId: EnvironmentId) => object | null;
   readonly readMethodCapability: (
@@ -181,9 +183,10 @@ export function createTaskActions(deps: {
     if (!session) return;
     void saveTaskEdit(environmentId, task, session, patch, member).then((outcome) => {
       if (outcome === "saved") return;
+      const t = deps.texts();
       deps.reportFailure(
-        outcome === "changed" ? "This task changed" : "Group change not confirmed",
-        "Check the latest group on its machine before trying again.",
+        t(outcome === "changed" ? "group.changed" : "group.unconfirmed"),
+        t("group.checkLatest"),
       );
     });
   }
@@ -247,8 +250,9 @@ export function createTaskActions(deps: {
     done: boolean,
   ): void {
     updateTask(environmentId, task.taskId, { state: done ? "done" : "todo" });
-    offerTaskUndo(done ? `Completed “${task.title}”` : `Reopened “${task.title}”`, () =>
-      updateTask(environmentId, task.taskId, { state: done ? "todo" : "done" }),
+    offerTaskUndo(
+      deps.texts()(done ? "undo.completed" : "undo.reopened", { title: task.title }),
+      () => updateTask(environmentId, task.taskId, { state: done ? "todo" : "done" }),
     );
   }
 
@@ -261,7 +265,7 @@ export function createTaskActions(deps: {
     if (dueAt === task.dueAt) return;
     const previous = task.dueAt;
     updateTask(environmentId, task.taskId, { dueAt });
-    offerTaskUndo(dueAt === null ? "Due date removed" : "Due date changed", () =>
+    offerTaskUndo(deps.texts()(dueAt === null ? "undo.dueRemoved" : "undo.dueChanged"), () =>
       updateTask(environmentId, task.taskId, { dueAt: previous }),
     );
   }
@@ -274,10 +278,11 @@ export function createTaskActions(deps: {
     environmentId: EnvironmentId,
     task: { readonly taskId: string; readonly title: string },
   ): Promise<boolean> {
+    const t = deps.texts();
     const confirmed = await deps.confirm({
-      title: "Delete this task?",
-      message: `“${task.title}” and its notes and files are deleted from the machine. Its chats stay.`,
-      confirmLabel: "Delete",
+      title: t("ask.deleteTask"),
+      message: t("ask.deleteTaskDetail", { title: task.title }),
+      confirmLabel: t("words.delete"),
     });
     if (confirmed) void mobileLocalTaskWriter(environmentId).remove(task.taskId);
     return confirmed;
@@ -289,8 +294,13 @@ export function createTaskActions(deps: {
     taskId: string,
     file: Pick<LocalTaskFile, "fileId" | "name">,
   ): Promise<void> {
-    if (await deps.confirm(removeTaskFileQuestion(file.name)))
-      await mobileLocalTaskWriter(environmentId).removeFile(taskId, file.fileId);
+    const t = deps.texts();
+    const confirmed = await deps.confirm({
+      title: t("ask.removeFile"),
+      message: t("ask.removeFileDetail", { name: file.name }),
+      confirmLabel: t("ask.remove"),
+    });
+    if (confirmed) await mobileLocalTaskWriter(environmentId).removeFile(taskId, file.fileId);
   }
 
   return {
