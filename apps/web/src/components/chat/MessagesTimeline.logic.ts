@@ -397,6 +397,22 @@ export interface TimelineTurnHtmlRender {
   readonly htmlRender: HtmlRenderMetadata;
 }
 
+/**
+ * How a steered message sits in the turn it joined. The turn goes on around the message, so its
+ * row carries the turn's rail instead of reading as the start of a new turn.
+ */
+export interface SteeredMessageJoin {
+  /** The turn's rail reaches this row from the step above it. */
+  readonly railAbove: boolean;
+  /** The turn's rail leaves this row for the step below it. */
+  readonly railBelow: boolean;
+  /**
+   * The turn still works and has shown nothing since the message: the agent reads it at its
+   * next step. Ends with the first output after the message, or with the turn.
+   */
+  readonly pickingUp: boolean;
+}
+
 export type MessagesTimelineRow =
   | {
       kind: "work";
@@ -427,6 +443,11 @@ export type MessagesTimelineRow =
        * offered.
        */
       forkFrom?: TimelineForkRequest | undefined;
+      /**
+       * Set on a message steered into a turn: how its row ties into that turn. Absent on every
+       * other message, and wherever the join is not shown (the frozen phone tier).
+       */
+      steer?: SteeredMessageJoin | undefined;
     }
   | {
       kind: "turn-fold";
@@ -1265,6 +1286,11 @@ export function deriveMessagesTimelineRows(input: {
    * current step is open; the frozen phone tier keeps every chapter listed.
    */
   foldEarlierChapters?: boolean | undefined;
+  /**
+   * Ties each steered message into the turn it joined (`SteeredMessageJoin`); the frozen phone
+   * tier keeps it a plain message.
+   */
+  showSteerJoins?: boolean | undefined;
 }): MessagesTimelineRow[] {
   const nextRows: MessagesTimelineRow[] = [];
   const sourceEntries = input.showUserInputExchanges
@@ -1645,6 +1671,9 @@ export function deriveMessagesTimelineRows(input: {
 
   chapters.close();
   chapters.finalize(foldsByAnchorEntryId);
+  if (input.showSteerJoins) {
+    joinSteeredMessages(nextRows, input.isWorking ? unsettledTurnId : null);
+  }
 
   if ((input.isWorking || input.showSetupRow) && !hasRunningFold) {
     nextRows.push({
@@ -1655,6 +1684,32 @@ export function deriveMessagesTimelineRows(input: {
   }
 
   return nextRows;
+}
+
+/**
+ * Marks each steered message with its place in the turn. Runs on the finished rows: the rail
+ * joins only the chapters still on screen beside the message, not ones folded away.
+ */
+function joinSteeredMessages(rows: MessagesTimelineRow[], workingTurnId: TurnId | null): void {
+  const chapterOf = (index: number, turnId: TurnId): boolean => {
+    const row = rows[index];
+    return row?.kind === "chapter" && row.turnId === turnId;
+  };
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (row.kind !== "message" || row.message.role !== "user") continue;
+    const turnId = row.message.turnId;
+    if (row.message.dispatchMode !== "steer" || !turnId) continue;
+    const pickingUp = turnId === workingTurnId && index === rows.length - 1;
+    rows[index] = {
+      ...row,
+      steer: {
+        railAbove: chapterOf(index - 1, turnId),
+        railBelow: pickingUp || chapterOf(index + 1, turnId),
+        pickingUp,
+      },
+    };
+  }
 }
 
 /**
@@ -1831,6 +1886,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.revertTurnCount === bm.revertTurnCount &&
         a.assistantUndoTurnCount === bm.assistantUndoTurnCount &&
         a.forkFrom?.messageId === bm.forkFrom?.messageId &&
+        a.steer?.railAbove === bm.steer?.railAbove &&
+        a.steer?.railBelow === bm.steer?.railBelow &&
+        a.steer?.pickingUp === bm.steer?.pickingUp &&
         areTurnHtmlRendersUnchanged(a.turnHtmlRenders, bm.turnHtmlRenders)
       );
     }

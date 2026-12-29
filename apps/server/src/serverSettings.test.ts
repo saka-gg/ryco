@@ -530,6 +530,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         launchArgs: "",
         autoCompact: "ryco",
         autoCompactWindow: "",
+        steerDelivery: "nextStep",
       });
       assert.deepEqual(
         next.textGenerationModelSelection,
@@ -871,6 +872,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         launchArgs: "",
         autoCompact: "ryco",
         autoCompactWindow: "",
+        steerDelivery: "nextStep",
       });
       assert.deepEqual(next.providers.opencode, {
         enabled: true,

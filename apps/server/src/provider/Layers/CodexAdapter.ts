@@ -64,6 +64,7 @@ import {
 import { type CodexAdapterShape } from "../Services/CodexAdapter.ts";
 import type { AgentProcessPriorityShape } from "../agentProcessPriority.ts";
 import { codexServiceTierForSelection } from "../CodexServiceTier.ts";
+import { codexNotSteerableDetail, codexNotSteerableTurnKind } from "../codexSteering.ts";
 import { attachmentPathLines, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
@@ -829,6 +830,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         { concurrency: 1 },
       );
       const session = yield* requireSession(input.threadId);
+      const notSteerable = (turnKind: string, cause?: unknown) =>
+        new ProviderTurnNotSteerableError({
+          provider: PROVIDER,
+          threadId: input.threadId,
+          turnId: input.expectedTurnId,
+          reason: "busy",
+          detail: codexNotSteerableDetail(turnKind),
+          ...(cause !== undefined ? { cause } : {}),
+        });
+      // The compaction Ryco started itself: Codex would refuse the steer, so it is not sent.
+      if (session.compactionTurnIds.has(input.expectedTurnId)) {
+        return yield* notSteerable("compact");
+      }
       const steerInput = appendAttachmentPathLines(input.input, pathLines);
       return yield* session.runtime
         .steerTurn({
@@ -838,7 +852,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ...(codexAttachments.length > 0 ? { attachments: codexAttachments } : {}),
         })
         .pipe(
-          Effect.mapError((cause) => mapCodexRuntimeError(input.threadId, "turn/steer", cause)),
+          Effect.mapError((cause) => {
+            // A review or a compaction started in Codex itself: the message waits for the turn.
+            const turnKind = Schema.is(CodexErrors.CodexAppServerRequestError)(cause)
+              ? codexNotSteerableTurnKind(cause.data)
+              : undefined;
+            return turnKind !== undefined
+              ? notSteerable(turnKind, cause)
+              : mapCodexRuntimeError(input.threadId, "turn/steer", cause);
+          }),
           // A late steer races the turn's end. Decide by state, not by the error text: if the
           // runtime no longer runs the expected turn, the message is sent as the next turn.
           Effect.catchTag("ProviderAdapterRequestError", (error) =>

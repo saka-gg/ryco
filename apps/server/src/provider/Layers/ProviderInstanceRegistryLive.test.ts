@@ -75,6 +75,7 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   launchArgs: "",
   autoCompact: "ryco",
   autoCompactWindow: "",
+  steerDelivery: "nextStep",
   ...overrides,
 });
 

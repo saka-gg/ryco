@@ -22,6 +22,13 @@ when the Send shortcut is **Enter**, and `Cmd+Shift+Enter` with either `⌘↵` 
 `Cmd+Enter` is the normal send however many lines the prompt has. The composer's hint while a turn
 runs and the setting's description name the shortcut that applies.
 
+On web and desktop a steered message joins the turn it steers instead of starting a new one in
+the transcript: the turn's line runs on through the message, which is marked **Steered**, and
+**Picking this up at the next step** shows under it until the agent's next output. The agent
+reads a steered message at its next step, so the work in progress above it may still finish
+first. For Claude, [the instance's settings](../providers/claude.md#steering-a-running-turn) can
+make a steer interrupt the current step instead.
+
 ## Send and go to the next thread
 
 On web and desktop, the same shortcut in an idle thread sends the message and opens the next
