@@ -32,6 +32,46 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.78",
+    date: "December 29, 2026",
+    dateTime: "2026-12-29",
+    summary:
+      "Choose how long to allow Computer Use on your Mac, steer a running turn without interrupting it, and start temporary chats in an existing checkout.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.78`,
+    highlights: [
+      {
+        title: "Computer Use approvals by chat",
+        summary:
+          "With Background only off, Full Access lets Cua Driver control your Mac without a separate task prompt. In Auto, allow one task or remember your choice for that chat. Remove saved approvals in Settings → Computer Use. Temporary chat approvals expire when you quit Ryco.",
+      },
+      {
+        title: "Steering without interrupting Claude",
+        summary:
+          "By default, Claude finishes the reply or tool call in progress and reads your guidance at the next step. You can still choose to interrupt instead. Steered messages appear in the turn they belong to.",
+      },
+      {
+        title: "Temporary chats in existing checkouts",
+        summary:
+          "Press Temporary to work in the project root or an existing worktree. If New worktree was on, Ryco switches back to the project root so a temporary chat leaves no new checkout behind.",
+      },
+      {
+        title: "More room for conversations",
+        summary:
+          "Your account, connected apps, usage and settings share one sidebar row. Updates and warnings appear above it only when needed.",
+      },
+      {
+        title: "Safer queues and notes",
+        summary:
+          "After a restart, queued messages wait until you press Resume. If a note fails to save, your edits come back when you return to the project.",
+      },
+      {
+        title: "Faster project navigation",
+        summary:
+          "New worktrees start faster and threads open with less work. The command palette opens faster in projects with many checkouts and shows the matching text in long messages.",
+      },
+    ],
+  },
+  {
     version: "0.1.77",
     date: "December 28, 2026",
     dateTime: "2026-12-28",
