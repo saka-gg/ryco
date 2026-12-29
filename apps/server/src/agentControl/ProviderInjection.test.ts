@@ -217,12 +217,14 @@ it("tells agents to delegate, confirm, end their turn and let Ryco wake them", (
   );
 });
 
-it("tells sessions with Agent Control when to show an HTML render, and no one else", () => {
-  for (const text of [agentControlHostContext(true), AGENT_CONTROL_MCP_INITIALIZE_INSTRUCTIONS]) {
-    assert.include(text, AGENT_CONTROL_HTML_RENDER_INSTRUCTIONS);
-    assert.include(text, "ryco_html_preview");
-    assert.include(text, "ryco_html_render");
-  }
+it("tells sessions with Agent Control when to show an HTML render, once, and no one else", () => {
+  // In the host context, which Ryco writes into every session itself; not a second time in the
+  // MCP initialize instructions, which only some clients show their agent.
+  const context = agentControlHostContext(true);
+  assert.strictEqual(context.split(AGENT_CONTROL_HTML_RENDER_INSTRUCTIONS).length, 2);
+  assert.include(context, "ryco_html_preview");
+  assert.include(context, "ryco_html_render");
+  assert.notInclude(AGENT_CONTROL_MCP_INITIALIZE_INSTRUCTIONS, "ryco_html");
   assert.include(AGENT_CONTROL_HTML_RENDER_INSTRUCTIONS, "when ryco_html_render is available");
   assert.notInclude(agentControlHostContext(false), "ryco_html");
 });

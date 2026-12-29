@@ -16,7 +16,8 @@
  * `review` when sending a person's queued head would resume a large Claude conversation whose
  * prompt cache has likely expired (the composer's resume review, `assessClaudeCacheResume`): the
  * person's Resume answers it, and the head goes. An agent's or an automation's head is never
- * reviewed: nobody may be watching the chat it wakes.
+ * reviewed: nobody may be watching the chat it wakes. A hold that cannot be recorded blocks its
+ * queue in memory and is tried again until it lands.
  *
  * It imports no value from a module the server's boot graph loads (only `effect`, which is split
  * already): everything else comes in through `ServerQueueDrainDeps`. Importing one would split
@@ -59,6 +60,15 @@ export const MAX_QUEUE_DISPATCH_ATTEMPTS = 3;
 export const QUEUE_DISPATCH_STALL_MS = 10 * 60_000;
 /** Start outcomes watched at once; the oldest are forgotten past this. */
 const MAX_WATCHED_DISPATCHES = 1_000;
+
+/**
+ * The most a hold that could not be recorded waits before a pass tries it again (from 1 s,
+ * doubling; the first retry does not wait). The sweep passes such a queue, so it is also about
+ * the longest a retry is late.
+ */
+const MAX_HOLD_RETRY_DELAY_MS = Duration.toMillis(QUEUE_DRAIN_SWEEP_INTERVAL);
+const holdRetryDelayMs = (failedAttempts: number) =>
+  failedAttempts <= 1 ? 0 : Math.min(1_000 * 2 ** (failedAttempts - 2), MAX_HOLD_RETRY_DELAY_MS);
 
 export const RESTART_HOLD_DETAIL =
   "Ryco restarted while messages were queued. Resume to send them.";
@@ -159,6 +169,17 @@ export interface QueueStartEnded {
   /** A Stop cancelled it (no hold: the Stop records its own). */
   readonly cancelled: boolean;
   readonly detail: string | null;
+}
+
+/** A hold its queue needs that could not be recorded yet (`requireHold`). */
+interface PendingHold {
+  /** The last id it was dispatched under. */
+  commandId: string;
+  readonly baseCommandId: string;
+  readonly hold: FollowUpQueueHoldInput;
+  readonly sinceMs: number;
+  failedAttempts: number;
+  retryAtMs: number;
 }
 
 const isoAt = (ms: number) => new Date(ms).toISOString();
@@ -289,14 +310,77 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
         });
         return true;
       }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("follow-up queue hold was not recorded", {
-            threadId,
-            commandId,
-            error: error.message,
-          }).pipe(Effect.as(false)),
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.failCause(cause)
+            : Effect.logWarning("follow-up queue hold was not recorded", {
+                threadId,
+                commandId,
+                reason: hold.reason,
+                cause: Cause.pretty(cause),
+              }).pipe(Effect.as(false)),
         ),
       );
+
+    /**
+     * Holds that could not be recorded, per thread. Such a queue reads unheld, so while one is
+     * here `drainThread` sends nothing.
+     */
+    const pendingHolds = new Map<ThreadId, ReadonlyArray<PendingHold>>();
+
+    /** Records a hold the queue must not be drained without; one that fails stays pending. */
+    const requireHold = (threadId: ThreadId, commandId: string, hold: FollowUpQueueHoldInput) =>
+      Effect.gen(function* () {
+        if (yield* recordHold(threadId, commandId, hold)) return;
+        const nowMs = yield* Clock.currentTimeMillis;
+        pendingHolds.set(threadId, [
+          ...(pendingHolds.get(threadId) ?? []),
+          {
+            commandId,
+            baseCommandId: commandId,
+            hold,
+            sinceMs: nowMs,
+            failedAttempts: 1,
+            retryAtMs: nowMs + holdRetryDelayMs(1),
+          },
+        ]);
+      });
+
+    /**
+     * Tries a pending hold again; true once it is recorded. The last id goes first: when that
+     * attempt landed although it was reported failed, its receipt answers, and a hold the person
+     * resumed since is not recorded again. A refusal is replayed for its id, so then a new one.
+     */
+    const retryHold = (threadId: ThreadId, pending: PendingHold, nowMs: number) =>
+      Effect.gen(function* () {
+        if (yield* recordHold(threadId, pending.commandId, pending.hold)) return true;
+        pending.commandId = `${pending.baseCommandId}:${nextAttemptId()}`;
+        if (yield* recordHold(threadId, pending.commandId, pending.hold)) return true;
+        pending.failedAttempts += 1;
+        pending.retryAtMs = nowMs + holdRetryDelayMs(pending.failedAttempts);
+        yield* Effect.logWarning("follow-up queue stays blocked until its hold is recorded", {
+          threadId,
+          reason: pending.hold.reason,
+          failedAttempts: pending.failedAttempts,
+          pendingForMs: nowMs - pending.sinceMs,
+          blockedQueues: pendingHolds.size,
+        });
+        return false;
+      });
+
+    /** Retries the thread's pending holds that are due; true when it had any. */
+    const retryPendingHolds = (threadId: ThreadId, nowMs: number) =>
+      Effect.gen(function* () {
+        const pending = pendingHolds.get(threadId);
+        if (pending === undefined) return false;
+        const left: PendingHold[] = [];
+        for (const hold of pending) {
+          if (nowMs < hold.retryAtMs || !(yield* retryHold(threadId, hold, nowMs))) left.push(hold);
+        }
+        if (left.length === 0) pendingHolds.delete(threadId);
+        else pendingHolds.set(threadId, left);
+        return true;
+      });
 
     /**
      * Per thread, the cache observation its review hold was recorded for, the one a Resume
@@ -397,7 +481,7 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
     const holdQueuedAtBoot = Effect.forEach(
       deps.queuedAtBoot,
       (threadId) =>
-        recordHold(threadId, `queue-restart-hold:${threadId}:${deps.bootId}`, {
+        requireHold(threadId, `queue-restart-hold:${threadId}:${deps.bootId}`, {
           reason: "restart",
           // `restartCauseKey` of `@ryco/shared/queueHold` (the test keeps them equal).
           causeKeys: [`restart:${deps.bootId}`],
@@ -422,7 +506,7 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
         if (state === "failed") return true;
         if (nowMs - previous.sinceMs >= QUEUE_DISPATCH_STALL_MS) {
           awaiting.delete(threadId);
-          yield* recordHold(threadId, `queue-stalled-hold:${threadId}:${nextAttemptId()}`, {
+          yield* requireHold(threadId, `queue-stalled-hold:${threadId}:${nextAttemptId()}`, {
             reason: "stalled",
             causeKeys: [`stalled:${previous.messageId}`],
             detail: "The last queued message has not started.",
@@ -438,6 +522,7 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
         if (thread === undefined || thread.deletedAt !== null) {
           awaiting.delete(threadId);
           refusals.delete(threadId);
+          pendingHolds.delete(threadId);
           forgetReview(threadId);
           return;
         }
@@ -447,13 +532,18 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
         // Refusals count for the head as it is now; an edited or removed head starts over.
         if (refusals.get(threadId)?.key !== attemptKey) refusals.delete(threadId);
         if (queue === undefined || head === undefined || attemptKey === null) {
+          // Nothing is left to hold.
+          pendingHolds.delete(threadId);
           forgetReview(threadId);
           return;
         }
+        const nowMs = yield* Clock.currentTimeMillis;
+        // The queue may read unheld here only because its hold is missing. The pass that records
+        // it ends too: the next one reads the queue as it is then.
+        if (yield* retryPendingHolds(threadId, nowMs)) return;
         // In Trash, or held: sends nothing (Trash also holds the queue).
         if (queue.hold !== null || thread.trashedAt != null) return;
         if (head.status !== "queued") return;
-        const nowMs = yield* Clock.currentTimeMillis;
         if (yield* previousDispatchPending(threadId, nowMs)) return;
         const shell = yield* deps.getThreadShellById(threadId);
         if (Option.isNone(shell)) return;
@@ -512,7 +602,7 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
           }
           // After a Resume the head gets as many attempts again, under new ids.
           refusals.delete(threadId);
-          yield* recordHold(threadId, `queue-refused-hold:${threadId}:${nextAttemptId()}`, {
+          yield* requireHold(threadId, `queue-refused-hold:${threadId}:${nextAttemptId()}`, {
             reason: "error",
             causeKeys: [`dispatch-refused:${attemptKey}`],
             detail: `The queued message could not be sent: ${detail}`.slice(0, 1_000),
@@ -533,7 +623,7 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
         watched.delete(ended.messageId);
         if (awaiting.get(threadId)?.messageId === ended.messageId) awaiting.delete(threadId);
         if (ended.cancelled) return;
-        yield* recordHold(threadId, `queue-start-failed-hold:${threadId}:${ended.activityId}`, {
+        yield* requireHold(threadId, `queue-start-failed-hold:${threadId}:${ended.activityId}`, {
           reason: "error",
           // `turnStartFailedCauseKey` of `@ryco/shared/queueHold` (the test keeps them equal).
           causeKeys: [`start-failed:${ended.activityId}`],
@@ -545,6 +635,8 @@ export const makeServerQueueDrain = (deps: ServerQueueDrainDeps) =>
       holdQueuedAtBoot,
       drainThread,
       onStartEnded,
+      /** Threads blocked by a hold that is not recorded yet; the sweep passes them too. */
+      blockedThreadIds: () => [...pendingHolds.keys()],
       /** Threads with refusals counted (tests: the map never outgrows the queues). */
       refusalCount: () => refusals.size,
       /** Threads with a review remembered (tests: the maps never outgrow the queues). */
@@ -647,7 +739,10 @@ export const runServerQueueDrain = (deps: ServerQueueDrainDeps) =>
     return yield* Effect.forever(
       deps.readModel.pipe(
         Effect.map((model) => sweptThreadIds(model.threads)),
-        Effect.flatMap((threadIds) => Effect.forEach(threadIds, wake, { discard: true })),
+        // A blocked queue may be held for another cause, and its thread may be gone.
+        Effect.flatMap((threadIds) =>
+          Effect.forEach([...threadIds, ...drain.blockedThreadIds()], wake, { discard: true }),
+        ),
         Effect.catch(() => Effect.logWarning("follow-up queue sweep will retry")),
         Effect.andThen(Effect.sleep(QUEUE_DRAIN_SWEEP_INTERVAL)),
       ),

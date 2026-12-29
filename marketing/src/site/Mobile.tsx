@@ -152,7 +152,7 @@ function Strip() {
         focusRing,
       )}
     >
-      {SHOWN.map((c, i) => (
+      {SHOWN.map((c) => (
         <figure key={c.title} className="w-[64vw] max-w-[300px] shrink-0 snap-center">
           <PhoneFrame>
             {c.video ? (
@@ -165,7 +165,7 @@ function Strip() {
               <img
                 {...screenshotImageProps(c.shot, "(max-width: 768px) 64vw, 300px")}
                 alt={c.alt}
-                loading={i === 0 ? "eager" : "lazy"}
+                loading="lazy"
                 decoding="async"
                 draggable={false}
                 className="absolute inset-0 size-full object-cover"

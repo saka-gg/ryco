@@ -1,5 +1,6 @@
 import {
   AGENT_CONTROL_CAPABILITIES,
+  AGENT_CONTROL_WAIT_THREADS_MESSAGE_LIMIT_MAX,
   AgentControlReadProjectInput,
   AgentControlInspectThreadInput,
   AgentControlWaitThreadsInput,
@@ -120,6 +121,12 @@ export const INSPECTION_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpToolDescr
         node: linkedNodeSchemaProperty,
         threadIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 8 },
         timeoutMs: { type: "integer", minimum: 0, maximum: 45000 },
+        messageLimit: {
+          type: "integer",
+          minimum: 0,
+          maximum: AGENT_CONTROL_WAIT_THREADS_MESSAGE_LIMIT_MAX,
+          description: "Recent messages per thread (default 5); 0: state only.",
+        },
       },
       required: ["threadIds"],
       additionalProperties: false,

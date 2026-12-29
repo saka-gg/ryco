@@ -27,6 +27,7 @@ import {
   AGENT_CONTROL_MCP_SERVER_INFO,
 } from "../Mcp/listener.ts";
 import { type IntegrationRequestLine, integrationRequestLog } from "../integrationLog.ts";
+import { advertisedToolDescriptor } from "../Mcp/advertisedSchema.ts";
 import type { ExternalMcpTools } from "./tools.ts";
 
 export const AGENT_CONTROL_EXTERNAL_PAIR_PATH = "/_ryco/external-pair";
@@ -193,7 +194,9 @@ export const makeExternalMcpRequestHandler = (deps: {
         return endJson(
           response,
           200,
-          jsonRpcResult(id ?? null, { tools: deps.tools.descriptorsFor(integration) }),
+          jsonRpcResult(id ?? null, {
+            tools: deps.tools.descriptorsFor(integration).map(advertisedToolDescriptor),
+          }),
         );
       case "tools/call": {
         const call =

@@ -203,6 +203,69 @@ describe("resolveModelSelection", () => {
   });
 });
 
+describe("speed", () => {
+  const codex: ModelSelection = { instanceId: CODEX.instanceId, model: "gpt-5.6-codex" };
+
+  it("runs a named model at the tier asked for, beside its effort level", async () => {
+    expect(await resolve({ model: "gpt 5.6 codex", effort: "high", speed: "ultrafast" })).toEqual({
+      ...codex,
+      options: [
+        { id: "reasoningEffort", value: "high" },
+        { id: "fastMode", value: false },
+        { id: "ultrafastMode", value: true },
+      ],
+    });
+    expect(await resolve({ model: "fable 5.2", speed: "fast" })).toEqual({
+      instanceId: "claude",
+      model: "claude-fable-5-2",
+      options: [
+        { id: "effort", value: "low" },
+        { id: "fastMode", value: true },
+      ],
+    });
+  });
+
+  it("keeps one tier on at most, and says off for the others", async () => {
+    const current = { ...codex, options: [{ id: "fastMode", value: true }] };
+    expect(await resolve({ current, model: "gpt 5.6 codex" })).toEqual(current);
+    expect(await resolve({ current, model: "gpt 5.6 codex", speed: "ultrafast" })).toEqual({
+      ...codex,
+      options: [
+        { id: "fastMode", value: false },
+        { id: "ultrafastMode", value: true },
+      ],
+    });
+    const standard = {
+      ...codex,
+      options: [
+        { id: "fastMode", value: false },
+        { id: "ultrafastMode", value: false },
+      ],
+    };
+    expect(await resolve({ current, model: "gpt 5.6 codex", speed: "standard" })).toEqual(standard);
+    // A default saved with Fast on is what a thread gets, until an app says otherwise.
+    const settings = settingsWith(current);
+    expect(await resolve({ settings })).toEqual(current);
+    expect(await resolve({ settings, speed: "standard" })).toEqual(standard);
+  });
+
+  it("says what a model has when it does not offer the tier", async () => {
+    expect(await resolve({ model: "fable 5.2", speed: "ultrafast" })).toEqual({
+      code: "invalid",
+      message: 'Claude Fable 5.2 does not run at ultrafast speed here. It has "standard", "fast".',
+    });
+    expect(await resolve({ model: "gpt-5.6", agent: "codex", speed: "fast" })).toEqual({
+      code: "invalid",
+      message:
+        "GPT-5.6 does not run at fast speed here. It has standard speed only: leave speed out.",
+    });
+    expect(await resolve({ model: "gpt-5.6", agent: "codex", speed: "standard" })).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.6",
+    });
+  });
+});
+
 describe("listAgents", () => {
   it("lists every agent with its models and levels", () => {
     const { agents } = listAgents([CODEX, { ...CLAUDE, status: "error" }], undefined);
@@ -217,6 +280,15 @@ describe("listAgents", () => {
       defaultEffort: "medium",
     });
     expect(agents[1]?.models[2]).toMatchObject({ efforts: [], defaultEffort: null });
+  });
+
+  it("says which faster tiers a model offers, and nothing for one without", () => {
+    const { agents } = listAgents([CODEX, CLAUDE], undefined);
+    expect(agents[0]?.models.map(({ speeds }) => speeds)).toEqual([
+      undefined,
+      ["fast", "ultrafast"],
+    ]);
+    expect(agents[1]?.models.map(({ speeds }) => speeds)).toEqual([["fast"], undefined, undefined]);
   });
 
   it("narrows to an agent or to the models that fit", () => {
@@ -250,6 +322,23 @@ describe("describeSelection", () => {
         options: [{ id: "effort", value: "high" }],
       }),
     ).toBe("Claude Fable 5.2 (high)");
+    expect(
+      describeSelection([CODEX], {
+        instanceId: CODEX.instanceId,
+        model: "gpt-5.6-codex",
+        options: [
+          { id: "reasoningEffort", value: "low" },
+          { id: "fastMode", value: true },
+        ],
+      }),
+    ).toBe("GPT-5.6 Codex (low, fast)");
+    expect(
+      describeSelection([CODEX], {
+        instanceId: CODEX.instanceId,
+        model: "gpt-5.6-codex",
+        options: [{ id: "ultrafastMode", value: true }],
+      }),
+    ).toBe("GPT-5.6 Codex (ultrafast)");
     expect(
       describeSelection([], { instanceId: ProviderInstanceId.make("gone"), model: "old-model" }),
     ).toBe("old-model");

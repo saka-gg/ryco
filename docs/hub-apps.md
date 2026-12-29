@@ -88,7 +88,7 @@ includes its device, so an assistant passes one value around.
 | ------------------ | ---------------- | ------------------------------------------------------- |
 | `list_devices`     | (any)            | Devices this app may use, and whether each is reachable |
 | `list_projects`    | `projects:read`  | Projects on one device or all of them                   |
-| `list_models`      | `projects:read`  | Agents, models and effort levels on a device            |
+| `list_models`      | `projects:read`  | Agents, models, effort levels and speeds on a device    |
 | `list_threads`     | `threads:read`   | Threads, newest first                                   |
 | `read_thread`      | `threads:read`   | A thread and its messages                               |
 | `search_threads`   | `threads:read`   | Search what was said                                    |
@@ -97,7 +97,7 @@ includes its device, so an assistant passes one value around.
 | `start_thread`     | `threads:write`  | Start work in a project                                 |
 | `send_message`     | `threads:write`  | Follow up, or steer the running turn                    |
 | `stop_thread`      | `threads:write`  | Stop the running turn                                   |
-| `update_thread`    | `threads:write`  | Rename, archive or restore, change model                |
+| `update_thread`    | `threads:write`  | Rename, archive or restore, change model or speed       |
 | `check_request`    | `threads:write`  | How a change that waited for approval went              |
 | `add_project`      | `projects:write` | Add a folder on a device as a project                   |
 | `update_project`   | `projects:write` | Rename a project, set its default model                 |
@@ -167,6 +167,19 @@ that several agents offer runs with the project's default agent, then the node's
 is ready; without a model the thread gets what a new thread in that project gets in Ryco. A chat
 without a project shows as "No project", to apps with every project only, and is no place to start a
 thread.
+
+**Speed.** A model that offers Fast or Ultrafast lists them in `list_models`, and a thread starts or
+goes on at the one named in `speed`: `fast`, `ultrafast` or `standard`. A model that does not offer
+the tier refuses it and says which it has. Without `speed`, a thread on the project's default model
+runs as that default was saved, Fast included; any other model runs at standard speed, and so does a
+thread whose model is changed. A thread that runs faster says so in its answer and wherever it is
+listed. A project's default speed (`defaultSpeed`) is standard or fast, as in
+Ryco's own settings.
+
+**Asking for less.** `wait_for_threads` takes the `asOf` of an earlier answer as `since` and leaves
+out a last reply that has not changed, so waiting again does not repeat it. `read_thread` takes the
+most text one message may have, and `read_changes` the files or folders to show, or only the list
+of files and their line counts.
 
 **A change's answer.** One that runs at once answers when it is done, or after 20 seconds as still in
 progress. One that needs a person answers `waiting` at once. A thread that was started without a

@@ -4,6 +4,7 @@ import {
   readProjectIconSource,
 } from "@ryco/client-runtime/connection";
 import { dailyRecapCache } from "@ryco/client-runtime/state/dailyRecap";
+import { parkNotesDraft, takeParkedNotesDrafts } from "@ryco/client-runtime/state/notes";
 import { statisticsSnapshotCache } from "@ryco/client-runtime/usage";
 import {
   EnvironmentId,
@@ -517,6 +518,26 @@ describe("clearWebHostedNodeScopedState", () => {
 
     expect(readEnvironmentServerConfig(environmentId)).toBeNull();
     expect(readEnvironmentServerConfig(otherEnvironmentId)).toBeNull();
+  });
+
+  it("forgets unsaved notes at the account-session boundary", () => {
+    parkNotesDraft({
+      key: "notes|project",
+      draft: {
+        projectKey: "notes",
+        projectId: ProjectId.make("project-notes"),
+        scope: "project",
+        worktreeId: null,
+        body: "Private",
+        baseRevision: 0,
+      },
+      api: null,
+      inFlight: null,
+    });
+
+    clearWebHostedAccountScopedState();
+
+    expect(takeParkedNotesDrafts("notes", () => true)).toEqual([]);
   });
 });
 
