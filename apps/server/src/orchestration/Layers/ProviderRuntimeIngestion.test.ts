@@ -5482,6 +5482,149 @@ describe("ProviderRuntimeIngestion", () => {
     expect(deltaIndex).toBeLessThan(errorSessionIndex);
   });
 
+  it.each([1, 2, 8])(
+    "coalesces each thread's token stream on its own while %i threads stream at once",
+    async (threadCount) => {
+      const sentDeltas: Array<{ readonly threadId: string; readonly text: string }> = [];
+      const harness = await createHarness({
+        serverSettings: { responseStreamingMode: "token" },
+        interceptDispatch: (command, dispatch) => {
+          if (command.type === "thread.message.assistant.delta") {
+            sentDeltas.push({ threadId: command.threadId, text: command.delta });
+          }
+          return dispatch(command);
+        },
+      });
+      const now = new Date().toISOString();
+      const threads = Array.from({ length: threadCount }, (_, index) => ({
+        threadId: asThreadId(`thread-${index + 1}`),
+        turnId: asTurnId(`turn-interleaved-${index + 1}`),
+        itemId: asItemId(`item-interleaved-${index + 1}`),
+      }));
+      for (const { threadId } of threads.slice(1)) {
+        await Effect.runPromise(
+          harness.engine.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`cmd-create-${threadId}`),
+            threadId,
+            projectId: asProjectId("project-1"),
+            title: "Thread",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5-codex",
+            },
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+            runtimeMode: "approval-required",
+            branch: null,
+            worktreePath: null,
+            createdAt: now,
+          }),
+        );
+        await Effect.runPromise(
+          harness.engine.dispatch({
+            type: "thread.session.set",
+            commandId: CommandId.make(`cmd-session-${threadId}`),
+            threadId,
+            session: {
+              threadId,
+              status: "ready",
+              providerName: "codex",
+              runtimeMode: "approval-required",
+              activeTurnId: null,
+              updatedAt: now,
+              lastError: null,
+            },
+            createdAt: now,
+          }),
+        );
+      }
+      let nextEvent = 0;
+      const base = (thread: (typeof threads)[number]) => ({
+        eventId: asEventId(`evt-interleaved-${(nextEvent += 1)}`),
+        provider: ProviderDriverKind.make("codex"),
+        createdAt: now,
+        threadId: thread.threadId,
+        turnId: thread.turnId,
+      });
+      const expected = new Map<string, string>();
+      const streamRounds = (from: number, to: number) => {
+        for (let round = from; round < to; round += 1) {
+          for (const thread of threads) {
+            const delta = `${thread.threadId}:${round} `;
+            expected.set(thread.threadId, `${expected.get(thread.threadId) ?? ""}${delta}`);
+            harness.emit({
+              type: "content.delta",
+              ...base(thread),
+              itemId: thread.itemId,
+              payload: { streamKind: "assistant_text", delta },
+            });
+          }
+        }
+      };
+      const streamedTexts = async () => {
+        const { threads: read } = await harness.readModel();
+        return new Map(
+          threads.map(({ threadId, itemId }) => [
+            threadId as string,
+            read
+              .find((entry) => entry.id === threadId)
+              ?.messages.find((message) => message.id === `assistant:${itemId}`)?.text,
+          ]),
+        );
+      };
+      const deltaCounts = () =>
+        threads.map(
+          ({ threadId }) => sentDeltas.filter((delta) => delta.threadId === threadId).length,
+        );
+      for (const thread of threads) harness.emit({ type: "turn.started", ...base(thread) });
+      await harness.drain();
+
+      // The flush interval never passes: only the events below and the drain write text.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        streamRounds(0, 20);
+        // A tool call writes its own thread's text before it, and no other thread's.
+        harness.emit({
+          type: "item.started",
+          ...base(threads[0]!),
+          itemId: asItemId("item-interleaved-tool"),
+          payload: { itemType: "command_execution", status: "inProgress", title: "Ran command" },
+        });
+        streamRounds(20, 40);
+        await harness.drain();
+        expect(await streamedTexts()).toEqual(expected);
+        expect(deltaCounts()).toEqual([2, ...threads.slice(1).map(() => 1)]);
+
+        // A cancelled turn writes its text before it ends; the drain writes everyone else's.
+        streamRounds(40, 41);
+        const cancelled = threads.at(-1)!;
+        harness.emit({
+          type: "turn.completed",
+          ...base(cancelled),
+          payload: { state: "interrupted" },
+        });
+        await harness.drain();
+        expect(await streamedTexts()).toEqual(expected);
+        expect(sentDeltas).toHaveLength(2 * threadCount + 1);
+        const events = await Effect.runPromise(Stream.runCollect(harness.engine.readEvents(0)));
+        const ofCancelled = Array.from(events).filter(
+          (event) => event.aggregateId === cancelled.threadId,
+        );
+        const lastText = ofCancelled.findLastIndex(
+          (event) => event.type === "thread.message-sent" && event.payload.text.length > 0,
+        );
+        const settled = ofCancelled.findLastIndex(
+          (event) =>
+            event.type === "thread.session-set" && event.payload.session.activeTurnId === null,
+        );
+        expect(lastText).toBeGreaterThan(0);
+        expect(settled).toBeGreaterThan(lastText);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("flushes live assistant deltas when the coalesced buffer crosses the size threshold", async () => {
     const harness = await createHarness({ serverSettings: { responseStreamingMode: "token" } });
     const now = new Date().toISOString();

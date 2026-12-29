@@ -280,6 +280,12 @@ describe("ryco_worktree_handoff", () => {
       assert.match(text(yield* attached.call(TOOLS.handoff, args)), /own worktree/);
       const archived = harness({ thread: { archivedAt: now } });
       assert.match(text(yield* archived.call(TOOLS.handoff, args)), /archived or settled/);
+      const temporary = harness({
+        thread: {
+          temporary: { rule: { afterMinutes: 60, onClose: false, onSettle: false }, since: now },
+        },
+      });
+      assert.match(text(yield* temporary.call(TOOLS.handoff, args)), /Temporary chats/);
       const badBranch = harness();
       for (const branch of ["-x", "a..b", "feature.lock", "HEAD"]) {
         assert.match(
@@ -343,7 +349,7 @@ describe("ryco_worktree_handoff", () => {
         // The answer never echoes such a name.
         assert.notInclude(answer, branch);
       }
-      for (const run of [inWorktree, attached, archived, badBranch]) {
+      for (const run of [inWorktree, attached, archived, temporary, badBranch]) {
         assert.lengthOf(run.submitted, 0);
       }
     }),

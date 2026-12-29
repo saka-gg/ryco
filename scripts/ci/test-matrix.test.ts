@@ -65,7 +65,14 @@ describe("CI test selection", () => {
         ["docs/guide.md", "apps/web/src/composer-logic.test.ts"],
         ["@ryco/web", "ryco-cli", "@ryco/desktop"],
       ),
-    ).toEqual({ browser: false, desktop: false, release: false, mobile: false, windows: false });
+    ).toEqual({
+      browser: false,
+      desktop: false,
+      release: false,
+      mobile: false,
+      windows: false,
+      marketing: false,
+    });
     expect(
       validationScope(["apps/web/src/components/ChatView.Composer.browser.tsx"], ["@ryco/web"]),
     ).toMatchObject({ browser: true });
@@ -77,7 +84,14 @@ describe("CI test selection", () => {
   it("uses affected dependents for runtime changes and retains infrastructure fallbacks", () => {
     expect(
       validationScope(["packages/ssh/src/auth.ts"], ["@ryco/ssh", "ryco-cli", "@ryco/desktop"]),
-    ).toEqual({ browser: false, desktop: true, release: false, mobile: false, windows: false });
+    ).toEqual({
+      browser: false,
+      desktop: true,
+      release: false,
+      mobile: false,
+      windows: false,
+      marketing: false,
+    });
     expect(
       validationScope(
         ["packages/client-runtime/src/authorization/state.ts"],
@@ -146,6 +160,52 @@ describe("CI test selection", () => {
     }
     for (const path of ["apps/desktop/src/main.ts", "apps/desktop/native/macos/x.swift"]) {
       expect(validationScope([path], ["@ryco/desktop"]).windows, path).toBe(false);
+    }
+  });
+
+  it("checks the standalone site for its own files and the release notes only", () => {
+    for (const path of [
+      "marketing/src/site/HomePage.tsx",
+      "marketing/index.html",
+      "marketing/bun.lock",
+      "marketing/scripts/errcheck.mjs",
+      "packages/shared/src/releaseNotes.ts",
+    ]) {
+      expect(validationScope([path], []).marketing, path).toBe(true);
+    }
+    // A site-only change starts none of the application's expensive jobs.
+    expect(validationScope(["marketing/src/site/HomePage.tsx"], [])).toEqual({
+      browser: false,
+      desktop: false,
+      release: false,
+      mobile: false,
+      windows: false,
+      marketing: true,
+    });
+    for (const path of [
+      "marketing/README.md",
+      "packages/shared/src/git.ts",
+      "packages/shared/src/releaseNotes.test.ts",
+      "apps/web/src/marketing/x.ts",
+      "bun.lock",
+    ]) {
+      expect(validationScope([path], ["@ryco/shared"]).marketing, path).toBe(false);
+    }
+  });
+
+  it("reaches every scope a validation job waits for", () => {
+    // A job gated on an output the matrix job does not forward would silently never run.
+    const workflow = readFileSync(
+      new URL("../../.github/workflows/_validation.yml", import.meta.url),
+      "utf8",
+    );
+    const scopes = Object.keys(validationScope([], []));
+    const gates = [...workflow.matchAll(/needs\.test-matrix\.outputs\.(\w+) == 'true'/gu)]
+      .map((match) => match[1]!)
+      .filter((name) => scopes.includes(name));
+    expect(new Set(gates)).toEqual(new Set(["release", "windows", "mobile", "marketing"]));
+    for (const name of gates) {
+      expect(workflow).toContain(`${name}: \${{ steps.pick.outputs.${name} }}`);
     }
   });
 

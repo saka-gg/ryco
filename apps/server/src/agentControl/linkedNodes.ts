@@ -17,13 +17,12 @@ import type { NodeLinkOutbound } from "@ryco/contracts/node-links";
 /**
  * `node` on the tools that act on a linked node (`Mcp/linkedNodeTools.ts`): an outbound link's
  * environment id or label, as `ryco_list_nodes` shows. The external endpoint never offers it.
+ * About seventeen tools repeat it, so it stays a few words; the contract
+ * (`AgentControlMcpNodeReference`) checks its length.
  */
 export const linkedNodeSchemaProperty = {
   type: "string",
-  minLength: 1,
-  maxLength: 128,
-  description:
-    "A linked node (environmentId or label from ryco_list_nodes) to act on instead of this one.",
+  description: "Linked node to act on: id or label from ryco_list_nodes.",
 } as const;
 
 /** The private tools that take `node`; the reads and writes `Mcp/linkedNodeTools.ts` serves. */

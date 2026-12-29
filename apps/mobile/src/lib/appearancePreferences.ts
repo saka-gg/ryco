@@ -204,6 +204,40 @@ export function resolveTextScaleVariables(baseFontSize: number): Record<string, 
   return variables;
 }
 
+/** A composer field's text and height bounds as designed for the default base font size. */
+export interface ComposerFieldDesign {
+  readonly fontSize: number;
+  readonly lineHeight: number;
+  readonly minHeight: number;
+  readonly maxHeight: number;
+  /** The editor's `contentInsetVertical`, part of both heights; it does not scale. */
+  readonly insetVertical: number;
+}
+
+export interface ComposerFieldMetrics {
+  readonly textStyle: { readonly fontSize: number; readonly lineHeight: number };
+  readonly minHeight: number;
+  readonly maxHeight: number;
+}
+
+/**
+ * Scales a composer field with the base font size, heights included, so it shows the same number
+ * of lines at every size. Quarter points keep the designed values exact at the default size.
+ */
+export function resolveComposerFieldMetrics(
+  design: ComposerFieldDesign,
+  baseFontSize: number,
+): ComposerFieldMetrics {
+  const scale = normalizeBaseFontSize(baseFontSize) / DEFAULT_BASE_FONT_SIZE;
+  const scaled = (value: number) => Math.round(value * scale * 4) / 4;
+  const insets = design.insetVertical * 2;
+  return {
+    textStyle: { fontSize: scaled(design.fontSize), lineHeight: scaled(design.lineHeight) },
+    minHeight: scaled(design.minHeight - insets) + insets,
+    maxHeight: scaled(design.maxHeight - insets) + insets,
+  };
+}
+
 export function resolveNativeMarkdownTypography(baseFontSize: number): NativeMarkdownTypography {
   const fontSizes = resolveMarkdownFontSizes(baseFontSize);
   return {

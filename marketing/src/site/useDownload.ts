@@ -6,8 +6,10 @@
  * (CORS-enabled, cached in localStorage + a shared in-flight promise) and match
  * assets by platform and architecture.
  *
- * macOS releases target Apple Silicon. Everything degrades to the Releases
- * page if the API is unreachable or rate-limited.
+ * macOS releases target Apple Silicon only, and browsers don't reliably say
+ * which CPU a Mac has, so `label` names the requirement and goes with `href`;
+ * a button without room for it links to `chooserHref`. Everything degrades to
+ * the Releases page if the API is unreachable or rate-limited.
  */
 import { useEffect, useState } from "react";
 import { SITE } from "@/data/content";
@@ -29,6 +31,10 @@ export interface DownloadInfo {
   os: Os;
   osLabel: string | null;
   version: string | null;
+  /** Call to action for `href`, with the CPU requirement on a Mac. */
+  label: string;
+  /** On-site platform choices, or GitHub Releases. Never a direct asset. */
+  chooserHref: string;
   /** Direct Mac asset, on-site architecture choices, or GitHub Releases. */
   href: string;
   urls: AssetUrls | null;
@@ -120,14 +126,21 @@ export function useDownload(): DownloadInfo {
 
   // Windows and Linux user-agent strings don't reliably tell us the CPU
   // architecture. Let visitors choose rather than guessing a binary.
-  let href: string = SITE.releases;
-  if (os === "windows" || os === "linux") href = "/#download";
-  else if (os === "mac" && urls?.mac) href = urls.mac;
+  const chooserHref = os ? "/#download" : SITE.releases;
+  const href = os === "mac" ? (urls?.mac ?? SITE.releases) : chooserHref;
+  const label =
+    os === "mac"
+      ? "Download for Apple Silicon"
+      : osLabel
+        ? `Download for ${osLabel}`
+        : "Download Ryco";
 
   return {
     os,
     osLabel,
     version,
+    label,
+    chooserHref,
     href,
     urls,
     releasesUrl: SITE.releases,

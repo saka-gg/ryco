@@ -1,10 +1,13 @@
 import {
   MAC_PROFILE_SERVICES,
+  ThreadId,
   type ComputerGetAuditHistoryResult,
   type MacProfileService,
 } from "@ryco/contracts";
 import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
+import { isThreadHiddenWhileSharing } from "@ryco/client-runtime/state/threads";
 import { useCallback, useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type {
   ComputerBetaPreferences,
   ComputerBetaState,
@@ -14,6 +17,8 @@ import { useLocalComputerEnvironmentId } from "../../computerUse/localComputer";
 import { readEnvironmentApi } from "../../environmentApi";
 import { useTranslation } from "../../i18n";
 import { useLocaleFormatters } from "../../i18n/formatters";
+import { useSharingPrivacy } from "../../sharingMode";
+import { selectEnvironmentState, useStore } from "../../store";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -189,6 +194,69 @@ function ManagedMacProfile({
           </p>
         ) : null}
       </details>
+    </SettingsRow>
+  );
+}
+
+interface ApprovalActions {
+  busy: boolean;
+  onRemove: (key: string) => void;
+}
+
+function ApprovalList({
+  items,
+  busy,
+  onRemove,
+}: ApprovalActions & { items: readonly { key: string; name: string }[] }) {
+  const t = useTranslation(settingsComputerUseMessages);
+  return (
+    <ul className="divide-y divide-border/60 rounded-[min(var(--radius-md),0.5rem)] bg-muted/40 text-xs">
+      {items.map(({ key, name }) => (
+        <li key={key} className="flex items-center justify-between gap-3 px-3 py-1.5">
+          <span className="truncate text-foreground" title={name}>
+            {name}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            aria-label={t("beta.approval.removeLabel", { name })}
+            onClick={() => onRemove(key)}
+          >
+            {t("beta.approval.remove")}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ApprovedCuaChats({
+  threadIds,
+  ...actions
+}: ApprovalActions & { threadIds: readonly string[] }) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const environmentId = useLocalComputerEnvironmentId();
+  const privacy = useSharingPrivacy();
+  // Titles stay in the local thread store. Even a deleted chat's grant must remain revocable.
+  const titles = useStore(
+    useShallow((store) => {
+      const { sidebarThreadSummaryById } = selectEnvironmentState(store, environmentId);
+      return threadIds.map((id) => {
+        const chat = sidebarThreadSummaryById[ThreadId.make(id)];
+        return chat && !isThreadHiddenWhileSharing(chat, privacy) ? chat.title : undefined;
+      });
+    }),
+  );
+  return (
+    <SettingsRow title={t("beta.cua.title")} description={t("beta.cua.description")}>
+      <ApprovalList
+        {...actions}
+        items={threadIds.map((id, index) => ({
+          key: id,
+          name: titles[index] || t("beta.cua.unknown", { id }),
+        }))}
+      />
     </SettingsRow>
   );
 }
@@ -428,26 +496,22 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
       ) : null}
       <SettingsRow title={t("beta.apps.title")} description={t("beta.apps.description")}>
         {state?.approvedApps.length ? (
-          <ul className="divide-y divide-border/60 rounded-[min(var(--radius-md),0.5rem)] bg-muted/40 text-xs">
-            {state.approvedApps.map((app) => (
-              <li key={app.key} className="flex items-center justify-between gap-3 px-3 py-1.5">
-                <span className="truncate text-foreground first-letter:uppercase">{app.name}</span>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label={t("beta.apps.removeLabel", { app: app.name })}
-                  onClick={() => void run(() => api.revokeApp(app.key))}
-                >
-                  {t("beta.apps.remove")}
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <ApprovalList
+            items={state.approvedApps}
+            busy={busy}
+            onRemove={(key) => void run(() => api.revokeApp(key))}
+          />
         ) : (
           <p className="text-xs text-muted-foreground">{t("beta.apps.empty")}</p>
         )}
       </SettingsRow>
+      {state?.approvedCuaThreadIds?.length ? (
+        <ApprovedCuaChats
+          threadIds={state.approvedCuaThreadIds}
+          busy={busy}
+          onRemove={(id) => void run(() => api.revokeCuaThread(id))}
+        />
+      ) : null}
       <SettingsRow
         title={t("beta.backgroundOnly")}
         description={t("beta.backgroundOnlyDescription")}

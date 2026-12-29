@@ -47,6 +47,7 @@ describe("provider settings fields", () => {
       "homePath",
       "autoCompact",
       "autoCompactWindow",
+      "steerDelivery",
       "launchArgs",
     ]);
     expect(fields.find((field) => field.key === "autoCompact")).toEqual({
@@ -63,6 +64,15 @@ describe("provider settings fields", () => {
     expect(fields.find((field) => field.key === "autoCompactWindow")).toMatchObject({
       control: "text",
       label: "Compact within (tokens)",
+    });
+    expect(fields.find((field) => field.key === "steerDelivery")).toMatchObject({
+      control: "select",
+      label: "Steered messages",
+      options: [
+        { value: "nextStep", label: "Join at the next step" },
+        { value: "now", label: "Interrupt the current step" },
+      ],
+      defaultStringValue: "nextStep",
     });
   });
 

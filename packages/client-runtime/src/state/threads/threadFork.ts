@@ -272,12 +272,13 @@ export function resolveThreadForkSourceGit(input: {
 /**
  * The destinations a source thread offers, in display order:
  * - a projectless chat: a new chat only (one thread per chat; its folder is not copied);
- * - a non-Git project: its folder;
+ * - a non-Git project or a temporary thread: its current folder or checkout only;
  * - a Git project: its checkout and a new worktree. `isGitRepo` must be a confirmed answer;
  *   while it is unknown (null) the worktree option stays disabled.
  */
 export function listThreadForkDestinations(input: {
   readonly isChat: boolean;
+  readonly isTemporary: boolean;
   readonly isGitRepo: boolean | null;
   readonly chatsAvailable: boolean;
   readonly sourceWorktreePath: string | null;
@@ -310,7 +311,7 @@ export function listThreadForkDestinations(input: {
         : copy.currentDescription,
     enabled: true,
   };
-  if (input.isGitRepo === false) return [current];
+  if (input.isTemporary || input.isGitRepo === false) return [current];
   return [
     current,
     {

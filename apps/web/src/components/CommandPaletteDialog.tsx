@@ -16,7 +16,12 @@ import { useDeviceName } from "../deviceName";
 import { useDesktopWorkspaceState } from "../platform/desktopWorkspace";
 import { useHostedHubStore } from "../hostedHub/state";
 
-import { scopedThreadKey, scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@ryco/client-runtime/scoped";
 import {
   AGENT_CONTROL_WS_METHODS,
   ORCHESTRATION_WS_METHODS,
@@ -24,7 +29,6 @@ import {
   type EnvironmentApi,
   type EnvironmentId,
   type FilesystemBrowseResult,
-  type ProjectId,
   type SourceControlRepositoryInfo,
   type ThreadId,
 } from "@ryco/contracts";
@@ -565,7 +569,9 @@ function OpenCommandPaletteDialog() {
           query: searchQuery,
           limit: MESSAGE_SEARCH_LIMIT,
         });
-        return results.map((result) => Object.assign({ environmentId }, result));
+        return results.map((result) =>
+          Object.assign({ environmentId, matchedQuery: searchQuery }, result),
+        );
       } catch {
         return [];
       }
@@ -599,27 +605,48 @@ function OpenCommandPaletteDialog() {
     [primaryEnvironmentId, primaryServerConfig, savedEnvironmentRuntimeById, settings],
   );
 
-  const projectCwdById = useMemo(
-    () => new Map<ProjectId, string>(projects.map((project) => [project.id, project.cwd])),
-    [projects],
-  );
-  const projectTitleById = useMemo(
-    () =>
-      new Map<ProjectId, string>(
-        projects.map((project) => [project.id, projectPlaceLabel(project, project.name)]),
-      ),
-    [projects],
-  );
-  const threadTitleById = useMemo(
-    () => new Map(threads.map((thread) => [thread.id, thread.title] as const)),
-    [threads],
-  );
-  const projectTitleByThreadId = useMemo(
+  // Machines can share thread and project IDs, so every lookup goes by the scoped key.
+  const projectByKey = useMemo(
     () =>
       new Map(
-        threads.map((thread) => [thread.id, projectTitleById.get(thread.projectId) ?? ""] as const),
+        projects.map((project) => [
+          scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
+          project,
+        ]),
       ),
-    [projectTitleById, threads],
+    [projects],
+  );
+  const projectTitleByKey = useMemo(
+    () =>
+      new Map(
+        Array.from(projectByKey, ([key, project]) => [
+          key,
+          projectPlaceLabel(project, project.name),
+        ]),
+      ),
+    [projectByKey],
+  );
+  const threadTitleByKey = useMemo(
+    () =>
+      new Map(
+        threads.map((thread) => [
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+          thread.title,
+        ]),
+      ),
+    [threads],
+  );
+  const projectTitleByThreadKey = useMemo(
+    () =>
+      new Map(
+        threads.map((thread) => [
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+          projectTitleByKey.get(
+            scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
+          ) ?? "",
+        ]),
+      ),
+    [projectTitleByKey, threads],
   );
   const routeThreadEnvironmentId = activeThread?.environmentId ?? null;
   const routeThreadId = activeThread?.id ?? null;
@@ -657,8 +684,8 @@ function OpenCommandPaletteDialog() {
                     scopedThreadKey(scopeThreadRef(result.environmentId, result.threadId)),
                   ),
               ),
-        threadTitleById,
-        projectTitleByThreadId,
+        threadTitleByKey,
+        projectTitleByThreadKey,
         icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
         runMessage: openMessageSearchResult,
       }),
@@ -666,12 +693,11 @@ function OpenCommandPaletteDialog() {
       hiddenThreadIds,
       messageSearchResults,
       openMessageSearchResult,
-      projectTitleByThreadId,
-      threadTitleById,
+      projectTitleByThreadKey,
+      threadTitleByKey,
     ],
   );
 
-  const activeThreadId = activeThread?.id;
   const activeThreadKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
     : null;
@@ -682,9 +708,18 @@ function OpenCommandPaletteDialog() {
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
-  const currentProjectCwd = currentProjectId
-    ? (projectCwdById.get(currentProjectId) ?? null)
+  const currentProjectKey =
+    currentProjectEnvironmentId && currentProjectId
+      ? scopedProjectKey(scopeProjectRef(currentProjectEnvironmentId, currentProjectId))
+      : null;
+  const currentProjectCwd = currentProjectKey
+    ? (projectByKey.get(currentProjectKey)?.cwd ?? null)
     : null;
+  // Null for a chat: it is no project to open, copy or start another thread in.
+  const currentProjectTitle =
+    currentProjectKey && !activeContextIsChat
+      ? (projectTitleByKey.get(currentProjectKey) ?? null)
+      : null;
   const currentProjectCwdForBrowse =
     browseEnvironmentId && currentProjectEnvironmentId === browseEnvironmentId
       ? currentProjectCwd
@@ -805,12 +840,11 @@ function OpenCommandPaletteDialog() {
       run: (option: ProjectCheckoutOption) => Promise<void>,
     ): CommandPaletteActionItem[] => {
       const options = checkoutOptions;
-      const projectByKey = new Map(
-        projects.map((project) => [`${project.environmentId}\0${project.id}`, project] as const),
-      );
       return options.map((option) => {
         const environment = projectCheckoutQualifier(option, options);
-        const project = projectByKey.get(`${option.environmentId}\0${option.projectId}`);
+        const project = projectByKey.get(
+          scopedProjectKey(scopeProjectRef(option.environmentId, option.projectId)),
+        );
         return {
           kind: "action",
           value: `${valuePrefix}:${option.environmentId}:${option.projectId}`,
@@ -830,7 +864,7 @@ function OpenCommandPaletteDialog() {
         };
       });
     },
-    [checkoutOptions, projects],
+    [checkoutOptions, projectByKey],
   );
   const pullRequestRepositoryItems = useMemo(
     () =>
@@ -976,8 +1010,8 @@ function OpenCommandPaletteDialog() {
     () =>
       buildThreadActionItems({
         threads: unarchivedThreads,
-        ...(activeThreadId ? { activeThreadId } : {}),
-        projectTitleById,
+        activeThreadKey,
+        projectTitleByKey,
         sortOrder: settings.sidebarThreadSortOrder,
         icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
         renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
@@ -991,9 +1025,9 @@ function OpenCommandPaletteDialog() {
         },
       }),
     [
-      activeThreadId,
+      activeThreadKey,
       navigate,
-      projectTitleById,
+      projectTitleByKey,
       settings.sidebarThreadSortOrder,
       threadPullRequestSearchTerms,
       unarchivedThreads,
@@ -1016,7 +1050,7 @@ function OpenCommandPaletteDialog() {
                   scopeThreadRef(thread.environmentId, thread.id),
                 ) !== null,
             ),
-            projectTitleById,
+            projectTitleByKey,
             sortOrder: settings.sidebarThreadSortOrder,
             icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
             renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
@@ -1026,7 +1060,7 @@ function OpenCommandPaletteDialog() {
             },
           })
         : [],
-    [paneAnchor, paneRoot, projectTitleById, settings.sidebarThreadSortOrder, unarchivedThreads],
+    [paneAnchor, paneRoot, projectTitleByKey, settings.sidebarThreadSortOrder, unarchivedThreads],
   );
 
   function pushPaletteView(view: CommandPaletteView): void {
@@ -1572,19 +1606,14 @@ function OpenCommandPaletteDialog() {
 
   if (pickerProjects.length > 0 || chatTarget) {
     // A chat holds one thread, so "New thread in <chat>" is never offered.
-    const activeProjectTitle =
-      currentProjectId && !activeContextIsChat
-        ? (projectTitleById.get(currentProjectId) ?? null)
-        : null;
-
-    if (activeProjectTitle) {
+    if (currentProjectTitle) {
       actionItems.push({
         kind: "action",
         value: "action:new-thread",
         searchTerms: ["new thread", "chat", "create", "draft"],
         title: (
           <>
-            New thread in <span className="font-semibold">{activeProjectTitle}</span>
+            New thread in <span className="font-semibold">{currentProjectTitle}</span>
           </>
         ),
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
@@ -1667,16 +1696,12 @@ function OpenCommandPaletteDialog() {
   // "Copy <project> to another node…" for the project on screen, as the project selector offers
   // it: a desktop dialog (A26), and only with another node to copy to. Opening it only sets the
   // dialog store; the app shell loads the dialog's code then.
-  const copyProjectTitle =
-    currentProjectEnvironmentId && currentProjectId && !activeContextIsChat
-      ? (projectTitleById.get(currentProjectId) ?? null)
-      : null;
   if (
     presentationTier !== "phone" &&
     nodeCount > 1 &&
     currentProjectEnvironmentId &&
     currentProjectId &&
-    copyProjectTitle
+    currentProjectTitle
   ) {
     actionItems.push({
       kind: "action",
@@ -1690,11 +1715,11 @@ function OpenCommandPaletteDialog() {
         "machine",
         "move",
         "transfer",
-        copyProjectTitle,
+        currentProjectTitle,
       ],
       title: (
         <>
-          Copy <span className="font-semibold">{copyProjectTitle}</span> to another node…
+          Copy <span className="font-semibold">{currentProjectTitle}</span> to another node…
         </>
       ),
       icon: <CopyIcon className={ITEM_ICON_CLASS} />,
@@ -1876,10 +1901,6 @@ function OpenCommandPaletteDialog() {
       },
     });
     // A chat has no project page or schedules of its own until it becomes a project.
-    const currentProjectTitle =
-      currentProjectId && !activeContextIsChat
-        ? (projectTitleById.get(currentProjectId) ?? null)
-        : null;
     if (currentProjectEnvironmentId && currentProjectId && currentProjectTitle) {
       actionItems.push({
         kind: "action",

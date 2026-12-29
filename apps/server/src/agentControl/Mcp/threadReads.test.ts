@@ -214,6 +214,9 @@ describe("waitThreads", () => {
       const events = yield* PubSub.unbounded<OrchestrationEvent>();
       const shells = new Map<string, ThreadShell>(ids.map((id) => [id, shellOf(id, true)]));
       const reads = new Map<string, number>();
+      const messages = new Map<string, ReadonlyArray<OrchestrationMessage>>();
+      /** The message count each result read asked the thread window for. */
+      const windowLimits: Array<number> = [];
       let onRead: ((id: string) => Effect.Effect<void>) | undefined;
       const projections = {
         getThreadShellById: (id: string) =>
@@ -223,23 +226,39 @@ describe("waitThreads", () => {
             yield* onRead?.(id) ?? Effect.void;
             return Option.fromNullishOr(shell);
           }),
-        getThreadWindow: (input: { readonly threadId: string }) =>
-          Effect.succeed({
+        getThreadWindow: (input: {
+          readonly threadId: string;
+          readonly limits: { readonly messages: number };
+        }) => {
+          windowLimits.push(input.limits.messages);
+          const all = messages.get(input.threadId) ?? [];
+          return Effect.succeed({
             thread: {
               ...shells.get(input.threadId)!,
-              messages: [],
+              messages: all.slice(-input.limits.messages),
               activities: [],
               proposedPlans: [],
               checkpoints: [],
             },
-            history: { messages: page, activities: page, proposedPlans: page, checkpoints: page },
-          }),
+            history: {
+              messages:
+                input.limits.messages < all.length
+                  ? { ...page, oldestCursor: "older", hasMoreBefore: true }
+                  : page,
+              activities: page,
+              proposedPlans: page,
+              checkpoints: page,
+            },
+          });
+        },
         getThreadHistoryPage: () => Effect.die("unused"),
       } as unknown as ProjectionSnapshotQueryShape;
       const totalReads = () => [...reads.values()].reduce((sum, count) => sum + count, 0);
       return {
         events,
         shells,
+        messages,
+        windowLimits,
         reads,
         totalReads,
         setOnRead: (next: typeof onRead) => {
@@ -251,10 +270,15 @@ describe("waitThreads", () => {
           access: Effect.Effect<typeof allThreadsVisible, Error> = Effect.succeed(
             allThreadsVisible,
           ),
+          messageLimit?: number,
         ) =>
           waitThreads(
             projections,
-            { threadIds: ids.map((id) => ThreadId.make(id)), timeoutMs },
+            {
+              threadIds: ids.map((id) => ThreadId.make(id)),
+              timeoutMs,
+              ...(messageLimit === undefined ? {} : { messageLimit }),
+            },
             access,
             {
               domainEvents: {
@@ -288,6 +312,49 @@ describe("waitThreads", () => {
       // Two checks of two threads, then one result read each.
       assert.strictEqual(harness.totalReads(), 2 * 2 + 2);
       assert.strictEqual(yield* Clock.currentTimeMillis, 0);
+    }),
+  );
+
+  it.effect("returns as many recent messages as asked for, five when not asked", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(["thread-a"]);
+      harness.shells.set("thread-a", shellOf("thread-a", false));
+      harness.messages.set(
+        "thread-a",
+        Array.from({ length: 5 }, (_, index) => ({
+          id: MessageId.make(`message-${index}`),
+          role: "assistant" as const,
+          text: `Message ${index}`,
+          turnId: null,
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+      const read = (messageLimit?: number) =>
+        harness.wait(0, Effect.succeed(allThreadsVisible), messageLimit).pipe(
+          Effect.map(({ threads }) => {
+            const entry = threads[0]!;
+            if (!("result" in entry)) throw new Error("expected a thread result");
+            return entry.result;
+          }),
+        );
+
+      assert.strictEqual((yield* read()).messages.length, 5);
+      const two = yield* read(2);
+      assert.deepStrictEqual(
+        two.messages.map((message) => message.messageId),
+        ["message-3", "message-4"],
+      );
+      assert.strictEqual(two.nextCursor, "older");
+      // State only: no message, no cursor into a page that was not shown, and still the fact
+      // that the thread has messages to read.
+      const none = yield* read(0);
+      assert.deepStrictEqual(none.messages, []);
+      assert.isTrue(none.hasMoreBefore);
+      assert.isNull(none.nextCursor);
+      assert.strictEqual(none.thread.threadId, "thread-a");
+      assert.deepStrictEqual(harness.windowLimits, [5, 2, 1]);
     }),
   );
 

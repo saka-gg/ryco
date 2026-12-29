@@ -132,6 +132,7 @@ function createBaseServerConfig(): ServerConfig {
           launchArgs: "",
           autoCompact: "ryco",
           autoCompactWindow: "",
+          steerDelivery: "nextStep",
         },
         copilot: {
           enabled: true,

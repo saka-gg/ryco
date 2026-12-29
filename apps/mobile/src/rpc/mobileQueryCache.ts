@@ -344,20 +344,11 @@ export function createMobileQueryCache(
   const retainedKeyTrackers: RetainedKeyTracker[] = [];
 
   /**
-   * Forget one cache key completely: the controller is dropped, its in-flight
-   * response is fenced by the token bump (runController discards a result whose
-   * token moved), and the state atom falls back to the initial state so a later
-   * read cannot observe evicted node content.
+   * Forget one cache key completely, whether or not it is being read or
+   * watched: a later read cannot observe evicted node content.
    */
   function dropCachedKey(compositeKey: string): void {
-    const controller = registry.controllers.get(compositeKey);
-    if (controller) {
-      registry.clearPollTimer(controller);
-      controller.fetchToken += 1;
-      registry.controllers.delete(compositeKey);
-    }
-    registry.setQueryState(compositeKey, registry.initialState);
-    registry.knownStateKeys.delete(compositeKey);
+    registry.discard(compositeKey);
     trackedKeys.delete(compositeKey);
   }
 
@@ -470,7 +461,9 @@ export function createMobileQueryCache(
         ...current,
         data: next,
         isLoading: false,
-        ...(options?.live === true ? { error: null, savedAt: null } : {}),
+        // A live answer replaces the read it superseded, which can no longer
+        // settle the entry itself.
+        ...(options?.live === true ? { isFetching: false, error: null, savedAt: null } : {}),
       });
       if (options?.live === true && controller !== undefined) saveLiveAnswer(controller, next);
     }

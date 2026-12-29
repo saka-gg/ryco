@@ -9,7 +9,7 @@ import { ArrowUp, ArrowUpRight, Smartphone } from "lucide-react";
 import { BrandIcon } from "@/assets/brands";
 import { CLOUD, PLATFORMS, SITE } from "@/data/content";
 import { cn } from "@/lib/cn";
-import { prefersReducedMotion, scrollToId, useGsap } from "@/lib/motion";
+import { scrollToId, useGsap, useReducedMotion } from "@/lib/motion";
 import { revealText, revealUp } from "./ui/reveal";
 import { PLATFORM_ASSETS } from "./downloadAssets";
 import { useDownload } from "./useDownload";
@@ -28,14 +28,19 @@ const lineLen = (i: number) => LINES[i].reduce((n, tok) => n + tok.t.length, 0);
 function TypingTerminal() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ line: -1, char: 0 });
+  const reduced = useReducedMotion();
+  const settled = useRef(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (prefersReducedMotion()) {
+    if (reduced) {
+      settled.current = true;
       setPos({ line: LINES.length - 1, char: lineLen(LINES.length - 1) });
       return;
     }
+    /* already printed in full: turning motion back on doesn't retype it */
+    if (settled.current) return;
     let timer = 0;
     let cur = { line: 0, char: 0 };
     const step = () => {
@@ -59,7 +64,7 @@ function TypingTerminal() {
       io.disconnect();
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0c0c0d] font-mono text-[13px]">

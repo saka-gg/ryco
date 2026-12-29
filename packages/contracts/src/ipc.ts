@@ -1250,6 +1250,8 @@ export interface DesktopBridge {
     ): Promise<ComputerBetaState>;
     /** Removes an app from the always-allowed list. */
     revokeApp(key: string): Promise<ComputerBetaState>;
+    /** Only the native approval dialog can add a chat. */
+    revokeCuaThread(threadId: string): Promise<ComputerBetaState>;
     /** Export only. Apple requires a user-approved MDM server to install these policies. */
     openPrivacyPane?(service: MacProfileService): Promise<void>;
     exportPrivacyProfile?(services: readonly MacProfileService[]): Promise<string | null>;

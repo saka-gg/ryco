@@ -323,6 +323,57 @@ describe("attachment files", () => {
     release();
   });
 
+  it("keeps the original's file when two preview sizes both get it, in any order or at once", async () => {
+    // The chat asks for 1024 px, the artifacts sheet for 512 px; a small image has no preview.
+    const chat = { ...reference("env-a"), preview: 1024 as const };
+    const artifacts = { ...reference("env-a"), preview: 512 as const };
+    const orders = [
+      { first: chat, second: artifacts, atOnce: false },
+      { first: artifacts, second: chat, atOnce: false },
+      { first: chat, second: artifacts, atOnce: true },
+    ];
+    for (const { first, second, atOnce } of orders) {
+      hoisted.files.clear();
+      resetAttachmentFilesForTests();
+      const machine = transport();
+      const read = (next: AttachmentFileReference) =>
+        acquireAttachmentFile({ reference: next, currentTransport: () => machine }).promise;
+      const uris = atOnce
+        ? await Promise.all([read(first), read(second), read(reference("env-a"))])
+        : [await read(first), await read(second), await read(reference("env-a"))];
+      expect(new Set(uris).size).toBe(1);
+      expect([...hoisted.files.keys()]).toEqual([uris[0]]);
+      for (const key of [first, second, reference("env-a")].map(attachmentFileKey)) {
+        expect(peekStoredAttachmentFile(key)).toBe(uris[0]);
+        expect(readStoredAttachmentFile(key)).toBe(uris[0]);
+      }
+      // A row holding it by one size keeps it for all of them; its bytes count once.
+      const release = holdAttachmentFile(attachmentFileKey(second));
+      for (let index = 1; index <= 160; index += 1) await read(reference("env-a", `att-${index}`));
+      expect(hoisted.files.has(uris[0] ?? "")).toBe(true);
+      expect(hoisted.files.size).toBe(160);
+      release();
+    }
+  });
+
+  it("never evicts the file a read just handed out, also when rows hold the whole budget", async () => {
+    const machine = transport();
+    const read = (attachmentId: string) =>
+      acquireAttachmentFile({
+        reference: reference("env-a", attachmentId),
+        currentTransport: () => machine,
+      }).promise;
+    for (let index = 0; index < 160; index += 1) {
+      await read(`att-${index}`);
+      holdAttachmentFile(attachmentFileKey(reference("env-a", `att-${index}`)));
+    }
+    const uri = await read("one-more");
+    expect(hoisted.files.has(uri)).toBe(true);
+    // The next one takes its place.
+    await read("another");
+    expect(hoisted.files.has(uri)).toBe(false);
+  });
+
   it("loads a large photo's preview by itself, and waits for a tap when only its original would come", async () => {
     // A 30 MB photo: the auto-load limit (12 MB) is on what the machine sends, not the original.
     const large = { ...reference("env-a"), sizeBytes: 30 * 1024 * 1024, preview: 1024 as const };

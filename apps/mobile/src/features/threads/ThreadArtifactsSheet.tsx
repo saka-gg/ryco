@@ -18,7 +18,6 @@ import { Image as ExpoImage } from "expo-image";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -316,11 +315,9 @@ export function ThreadArtifactsSheet(props: {
     }
     if (sharing !== null) return;
     setSharing(artifact.key);
-    shareAttachment(artifactReference(environmentId, threadId, artifact))
-      .catch(() =>
-        Alert.alert("Could not share the file", "Ryco could not load it from the machine."),
-      )
-      .finally(() => setSharing(null));
+    void shareAttachment(artifactReference(environmentId, threadId, artifact)).finally(() =>
+      setSharing(null),
+    );
   };
 
   return (
