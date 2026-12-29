@@ -168,6 +168,8 @@ const ViewerState = Schema.Struct({
   rotation: Schema.Int,
   /** Width over height of the unturned picture, before the first one says it itself. */
   aspect: Schema.NullOr(Schema.Number),
+  /** The device it is about. Another one ends what the reader was typing or dragging. */
+  udid: Text,
   /** Touches and typing reach the device. */
   canDrive: Schema.Boolean,
   buttons: Schema.Array(ViewerButton),
@@ -184,10 +186,8 @@ const ViewerState = Schema.Struct({
     done: Schema.String,
     keyboard: Schema.String,
     typing: Schema.String,
-    paste: Schema.String,
     tab: Schema.String,
     fit: Schema.String,
-    more: Schema.String,
   }).annotate({ identifier: "ViewerLabels" }),
 });
 
@@ -235,6 +235,8 @@ export const devicesContract = defineFeature("devices", {
           "detach",
           "shut-down",
           "choose",
+          /** Before the live screen is opened from the sheet: the device to show there. */
+          "open",
           "refresh",
           "finish-setup",
           "turn-on",
@@ -262,7 +264,9 @@ export const devicesContract = defineFeature("devices", {
     touch: command({
       payload: Schema.Struct({
         ...Viewer,
-        phase: Schema.Literals(["down", "move", "up"]).annotate({ identifier: "TouchPhase" }),
+        phase: Schema.Literals(["down", "move", "up", "cancel"]).annotate({
+          identifier: "TouchPhase",
+        }),
         x: Schema.Number,
         y: Schema.Number,
       }),

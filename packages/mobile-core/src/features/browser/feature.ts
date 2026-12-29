@@ -32,9 +32,9 @@ export function browserFeature(core: PhoneCore) {
         pages.find(streamId)?.setViewport(width, height);
         return {};
       },
-      openAddress: async ({ streamId, text }) => {
+      openAddress: async ({ streamId, tabId, text }) => {
         const url = parseAddress(text);
-        await pages.find(streamId)?.openAddress(url);
+        await pages.find(streamId)?.openAddress(tabId, url);
         return {};
       },
       selectTab: ({ streamId, tabId }) => {
@@ -49,8 +49,8 @@ export function browserFeature(core: PhoneCore) {
         await pages.find(streamId)?.act(action);
         return {};
       },
-      answerDialog: async ({ accept, promptText, streamId }) => {
-        await pages.find(streamId)?.answerDialog(accept, promptText);
+      answerDialog: async ({ accept, id, promptText, streamId }) => {
+        await pages.find(streamId)?.answerDialog(id, accept, promptText);
         return {};
       },
       tap: ({ streamId, x, y }) => {

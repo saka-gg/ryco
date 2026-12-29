@@ -18,6 +18,7 @@ import type { RemoteFrameKind } from "../../remoteScreens/remoteFrames.ts";
 const FIRST_FRAME_TIMEOUT_MAX_MS = 30_000;
 /** A decoder that gave up this often on one stream will not manage the next keyframe either. */
 const MAX_DECODER_FAILURES = 3;
+const DECODER_FAILURES_WITHIN_MS = 60_000;
 
 export type LiveVideoStatus = "connecting" | "streaming" | "recovering";
 
@@ -54,6 +55,7 @@ export function openLiveVideo(options: {
   let inputReady = false;
   let gate = createDeviceFrameGateState();
   let failures = 0;
+  let lastFailure = 0;
   let timeoutMs = DEVICE_FIRST_FRAME_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let source: DeviceFrameSource | null = null;
@@ -137,6 +139,9 @@ export function openLiveVideo(options: {
     },
     decoderFailed: () => {
       if (closed) return;
+      // One now and then is not a stream this phone cannot show.
+      if (Date.now() - lastFailure > DECODER_FAILURES_WITHIN_MS) failures = 0;
+      lastFailure = Date.now();
       failures += 1;
       if (failures >= MAX_DECODER_FAILURES) {
         unsupported();

@@ -120,6 +120,12 @@ private struct ThreadHeader: ViewModifier {
     case .archive: leave { await actions.setArchived(true) }
     case .unarchive: Task { _ = await actions.setArchived(false) }
     case .delete: deletes = true
+    case .device:
+      router.open(ThreadDeviceRoute(environmentId: actions.environmentId, threadId: actions.threadId))
+    case .devices:
+      router.open(ThreadDevicesRoute(environmentId: actions.environmentId, threadId: actions.threadId))
+    case .servers:
+      router.open(ThreadServersRoute(environmentId: actions.environmentId, threadId: actions.threadId))
     }
   }
 

@@ -60,7 +60,7 @@ type Stream =
       readonly sampler: HostedPreviewSampler;
     };
 
-function createViewer(core: PhoneCore, params: ViewerParams) {
+function createViewer(core: PhoneCore, params: ViewerParams, asked: AskedDevices) {
   const machine = createThreadMachine(core, params);
   const access = createDeviceAccess(machine);
   const changes = createCell(0);
@@ -69,7 +69,8 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
     core.platform.remoteFrames.show(params.streamId, kind, data);
 
   let running = false;
-  let chosen: DeviceUdid | null = null;
+  /** Counts only while that device runs. */
+  let chosen: string | null = null;
   let stream: Stream | null = null;
   let streamed: DeviceUdid | null = null;
   /** The device whose video this phone or connection cannot show. */
@@ -226,7 +227,8 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
   const typeInto = (input: TypedInput<keyof typeof KEY_USAGE>) => {
     const { udid } = watched();
     if (typing !== null && typing.udid !== udid) stopTyping();
-    if (udid === null || !running) return;
+    // Not into a device whose screen the reader does not see yet.
+    if (udid === null || picture === null || !running) return;
     typing ??= { udid, queue: createTyping(udid) };
     typing.queue.push(input);
   };
@@ -322,6 +324,7 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
             ? IOS_ORIENTATION_ROTATION[device.orientation ?? "portrait"]
             : 0,
         aspect: geometry ? geometry.pointWidth / geometry.pointHeight : null,
+        udid,
         canDrive,
         buttons: canDrive ? buttons(device) : [],
         choices:
@@ -340,10 +343,8 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
           done: t("viewer.done"),
           keyboard: t("viewer.keyboard"),
           typing: t("viewer.typing", { name }),
-          paste: t("viewer.paste"),
           tab: t("viewer.tab"),
           fit: t("viewer.fit"),
-          more: t("viewer.more"),
         },
       },
       lists: {},
@@ -355,6 +356,7 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
     subscribe: changes.subscribe,
     start: () => {
       running = true;
+      chosen = asked.take(params) ?? chosen;
       const stops = [
         machine.retain(),
         access.subscribe(() => {
@@ -378,7 +380,8 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
       reconcile();
       changed();
     },
-    touch: (phase: "down" | "move" | "up", x: number, y: number) => {
+    /** `cancel` lifts a finger that turned out to be the first of two. */
+    touch: (phase: "down" | "move" | "up" | "cancel", x: number, y: number) => {
       const { device, udid } = watched();
       if (phase === "down") interacted();
       if (stream === null || picture === null || udid === null || !mayDrive()) return;
@@ -391,13 +394,18 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
       if (
         press === null &&
         stream.mode === "video" &&
-        stream.video.sendInput({ type: DEVICE_LIVE_TOUCH_MESSAGE, phase, ...point })
+        stream.video.sendInput({
+          type: DEVICE_LIVE_TOUCH_MESSAGE,
+          phase: phase === "cancel" ? "up" : phase,
+          ...point,
+        })
       ) {
         return;
       }
       // No live input here (an older machine, a reconnect, screenshots): a tap or a swipe once
       // the finger lifts.
       if (phase === "down") press = { point, at: Date.now() };
+      if (phase === "cancel") press = null;
       if (phase !== "up" || press === null) return;
       const { at, point: from } = press;
       press = null;
@@ -412,7 +420,7 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
       const { device, udid } = watched();
       const client = access.api();
       interacted();
-      if (client === null || udid === null || !mayDrive()) return;
+      if (client === null || udid === null || picture === null || !mayDrive()) return;
       if (button === "rotate") {
         client
           .setOrientation({ udid, orientation: ROTATE_LEFT[device?.orientation ?? "portrait"] })
@@ -442,12 +450,31 @@ function createViewer(core: PhoneCore, params: ViewerParams) {
 
 export type DeviceViewer = ReturnType<typeof createViewer>;
 
+/** The device the reader opened from a chat's sheet, until that chat's viewer shows it. */
+function createAskedDevices() {
+  const asked = new Map<string, string>();
+  const keyOf = (chat: { readonly environmentId: string; readonly threadId: string }) =>
+    JSON.stringify([chat.environmentId, chat.threadId]);
+  return {
+    ask: (chat: Parameters<typeof keyOf>[0], udid: string) => void asked.set(keyOf(chat), udid),
+    take: (chat: Parameters<typeof keyOf>[0]): string | null => {
+      const udid = asked.get(keyOf(chat)) ?? null;
+      asked.delete(keyOf(chat));
+      return udid;
+    },
+  };
+}
+
+type AskedDevices = ReturnType<typeof createAskedDevices>;
+
 /** The open viewers, by the id of the stream each one draws. */
 export function createDeviceViewers(core: PhoneCore) {
+  const asked = createAskedDevices();
   const sessions = createLiveSessions<ViewerTopic, DeviceViewer>();
   return {
     find: sessions.find,
+    ask: asked.ask,
     topic: (params: ViewerParams): TopicSource<ViewerTopic> =>
-      sessions.topic(params.streamId, () => createViewer(core, params)),
+      sessions.topic(params.streamId, () => createViewer(core, params, asked)),
   };
 }

@@ -24,6 +24,8 @@ export interface EnvironmentDeviceState {
 export interface DeviceStateStore {
   readonly environmentById: Readonly<Record<string, EnvironmentDeviceState>>;
   readonly threadByKey: Readonly<Record<string, ThreadDeviceState>>;
+  /** The connection generation each thread's state came from. */
+  readonly threadGenerationByKey: Readonly<Record<string, number>>;
   readonly pendingOpenByThreadKey: Readonly<Record<string, DeviceOpenPaneRequestedEvent>>;
   readonly beginConnection: (environmentId: EnvironmentId) => number;
   readonly markConnectionError: (
@@ -93,6 +95,7 @@ const EMPTY_ENVIRONMENT_STATE: EnvironmentDeviceState = Object.freeze({
 export const useDeviceStateStore = create<DeviceStateStore>((set, get) => ({
   environmentById: {},
   threadByKey: {},
+  threadGenerationByKey: {},
   pendingOpenByThreadKey: {},
   beginConnection: (environmentId) => {
     const generation = (get().environmentById[environmentId]?.generation ?? 0) + 1;
@@ -144,7 +147,15 @@ export const useDeviceStateStore = create<DeviceStateStore>((set, get) => ({
       if (!currentEnvironment || currentEnvironment.generation !== generation) return state;
       const key = scopedThreadKey(scopeThreadRef(environmentId, snapshot.threadId));
       const current = state.threadByKey[key];
-      if (current && current.version >= snapshot.version) return state;
+      // A server counts from the start again after a restart, so versions only
+      // order what one connection brought.
+      if (
+        current &&
+        state.threadGenerationByKey[key] === generation &&
+        current.version >= snapshot.version
+      ) {
+        return state;
+      }
       return {
         environmentById: {
           ...state.environmentById,
@@ -157,6 +168,7 @@ export const useDeviceStateStore = create<DeviceStateStore>((set, get) => ({
           },
         },
         threadByKey: { ...state.threadByKey, [key]: snapshot },
+        threadGenerationByKey: { ...state.threadGenerationByKey, [key]: generation },
       };
     }),
   applyEvent: (environmentId, generation, event) => {
@@ -199,6 +211,7 @@ export const useDeviceStateStore = create<DeviceStateStore>((set, get) => ({
           },
         },
         threadByKey: withoutEnvironment(state.threadByKey, environmentId),
+        threadGenerationByKey: withoutEnvironment(state.threadGenerationByKey, environmentId),
         pendingOpenByThreadKey: options?.keepOpenRequests
           ? state.pendingOpenByThreadKey
           : withoutEnvironment(state.pendingOpenByThreadKey, environmentId),

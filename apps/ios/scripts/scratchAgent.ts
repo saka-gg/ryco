@@ -15,12 +15,17 @@
  *   [secret]       asks for a key through Ryco's own tools
  *   [signin]       hands a terminal over
  *   [propose]      asks to change Ryco
+ *   [serve]        starts a web server (`scratchPage.ts`)
  *   [fail]         the turn fails
  *
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
  */
+import { spawn } from "node:child_process";
+import * as path from "node:path";
 import * as readline from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { scratchPageLog } from "./scratchPage.ts";
 
 /** How the reply to a plain prompt starts, and the last of what it streams. */
 export const AGENT_REPLY = "Hello from the test agent.";
@@ -175,6 +180,20 @@ async function callRyco(tool: string, input: Json): Promise<string> {
   });
   // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- the agent calls a tool, it serves none
   return post(2, "tools/call", { name: tool, arguments: input });
+}
+
+/** In a process group of its own, as a command an agent leaves running; answers with its port. */
+function serve(): Promise<string> {
+  const script = path.join(import.meta.dirname, "scratchPage.ts");
+  // The scratch node's folder is its agents' home.
+  const server = spawn(process.execPath, [script, scratchPageLog(process.env["HOME"]!)], {
+    detached: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  server.unref();
+  return new Promise((resolve) =>
+    server.stdout.once("data", (port: Buffer) => resolve(port.toString().trim())),
+  );
 }
 
 const PARTS = [
@@ -340,6 +359,9 @@ async function answerPrompt(prompt: string): Promise<string> {
       break;
     case "paths":
       say(PATHS);
+      break;
+    case "serve":
+      say(`The page is on port ${await serve()}.`);
       break;
     case "work":
       while (!cancelled) await sleep(200);

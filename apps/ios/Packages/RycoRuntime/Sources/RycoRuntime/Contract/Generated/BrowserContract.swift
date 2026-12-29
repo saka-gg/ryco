@@ -140,6 +140,7 @@ public struct BrowserPageTopic: BridgeTopic, Codable, Hashable {
     public var canGoBack: Bool
     public var canGoForward: Bool
     public var loading: Bool
+    public var tabId: String?
     public var canAct: Bool
     public var banner: BrowserPageBanner?
     public var dialog: BrowserPageDialog?
@@ -147,7 +148,7 @@ public struct BrowserPageTopic: BridgeTopic, Codable, Hashable {
     public var pageLabel: String
     public var labels: BrowserPageLabels
 
-    public init(title: String, isHandoff: Bool, tabs: [BrowserTab], address: String, hasPage: Bool, canGoBack: Bool, canGoForward: Bool, loading: Bool, canAct: Bool, banner: BrowserPageBanner?, dialog: BrowserPageDialog?, cover: BrowserPageCover?, pageLabel: String, labels: BrowserPageLabels) {
+    public init(title: String, isHandoff: Bool, tabs: [BrowserTab], address: String, hasPage: Bool, canGoBack: Bool, canGoForward: Bool, loading: Bool, tabId: String?, canAct: Bool, banner: BrowserPageBanner?, dialog: BrowserPageDialog?, cover: BrowserPageCover?, pageLabel: String, labels: BrowserPageLabels) {
       self.title = title
       self.isHandoff = isHandoff
       self.tabs = tabs
@@ -156,6 +157,7 @@ public struct BrowserPageTopic: BridgeTopic, Codable, Hashable {
       self.canGoBack = canGoBack
       self.canGoForward = canGoForward
       self.loading = loading
+      self.tabId = tabId
       self.canAct = canAct
       self.banner = banner
       self.dialog = dialog
@@ -173,6 +175,7 @@ public struct BrowserPageTopic: BridgeTopic, Codable, Hashable {
       case canGoBack
       case canGoForward
       case loading
+      case tabId
       case canAct
       case banner
       case dialog
@@ -191,6 +194,7 @@ public struct BrowserPageTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.canGoBack, forKey: .canGoBack)
       try container.encode(self.canGoForward, forKey: .canGoForward)
       try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.tabId, forKey: .tabId)
       try container.encode(self.canAct, forKey: .canAct)
       try container.encode(self.banner, forKey: .banner)
       try container.encode(self.dialog, forKey: .dialog)
@@ -208,6 +212,7 @@ public struct BrowserPageTopic: BridgeTopic, Codable, Hashable {
       guard left.canGoBack == right.canGoBack else { return false }
       guard left.canGoForward == right.canGoForward else { return false }
       guard left.loading == right.loading else { return false }
+      guard ExactText.equal(left.tabId, right.tabId) else { return false }
       guard left.canAct == right.canAct else { return false }
       guard left.banner == right.banner else { return false }
       guard left.dialog == right.dialog else { return false }
@@ -319,15 +324,31 @@ public struct BrowserSetViewportCommand: BridgeCommand, Codable, Hashable {
 
 public struct BrowserOpenAddressCommand: BridgeCommand, Codable, Hashable {
   public var streamId: String
+  public var tabId: String?
   public var text: String
 
-  public init(streamId: String, text: String) {
+  public init(streamId: String, tabId: String?, text: String) {
     self.streamId = streamId
+    self.tabId = tabId
     self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case streamId
+    case tabId
+    case text
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.streamId, forKey: .streamId)
+    try container.encode(self.tabId, forKey: .tabId)
+    try container.encode(self.text, forKey: .text)
   }
 
   public static func == (left: BrowserOpenAddressCommand, right: BrowserOpenAddressCommand) -> Bool {
     guard ExactText.equal(left.streamId, right.streamId) else { return false }
+    guard ExactText.equal(left.tabId, right.tabId) else { return false }
     guard ExactText.equal(left.text, right.text) else { return false }
     return true
   }
@@ -409,17 +430,20 @@ public struct BrowserActCommand: BridgeCommand, Codable, Hashable {
 
 public struct BrowserAnswerDialogCommand: BridgeCommand, Codable, Hashable {
   public var streamId: String
+  public var id: Int
   public var accept: Bool
   public var promptText: String?
 
-  public init(streamId: String, accept: Bool, promptText: String?) {
+  public init(streamId: String, id: Int, accept: Bool, promptText: String?) {
     self.streamId = streamId
+    self.id = id
     self.accept = accept
     self.promptText = promptText
   }
 
   private enum CodingKeys: String, CodingKey {
     case streamId
+    case id
     case accept
     case promptText
   }
@@ -427,12 +451,14 @@ public struct BrowserAnswerDialogCommand: BridgeCommand, Codable, Hashable {
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.streamId, forKey: .streamId)
+    try container.encode(self.id, forKey: .id)
     try container.encode(self.accept, forKey: .accept)
     try container.encode(self.promptText, forKey: .promptText)
   }
 
   public static func == (left: BrowserAnswerDialogCommand, right: BrowserAnswerDialogCommand) -> Bool {
     guard ExactText.equal(left.streamId, right.streamId) else { return false }
+    guard left.id == right.id else { return false }
     guard left.accept == right.accept else { return false }
     guard ExactText.equal(left.promptText, right.promptText) else { return false }
     return true
@@ -700,12 +726,16 @@ public struct BrowserPageBanner: Codable, Hashable, Sendable {
 }
 
 public struct BrowserPageDialog: Codable, Hashable, Sendable {
+  public var id: Int
+  public var title: String
   public var message: String
   public var promptText: String?
   public var acceptLabel: String
   public var dismissLabel: String?
 
-  public init(message: String, promptText: String?, acceptLabel: String, dismissLabel: String?) {
+  public init(id: Int, title: String, message: String, promptText: String?, acceptLabel: String, dismissLabel: String?) {
+    self.id = id
+    self.title = title
     self.message = message
     self.promptText = promptText
     self.acceptLabel = acceptLabel
@@ -713,6 +743,8 @@ public struct BrowserPageDialog: Codable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case id
+    case title
     case message
     case promptText
     case acceptLabel
@@ -721,6 +753,8 @@ public struct BrowserPageDialog: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
     try container.encode(self.message, forKey: .message)
     try container.encode(self.promptText, forKey: .promptText)
     try container.encode(self.acceptLabel, forKey: .acceptLabel)
@@ -728,6 +762,8 @@ public struct BrowserPageDialog: Codable, Hashable, Sendable {
   }
 
   public static func == (left: BrowserPageDialog, right: BrowserPageDialog) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
     guard ExactText.equal(left.promptText, right.promptText) else { return false }
     guard ExactText.equal(left.acceptLabel, right.acceptLabel) else { return false }
@@ -803,13 +839,12 @@ public struct BrowserPageLabels: Codable, Hashable, Sendable {
   public var stop: String
   public var keyboard: String
   public var typing: String
-  public var paste: String
   public var tab: String
   public var done: String
   public var fit: String
   public var hint: String
 
-  public init(address: String, addressPlaceholder: String, back: String, forward: String, reload: String, stop: String, keyboard: String, typing: String, paste: String, tab: String, done: String, fit: String, hint: String) {
+  public init(address: String, addressPlaceholder: String, back: String, forward: String, reload: String, stop: String, keyboard: String, typing: String, tab: String, done: String, fit: String, hint: String) {
     self.address = address
     self.addressPlaceholder = addressPlaceholder
     self.back = back
@@ -818,7 +853,6 @@ public struct BrowserPageLabels: Codable, Hashable, Sendable {
     self.stop = stop
     self.keyboard = keyboard
     self.typing = typing
-    self.paste = paste
     self.tab = tab
     self.done = done
     self.fit = fit
@@ -834,7 +868,6 @@ public struct BrowserPageLabels: Codable, Hashable, Sendable {
     guard ExactText.equal(left.stop, right.stop) else { return false }
     guard ExactText.equal(left.keyboard, right.keyboard) else { return false }
     guard ExactText.equal(left.typing, right.typing) else { return false }
-    guard ExactText.equal(left.paste, right.paste) else { return false }
     guard ExactText.equal(left.tab, right.tab) else { return false }
     guard ExactText.equal(left.done, right.done) else { return false }
     guard ExactText.equal(left.fit, right.fit) else { return false }
@@ -857,5 +890,5 @@ public enum BrowserKey: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum BrowserContract {
-  public static let fingerprint = "fc80176d6d4c7740"
+  public static let fingerprint = "281a19ee214fdbf4"
 }

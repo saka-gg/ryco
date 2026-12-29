@@ -43,14 +43,20 @@ extension RycoCore {
   func run<Command: BridgeCommand>(
     _ command: Command, on core: RycoCore, then done: @escaping @MainActor () -> Void = {}
   ) {
+    run(command, on: core, taking: { _ in done() })
+  }
+
+  /// The same for a command whose answer matters.
+  func run<Command: BridgeCommand>(
+    _ command: Command, on core: RycoCore, taking result: @escaping @MainActor (Command.Result) -> Void
+  ) {
     guard !isBusy else { return }
     isBusy = true
     error = nil
     Task {
       defer { isBusy = false }
       do throws(CommandError<Command.Failure>) {
-        _ = try await core.run(command)
-        done()
+        result(try await core.run(command))
       } catch {
         self.error = error.message
       }

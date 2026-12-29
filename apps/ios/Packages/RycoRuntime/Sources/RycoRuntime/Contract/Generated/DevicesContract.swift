@@ -227,12 +227,13 @@ public struct DevicesViewerTopic: BridgeTopic, Codable, Hashable {
     public var cover: DevicesViewerCover?
     public var rotation: Int
     public var aspect: Double?
+    public var udid: String?
     public var canDrive: Bool
     public var buttons: [DevicesViewerButton]
     public var choices: [DevicesViewerChoice]
     public var labels: DevicesViewerLabels
 
-    public init(name: String, status: String?, statusFailed: Bool, screenLabel: String, cover: DevicesViewerCover?, rotation: Int, aspect: Double?, canDrive: Bool, buttons: [DevicesViewerButton], choices: [DevicesViewerChoice], labels: DevicesViewerLabels) {
+    public init(name: String, status: String?, statusFailed: Bool, screenLabel: String, cover: DevicesViewerCover?, rotation: Int, aspect: Double?, udid: String?, canDrive: Bool, buttons: [DevicesViewerButton], choices: [DevicesViewerChoice], labels: DevicesViewerLabels) {
       self.name = name
       self.status = status
       self.statusFailed = statusFailed
@@ -240,6 +241,7 @@ public struct DevicesViewerTopic: BridgeTopic, Codable, Hashable {
       self.cover = cover
       self.rotation = rotation
       self.aspect = aspect
+      self.udid = udid
       self.canDrive = canDrive
       self.buttons = buttons
       self.choices = choices
@@ -254,6 +256,7 @@ public struct DevicesViewerTopic: BridgeTopic, Codable, Hashable {
       case cover
       case rotation
       case aspect
+      case udid
       case canDrive
       case buttons
       case choices
@@ -269,6 +272,7 @@ public struct DevicesViewerTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.cover, forKey: .cover)
       try container.encode(self.rotation, forKey: .rotation)
       try container.encode(self.aspect, forKey: .aspect)
+      try container.encode(self.udid, forKey: .udid)
       try container.encode(self.canDrive, forKey: .canDrive)
       try container.encode(self.buttons, forKey: .buttons)
       try container.encode(self.choices, forKey: .choices)
@@ -283,6 +287,7 @@ public struct DevicesViewerTopic: BridgeTopic, Codable, Hashable {
       guard left.cover == right.cover else { return false }
       guard left.rotation == right.rotation else { return false }
       guard left.aspect == right.aspect else { return false }
+      guard ExactText.equal(left.udid, right.udid) else { return false }
       guard left.canDrive == right.canDrive else { return false }
       guard left.buttons == right.buttons else { return false }
       guard left.choices == right.choices else { return false }
@@ -1148,29 +1153,23 @@ public struct DevicesViewerLabels: Codable, Hashable, Sendable {
   public var done: String
   public var keyboard: String
   public var typing: String
-  public var paste: String
   public var tab: String
   public var fit: String
-  public var more: String
 
-  public init(done: String, keyboard: String, typing: String, paste: String, tab: String, fit: String, more: String) {
+  public init(done: String, keyboard: String, typing: String, tab: String, fit: String) {
     self.done = done
     self.keyboard = keyboard
     self.typing = typing
-    self.paste = paste
     self.tab = tab
     self.fit = fit
-    self.more = more
   }
 
   public static func == (left: DevicesViewerLabels, right: DevicesViewerLabels) -> Bool {
     guard ExactText.equal(left.done, right.done) else { return false }
     guard ExactText.equal(left.keyboard, right.keyboard) else { return false }
     guard ExactText.equal(left.typing, right.typing) else { return false }
-    guard ExactText.equal(left.paste, right.paste) else { return false }
     guard ExactText.equal(left.tab, right.tab) else { return false }
     guard ExactText.equal(left.fit, right.fit) else { return false }
-    guard ExactText.equal(left.more, right.more) else { return false }
     return true
   }
 }
@@ -1182,6 +1181,7 @@ public enum DevicesAction: String, Codable, Hashable, Sendable, CaseIterable {
   case detach
   case shutDown = "shut-down"
   case choose
+  case open
   case refresh
   case finishSetup = "finish-setup"
   case turnOn = "turn-on"
@@ -1192,6 +1192,7 @@ public enum DevicesTouchPhase: String, Codable, Hashable, Sendable, CaseIterable
   case down
   case move
   case up
+  case cancel
 }
 
 public enum DevicesKey: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1206,5 +1207,5 @@ public enum DevicesDrawEvent: String, Codable, Hashable, Sendable, CaseIterable 
 }
 
 public enum DevicesContract {
-  public static let fingerprint = "cb862ddc6d5bb20b"
+  public static let fingerprint = "9892b41fd50105cf"
 }

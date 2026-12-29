@@ -51,7 +51,11 @@ export function devicesFeature(core: PhoneCore) {
     },
     commands: {
       act: async ({ action, udid, ...chat }) => {
-        await sheets.find(chat)?.act(action, udid);
+        if (action === "open") {
+          if (udid !== null) viewers.ask(chat, udid);
+        } else {
+          await sheets.find(chat)?.act(action, udid);
+        }
         return {};
       },
       install: async ({ path, ...chat }) =>

@@ -237,6 +237,7 @@ describe("the live device", () => {
 
   it("types in order, letters together and keys on their own", async () => {
     await watch();
+    await drawn();
     let free = () => undefined as void;
     device.client.typeText.mockImplementationOnce(
       () => new Promise((resolve) => (free = () => resolve(undefined))),
@@ -256,6 +257,7 @@ describe("the live device", () => {
 
   it("types nothing into a device the reader did not type for", async () => {
     await watch(stateOf({ devices: [phone, { ...pad, state: "booted" }] }));
+    await drawn();
     let free = () => undefined as void;
     device.client.typeText.mockImplementationOnce(
       () => new Promise((resolve) => (free = () => resolve(undefined))),
@@ -265,6 +267,11 @@ describe("the live device", () => {
     await run("watch", { ...STREAM, udid: PAD });
     free();
     await host.settle();
+    // Its screen does not show yet.
+    await run("type", { ...STREAM, text: "un" });
+    await run("press", { ...STREAM, button: "home" });
+    expect(device.client.pressButton).not.toHaveBeenCalled();
+    await drawn();
     await run("type", { ...STREAM, text: "you" });
     expect(device.client.typeText.mock.calls.map(([input]) => input)).toEqual([
       { udid: PHONE, text: "h" },
@@ -343,6 +350,21 @@ describe("the live device", () => {
     expect(host.showFrame).toHaveBeenLastCalledWith("stream-1", "clear", null);
     expect(device.client.openFrameSource).toHaveBeenLastCalledWith(PAD, expect.anything());
     expect(viewer.read().state.name).toBe("iPad Air");
+  });
+});
+
+describe("a device opened from the list", () => {
+  it("is the one the live screen starts with, once", async () => {
+    const running = { ...pad, state: "booted" as const };
+    start(stateOf({ devices: [phone, running] }));
+    await run("act", { ...HERE, action: "open", udid: PAD });
+    const viewer = open("viewer", STREAM);
+    await host.settle();
+    await host.settle();
+    expect(viewer.read().state.name).toBe("iPad Air");
+    const next = open("viewer", { ...STREAM, streamId: "stream-2" });
+    await host.settle();
+    expect(next.read().state.name).toBe("iPhone 17 Pro");
   });
 });
 

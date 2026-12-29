@@ -214,23 +214,60 @@ describe("a page of the chat", () => {
     await openPage();
     browser.show(tabOf("a"));
     expect(
-      (await run("openAddress", { ...STREAM, text: "file:///etc/passwd" })).error,
+      (await run("openAddress", { ...STREAM, tabId: "a", text: "file:///etc/passwd" })).error,
     ).toMatchObject({ code: "invalid" });
-    await run("openAddress", { ...STREAM, text: "localhost:8080" });
+    await run("openAddress", { ...STREAM, tabId: "a", text: "localhost:8080" });
     expect(browser.commands("navigate")).toEqual([
       { type: "navigate", tabId: "a", url: "http://localhost:8080/" },
     ]);
+    // Typed for a tab that is no longer the one that shows.
+    await run("openAddress", { ...STREAM, tabId: "gone", text: "localhost:9090" });
+    expect(browser.commands("navigate")).toHaveLength(1);
   });
 
   it("answers what a page asks", async () => {
     const page = await openPage();
     browser.show(tabOf("a", { dialog: { type: "prompt", message: "Name?", defaultValue: "Ada" } }));
     await host.settle();
-    expect(page.read().state.dialog).toMatchObject({ message: "Name?", promptText: "Ada" });
-    await run("answerDialog", { ...STREAM, accept: true, promptText: "Bob" });
+    expect(page.read().state.dialog).toMatchObject({
+      title: "localhost:3000 says",
+      message: "Name?",
+      promptText: "Ada",
+    });
+    const { id } = page.read().state.dialog!;
+    await run("answerDialog", { ...STREAM, id: id - 1, accept: true, promptText: "Eve" });
+    await run("answerDialog", { ...STREAM, id, accept: true, promptText: "Bob" });
     expect(browser.commands("dialog")).toEqual([
       { type: "dialog", tabId: "a", accept: true, promptText: "Bob" },
     ]);
+  });
+
+  it("tells one question of a page from the next, and asks again when the answer got lost", async () => {
+    const page = await openPage();
+    const asks = tabOf("a", { dialog: { type: "alert", message: "x", defaultValue: "" } });
+    browser.show(asks);
+    await host.settle();
+    const first = page.read().state.dialog!.id;
+    browser.show(tabOf("a"));
+    browser.show(asks);
+    await host.settle();
+    expect(page.read().state.dialog!.id).toBe(first + 1);
+    browser.calls.command.mockRejectedValueOnce(new Error("lost"));
+    await run("answerDialog", { ...STREAM, id: first + 1, accept: true, promptText: null });
+    expect(page.read().state).toMatchObject({
+      dialog: { id: first + 2 },
+      banner: { failed: true },
+    });
+  });
+
+  it("types into no page the reader does not see", async () => {
+    await openPage();
+    browser.show(tabOf("a"), tabOf("b"));
+    await host.settle();
+    await run("type", { ...STREAM, text: "secret" });
+    frame();
+    await run("type", { ...STREAM, text: "seen" });
+    await vi.waitFor(() => expect(browser.typed()).toMatchObject([{ type: "text", text: "seen" }]));
   });
 
   it("says why there is no page", async () => {

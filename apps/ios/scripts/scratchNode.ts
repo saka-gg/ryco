@@ -11,10 +11,15 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
+import { scratchDeviceLog, writeScratchDevices } from "./scratchDevices.ts";
+import { scratchPageLog } from "./scratchPage.ts";
+
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
 const homes = path.join(os.homedir(), "Library/Caches/ryco-native/homes");
+/** The browser a node downloads for its pages (100 MB), kept from one scratch node to the next. */
+const tools = path.join(os.homedir(), "Library/Caches/ryco-native/tools");
 
 /** A Hub the node connects to. It keeps its key in a file, not in this Mac's keychain. */
 export interface ScratchNodeHub {
@@ -47,6 +52,8 @@ export interface ScratchNode {
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** The id of the approval a chat waits for. */
   readonly pendingApproval: (threadId: string) => Promise<string>;
+  /** What its simulators were asked to do, or what visitors did on its agents' page: JSON lines. */
+  readonly record: (of: "devices" | "page") => string;
   /** Runs the node's own command line and answers with what it prints. */
   readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */
@@ -61,12 +68,13 @@ const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32
 
 const REPOSITORY = "https://git.example.invalid/demo/demo.git";
 
-/** Without the variables of the Ryco this may itself run in, which would point the CLI at it. */
+/**
+ * Without the variables of the Ryco this may itself run in, which would point the CLI at it, and
+ * without this Mac's Android SDK, whose emulators the node would reach past the stand-ins.
+ */
 function cleanEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.startsWith("RYCO_") && !name.startsWith("VITE_"),
-    ),
+    Object.entries(process.env).filter(([name]) => !/^(?:RYCO|VITE|ANDROID)_/.test(name)),
   );
 }
 
@@ -110,6 +118,8 @@ function settings(agent: string) {
   return {
     // Cards for secrets, sign-ins and proposals come from its tools.
     agentControl: { enabled: true },
+    devicesEnabled: true,
+    deviceOnboardingCompleted: true,
     providerInstances: {
       ...Object.fromEntries(["codex", "claudeAgent", "copilot", "opencode", "grok"].map(off)),
       cursor: { driver: "cursor", enabled: true, config: { binaryPath: agent } },
@@ -181,10 +191,18 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
 
+  fs.mkdirSync(tools, { recursive: true });
+  fs.symlinkSync(tools, path.join(home, "tools"));
+  const devices = writeScratchDevices(root);
+
   // The server also reads what the person at this Mac set up for the agents' own CLIs.
   const env = {
     ...cleanEnvironment(),
     HOME: root,
+    // Its shells read their setup there too.
+    ZDOTDIR: root,
+    PATH: `${devices.programs}:${process.env["PATH"] ?? ""}`,
+    RYCO_DEVICE_HOSTS_FILE: devices.hosts,
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };
   const port = await freePort();
@@ -284,6 +302,10 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
       } finally {
         database.close();
       }
+    },
+    record: (of) => {
+      const file = of === "devices" ? scratchDeviceLog(root) : scratchPageLog(root);
+      return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     },
     cli: command,
     pause,

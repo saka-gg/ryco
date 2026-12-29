@@ -110,8 +110,6 @@ export default {
   "failure.saveRecording": "Die Aufnahme ist möglicherweise unvollständig.",
   "failure.input": "Das Gerät hat die Eingabe nicht angenommen.",
   "failure.rotate": "Das Gerät hat sich nicht gedreht.",
-  "failure.offline": "Dieser Rechner ist nicht verbunden.",
-  "failure.notAllowed": "Das kann nur der Besitzer des Rechners.",
 
   "viewer.screen": "Bildschirm von {name}",
   "viewer.agentUsing": "Agent verwendet es",
@@ -127,7 +125,6 @@ export default {
   "viewer.rotateHint": "Nach links drehen",
   "viewer.keyboard": "Tastatur",
   "viewer.done": "Fertig",
-  "viewer.more": "Weitere Bedienelemente",
   "viewer.fit": "An Bildschirm anpassen",
   "viewer.noneTitle": "Mit diesem Chat ist kein Gerät verbunden",
   "viewer.noneDetail": "Wähle einen Simulator oder Emulator, um ihn hier anzusehen.",
@@ -142,9 +139,7 @@ export default {
   "viewer.pausedIdle": "Pausiert, um Daten zu sparen. Berühre den Bildschirm, um fortzufahren.",
   "viewer.pausedOther": "Auf diesem Telefon wird gerade eine andere Vorschau gezeigt.",
   "viewer.typing": "Was du tippst, geht direkt an {name}.",
-  "viewer.paste": "Einfügen",
   "viewer.tab": "Tab",
-  "viewer.hidden": "Ausgeblendet, während dein Bildschirm geteilt oder aufgenommen wird",
 
   "browser.noBrowser":
     "Dieser Rechner hat keinen Browser für Vorschauen. Aktualisiere Ryco darauf.",
@@ -195,6 +190,8 @@ export default {
   "page.typing": "Was du tippst, geht direkt in die Seite.",
   "page.accessibility": "Seite: {title}",
   "page.failure": "Der Browser des Rechners hat nicht geantwortet.",
+  "page.asks": "{host} meldet",
+  "page.leave": "Diese Seite verlassen? Was du darauf geändert hast, geht vielleicht verloren.",
   "page.ok": "OK",
   "page.cancel": "Abbrechen",
   "page.tapHint": "Tippen zum Klicken, ziehen zum Scrollen, zwei Finger zum Zoomen.",

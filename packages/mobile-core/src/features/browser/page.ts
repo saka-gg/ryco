@@ -109,6 +109,9 @@ function createPage(core: PhoneCore, params: PageParams) {
   /** A live stream dropped; the last picture is an old one. */
   let recovering = false;
   let ended = false;
+  /** The question the page waits with, and how often one was put. */
+  let question: { readonly tabId: string; readonly text: string } | null = null;
+  let questions = 0;
   let input: {
     readonly client: BrowserClient;
     readonly tabId: string;
@@ -401,6 +404,19 @@ function createPage(core: PhoneCore, params: PageParams) {
     openRequested();
     fitTab();
     reconcilePictures();
+    followQuestion();
+  }
+
+  function followQuestion() {
+    const tab = selected();
+    const next =
+      tab === null || tab.dialog === null
+        ? null
+        : { tabId: tab.id, text: JSON.stringify(tab.dialog) };
+    if (next !== null && (next.tabId !== question?.tabId || next.text !== question.text)) {
+      questions += 1;
+    }
+    question = next;
   }
 
   // ── Input ───────────────────────────────────────────────────────────
@@ -512,7 +528,8 @@ function createPage(core: PhoneCore, params: PageParams) {
       connected && !mutable() && !ended
         ? { text: t(isHandoff ? "handoff.readOnly" : "page.readOnly"), failed: false }
         : null;
-    const dialog = tab?.dialog ?? null;
+    // Only for whoever can answer it.
+    const dialog = acting() === null ? null : (tab?.dialog ?? null);
     return {
       state: {
         title,
@@ -528,10 +545,13 @@ function createPage(core: PhoneCore, params: PageParams) {
         canGoBack: tab?.canGoBack === true,
         canGoForward: tab?.canGoForward === true,
         loading: opening || tab?.loading === true,
+        tabId: shownTabId(),
         canAct: acting() !== null && !ended && (capability?.available ?? true),
         banner: failure === null ? readOnly : { text: failure, failed: true },
         dialog: dialog && {
-          message: dialog.message,
+          id: questions,
+          title: t("page.asks", { host: tabLabel({ title: "", url: tab?.url ?? "" }, t) }),
+          message: dialog.type === "beforeunload" ? t("page.leave") : dialog.message,
           promptText: dialog.type === "prompt" ? dialog.defaultValue : null,
           acceptLabel: t("page.ok"),
           dismissLabel: dialog.type === "alert" ? null : t("page.cancel"),
@@ -547,7 +567,6 @@ function createPage(core: PhoneCore, params: PageParams) {
           stop: t("page.stop"),
           keyboard: t("page.keyboard"),
           typing: t("page.typing"),
-          paste: t("viewer.paste"),
           tab: t("viewer.tab"),
           done: t("viewer.done"),
           fit: t("viewer.fit"),
@@ -590,9 +609,9 @@ function createPage(core: PhoneCore, params: PageParams) {
       if (handoffTabId === null) closePictures();
       reconcile();
     },
-    openAddress: async (url: string) => {
+    openAddress: async (tabId: string | null, url: string) => {
       const tab = selected();
-      if (handoffTabId !== null) return;
+      if (handoffTabId !== null || tabId !== shownTabId()) return;
       if (tab === null) await open(url);
       else await command({ type: "navigate", tabId: tab.id, url });
     },
@@ -613,15 +632,19 @@ function createPage(core: PhoneCore, params: PageParams) {
       else if (action === "forward") await command({ type: "history", ...target, delta: 1 });
       else await command({ type: action, ...target });
     },
-    answerDialog: async (accept: boolean, promptText: string | null) => {
+    answerDialog: async (id: number, accept: boolean, promptText: string | null) => {
       const tab = selected();
-      if (tab === null || tab.dialog === null) return;
+      if (tab === null || tab.dialog === null || id !== questions) return;
       await command({
         type: "dialog",
         tabId: tab.id,
         accept,
         ...(accept && promptText !== null && tab.dialog.type === "prompt" ? { promptText } : {}),
       });
+      if (failure === null) return;
+      // The page still waits.
+      questions += 1;
+      changed();
     },
     tap: (x: number, y: number) => {
       const page = image();
@@ -644,13 +667,13 @@ function createPage(core: PhoneCore, params: PageParams) {
       });
     },
     type: (text: string) => {
-      const queue = inputQueue();
+      const queue = image() === null ? null : inputQueue();
       if (queue === null) return;
       forgetFailure();
       for (const event of textInputs(text)) queue.push(event);
     },
     key: (key: PageKey) => {
-      const queue = inputQueue();
+      const queue = image() === null ? null : inputQueue();
       if (queue === null) return;
       forgetFailure();
       for (const action of ["down", "up"] as const) {

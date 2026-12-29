@@ -32,6 +32,7 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /second-node` for a link to another node with a checkout of the same repository,
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
+ * `POST /record` with `{of}` for what its simulators or its agents' page were asked to do,
  * `POST /offline` and `POST /online` to stop the node and start it again, and
  * `POST /freeze` and `POST /thaw` for what iOS does to an app in the background.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
@@ -64,6 +65,9 @@ async function startControl(
     }
     if (request.url === "/pending-approval") {
       return node.pendingApproval((JSON.parse(body) as { threadId: string }).threadId);
+    }
+    if (request.url === "/record") {
+      return node.record((JSON.parse(body) as { of: "devices" | "page" }).of);
     }
     if (request.url === "/offline" || request.url === "/online") {
       await (request.url === "/online" ? node.resume() : node.pause());

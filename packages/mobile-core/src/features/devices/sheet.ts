@@ -42,7 +42,10 @@ import { deviceMethodAllowed } from "./model/deviceViewerModel.ts";
 type SheetTopic = (typeof devicesContract)["topics"]["sheet"];
 type SheetState = SheetTopic["state"]["Type"];
 type SheetParams = SheetTopic["params"]["Type"];
-export type SheetAction = (typeof devicesContract)["commands"]["act"]["payload"]["Type"]["action"];
+export type SheetAction = Exclude<
+  (typeof devicesContract)["commands"]["act"]["payload"]["Type"]["action"],
+  "open"
+>;
 
 type FailureKey = Extract<keyof typeof mobileRemoteMessages.source, `failure.${string}`>;
 

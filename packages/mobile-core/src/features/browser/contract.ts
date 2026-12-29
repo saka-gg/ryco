@@ -64,6 +64,8 @@ const PageState = Schema.Struct({
   canGoBack: Schema.Boolean,
   canGoForward: Schema.Boolean,
   loading: Schema.Boolean,
+  /** The tab it is about. Another one ends what the reader was typing or scrolling. */
+  tabId: Text,
   /** Taps, typing and the address bar reach the machine. */
   canAct: Schema.Boolean,
   /** One line above the page: what went wrong, or that it can only be looked at. */
@@ -75,6 +77,10 @@ const PageState = Schema.Struct({
   /** The page asks something (`alert`, `confirm`, `prompt`) and waits for the answer. */
   dialog: Schema.NullOr(
     Schema.Struct({
+      /** Another one for each time it asks, also when an answer did not arrive. */
+      id: Schema.Int,
+      /** Says that the page asks and not this app. */
+      title: Schema.String,
       message: Schema.String,
       /** The text a `prompt` starts with; null for the others. */
       promptText: Text,
@@ -106,7 +112,6 @@ const PageState = Schema.Struct({
     stop: Schema.String,
     keyboard: Schema.String,
     typing: Schema.String,
-    paste: Schema.String,
     tab: Schema.String,
     done: Schema.String,
     fit: Schema.String,
@@ -156,8 +161,9 @@ export const browserContract = defineFeature("browser", {
       payload: Schema.Struct({ ...Page, width: Schema.Number, height: Schema.Number }),
       result: Empty,
     }),
+    /** For the tab that shows; another one that came in between goes nowhere. */
     openAddress: command({
-      payload: Schema.Struct({ ...Page, text: Schema.String }),
+      payload: Schema.Struct({ ...Page, tabId: Text, text: Schema.String }),
       result: Empty,
       errors: ["invalid"],
     }),
@@ -178,8 +184,14 @@ export const browserContract = defineFeature("browser", {
       }),
       result: Empty,
     }),
+    /** `id` is the question's: an answer never reaches another one. */
     answerDialog: command({
-      payload: Schema.Struct({ ...Page, accept: Schema.Boolean, promptText: Text }),
+      payload: Schema.Struct({
+        ...Page,
+        id: Schema.Int,
+        accept: Schema.Boolean,
+        promptText: Text,
+      }),
       result: Empty,
     }),
     /** A click: `x` and `y` run from 0 to 1 over the page's picture, here and below. */
