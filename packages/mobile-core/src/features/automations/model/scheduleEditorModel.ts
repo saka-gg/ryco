@@ -30,15 +30,15 @@ import {
 import {
   buildModelOptionsFromProviders,
   type ModelOption,
-} from "@ryco/mobile-core/features/composer/model/modelOptions";
+} from "../../composer/model/modelOptions.ts";
 import {
   buildModelPickerModelFromOptions,
   type ModelPickerModel,
-} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+} from "../../composer/model/modelPickerModel.ts";
 import {
   buildSessionPolicyModel,
   type SessionPolicyModel,
-} from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
+} from "../../composer/model/sessionPolicyModel.ts";
 
 export type ScheduleEditorMode = "new" | "edit" | "repropose";
 

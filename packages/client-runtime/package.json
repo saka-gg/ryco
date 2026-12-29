@@ -278,6 +278,10 @@
       "types": "./src/state/automations/projectCounts.ts",
       "import": "./src/state/automations/projectCounts.ts"
     },
+    "./state/automations/timeWords": {
+      "types": "./src/state/automations/timeWords.ts",
+      "import": "./src/state/automations/timeWords.ts"
+    },
     "./state/automations/words": {
       "types": "./src/state/automations/words.ts",
       "import": "./src/state/automations/words.ts"
@@ -734,6 +738,10 @@
     "./i18n/messages/hubNearby": {
       "types": "./src/i18n/catalogs/en/hubNearby.ts",
       "import": "./src/i18n/catalogs/en/hubNearby.ts"
+    },
+    "./i18n/messages/mobileAutomations": {
+      "types": "./src/i18n/catalogs/en/mobileAutomations.ts",
+      "import": "./src/i18n/catalogs/en/mobileAutomations.ts"
     },
     "./i18n/messages/mobileMachine": {
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",

@@ -9,7 +9,10 @@ import { SymbolView, type AppSymbolName } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { ScheduledMissedRuns, ScheduledRowModel } from "./scheduledModel";
+import type {
+  ScheduledMissedRuns,
+  ScheduledRowModel,
+} from "@ryco/mobile-core/features/automations/model/scheduledModel";
 import { decideScheduleProposal, dismissScheduleProposals } from "./scheduledRuntime";
 
 function stateSymbol(row: ScheduledRowModel): AppSymbolName {

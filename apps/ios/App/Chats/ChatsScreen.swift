@@ -66,6 +66,13 @@ private struct NewTaskButton: View {
         Text("No project")
         Image(systemName: "bubble.left")
       }
+      Button {
+        router.open(ScheduledRoute(environmentId: environmentId))
+      } label: {
+        Text("Automations")
+        Text("Work on a schedule")
+        Image(systemName: "calendar.badge.clock")
+      }
     }
     .accessibilityIdentifier("chats.new")
     .padding(.trailing, .ryco.x5)

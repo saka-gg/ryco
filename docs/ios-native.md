@@ -403,6 +403,21 @@ are drawn from them. The core asks the machines once the tab was opened, and kee
 while they answer again. Coming back to Limits asks again after a while (`usage.setFocused`). A link may name the view:
 `ryco-native://usage?tab=activity`.
 
+### Automations
+
+`App/Schedules/` draws the `automations` feature: the list over all machines, one automation with its runs,
+and the form. They are reached from Settings and from the menu of the "+" on Chats. The reads, the saved copies and
+the commands are one runtime (`features/automations/runtime.ts`) that `apps/mobile` uses too; `data.ts` keeps it
+up to date only while a screen is open. The form lives in the core (`editor.ts`) under the id the screen
+makes: Swift sends each edit and draws what comes back. Every change is a proposal the machine applies once the
+owner approves it, and so is every run. The switch therefore shows where it was put while the change waits, and
+putting it back rejects the change. When the machine refuses, the switch goes back and a notice says why. A form
+with something in it asks before the cross closes it (`Stage.asksBeforeClosing`), and it does not save over a
+change made elsewhere since it opened (`openedRevision`). `problems.ts` has the sentence for each thing a form
+can lack; `words.ts` puts a schedule in words, and says "your time" where its clock is another zone's.
+One that a webhook starts is shown and switched like the others, but its last refused call and its secret stay
+on the machine: the only call that names them carries the secret.
+
 ### Search
 
 `App/Search/` draws the `search` feature, one search across chats, messages, pull requests and tasks. The
@@ -672,6 +687,8 @@ A test asks `ScratchNode` for a pairing link, a chat of its own, a second node w
 same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
+`resetAutomations()` puts the automations of `scripts/scratchAutomations.ts` on the node, which restarts it: call
+it before the app starts, and take them away again after the test.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
@@ -740,6 +757,10 @@ CI does not build the app yet.
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
   `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
+- **Automations** (`App/Schedules`): starting one from a webhook, its secret, letting runs start without asking,
+  naming a branch, and the notice of runs missed while a machine was off are missing; one set up elsewhere keeps
+  its values. A machine on the Hub that is asleep is not woken up to be asked. The names of permissions are English.
+  A notification or link that opens another screen closes a form without asking.
 - **Thread**: the "Started by" line of a chat a connected app started, forks, side chats, subagents, artifacts,
   find in chat, read aloud and pull request watches are not in the core yet. Images open in the
   system's preview instead of the Expo app's gallery.

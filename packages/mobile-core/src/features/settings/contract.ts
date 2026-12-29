@@ -34,6 +34,7 @@ const Route = Schema.Literals([
   "diagnostics",
   "about",
   "licenses",
+  "automations",
 ]).annotate({ identifier: "RouteId" });
 
 const Page = Schema.Literals(SETTINGS_PAGES).annotate({ identifier: "PageId" });

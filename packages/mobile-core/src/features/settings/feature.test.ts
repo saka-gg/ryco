@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe("the list", () => {
-  it("shows every row of the Expo app, in its order and groups", () => {
+  it("shows every row of the Expo app, in its order and groups, and the automations", () => {
     host.addMachine(STUDIO, "Studio");
     host.addMachine(LAPTOP, "Laptop");
     host.setConnected(LAPTOP, false);
@@ -61,7 +61,7 @@ describe("the list", () => {
     expect(root.read().lists.sections.map(({ rows }) => rows.map(({ id }) => id))).toEqual([
       ["account", "machines"],
       ["appearance", "notifications", "inbox"],
-      ["provider-accounts", "workspace"],
+      ["automations", "provider-accounts", "workspace"],
       ["archived", "storage", "diagnostics", "about"],
     ]);
     expect(root.row("account")).toMatchObject({ label: "No Hub" });

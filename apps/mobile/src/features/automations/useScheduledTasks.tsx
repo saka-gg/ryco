@@ -14,7 +14,7 @@ import {
   type ScheduledCheckoutRef,
   type ScheduledFilter,
   type ScheduledList,
-} from "./scheduledModel";
+} from "@ryco/mobile-core/features/automations/model/scheduledModel";
 import {
   loadSavedScheduled,
   requestScheduled,
@@ -142,7 +142,7 @@ export function useScheduledTasks(input: {
   }, [input.active, checkoutsKey, connectedKey, sweep]);
   const state = useScheduledEntries();
   const queuesById = useAgentControlStore((store) => store.queueByEnvironmentId);
-  const dismissed = useDismissedScheduleProposals((store) => store.ids);
+  const dismissed = useDismissedScheduleProposals();
   const list = useMemo(() => {
     const queues = new Map(
       machines.map((machine) => [

@@ -52,7 +52,11 @@ private struct ModalView: View {
     if let root = stage.root {
       StageView(stage: stage) {
         RouteScreen(route: root)
-          .toolbar { RycoDismissButton { dismiss() } }
+          .toolbar {
+            RycoDismissButton {
+              if let ask = stage.asksBeforeClosing { ask() } else { dismiss() }
+            }
+          }
       }
       .modifier(Detents(presentation: root.name.presentation))
     }

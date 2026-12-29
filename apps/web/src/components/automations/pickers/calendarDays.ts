@@ -3,34 +3,12 @@
  * a day reads aloud. Pure local-time arithmetic on top of the shared schedule
  * module (no schedule math lives here).
  */
+import { dateFormat, dateLocale } from "@ryco/client-runtime/state/automations/timeWords";
 import { addDays, daysInMonth } from "@ryco/shared/automationSchedule";
 
 import type { LocaleFormatters } from "~/i18n/formatters";
 
-/**
- * The tag dates follow: the system's while it speaks the interface's language, else the
- * interface's (`formatLocaleOf` in client-runtime), so month and weekday names match the text.
- */
-export function dateLocale(f: Pick<LocaleFormatters, "locale" | "regionalLocale">): string {
-  const language = (tag: string) => tag.split("-")[0]?.toLowerCase();
-  return language(f.regionalLocale) === language(f.locale) ? f.regionalLocale : f.locale;
-}
-
-const dateFormats = new Map<string, Intl.DateTimeFormat>();
-
-/** A cached `Intl.DateTimeFormat` for `locale`. */
-export function dateFormat(
-  locale: string,
-  options: Intl.DateTimeFormatOptions,
-): Intl.DateTimeFormat {
-  const key = `${locale}|${JSON.stringify(options)}`;
-  let format = dateFormats.get(key);
-  if (!format) {
-    format = new Intl.DateTimeFormat(locale, options);
-    dateFormats.set(key, format);
-  }
-  return format;
-}
+export { dateFormat, dateLocale };
 
 /** Local midnight on the first of `ms`'s month. */
 export function monthStart(ms: number): number {

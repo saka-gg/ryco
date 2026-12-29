@@ -103,6 +103,17 @@ struct ScratchNode {
     try await post("pending-approval", ["threadId": thread])
   }
 
+  /// Puts the automations of `scripts/scratchAutomations.ts` back as they were, or only some of
+  /// them. The node starts again for it, so this comes before the app does.
+  func resetAutomations(only ids: [String] = []) async throws {
+    _ = try await post("automations", ["only": ids])
+  }
+
+  /// Changes an automation behind the phone's back: the machine refuses the next change of it.
+  func moveAutomation(_ id: String) async throws {
+    _ = try await post("automation-moved", ["id": id])
+  }
+
   /// Something only a run against a Hub can ask of the node, `scripts/e2e-hub.ts` says what.
   @discardableResult
   func ask(_ request: String) async throws -> String {

@@ -101,7 +101,7 @@ export function useScheduleCheckout(
     () => (queue ? Object.values(queue.proposalsById) : NO_PROPOSALS),
     [queue],
   );
-  const dismissed = useDismissedScheduleProposals((store) => store.ids);
+  const dismissed = useDismissedScheduleProposals();
   const snapshot = entry?.status === "ready" ? entry.snapshot : null;
   const projectName = project?.name ?? "Project";
   const machineLabel = machine?.label ?? "Machine";

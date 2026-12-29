@@ -65,7 +65,7 @@ import {
   type ScheduleEditorMode,
   type ScheduleEditorOpening,
   type ScheduleRepeat,
-} from "./scheduleEditorModel";
+} from "@ryco/mobile-core/features/automations/model/scheduleEditorModel";
 import { sendScheduleCommand } from "./scheduledRuntime";
 import { useScheduleCheckout, type ScheduleCheckout } from "./useScheduleCheckout";
 

@@ -1,5 +1,6 @@
 import type { FeatureContract } from "./bridge/define.ts";
 import { accessContract } from "./features/access/contract.ts";
+import { automationsContract } from "./features/automations/contract.ts";
 import { chatsContract } from "./features/chats/contract.ts";
 import { composerContract } from "./features/composer/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
@@ -18,6 +19,7 @@ import { usageContract } from "./features/usage/contract.ts";
 /** Every feature on the bridge, one line each; `features.ts` binds their handlers. */
 export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   accessContract,
+  automationsContract,
   chatsContract,
   composerContract,
   connectionContract,
