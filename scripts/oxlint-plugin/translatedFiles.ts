@@ -315,6 +315,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/tasks/TaskStartButton.tsx",
   "apps/web/src/components/tasks/TasksPage.tsx",
   "apps/web/src/components/tasks/TasksView.tsx",
+  "apps/web/src/hostedHub/hubAppsNodeSwitch.ts",
   "packages/mobile-core/src/features/connection/machines.ts",
   "packages/mobile-core/src/features/connection/model/machineSettingsModel.ts",
   "packages/mobile-core/src/features/notifications/model/alertSettings.ts",
@@ -340,5 +341,4 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "packages/mobile-core/src/features/settings/phoneSettings.ts",
   "packages/mobile-core/src/features/settings/sharingMode.ts",
   "packages/mobile-core/src/i18n/mobileI18n.ts",
-  "apps/web/src/hostedHub/hubAppsNodeSwitch.ts",
 ];
