@@ -106,6 +106,14 @@ request itself uses tokens.
 compaction: an older node sends `/compact` to the model as a prompt, so the action stays hidden on
 Codex threads it serves.
 
+## Steering a running turn
+
+A message steered into a running Codex turn is sent with `turn/steer` and read at the turn's
+next step. Codex steers only a regular turn. While it compacts the conversation or runs a
+review, the message is not steered: it stays in the queue and is sent as the next turn, with a
+"Not steered" notice when you asked for the steer yourself. The same happens when the turn ends
+before the steer arrives.
+
 ## I Only Use One Codex Account
 
 Use the default provider.

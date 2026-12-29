@@ -1473,7 +1473,6 @@ export function ThreadDetailScreen(props: {
             messageId: MessageId.make(message.messageId),
             text: steerText,
             attachments,
-            createdAt: message.createdAt,
             requestedAt,
           }),
         );
