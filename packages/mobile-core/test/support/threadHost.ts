@@ -22,6 +22,7 @@ import {
   type AgentControlProposalView,
   type ServerConfig,
 } from "@ryco/contracts";
+import type { AppLifecycleEvent } from "@ryco/client-runtime/platform";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
@@ -203,6 +204,7 @@ export function startThreadHost(
     removeItem: async (key: string) => void storage.delete(key),
   };
   const scheduleFrame = (callback: () => void) => queueMicrotask(callback);
+  const lifecycle = new Set<(event: AppLifecycleEvent) => void>();
   const core = createPhoneCore({
     config: { clientMode: "standard" },
     httpClient: { fetch: () => Promise.reject(new Error("No network.")) },
@@ -210,7 +212,10 @@ export function startThreadHost(
     appLifecycle: {
       isForeground: () => true,
       isOnline: () => true,
-      subscribe: () => () => undefined,
+      subscribe: (listener) => {
+        lifecycle.add(listener);
+        return () => void lifecycle.delete(listener);
+      },
     },
     kv,
     openClientCache: async () => createTestClientCache(),
@@ -386,6 +391,13 @@ export function startThreadHost(
     open,
     run: (command: string, payload: Fields = {}) =>
       bridge.run(`thread.${command}`, { ...HERE, ...payload }),
+    /** The phone's app goes to the background, comes back, or hears of the network. */
+    lifecycle: (event: AppLifecycleEvent) => lifecycle.forEach((listener) => listener(event)),
+    /** The socket closes or opens again under a connection that stays the same one. */
+    setSocketOpen: (isOpen: boolean) =>
+      catalog.runtimeStore.getState().patch(ENVIRONMENT, {
+        connectionState: isOpen ? "connected" : "disconnected",
+      }),
     /** The machine went away: its last state stays, as a saved copy. */
     goOffline: () => {
       setConnected(false);

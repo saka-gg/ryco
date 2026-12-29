@@ -120,6 +120,7 @@ export function terminalScreenTopic(
     createTerminalId: () => createMobileTerminalId(core.platform.randomUUID()),
     historyMirrors,
     showsKeptHistory: true,
+    reopensAfterReconnect: true,
     scheduleFrame: (callback) => frameScheduler.scheduleFrame(callback),
     setTimer: (callback, delayMs) => setTimeout(callback, delayMs),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

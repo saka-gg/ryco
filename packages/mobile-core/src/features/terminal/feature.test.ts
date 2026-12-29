@@ -143,6 +143,65 @@ describe("a chat's terminal", () => {
     );
   });
 
+  it("can be typed into again after a look into another app", async () => {
+    const screen = await startedScreen();
+    await screen.run("type", { terminalId: "default", data: "before" });
+    host.lifecycle("background");
+    await screen.until(() => expect(screen.read().state.writable).toBe(false));
+    host.lifecycle("foreground");
+    await screen.until(() => expect(screen.output()).toEqual([["replace", "$ "]]));
+    await screen.drain();
+    await screen.until(() => expect(screen.read().state.writable).toBe(true));
+    await screen.run("type", { terminalId: "default", data: "\r" });
+    await vi.waitFor(() =>
+      expect(host.machine.terminal.write).toHaveBeenLastCalledWith(
+        expect.objectContaining({ terminalId: "default", data: "\r" }),
+      ),
+    );
+  });
+
+  it("asks a machine that is back what became of the shell before it takes input", async () => {
+    const screen = await startedScreen();
+    host.setSocketOpen(false);
+    await screen.until(() => expect(screen.read().state.writable).toBe(false));
+    host.machine.terminal.open.mockImplementation(async (input) =>
+      snapshot({
+        ...input,
+        history: "a new shell $ ",
+        cursor: { generation: "g2", sequence: 1 },
+      }),
+    );
+    host.setSocketOpen(true);
+    await screen.until(() => expect(screen.output()).toEqual([["replace", "a new shell $ "]]));
+    expect(screen.read().state.writable).toBe(false);
+    await screen.drain();
+    await screen.until(() => expect(screen.read().state.writable).toBe(true));
+    expect(host.machine.terminal.open).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the same connection", () => host.setSocketOpen(false), () => host.setSocketOpen(true)],
+    [
+      "another connection",
+      () => host.goOffline(),
+      () => {
+        host.setConnected(true);
+        host.sync();
+      },
+    ],
+  ])("leaves a shell that ended as it is when %s is back", async (_, leave, comeBack) => {
+    const screen = await startedScreen();
+    event({ type: "exited", exitCode: 0, exitSignal: null });
+    await screen.until(() => expect(screen.read().state.notice?.restart).toBeTruthy());
+    leave();
+    await screen.until(() => expect(screen.read().state.notice?.restart).toBeNull());
+    comeBack();
+    await screen.until(() => expect(screen.read().state.notice?.restart).toBeTruthy());
+    await host.settle();
+    expect(host.machine.terminal.open).toHaveBeenCalledTimes(1);
+    expect(screen.output()).toEqual([]);
+  });
+
   it("asks before it pastes several lines", async () => {
     const screen = await startedScreen();
     const paste = { terminalId: "default", text: "make\nmake install\n", bracketed: false };

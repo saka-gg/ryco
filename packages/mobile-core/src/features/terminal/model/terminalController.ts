@@ -121,6 +121,12 @@ export interface TerminalControllerPorts {
   readonly historyMirrors?: TerminalHistoryMirrorCache;
   /** Shows the scrollback `historyMirrors` kept at once, read-only until the node has answered. */
   readonly showsKeptHistory?: boolean;
+  /**
+   * Asks for the shown terminal again whenever its machine is back, before anything is typed, also
+   * when the connection is the same one: a machine that restarted lost its shells and does not say
+   * so. A shell that ended is left as it is.
+   */
+  readonly reopensAfterReconnect?: boolean;
   readonly scheduleFrame: (callback: () => void) => void;
   readonly setTimer: (callback: () => void, delayMs: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
@@ -353,11 +359,18 @@ export class TerminalController {
       // A different workspace is a different terminal context: start the view over.
       if (!first) this.#replaceRenderer();
     }
-    if (inputs.api !== previous.api) {
+    const reopens = this.#ports.reopensAfterReconnect === true;
+    const isBack = inputs.mutationReady && !previous.mutationReady;
+    if (inputs.api !== previous.api || (reopens && isBack)) {
       // A replaced connection may front a restarted node: nothing it answered
       // before counts, and every shown session re-hydrates before input.
       this.#invalidate();
-      for (const surface of this.#surfaces.values()) surface.hydrated = false;
+      for (const surface of this.#surfaces.values()) {
+        const status = surface.status?.status;
+        // Opening a shell that ended starts a new one and wipes what it said last.
+        if (reopens && (status === "exited" || status === "error")) continue;
+        surface.hydrated = false;
+      }
     }
     if (inputs.fontSize !== previous.fontSize) this.#sendAppearance();
     if (inputs.api !== previous.api || (inputs.mutationReady && !previous.mutationReady)) {

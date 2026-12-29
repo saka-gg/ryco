@@ -376,6 +376,11 @@ A few in twenty thousand differ through faults of xterm.js; the test says which 
 - **Who decides.** The controller both phone apps use (`features/terminal/model/terminalController.ts`) opens,
   hydrates and closes shells and says whether the person may type (`writable`). Swift turns keys into bytes,
   because only the engine knows what a program wants for an arrow or a paste.
+- **After every reconnect** the shown terminal is asked for again before anything can be typed
+  (`reopensAfterReconnect`): a machine that restarted lost its shells and does not say so. One that had ended
+  stays as it is, because opening it would start a new shell; coming back from the background still does. The
+  Expo app does not ask again on the same connection; there, what is typed after such a restart is refused
+  until the screen is opened again.
 - **Output** is a list of numbered rows (`outputFeed.ts`): start over, write, clear, forget. `TerminalPlayer`
   reads them off the main thread, in order, and `progress` names the last one read, which lets the controller
   send more. A `TerminalEmulator` is a value: what the view shows is a copy that later output does not touch.
@@ -387,6 +392,8 @@ A few in twenty thousand differ through faults of xterm.js; the test says which 
   is covered as soon as the app is not in front. In the background it always is.
 - **A hand-off** is the chat's request with `show`. Its terminal is registered on the phone while it waits, also
   when the phone never heard of it; one closed here stays closed until somebody taps Show.
+- **UI tests** that leave for the app switcher come back by tapping the app's picture. After
+  `app.activate()` the keyboard's own keys work, but `typeText` reaches nobody.
 
 ### Notifications
 

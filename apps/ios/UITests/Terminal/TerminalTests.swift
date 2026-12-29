@@ -213,10 +213,16 @@ import XCTest
     overview.name = "terminal overview"
     overview.lifetime = .keepAlways
     add(overview)
-    app.activate()
+    // Back by its picture, as a person does. After `activate()` the keyboard's own keys work, but
+    // what XCTest types goes nowhere.
+    let card = springboard.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH 'card:dev.ryco.app.native'")
+    ).firstMatch
+    try require(card, "The overview does not show the app.")
+    // Its left edge: another app's card may lie in the middle, and this one half outside.
+    card.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
     try waitForOutput("Password:")
-    // The keyboard goes while the machine is asked whether typing still works, and comes back.
-    try await Task.sleep(for: .seconds(4))
+    try await Task.sleep(for: .seconds(2))
     try waitUntil(app.keyboards.firstMatch, "did not come back") { $0.exists }
     app.typeText("\n")
     try waitForOutput("14")
@@ -234,7 +240,7 @@ import XCTest
       try require(notice, "Nothing says that the machine is away.", within: 60)
       XCTAssertFalse(key("interrupt").isEnabled)
       XCTAssertTrue(isShown("42 still here"), "What was there is gone.")
-      XCTAssertFalse(app.keyboards.firstMatch.exists)
+      try waitUntil(app.keyboards.firstMatch, "stays for nothing") { !$0.exists }
       screenshotInBothAppearances("terminal offline")
     } catch {
       try await node.setOnline(true)
@@ -242,6 +248,9 @@ import XCTest
     }
     try await node.setOnline(true)
     try waitUntil(key("interrupt"), "cannot be used again", within: 90) { $0.isEnabled }
+    try waitUntil(app.keyboards.firstMatch, "did not come back") { $0.exists }
+    app.typeText("echo $((6 * 7)) back again\n")
+    try waitForOutput("42 back again")
   }
 
   func testOpensAnotherAndClosesIt() async throws {
