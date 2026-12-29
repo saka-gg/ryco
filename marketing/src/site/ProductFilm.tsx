@@ -228,9 +228,8 @@ export function ProductFilm() {
         <div data-hero-copy>
           <h1
             data-hero-title
-            /* phones size by width so "One workspace." (about 7.4em) always
-               fits inside the gutters; larger screens keep the poster scale */
-            className="font-display text-[clamp(2.25rem,calc((100vw-2rem)/7.6),4.5rem)] font-[760] leading-[0.9] tracking-[-0.045em] text-ink sm:text-[clamp(3.1rem,10.2vw,10.4rem)]"
+            /* Reserve room for wider system fonts while Archivo loads. */
+            className="font-display text-[clamp(1.75rem,calc((100vw-2rem)/8.6),4.5rem)] font-[760] leading-[0.9] tracking-[-0.045em] text-ink sm:text-[clamp(3.1rem,10.2vw,10.4rem)]"
           >
             <span className="block whitespace-nowrap">
               Every agent

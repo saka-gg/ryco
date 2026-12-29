@@ -13,6 +13,7 @@ import { preview } from "vite";
 const ROUTES = process.env.ROUTES ? process.env.ROUTES.split(",") : ["/", "/changelog"];
 const VIEWS = [
   { name: "desktop", viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" },
+  { name: "small phone", viewport: { width: 320, height: 640 }, reducedMotion: "reduce" },
   { name: "phone", viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
 ];
 const RELEASE = {
