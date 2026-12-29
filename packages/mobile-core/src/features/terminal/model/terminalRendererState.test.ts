@@ -8,7 +8,7 @@ import {
   resetTerminalRendererOutput,
   TERMINAL_RENDERER_PENDING_HIGH_WATER_BYTES,
   terminalDimensionsChanged,
-} from "./terminalRendererState";
+} from "./terminalRendererState.ts";
 
 describe("terminal renderer output state", () => {
   it("tracks ordered pending writes and acknowledgements by UTF-8 bytes", () => {

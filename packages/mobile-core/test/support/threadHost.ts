@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
 
 import type { TopicDefinition } from "../../src/bridge/define.ts";
+import type { Feature } from "../../src/bridge/implement.ts";
 import { createBridgeServer } from "../../src/bridge/server.ts";
 import {
   threadComposerSeat,
@@ -35,7 +36,7 @@ import {
 import type { threadContract } from "../../src/features/thread/contract.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import type { NotificationDevice } from "../../src/host/notificationDevice.ts";
-import { createPhoneCore } from "../../src/runtime.ts";
+import { createPhoneCore, type PhoneCore } from "../../src/runtime.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
@@ -168,6 +169,16 @@ function createMachine() {
         sizeBytes: 3,
       })),
     },
+    terminal: {
+      open: vi.fn(),
+      write: vi.fn(async (_input: Fields) => undefined),
+      resize: vi.fn(async () => undefined),
+      clear: vi.fn(async () => undefined),
+      restart: vi.fn(),
+      close: vi.fn(async () => undefined),
+      attachOutput: vi.fn(() => () => undefined),
+      onEvent: vi.fn(() => () => undefined),
+    },
     agentControl: {
       acceptProposal: vi.fn(async () => ({})),
       rejectProposal: vi.fn(async () => ({})),
@@ -177,7 +188,10 @@ function createMachine() {
 }
 
 /** The thread feature over the real bridge, stores and rules, with one machine in memory. */
-export function startThreadHost(notifications: NotificationDevice = createFakeNotifications()) {
+export function startThreadHost(
+  notifications: NotificationDevice = createFakeNotifications(),
+  features: (core: PhoneCore) => ReadonlyArray<Feature> = (core) => [threadFeature(core)],
+) {
   resetWsConnectionStateForTests();
   useStore.setState(useStore.getInitialState(), true);
   useAgentControlStore.setState({ queueByEnvironmentId: {} });
@@ -260,7 +274,7 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
   const bridge = createBridgeClient();
   const logged: unknown[] = [];
   const server = createBridgeServer({
-    features: [threadFeature(core)],
+    features: features(core),
     send: bridge.send,
     scheduleFrame,
     onSignal: () => undefined,
@@ -362,6 +376,7 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
 
   return {
     core,
+    bridge,
     machine,
     supervised,
     logged,

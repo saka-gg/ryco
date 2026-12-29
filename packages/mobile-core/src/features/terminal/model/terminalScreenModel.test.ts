@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildTerminalScreenState } from "./terminalScreenModel";
+import { buildTerminalScreenState } from "./terminalScreenModel.ts";
 
 const ready = {
   workspaceRootAvailable: true,

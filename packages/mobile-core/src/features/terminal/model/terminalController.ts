@@ -29,15 +29,16 @@ import {
   encodeNativeTerminalMessage,
   TERMINAL_RENDERER_VERSION,
   type NativeTerminalMessage,
-} from "./terminalBridgeProtocol";
+  type RendererTerminalMessage,
+} from "./terminalBridgeProtocol.ts";
 import {
   safeTerminalError,
   TERMINAL_COPY_UNAVAILABLE,
   TERMINAL_PASTE_INTERRUPTED,
   TERMINAL_PASTE_UNAVAILABLE,
   type SafeTerminalError,
-} from "./terminalErrors";
-import { planTerminalPaste, terminalControlSequence } from "./terminalInput";
+} from "./terminalErrors.ts";
+import { planTerminalPaste, terminalControlSequence } from "./terminalInput.ts";
 import {
   acknowledgeTerminalRendererOutput,
   clampTerminalDimensions,
@@ -47,13 +48,13 @@ import {
   terminalDimensionsChanged,
   type TerminalDimensions,
   type TerminalRendererOutputState,
-} from "./terminalRendererState";
+} from "./terminalRendererState.ts";
 import {
   buildTerminalScreenState,
   type TerminalConnectionState,
   type TerminalRendererPhase,
   type TerminalScreenState,
-} from "./terminalScreenModel";
+} from "./terminalScreenModel.ts";
 import {
   advanceTerminalStatus,
   buildTerminalTabs,
@@ -65,7 +66,7 @@ import {
   type MobileTerminalStatus,
   type TerminalStatusSummary,
   type TerminalTabModel,
-} from "./terminalSessionModel";
+} from "./terminalSessionModel.ts";
 
 const RESIZE_DEBOUNCE_MS = 100;
 
@@ -118,6 +119,8 @@ export interface TerminalControllerPorts {
    * for the output after its cursor. Without it every open downloads the full history.
    */
   readonly historyMirrors?: TerminalHistoryMirrorCache;
+  /** Shows the scrollback `historyMirrors` kept at once, read-only until the node has answered. */
+  readonly showsKeptHistory?: boolean;
   readonly scheduleFrame: (callback: () => void) => void;
   readonly setTimer: (callback: () => void, delayMs: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
@@ -223,7 +226,7 @@ export class TerminalController {
 
   #rendererGeneration = 1;
   #rendererPhase: TerminalRendererPhase = "loading";
-  #send: ((encoded: string) => boolean) | null = null;
+  #send: ((message: NativeTerminalMessage) => boolean) | null = null;
   readonly #surfaces = new Map<string, Surface>();
   /** The session the renderer was last told to show. */
   #shownTerminalId: string | null = null;
@@ -397,14 +400,32 @@ export class TerminalController {
     generation: number,
     send: ((encoded: string) => boolean) | null,
   ): void => {
+    this.connectRenderer(
+      generation,
+      send &&
+        ((message) => {
+          const encoded = encodeNativeTerminalMessage(message);
+          return encoded !== null && send(encoded);
+        }),
+    );
+  };
+
+  /** The same for a renderer in this JavaScript context, which needs no envelopes. */
+  readonly connectRenderer = (
+    generation: number,
+    send: ((message: NativeTerminalMessage) => boolean) | null,
+  ): void => {
     if (generation !== this.#rendererGeneration) return;
     this.#send = send;
   };
 
   readonly onRendererMessage = (raw: string, generation: number): void => {
-    if (generation !== this.#rendererGeneration) return;
     const message = decodeRendererTerminalMessage(raw);
-    if (!message) return;
+    if (message) this.receive(message, generation);
+  };
+
+  readonly receive = (message: RendererTerminalMessage, generation: number): void => {
+    if (generation !== this.#rendererGeneration) return;
     switch (message.type) {
       case "ready":
         if (message.rendererVersion !== TERMINAL_RENDERER_VERSION) {
@@ -540,6 +561,11 @@ export class TerminalController {
     this.focus();
   };
 
+  /** What the renderer read from the keyboard, as it is. */
+  readonly type = (terminalId: string, data: string): void => {
+    this.#sendInput(terminalId, data);
+  };
+
   /**
    * Paste the clipboard into the active session: encoded for its current paste
    * mode, chunked within the write limit, serialized behind earlier input, and
@@ -556,18 +582,20 @@ export class TerminalController {
       this.#setError(TERMINAL_PASTE_UNAVAILABLE);
       return;
     }
+    if (this.#activeTerminalId() === terminalId) await this.pasteText(text);
+  };
+
+  /**
+   * The same with text the person already picked. `bracketedPaste` is the program's mode as the
+   * renderer knows it at that moment; left out, the last one it reported counts.
+   */
+  readonly pasteText = async (text: string, bracketedPaste?: boolean): Promise<void> => {
+    const terminalId = this.#activeTerminalId();
+    if (terminalId === null) return;
     const surface = this.#surfaces.get(terminalId);
     const fence = this.#fence();
-    if (
-      text.length === 0 ||
-      !surface ||
-      fence === null ||
-      this.#activeTerminalId() !== terminalId ||
-      !this.#isWritable(terminalId)
-    ) {
-      return;
-    }
-    const plan = planTerminalPaste(text, surface.bracketedPaste);
+    if (text.length === 0 || !surface || fence === null || !this.#isWritable(terminalId)) return;
+    const plan = planTerminalPaste(text, bracketedPaste ?? surface.bracketedPaste);
     const paste = { token: {}, terminalId };
     this.#paste = paste;
     this.#changed();
@@ -609,8 +637,9 @@ export class TerminalController {
 
   readonly clear = (): Promise<boolean> => this.#runSessionAction("clear");
   readonly restart = (): Promise<boolean> => this.#runSessionAction("restart");
-  readonly close = (deleteHistory = false): Promise<boolean> =>
-    this.#runSessionAction("close", deleteHistory);
+  /** The shown session, or another one of this thread. */
+  readonly close = (deleteHistory = false, terminalId?: string): Promise<boolean> =>
+    this.#runSessionAction("close", deleteHistory, terminalId);
 
   // --- Store observation ---------------------------------------------------------
 
@@ -986,8 +1015,15 @@ export class TerminalController {
 
   // --- Session actions ---------------------------------------------------------------
 
-  async #runSessionAction(action: TerminalBusyAction, deleteHistory = false): Promise<boolean> {
-    const terminalId = this.#activeTerminalId();
+  async #runSessionAction(
+    action: TerminalBusyAction,
+    deleteHistory = false,
+    otherTerminalId?: string,
+  ): Promise<boolean> {
+    if (otherTerminalId !== undefined && !this.#knownTerminalIds().includes(otherTerminalId)) {
+      return false;
+    }
+    const terminalId = otherTerminalId ?? this.#activeTerminalId();
     const fence = this.#fence();
     const { cwd, worktreePath, runtimeEnv } = this.#inputs;
     if (terminalId === null || fence === null || cwd === null || !this.#canMutate()) return false;
@@ -1063,9 +1099,24 @@ export class TerminalController {
     const terminalId = this.#activeTerminalId();
     this.#shownTerminalId = terminalId;
     if (terminalId === null) return;
-    this.#surface(terminalId);
+    const surface = this.#surface(terminalId);
     this.#post({ type: "activate", terminalId });
+    if (!surface.rendered) this.#showKeptHistory(surface);
     this.#evictRenderers(terminalId);
+  }
+
+  /** What an earlier screen showed, until the node's answer replaces it. */
+  #showKeptHistory(surface: Surface): void {
+    if (this.#ports.showsKeptHistory !== true || surface.pendingHydration !== null) return;
+    const history = this.#ports.historyMirrors?.historyOf(this.#mirrorKey(surface.terminalId));
+    if (history === undefined || history.length === 0) return;
+    surface.rendered = this.#post({
+      type: "hydrate",
+      terminalId: surface.terminalId,
+      // Its acknowledgement matches no pending hydration, so it never makes input possible.
+      hydration: ++this.#hydrationCounter,
+      history: boundTerminalHistory(history),
+    });
   }
 
   /**
@@ -1205,8 +1256,7 @@ export class TerminalController {
 
   #post(message: NativeTerminalMessage): boolean {
     if (this.#send === null || this.#rendererPhase !== "ready") return false;
-    const encoded = encodeNativeTerminalMessage(message);
-    return encoded !== null && this.#send(encoded);
+    return this.#send(message);
   }
 
   #setError(error: SafeTerminalError | null): void {

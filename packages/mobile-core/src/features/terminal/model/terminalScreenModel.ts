@@ -1,4 +1,4 @@
-import type { MobileTerminalStatus } from "./terminalSessionModel";
+import type { MobileTerminalStatus } from "./terminalSessionModel.ts";
 
 /** The environment row's connection state, as the shared readiness projection reports it. */
 export type TerminalConnectionState = "connected" | "reconnecting" | "offline" | "read-only";

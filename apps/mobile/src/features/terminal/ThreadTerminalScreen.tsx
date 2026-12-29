@@ -15,10 +15,10 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import { selectThreadByRef, useStore } from "../../state/threadsRuntime";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { TerminalAccessoryKeys } from "./TerminalAccessoryKeys";
-import { TERMINAL_COLORS } from "./terminalController";
+import { TERMINAL_COLORS } from "@ryco/mobile-core/features/terminal/model/terminalController";
 import { TerminalTabs } from "./TerminalTabs";
 import { TerminalWebView } from "./TerminalWebView";
-import { normalizeTerminalLabel } from "./terminalSessionModel";
+import { normalizeTerminalLabel } from "@ryco/mobile-core/features/terminal/model/terminalSessionModel";
 import { useTerminalController } from "./useTerminalController";
 
 function TerminalNotice(props: { readonly message: string }) {

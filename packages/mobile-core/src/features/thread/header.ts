@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileTerminalMessages } from "@ryco/client-runtime/i18n/messages/mobileTerminal";
 import { listThreadLifecycleActions } from "@ryco/client-runtime/state/lifecycle";
 import {
   deriveUsageLimitBanner,
@@ -59,6 +61,7 @@ const EMPTY_HEADER = {
   badge: null,
   filesAvailable: false,
   reviewAvailable: false,
+  terminalLabel: null,
   menu: [],
   copyReference: "",
   deleteConfirmation: { title: "", message: "" },
@@ -429,6 +432,9 @@ export function headerTopic(
                 },
                 filesAvailable: model.filesVisible,
                 reviewAvailable: model.reviewVisible,
+                terminalLabel: model.terminalVisible
+                  ? i18n.translator(i18n.getSnapshot(), mobileTerminalMessages)("title")
+                  : null,
                 menu,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),
@@ -453,6 +459,7 @@ export function headerTopic(
       const stop = subscribeAll(
         [
           reader.subscribe,
+          i18n.subscribe,
           ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
         ],
         onChange,

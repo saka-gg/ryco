@@ -38,9 +38,11 @@ import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
+import { createTerminals, type Terminals } from "./features/terminal/terminals.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
+import { hubPlane, installHubPlane } from "./platform/hubHost.ts";
 import { createPreferencesStore, type PreferencesStore } from "./preferences/preferences.ts";
 
 /** The platform services the runtime is built on (`@ryco/client-runtime/platform`). */
@@ -84,6 +86,8 @@ export interface PhoneCore {
   readonly composer: Composer;
   /** The tasks this phone sent, and those it keeps for a machine that is away. */
   readonly newTaskLaunches: NewTaskLaunches;
+  /** The shells of every chat, and the output of those shown lately. In memory only. */
+  readonly terminals: Terminals;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -116,6 +120,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       if (event === wanted) listener();
     });
 
+  const terminals = createTerminals();
   const driver = createPhoneEnvironmentDriver({
     catalog,
     remoteApi,
@@ -133,7 +138,13 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       createPhoneEnvironmentStateSink({
         ...hooks,
         clearThreadDraft: (ref) => composer.forgetChat(ref),
-        onThreadRemoved: (ref) => composer.forgetChat(ref),
+        onThreadRemoved: (ref) => {
+          composer.forgetChat(ref);
+          terminals.forgetThread(ref);
+        },
+        onThreadArchived: terminals.forgetThread,
+        clearTerminalState: terminals.forgetThread,
+        reconcileSnapshotDerivedState: terminals.reconcile,
       }),
     // The features below own these stores once they exist in this app.
     markPromotedDraftThread: () => undefined,
@@ -141,7 +152,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       invalidateCheckout: () => undefined,
       invalidateCheckpointDiffs: () => undefined,
     },
-    applyTerminalEvent: () => undefined,
+    applyTerminalEvent: terminals.applyEvent,
     readUnsentThreadWork: () => composer.unsentWork(),
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
@@ -149,6 +160,8 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   const hub = createPhoneHub(platform, registry, db, (environmentId) =>
     forgetEnvironment(environmentId),
   );
+  // A machine reached through the Hub sends its terminals' events on the Hub's own plane.
+  installHubPlane({ ...hubPlane(), applyTerminalEvent: terminals.applyEvent });
   const preferences = createPreferencesStore(platform.kv);
   preferences.hydratePreferences();
   const savedContent = createSavedContent({
@@ -164,6 +177,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     savedContent.forgetEnvironment(environmentId);
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
+    terminals.forgetEnvironment(environmentId);
   };
 
   return {
@@ -175,6 +189,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
     newTaskLaunches,
+    terminals,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),

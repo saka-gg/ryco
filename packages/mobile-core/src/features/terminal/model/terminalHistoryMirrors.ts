@@ -1,6 +1,6 @@
 import { createTerminalHistoryMirrorCache } from "@ryco/client-runtime/state/terminal";
 
-import { MAX_RENDERER_HISTORY_BYTES } from "./terminalBridgeProtocol";
+import { MAX_RENDERER_HISTORY_BYTES } from "./terminalBridgeProtocol.ts";
 
 /**
  * The scrollback this device's terminal screens showed, by `<scoped thread key>\0<terminal id>`,

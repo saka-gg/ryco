@@ -19,7 +19,7 @@ import {
   useRegisterThreadWorkspaceInspector,
   useThreadWorkspaceLayout,
 } from "../workspace/ThreadWorkspaceLayout";
-import { parseTerminalRouteParams } from "./terminalRouteParams";
+import { parseTerminalRouteParams } from "@ryco/mobile-core/features/terminal/model/terminalRouteParams";
 import { ThreadTerminalScreen } from "./ThreadTerminalScreen";
 
 type ThreadTerminalRouteScreenProps = StaticScreenProps<{

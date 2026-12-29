@@ -28,7 +28,7 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { canChangeNodeSettings } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
-import { parseTerminalRouteParams } from "../terminal/terminalRouteParams";
+import { parseTerminalRouteParams } from "@ryco/mobile-core/features/terminal/model/terminalRouteParams";
 import {
   attachedDeviceCards,
   bootAndAttachDevice,

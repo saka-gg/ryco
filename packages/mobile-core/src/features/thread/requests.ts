@@ -25,7 +25,9 @@ import {
 import {
   USER_ACTION_DECLINE_LABEL,
   USER_ACTION_DONE_LABEL,
+  USER_ACTION_SHOW_LABEL,
   userActionContinueElsewhereHint,
+  userActionDoneHint,
   userActionRequestLabel,
 } from "@ryco/client-runtime/userActionRequests";
 import type { AgentControlProposalView } from "@ryco/contracts";
@@ -238,6 +240,7 @@ function wireUserAction(
 ): WireUserAction {
   const hint = hints.get(request.requestId);
   const outcome = pending.outcome ?? null;
+  const terminalId = request.surface === "terminal" ? request.target : null;
   return {
     id: request.requestId,
     surface: request.surface,
@@ -249,8 +252,13 @@ function wireUserAction(
       host,
       warning: international ? USER_ACTION_HINT_INTERNATIONAL_NOTE : null,
     })),
-    // This app shows neither terminals nor the machine's browser yet.
-    hints: [userActionContinueElsewhereHint(request.surface)],
+    show: terminalId === null ? null : { label: USER_ACTION_SHOW_LABEL, terminalId },
+    // This app does not show the machine's browser yet.
+    hints: [
+      terminalId === null
+        ? userActionContinueElsewhereHint(request.surface)
+        : userActionDoneHint(request.surface),
+    ],
     doneLabel: USER_ACTION_DONE_LABEL,
     declineLabel: USER_ACTION_DECLINE_LABEL,
     canAnswer: access.canAnswer && pending.sending === null && outcome === null,

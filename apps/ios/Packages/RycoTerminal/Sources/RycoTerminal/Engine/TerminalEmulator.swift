@@ -304,8 +304,8 @@ public struct TerminalEmulator: Sendable {
     guard preceding > 0, buffer.x >= preceding, buffer.x - preceding < columns else { return }
     let text = buffer.current.text(at: buffer.x - preceding).unicodeScalars.map(\.value)
     guard !text.isEmpty else { return }
-    // A number can be two billion.
-    let count = min(count, 100_000)
+    // A number can be two billion, and one character carry many marks.
+    let count = min(count, max(1, 100_000 / text.count))
     let codes = ContiguousArray((0..<count).flatMap { _ in text })
     codes.withUnsafeBufferPointer { print($0) }
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { safeTerminalError } from "./terminalErrors";
+import { safeTerminalError } from "./terminalErrors.ts";
 
 describe("safe terminal errors", () => {
   it("maps tagged errors without exposing their path or defect text", () => {
@@ -18,6 +18,7 @@ describe("safe terminal errors", () => {
   it("maps unknown failures to stable retry copy", () => {
     const result = safeTerminalError(new Error("opaque server detail"));
     expect(result).toEqual({
+      code: "unknown",
       title: "Terminal unavailable",
       detail: "Reload the terminal view and try again.",
     });

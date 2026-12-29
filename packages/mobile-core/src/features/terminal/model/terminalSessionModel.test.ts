@@ -10,7 +10,7 @@ import {
   normalizeTerminalLabel,
   selectRetainedRendererTerminalIds,
   terminalStatusFromEvents,
-} from "./terminalSessionModel";
+} from "./terminalSessionModel.ts";
 
 const event = (event: Partial<TerminalEvent> & Pick<TerminalEvent, "type">): TerminalEvent =>
   ({

@@ -1,8 +1,8 @@
 import { WS_METHODS } from "@ryco/contracts/rpc";
 
-import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import type { TerminalConnectionState } from "./terminalScreenModel";
+import { nodeRoleAllows } from "../../../connection/nodeRoleAccess.ts";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
+import type { TerminalConnectionState } from "./terminalScreenModel.ts";
 
 /**
  * Whether the session's role may run a terminal, by the node's own access

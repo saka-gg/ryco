@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseTerminalRouteParams } from "./terminalRouteParams";
+import { parseTerminalRouteParams } from "./terminalRouteParams.ts";
 
 describe("terminal route params", () => {
   it("accepts array-valued deep-link identifiers", () => {

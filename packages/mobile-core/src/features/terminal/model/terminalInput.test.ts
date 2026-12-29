@@ -7,7 +7,7 @@ import {
   TERMINAL_ACCESSORY_ROW,
   terminalAccessorySequence,
   terminalControlSequence,
-} from "./terminalInput";
+} from "./terminalInput.ts";
 
 describe("terminal input", () => {
   it("maps accessory keys to PTY sequences", () => {

@@ -1,4 +1,4 @@
-import { utf8ByteLength } from "./terminalBridgeProtocol";
+import { utf8ByteLength } from "./terminalBridgeProtocol.ts";
 
 /**
  * Output posted to a renderer terminal but not yet acknowledged as parsed. Past

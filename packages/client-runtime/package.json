@@ -743,6 +743,10 @@
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
     },
+    "./i18n/messages/mobileTerminal": {
+      "types": "./src/i18n/catalogs/en/mobileTerminal.ts",
+      "import": "./src/i18n/catalogs/en/mobileTerminal.ts"
+    },
     "./i18n/messages/nodeRevoke": {
       "types": "./src/i18n/catalogs/en/nodeRevoke.ts",
       "import": "./src/i18n/catalogs/en/nodeRevoke.ts"

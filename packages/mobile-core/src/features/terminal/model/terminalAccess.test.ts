@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { terminalEnvironmentAccess, terminalRoleAllowed } from "./terminalAccess";
+import { terminalEnvironmentAccess, terminalRoleAllowed } from "./terminalAccess.ts";
 
 describe("terminal access", () => {
   it("follows the node's operator rule, with a non-owner direct pairing as a viewer", () => {

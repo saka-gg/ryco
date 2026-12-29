@@ -24,7 +24,7 @@ import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hoste
 import { useAppActive } from "../../platform/useAppActive";
 import { useDeviceRpcClient } from "../../connection/useEnvironmentApi";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { parseTerminalRouteParams } from "../terminal/terminalRouteParams";
+import { parseTerminalRouteParams } from "@ryco/mobile-core/features/terminal/model/terminalRouteParams";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
 import {
   useRegisterThreadWorkspaceInspector,

@@ -76,6 +76,10 @@ export function createTerminalHistoryMirrorCache(options: TerminalHistoryMirrorC
       entries.set(key, entry);
       return entry.cursor;
     },
+    /** The scrollback kept of `key`, to show before the node has answered. */
+    historyOf(key: string): string | undefined {
+      return entries.get(key)?.history;
+    },
     /**
      * Records a hydration answer and returns the scrollback the surface shows from it: the kept
      * history with the delta appended when the answer is a delta for `sinceCursor`, else the

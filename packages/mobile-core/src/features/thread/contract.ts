@@ -296,6 +296,12 @@ const UserAction = Schema.Struct({
   message: Schema.String,
   codes: Schema.Array(Schema.String),
   links: Schema.Array(ActionLink),
+  /** Opens the handed-over terminal; null for what this app cannot show. */
+  show: Schema.NullOr(
+    Schema.Struct({ label: Schema.String, terminalId: Schema.String }).annotate({
+      identifier: "ActionTerminal",
+    }),
+  ),
   /** Where to do it, then what Done means. */
   hints: Schema.Array(Schema.String),
   doneLabel: Schema.String,
@@ -536,6 +542,8 @@ export const threadContract = defineFeature("thread", {
         filesAvailable: Schema.Boolean,
         /** It has file changes to review. */
         reviewAvailable: Schema.Boolean,
+        /** The button to its terminals; null when it has no folder to run them in. */
+        terminalLabel: Text,
         menu: Schema.Array(MenuSection),
         /** What the menu's copy items put on the clipboard. */
         copyReference: Schema.String,

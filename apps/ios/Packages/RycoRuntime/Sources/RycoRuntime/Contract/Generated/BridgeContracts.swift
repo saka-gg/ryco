@@ -16,6 +16,7 @@ public enum BridgeContracts {
     "newTask": NewTaskContract.fingerprint,
     "notifications": NotificationsContract.fingerprint,
     "settings": SettingsContract.fingerprint,
+    "terminal": TerminalContract.fingerprint,
     "thread": ThreadContract.fingerprint,
     "host": HostContract.fingerprint,
   ]

@@ -10,7 +10,7 @@ import {
   MAX_TERMINAL_SELECTION_BYTES,
   TERMINAL_HISTORY_OMISSION_MARKER,
   utf8ByteLength,
-} from "./terminalBridgeProtocol";
+} from "./terminalBridgeProtocol.ts";
 
 describe("terminal renderer protocol", () => {
   it("chunks renderer output by UTF-8 bytes without splitting Unicode", () => {

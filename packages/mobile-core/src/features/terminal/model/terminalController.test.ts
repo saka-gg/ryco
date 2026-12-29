@@ -17,8 +17,8 @@ import {
   TERMINAL_RENDERER_VERSION,
   type NativeTerminalMessage,
   type RendererTerminalMessage,
-} from "./terminalBridgeProtocol";
-import { TerminalController, type TerminalControllerInputs } from "./terminalController";
+} from "./terminalBridgeProtocol.ts";
+import { TerminalController, type TerminalControllerInputs } from "./terminalController.ts";
 
 const ENV = "env-a" as EnvironmentId;
 const THREAD = "thread-a" as ThreadId;

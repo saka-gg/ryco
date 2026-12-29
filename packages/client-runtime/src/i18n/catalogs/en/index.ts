@@ -9,6 +9,7 @@ import { hubEnrollmentMessages } from "./hubEnrollment.ts";
 import { hubNearbyMessages } from "./hubNearby.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
+import { mobileTerminalMessages } from "./mobileTerminal.ts";
 import { nodeRevokeMessages } from "./nodeRevoke.ts";
 import { projectSettingsDialogMessages } from "./projectSettingsDialog.ts";
 import { pullRequestsMessages } from "./pullRequests.ts";
@@ -52,6 +53,7 @@ export const SOURCE_NAMESPACES = [
   hubNearbyMessages,
   mobileMachineMessages,
   mobileSettingsMessages,
+  mobileTerminalMessages,
   nodeRevokeMessages,
   projectSettingsDialogMessages,
   pullRequestsMessages,
