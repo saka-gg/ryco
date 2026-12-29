@@ -54,9 +54,7 @@ import XCTest
   /// Starts the app again at the largest text size.
   func useLargestText() {
     app.terminate()
-    app.launchArguments += [
-      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-    ]
+    app.launchArguments += Self.largestText
     app.launch()
   }
 

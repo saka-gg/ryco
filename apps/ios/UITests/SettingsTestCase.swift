@@ -42,11 +42,6 @@ import XCTest
     """
   }
 
-  /// Launch arguments for the largest text iOS has.
-  static let largestText = [
-    "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-  ]
-
   func control(_ id: String) -> XCUIElement { app.buttons["settings.\(id)"].firstMatch }
 
   /// Scrolls the page until the element can be tapped.

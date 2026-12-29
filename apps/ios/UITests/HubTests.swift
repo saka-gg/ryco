@@ -96,6 +96,36 @@ import XCTest
     })();
     """
 
+  /// Nothing is checked beyond the way there: the pictures show whether a word is cut or broken.
+  func testTheLargestText() async throws {
+    let node = try ScratchNode()
+    try await changeCore(of: node, with: Self.twoMachines)
+    launchFresh(pairingLink: try await node.pairingLink())
+    try showChatRow(node)
+    // Every launch reads the core anew.
+    try await changeCore(of: node, with: Self.twoMachines)
+    useLargestText()
+    try require(app.tabBars.buttons["Settings"], "The app did not start again.", within: 30)
+    openLink("connections")
+    try require(app.buttons["hub.row.studio-environment"], "The Hub's machines did not open.")
+    for part in 1...3 {
+      screenshotInBothAppearances("largest machines \(part)")
+      app.swipeUp()
+    }
+    openLink("settings")
+    try require(app.buttons["settings.account"], "The settings did not open.")
+    for part in 1...4 {
+      screenshotInBothAppearances("largest settings \(part)")
+      app.swipeUp()
+    }
+    openLink("settings/appearance")
+    try require(app.scrollViews["settings.page.appearance"], "Appearance did not open.")
+    for part in 1...4 {
+      screenshotInBothAppearances("largest appearance \(part)")
+      app.swipeUp()
+    }
+  }
+
   /// The core refuses an answer for a number that is not the current one any more. The screen says
   /// so, shows the new number and wants it compared.
   func testAChangedSafetyNumberIsComparedAgain() async throws {
