@@ -33,6 +33,7 @@ import { buildThreadHeaderModel, type ThreadHeaderModel } from "./model/threadHe
 import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
 import type { PendingBannerAction, ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 
 type HeaderTopic = (typeof threadContract)["topics"]["header"];
 type HeaderState = HeaderTopic["state"]["Type"];
@@ -474,6 +475,7 @@ export function headerTopic(
         [
           reader.subscribe,
           (listener) => useAgentControlStore.subscribe(listener),
+          threadTexts.subscribe,
           ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
         ],
         onChange,

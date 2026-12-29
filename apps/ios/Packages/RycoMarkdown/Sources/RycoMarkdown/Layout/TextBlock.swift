@@ -172,6 +172,8 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
   /// What is marked behind the text. Looked for as the text is drawn, so it needs no layout and
   /// follows a text that grows.
   var highlight: NSRegularExpression?
+  /// The one of those the reader is at, which stands out from the others.
+  var currentMatch: NSRange?
 
   override init() {
     super.init()
@@ -245,7 +247,6 @@ extension MarkdownLayoutManager {
     in characters: NSRange, of storage: NSTextStorage, at origin: CGPoint
   ) {
     guard let highlight, let container = textContainers.first else { return }
-    RycoColorToken.warning.sharedColor.withAlphaComponent(0.35).setFill()
     // The whole text: a match may start above what is drawn now.
     highlight.enumerateMatches(
       in: storage.string, range: NSRange(location: 0, length: storage.length)
@@ -256,8 +257,25 @@ extension MarkdownLayoutManager {
       enumerateEnclosingRects(
         forGlyphRange: glyphRange(forCharacterRange: match.range, actualCharacterRange: nil),
         withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
-      ) { rect, _ in rect.offsetBy(dx: origin.x, dy: origin.y).blend() }
+      ) { rect, _ in
+        MatchLook.draw(
+          rect.offsetBy(dx: origin.x, dy: origin.y), isCurrent: match.range == self.currentMatch)
+      }
     }
+  }
+
+  /// Where the first line of a range is.
+  func firstRect(of characters: NSRange) -> CGRect {
+    guard let container = textContainers.first else { return .zero }
+    var first: CGRect?
+    enumerateEnclosingRects(
+      forGlyphRange: glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
+      withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
+    ) { rect, stop in
+      first = rect
+      stop.pointee = true
+    }
+    return first ?? .zero
   }
 }
 

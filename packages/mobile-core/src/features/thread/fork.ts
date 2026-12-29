@@ -33,6 +33,7 @@ import {
 } from "./model/forkDestinationModel.ts";
 import { createThreadReader, type ThreadReader } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 
 type ForkTopic = (typeof threadContract)["topics"]["fork"];
 type ForkParams = ThreadParams & { readonly messageId: string };
@@ -152,7 +153,7 @@ export function forkTopic(services: ThreadServices, params: ForkParams): TopicSo
           name,
         );
       } catch {
-        nameProblem = "The fork was created, but it could not be renamed.";
+        nameProblem = threadTexts.read()("fork.renameFailed");
       }
     }
     patch({ forkedThreadId, nameProblem });
@@ -188,6 +189,7 @@ export function forkTopic(services: ThreadServices, params: ForkParams): TopicSo
     read: () => {
       const session = forks.get(key) ?? initial;
       const { view, model } = readModel(session);
+      const t = threadTexts.read();
       const option = (
         selected: string | null,
         icon: string | null,
@@ -206,8 +208,8 @@ export function forkTopic(services: ThreadServices, params: ForkParams): TopicSo
           description: THREAD_FORK_COPY.dialogDescription,
           sourceTitle: view.chrome?.title ?? "",
           excerpt: excerptOf({ messages: view.chrome?.messages ?? [] }),
-          nameLabel: "Name",
-          namePlaceholder: "Named by the machine if empty",
+          nameLabel: t("fork.name"),
+          namePlaceholder: t("fork.namePlaceholder"),
           destinationLabel: THREAD_FORK_COPY.destinationHeading,
           destinations: model.destinations.map((entry) =>
             option(model.destination, DESTINATION_ICONS[entry.kind], entry),
@@ -241,7 +243,7 @@ export function forkTopic(services: ThreadServices, params: ForkParams): TopicSo
       const release = reader.retain(false);
       const { controller } = initial;
       const stop = subscribeAll(
-        [reader.subscribe, forks.subscribe, controller.subscribe],
+        [reader.subscribe, forks.subscribe, controller.subscribe, threadTexts.subscribe],
         onChange,
       );
       // Git is read where a new worktree would come from. A chat's folder never is one.

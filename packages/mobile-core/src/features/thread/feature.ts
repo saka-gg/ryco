@@ -10,6 +10,7 @@ import { headerTopic } from "./header.ts";
 import { requestsTopic } from "./requests.ts";
 import { threadServices } from "./services.ts";
 import { stepTopic } from "./stepTopic.ts";
+import { threadTexts, threadWords } from "./texts.ts";
 import { timelineTopic } from "./timelineTopic.ts";
 
 /** One chat: its conversation, what waits on the reader, and its header. */
@@ -17,6 +18,10 @@ export function threadFeature(core: PhoneCore): Feature {
   const services = threadServices(core);
   return implementFeature(threadContract, {
     topics: {
+      words: () => ({
+        read: () => ({ state: threadWords(threadTexts.read()), lists: {} }),
+        subscribe: threadTexts.subscribe,
+      }),
       timeline: (params) => timelineTopic(services, params),
       step: (params) => stepTopic(services, params),
       requests: (params) => requestsTopic(services, params),

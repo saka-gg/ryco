@@ -154,6 +154,13 @@ function messageContexts(
   ];
 }
 
+/** What a message's row shows as its text: of the reader's own, without what was attached to it. */
+export function shownMessageText({ role, text }: Pick<ChatMessage, "role" | "text">): string {
+  return role === "user"
+    ? quoteCitationsToPlainText(deriveDisplayedUserMessageContext(text).visibleText)
+    : text;
+}
+
 function messageRow(
   row: Extract<ThreadListRow, { readonly kind: "entry" }>,
   message: ChatMessage,
@@ -161,7 +168,7 @@ function messageRow(
 ) {
   const fold = agentMessageFoldOf(message);
   const context = message.role === "user" ? deriveDisplayedUserMessageContext(message.text) : null;
-  const text = context ? quoteCitationsToPlainText(context.visibleText) : message.text;
+  const text = shownMessageText(message);
   const pages = row.turnHtmlRenders?.map(({ attachment }) => attachment) ?? [];
   const own = message.attachments ?? [];
   const attachments = [

@@ -11,7 +11,8 @@ struct ThreadRowView: View {
 
   var body: some View {
     let row = row.value
-    let isMarked = feed.highlightedRow == row.id || feed.foundRow == row.id
+    let isMarked =
+      feed.highlightedRow == row.id || (feed.found?.row == row.id && feed.found?.isShown == false)
     content(row)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(isMarked ? Color.ryco.primary.opacity(0.1) : .clear)

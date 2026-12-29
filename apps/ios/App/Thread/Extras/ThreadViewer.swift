@@ -82,7 +82,7 @@ private struct ThreadViewer: ViewModifier {
 
 extension Binding {
   /// Whether there is a value; false takes it away.
-  func isSome<Wrapped>() -> Binding<Bool> where Value == Wrapped? {
+  func isSome<Wrapped: Sendable>() -> Binding<Bool> where Value == Wrapped? {
     Binding<Bool> {
       wrappedValue != nil
     } set: {
@@ -95,7 +95,13 @@ private struct ShareSheet: UIViewControllerRepresentable {
   let file: URL
 
   func makeUIViewController(context: Context) -> UIActivityViewController {
-    UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    let dismiss = context.environment.dismiss
+    // Its cross closes nothing by itself inside a sheet. One activity called off leaves the others.
+    controller.completionWithItemsHandler = { activity, isCompleted, _, _ in
+      if isCompleted || activity == nil { dismiss() }
+    }
+    return controller
   }
 
   func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

@@ -37,6 +37,7 @@ private struct ForkForm: View {
           VStack(alignment: .leading, spacing: .ryco.x2) {
             Text(state.nameLabel).rycoFont(.label, .medium)
               .foregroundStyle(.ryco.foregroundMuted)
+              .padding(.horizontal, .ryco.x2)
             RycoTextField(state.namePlaceholder, text: $name)
               .submitLabel(.done)
               .disabled(!state.editable)
@@ -46,7 +47,7 @@ private struct ForkForm: View {
           options(state.destinationLabel, state.destinations) { edit(destination: $0) }
           options(state.startLabel, state.starts) { edit(start: $0) }
           if state.baseRef != nil {
-            RycoTextField("Branch or commit", text: base)
+            RycoTextField(actions.words.branchOrCommit, text: base)
               .autocorrectionDisabled()
               .textInputAutocapitalization(.never)
               .disabled(!state.editable)
@@ -54,7 +55,10 @@ private struct ForkForm: View {
           }
           if let notice = state.notice {
             RycoNotice(
-              notice.message, title: notice.title, tone: notice.warning ? .warning : .info)
+              notice.message, title: notice.title, tone: notice.warning ? .warning : .info
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("thread.fork.notice")
           }
           if let problem = state.problem {
             RycoErrorBanner(problem).accessibilityIdentifier("thread.fork.problem")
@@ -66,7 +70,7 @@ private struct ForkForm: View {
             core.send(
               ThreadSubmitForkCommand(
                 environmentId: actions.environmentId, threadId: actions.threadId,
-                messageId: messageId, name: name), orSay: "Could not fork the chat")
+                messageId: messageId, name: name), orSay: actions.words.forkFailed)
           }
           .buttonStyle(.rycoDecision(isPrimary: true))
           .disabled(!state.canSubmit)
@@ -107,10 +111,13 @@ private struct ForkForm: View {
     _ title: String, _ options: [ThreadForkOption], choose: @escaping (String) -> Void
   ) -> some View {
     if !options.isEmpty {
-      RycoListSection(title, hasSymbols: options.contains { $0.icon != nil }) {
+      VStack(alignment: .leading, spacing: .ryco.x2) {
+        Text(title).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
+          .accessibilityAddTraits(.isHeader)
+          .padding(.horizontal, .ryco.x2)
         ForEach(options, id: \.id) { option in
           RycoOptionRow(
-            option.label, detail: option.detail, isSelected: option.selected,
+            option.label, detail: option.detail, isSelected: option.selected, detailLines: 3,
             action: { choose(option.id) }
           ) {
             if let icon = option.icon {
@@ -137,12 +144,13 @@ private struct ForkForm: View {
     core.send(
       ThreadEditForkCommand(
         environmentId: actions.environmentId, threadId: actions.threadId, messageId: messageId,
-        destination: destination, start: start, baseRef: baseRef), orSay: "Could not change that")
+        destination: destination, start: start, baseRef: baseRef),
+      orSay: actions.words.forkEditFailed)
   }
 
   private func open(_ threadId: String) {
     if let problem = state.nameProblem {
-      CoreNotices.shared.say("The fork has another name", detail: problem)
+      CoreNotices.shared.say(actions.words.forkOtherName, detail: problem)
     }
     dismiss()
     router.open(ThreadRoute(environmentId: actions.environmentId, threadId: threadId))

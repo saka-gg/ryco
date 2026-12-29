@@ -74,18 +74,18 @@ private struct ThreadFindBar: View {
     let state = store?.state
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 0) {
-        RycoSearchField("Find in chat", text: $query)
+        RycoSearchField(actions.words.findInChat, text: $query)
           .focused($isFocused)
           .submitLabel(.search)
           .onSubmit { step(.older) }
           .accessibilityIdentifier("thread.find.field")
-        button("chevron.up", "Previous match") { step(.older) }
+        button("chevron.up", actions.words.previousMatch) { step(.older) }
           .disabled(state?.canStep != true)
           .accessibilityIdentifier("thread.find.older")
-        button("chevron.down", "Next match") { step(.newer) }
+        button("chevron.down", actions.words.nextMatch) { step(.newer) }
           .disabled(state?.canStep != true)
           .accessibilityIdentifier("thread.find.newer")
-        button("xmark", "Close search") { actions.isFinding = false }
+        button("xmark", actions.words.closeSearch) { actions.isFinding = false }
           .accessibilityIdentifier("thread.find.close")
       }
       if let label = state?.statusLabel, !label.isEmpty {
@@ -93,9 +93,10 @@ private struct ThreadFindBar: View {
           .padding(.leading, .ryco.x3)
           .padding(.vertical, .ryco.x1)
           .accessibilityIdentifier("thread.find.status")
-          .accessibilityAddTraits(.updatesFrequently)
       }
     }
+    // One line high, over the chat it searches: larger, the word would not fit into it.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     .padding(.ryco.x1_5)
     .rycoGlass()
     .padding(.horizontal, .ryco.x3)
@@ -108,7 +109,7 @@ private struct ThreadFindBar: View {
     }
     .onDisappear {
       feed.findPattern = nil
-      feed.foundRow = nil
+      feed.found = nil
       actions.find("")
     }
     .task(id: query) {
@@ -116,12 +117,32 @@ private struct ThreadFindBar: View {
       if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
       if !Task.isCancelled { actions.find(query) }
     }
-    .onChange(of: state?.pattern) { _, pattern in feed.findPattern = pattern }
-    .task(id: state?.messageId) {
-      guard let messageId = state?.messageId else { return feed.foundRow = nil }
-      guard let row = await actions.foundRow(of: messageId), !Task.isCancelled else { return }
-      feed.showFound(row: row)
+    .onChange(of: state?.statusLabel) { _, label in
+      if let label, !label.isEmpty { AccessibilityNotification.Announcement(label).post() }
     }
+    .onChange(of: state?.pattern) { _, pattern in feed.findPattern = pattern }
+    .task(
+      id: Match(
+        messageId: state?.messageId, occurrence: state?.occurrence ?? 0, step: state?.step ?? 0)
+    ) {
+      guard let state, let messageId = state.messageId else {
+        feed.found = nil
+        return
+      }
+      let row = await actions.foundRow(of: messageId)
+      guard !Task.isCancelled else { return }
+      guard let row else {
+        feed.found = nil
+        return
+      }
+      feed.showFound(.init(row: row, occurrence: state.occurrence, isShown: state.isShown))
+    }
+  }
+
+  private struct Match: Equatable {
+    var messageId: String?
+    var occurrence: Int
+    var step: Int
   }
 
   private func step(_ direction: ThreadFindDirection) {

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { THREAD_WORDS } from "./words.ts";
 
 // The chat screen: the conversation, what waits on the reader, and the header. Every text is
 // worded here and every `can…` is the answer to "may this be offered right now"; the commands
@@ -397,6 +398,8 @@ const Artifact = Schema.Struct({
   messageId: Schema.String,
   title: Schema.String,
   detail: Schema.String,
+  /** What its menu is called. */
+  moreLabel: Schema.String,
   /** Small pictures of a page, as base64; null when the machine made none. */
   darkThumbnail: Text,
   lightThumbnail: Text,
@@ -509,8 +512,17 @@ const ACTION_ERRORS = ["not-ready", "failed"] as const;
 /** False when the machine did not take it: the card or banner says so and offers it again. */
 const Delivered = Schema.Struct({ delivered: Schema.Boolean });
 
+const Words = Schema.Struct(
+  Object.fromEntries(THREAD_WORDS.map((word) => [word, Schema.String])) as Record<
+    (typeof THREAD_WORDS)[number],
+    typeof Schema.String
+  >,
+);
+
 export const threadContract = defineFeature("thread", {
   topics: {
+    /** The fixed labels of what opens from a chat, in the person's language. */
+    words: topic({ params: Empty, state: Words, lists: {} }),
     /**
      * One chat's conversation, live while subscribed: the subscription is what keeps the machine
      * streaming it. `steps` lists the steps of all `work` rows, in order.
@@ -646,7 +658,7 @@ export const threadContract = defineFeature("thread", {
     }),
     /**
      * Find in this chat, while its bar is open: `find` says what for. The search starts at the
-     * newest message that matches.
+     * newest match, and every match counts, also several in one message.
      */
     find: topic({
       params: ThreadReference,
@@ -654,8 +666,13 @@ export const threadContract = defineFeature("thread", {
         /** "3 of 12", "Searching…", "No results"; empty before anything is typed. */
         statusLabel: Schema.String,
         canStep: Schema.Boolean,
-        /** The match to show. */
+        /** The message with the match to show, and which of the matches in it that is. */
         messageId: Text,
+        occurrence: Schema.Int,
+        /** Its row shows the match; else, as with a link's address, the row itself is marked. */
+        isShown: Schema.Boolean,
+        /** Changes with every step: with a single match, a step goes back to it. */
+        step: Schema.Int,
         /** What to mark in the messages: a regular expression, ignoring case. */
         pattern: Text,
       }),

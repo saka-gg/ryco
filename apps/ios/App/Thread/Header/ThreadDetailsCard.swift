@@ -58,10 +58,10 @@ struct ThreadDetailsCard: View {
       }
       HStack(spacing: .ryco.x1_5) {
         if header.agents != nil {
-          quickButton("Agents", "person.2") { show(.agents) }
+          quickButton(actions.words.agents, "person.2") { show(.agents) }
             .accessibilityIdentifier("thread.details.agents")
         }
-        quickButton("Artifacts", "shippingbox") { show(.artifacts) }
+        quickButton(actions.words.artifacts, "shippingbox") { show(.artifacts) }
           .accessibilityIdentifier("thread.details.artifacts")
       }
       .padding(.top, .ryco.x3)

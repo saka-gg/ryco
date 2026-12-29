@@ -12,7 +12,6 @@ import {
   resolveWorkspaceImageReference,
 } from "@ryco/client-runtime/state/files";
 import {
-  loadWholeMessageText,
   MESSAGE_TEXT_PREVIEW_COPY,
   revertKeptChangesDiscardedBy,
   selectConversationRevertSupported,
@@ -25,7 +24,6 @@ import {
   selectSubscribedClaudeReviewState,
   selectThreadByRef,
   selectThreadExistsByRef,
-  setWholeMessageText,
   useStore,
   waitForStoreCondition,
   type Thread,
@@ -108,7 +106,9 @@ import {
 } from "./requests.ts";
 import { requestKey, type ThreadServices } from "./services.ts";
 import { retryStep } from "./stepTopic.ts";
+import { threadTexts } from "./texts.ts";
 import { AUTO_LOAD_MAX_BYTES } from "./timelineRows.ts";
+import { readWholeMessage } from "./wholeMessage.ts";
 
 type Commands = FeatureHandlers<typeof threadContract>["commands"];
 type RevertTarget = "edit" | "undo-files";
@@ -483,7 +483,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const { reader, view } = open(payload);
       const message = messageOf(view, payload.messageId);
       if (message.textPreview === undefined) return { text: message.text, truncated: false };
-      const { text, truncated } = await wholeText(reader, message.id);
+      const { text, truncated } = await readWholeMessage(services, reader, message.id);
       return { text, truncated };
     },
     readAttachment: async (payload) => {
@@ -540,7 +540,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const { reader, view } = open(payload);
       const message = messageOf(view, payload.messageId);
       if (message.textPreview === undefined) return {};
-      if ((await wholeText(reader, message.id)).truncated) {
+      if ((await readWholeMessage(services, reader, message.id)).truncated) {
         throw failed(MESSAGE_TEXT_PREVIEW_COPY.tooLong);
       }
       return {};
@@ -871,11 +871,11 @@ export function createThreadCommands(services: ThreadServices): Commands {
     readPage: async (payload) => {
       const { attachment, read } = openAttachment(payload);
       try {
-        const title = attachment.name ?? "Page";
+        const title = attachment.name ?? threadTexts.read()("artifacts.page");
         const html = await readPageDocument(payload.environmentId, read, title, payload.dark);
         return { html };
       } catch (error) {
-        throw failed("This page could not be loaded.", error);
+        throw failed(threadTexts.read()("page.loadFailed"), error);
       }
     },
     pageLink: (payload) => ({ url: pageLinkOf(payload.message) }),
@@ -884,7 +884,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       return {};
     },
     submitFork: (payload) => {
-      if (!submitFork(services, payload)) throw notReady("The chat cannot be forked right now.");
+      if (!submitFork(services, payload)) throw notReady(threadTexts.read()("fork.notNow"));
       return {};
     },
 
@@ -981,21 +981,6 @@ export function createThreadCommands(services: ThreadServices): Commands {
       }
     },
   };
-
-  async function wholeText(reader: ThreadReader, messageId: MessageId) {
-    try {
-      return await loadWholeMessageText({
-        environmentId: reader.environmentId,
-        threadId: reader.threadId,
-        messageId,
-        read: services.readApi(reader.environmentId)?.orchestration.getMessageText,
-        apply: (text) =>
-          useStore.setState((state) => setWholeMessageText(state, reader.ref, messageId, text)),
-      });
-    } catch (error) {
-      throw failed(MESSAGE_TEXT_PREVIEW_COPY.failed, error);
-    }
-  }
 
   /** The value stays in this call: no error, log or overlay ever holds it. */
   async function answerSecret(

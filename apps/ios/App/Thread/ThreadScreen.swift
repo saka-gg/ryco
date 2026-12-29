@@ -64,6 +64,7 @@ private struct ThreadConversation: View {
     // Read here and not in the closures below: only a body's own reads bring it up to date.
     let (requests, screenHeight, bannersHeight) = (requests, screenHeight, bannersHeight)
     let card = launch?.state?.card
+    let isFinding = actions.isFinding
     TopicReader(
       ThreadHeaderTopic(environmentId: topic.environmentId, threadId: topic.threadId)
     ) { headerStore, header in
@@ -77,7 +78,12 @@ private struct ThreadConversation: View {
               VStack(spacing: 0) {
                 ThreadBanners(store: headerStore, placement: .composer)
                 if let requests { RequestCards(store: requests, screenHeight: screenHeight) }
+                // The room is for the matches; what was being written stays as it is.
                 ThreadComposerSlot(core: core)
+                  .frame(height: isFinding ? 0 : nil, alignment: .top)
+                  .opacity(isFinding ? 0 : 1)
+                  .allowsHitTesting(!isFinding)
+                  .accessibilityHidden(isFinding)
               }
             }
         }
@@ -94,10 +100,15 @@ private struct ThreadConversation: View {
     .onAppear {
       // Once: this also runs on the way back from another screen, and new cards would forget what
       // was typed into them.
-      self.requests = self.requests ?? core.subscribe(
-        to: ThreadRequestsTopic(environmentId: topic.environmentId, threadId: topic.threadId))
-      self.launch = self.launch ?? core.subscribe(
-        to: NewTaskLaunchTopic(environmentId: topic.environmentId, threadId: topic.threadId))
+      actions.wordStore = actions.wordStore ?? core.subscribe(to: ThreadWordsTopic())
+      self.requests =
+        self.requests
+        ?? core.subscribe(
+          to: ThreadRequestsTopic(environmentId: topic.environmentId, threadId: topic.threadId))
+      self.launch =
+        self.launch
+        ?? core.subscribe(
+          to: NewTaskLaunchTopic(environmentId: topic.environmentId, threadId: topic.threadId))
     }
   }
 

@@ -169,7 +169,6 @@ export function timelineTopic(
       });
       const phase =
         view.availability === "missing" ? "missing" : view.detailLoaded ? "ready" : "loading";
-      const history = view.environmentState?.threadHistoryByThreadId?.[reader.threadId]?.messages;
       const load = view.environmentState?.threadHistoryLoadByThreadId?.[reader.threadId]?.messages;
       const loading = load?.status === "loading";
       const failed = load?.status === "error";
@@ -189,7 +188,7 @@ export function timelineTopic(
                       : "Syncing the conversation from the node."),
                 },
           older: {
-            available: history?.hasMoreBefore === true,
+            available: view.hasOlderMessages,
             loading,
             failed,
             label: loading

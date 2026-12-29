@@ -15,6 +15,7 @@ struct ThreadPageScreen: View {
   @Environment(\.openURL) private var openURL
   @State private var html: String?
   @State private var error: String?
+  @State private var hasCrashed = false
   @State private var attempt = 0
   @State private var shared: URL?
 
@@ -22,13 +23,13 @@ struct ThreadPageScreen: View {
     NavigationStack {
       ZStack {
         if let html {
-          PageView(html: html) { message in follow(message) }
+          PageView(html: html, onRequest: follow, onCrash: giveUp)
             .ignoresSafeArea(edges: .bottom)
             .accessibilityIdentifier("thread.page")
-        } else if let error {
+        } else if error != nil || hasCrashed {
           RycoEmptyState(
-            "This page could not be opened", detail: error, variant: .plain,
-            actionTitle: "Try again"
+            actions.words.pageFailed, detail: error ?? "", variant: .plain,
+            actionTitle: actions.words.tryAgain
           ) { attempt += 1 }
         } else {
           ProgressView().tint(.ryco.spinner)
@@ -41,7 +42,7 @@ struct ThreadPageScreen: View {
       .toolbar {
         RycoDismissButton(.close) { dismiss() }
         ToolbarItem(placement: .primaryAction) {
-          Button("Share", systemImage: "square.and.arrow.up") {
+          Button(actions.words.shareOrSave, systemImage: "square.and.arrow.up") {
             Task { shared = await actions.readable(page.attachment, of: page.messageId) }
           }
           .tint(.ryco.icon)
@@ -55,6 +56,7 @@ struct ThreadPageScreen: View {
 
   private func read() async {
     error = nil
+    hasCrashed = false
     do {
       html = try await core.run(
         ThreadReadPageCommand(
@@ -64,6 +66,11 @@ struct ThreadPageScreen: View {
     } catch {
       if !Task.isCancelled, html == nil { self.error = error.message }
     }
+  }
+
+  private func giveUp() {
+    html = nil
+    hasCrashed = true
   }
 
   /// The core reads what the page said; only the web opens, and only outside the app.
@@ -78,10 +85,13 @@ struct ThreadPageScreen: View {
   }
 }
 
-private struct PageView: UIViewRepresentable {
+/// The browser around a page. Everything the page must not reach is kept from it here.
+struct PageView: UIViewRepresentable {
   let html: String
   /// What the page said right after the reader's tap.
   let onRequest: (String) -> Void
+  /// The page ended its process twice, such as by filling the memory.
+  let onCrash: () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -105,12 +115,16 @@ private struct PageView: UIViewRepresentable {
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
     let view = WKWebView(frame: .zero, configuration: configuration)
     view.navigationDelegate = context.coordinator
+    view.uiDelegate = context.coordinator
     view.allowsLinkPreview = false
     view.allowsBackForwardNavigationGestures = false
     view.isOpaque = false
     view.backgroundColor = .clear
     view.scrollView.backgroundColor = .clear
-    let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
+    // The page reaches the bottom of the screen; it scrolls inside its own frame.
+    view.scrollView.contentInsetAdjustmentBehavior = .never
+    let tap = UITapGestureRecognizer(
+      target: context.coordinator, action: #selector(Coordinator.tap))
     tap.cancelsTouchesInView = false
     tap.delegate = context.coordinator
     view.addGestureRecognizer(tap)
@@ -119,6 +133,7 @@ private struct PageView: UIViewRepresentable {
 
   func updateUIView(_ view: WKWebView, context: Context) {
     context.coordinator.onRequest = onRequest
+    context.coordinator.onCrash = onCrash
     guard context.coordinator.shown != html else { return }
     context.coordinator.shown = html
     view.loadHTMLString(html, baseURL: nil)
@@ -129,9 +144,14 @@ private struct PageView: UIViewRepresentable {
     view.configuration.userContentController.removeAllScriptMessageHandlers()
   }
 
-  @MainActor final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate {
+  @MainActor
+  final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate,
+    UIGestureRecognizerDelegate
+  {
     var shown: String?
     var onRequest: (String) -> Void = { _ in }
+    var onCrash: () -> Void = {}
+    private var hasCrashed = false
     private var tappedAt: ContinuousClock.Instant?
 
     @objc func tap() { tappedAt = .now }
@@ -158,8 +178,11 @@ private struct PageView: UIViewRepresentable {
       let scheme = action.request.url?.scheme?.lowercased() ?? ""
       if action.shouldPerformDownload { return .cancel }
       if scheme == "about" { return .allow }
-      // No target is a new window.
-      guard let target = action.targetFrame, !target.isMainFrame else { return .cancel }
+      // No target is a new window. The page's own frame stays on the page too: a site in its place
+      // would look like the agent's work. A link in it arrives as a message instead.
+      guard let target = action.targetFrame, !target.isMainFrame,
+        target.request.url?.scheme?.lowercased() != "about"
+      else { return .cancel }
       return ["http", "https", "data", "blob"].contains(scheme) ? .allow : .cancel
     }
 
@@ -169,8 +192,17 @@ private struct PageView: UIViewRepresentable {
       response.canShowMIMEType ? .allow : .cancel
     }
 
+    /// The camera and the microphone are the app's to use, never a page's.
+    func webView(
+      _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+      initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+    ) async -> WKPermissionDecision { .deny }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-      if let shown { webView.loadHTMLString(shown, baseURL: nil) }
+      // iOS ends pages in the background too. One that ends itself would do so again and again.
+      guard !hasCrashed, let shown else { return onCrash() }
+      hasCrashed = true
+      webView.loadHTMLString(shown, baseURL: nil)
     }
   }
 }

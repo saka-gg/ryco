@@ -357,8 +357,10 @@ longest that fits. Never let a line of text the core wrote be cut where it happe
 `App/Thread/Extras/` draws what a chat opens beside its conversation. The rules are in `features/thread`.
 
 - **Find in chat** (`find.ts`). The core searches the loaded messages and asks the machine for older ones; the
-  topic `thread.find` names the message to show and a regular expression. `MarkdownView.markdownHighlight` marks
-  what it matches while a block draws, so the cached layouts stay as they are.
+  topic `thread.find` names the message, which match in it the reader is at, and a regular expression. A cut
+  message is read whole when the reader gets to it. Texts mark every match while they draw, so the cached
+  layouts stay as they are, and report where the current one is (`MarkdownView.markdownHighlight`, `FoundText`);
+  `ThreadFeedModel.showMatch` scrolls the conversation there. Code and tables scroll sideways to it themselves.
 - **Agents** (`agents.ts`). One list of a chat's subagents and of the chats it handed work to. A row with a
   `threadId` opens that chat, the others open in place. A chat that has a parent says so under its header.
 - **Artifacts** (`artifacts.ts`). The pages and files the agent published, read from the messages: there is no
@@ -366,11 +368,15 @@ longest that fits. Never let a line of text the core wrote be cut where it happe
 - **Pages** (`ThreadPageScreen`). The core wraps a page in the document of `model/htmlRenderDocument.ts`, where it
   is a sandboxed frame. The web view keeps nothing, its top frame never leaves that document, and one message
   handler takes text from the top frame only. A link opens outside the app when it follows a tap within a
-  second. Do not give the web view anything else: a page is another program's work.
+  second. Do not give the web view anything else: a page is another program's work. `PageViewTests` and
+  `ThreadExtrasTests.testKeepsAPageInItsFrame` hold a page to that.
 - **Gallery** (`ThreadGallery`). The images of the loaded conversation. It reads the originals of the image on
   screen and of its neighbours, those only when they are small enough to load unasked.
 - **Forks** (`fork.ts`, `forkOffer.ts`). A reply has the button when `forkMessageId` is there. A fork's name is
   given to it afterwards, because the machine's request has no field for one.
+
+Their words come from the catalog `mobileThreadExtras`. Swift reads the fixed ones from the topic `thread.words`
+as `actions.words`; add one to `features/thread/words.ts`.
 
 ### A new task
 
@@ -771,7 +777,7 @@ CI does not build the app yet.
   account has to be declared there and in App Store Connect first.
 - **English text in Swift** that says a state or a failure, and so belongs in the core: `App/Thread/ThreadActions.swift`
   (titles of failures, "It is no longer in this chat."), `App/Thread/ThreadScreen.swift` (a deleted chat),
-  `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Extras` (titles, buttons and failures), `App/Thread/Requests` ("More below", "Submit", "Decline"),
+  `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Requests` ("More below", "Submit", "Decline"),
   `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
   `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),

@@ -6,14 +6,14 @@ import SwiftUI
   import UIKit
   typealias PlatformFont = UIFont
   typealias PlatformImage = UIImage
-  typealias PlatformView = UIView
+  public typealias PlatformView = UIView
   typealias PlatformTextView = UITextView
   typealias PlatformScrollView = UIScrollView
 #else
   import AppKit
   typealias PlatformFont = NSFont
   typealias PlatformImage = NSImage
-  typealias PlatformView = NSView
+  public typealias PlatformView = NSView
   typealias PlatformTextView = NSTextView
   typealias PlatformScrollView = NSScrollView
 #endif
@@ -23,7 +23,8 @@ extension PlatformFont {
   /// faces only.
   var italic: PlatformFont {
     let font = self as CTFont
-    if let face = CTFontCreateCopyWithSymbolicTraits(font, pointSize, nil, .traitItalic, .traitItalic),
+    if let face = CTFontCreateCopyWithSymbolicTraits(
+      font, pointSize, nil, .traitItalic, .traitItalic),
       CTFontGetSymbolicTraits(face).contains(.traitItalic)
     {
       return face as PlatformFont

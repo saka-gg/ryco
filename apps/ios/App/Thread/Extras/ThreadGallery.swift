@@ -12,6 +12,8 @@ struct ThreadGallery: View {
   @State private var shown: String?
   @State private var isZoomed = false
   @State private var pull: CGFloat = 0
+  @GestureState private var isPulling = false
+  @State private var isLeaving = false
   @State private var shared: URL?
 
   var body: some View {
@@ -38,6 +40,10 @@ struct ThreadGallery: View {
     .safeAreaInset(edge: .top, spacing: 0) { bar(index) }
     .environment(\.colorScheme, .dark)
     .threadShare($shared)
+    // Also when something else took the touch, which ends no drag.
+    .onChange(of: isPulling) {
+      if !isPulling, !isLeaving { withAnimation(.snappy) { pull = 0 } }
+    }
     .onChange(of: shown) { isZoomed = false }
     .onAppear {
       guard images.isEmpty else { return }
@@ -47,26 +53,27 @@ struct ThreadGallery: View {
       shown = first.id
     }
     .accessibilityAction(.escape) { dismiss() }
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("thread.gallery")
   }
 
   private func bar(_ index: Int) -> some View {
     HStack(spacing: 0) {
-      button("xmark", "Close") { dismiss() }
+      button("xmark", actions.words.close) { dismiss() }
         .accessibilityIdentifier("thread.gallery.close")
       VStack(spacing: 0) {
         if images.indices.contains(index) {
           Text(images[index].attachment.name).rycoFont(.label, .medium).lineLimit(1)
         }
         if images.count > 1 {
-          Text("\(index + 1) of \(images.count)").rycoFont(.caption).monospacedDigit()
+          Text("\(index + 1) / \(images.count)").rycoFont(.caption).monospacedDigit()
             .opacity(0.7)
             .accessibilityIdentifier("thread.gallery.count")
         }
       }
       .foregroundStyle(.white)
       .frame(maxWidth: .infinity)
-      button("square.and.arrow.up", "Share or save") {
+      button("square.and.arrow.up", actions.words.shareOrSave) {
         guard images.indices.contains(index) else { return }
         let image = images[index]
         Task { shared = await actions.readable(image.attachment, of: image.messageId) }
@@ -91,12 +98,15 @@ struct ThreadGallery: View {
 
   private var pullDown: some Gesture {
     DragGesture(minimumDistance: 20)
+      .updating($isPulling) { _, isPulling, _ in isPulling = true }
       .onChanged { drag in
         guard !isZoomed, drag.translation.height > abs(drag.translation.width) else { return }
         pull = max(0, drag.translation.height)
       }
-      .onEnded { drag in
-        if !isZoomed, pull > 120 { dismiss() } else { withAnimation(.snappy) { pull = 0 } }
+      .onEnded { _ in
+        guard !isZoomed, pull > 120 else { return }
+        isLeaving = true
+        dismiss()
       }
   }
 }
@@ -125,7 +135,7 @@ private struct GalleryPage: View {
           .accessibilityAddTraits(.isImage)
       }
       if failed {
-        Button("This image could not be loaded. Tap to try again.") { attempt += 1 }
+        Button("\(actions.words.imageFailed)\n\(actions.words.tryAgain)") { attempt += 1 }
           .rycoFont(.label, .medium)
           .foregroundStyle(.white)
           .padding(.ryco.x4)
@@ -138,7 +148,10 @@ private struct GalleryPage: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // One beside it is ready before the swipe, unless it is large enough to be asked for.
     .task(id: [isShown || (isNear && image.attachment.autoLoad) ? 1 : 0, isNear ? 1 : 0, attempt]) {
-      guard isNear else { return original = nil }
+      guard isNear else {
+        original = nil
+        return
+      }
       guard original == nil, isShown || image.attachment.autoLoad else { return }
       failed = false
       do {

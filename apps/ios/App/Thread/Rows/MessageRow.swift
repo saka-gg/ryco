@@ -17,7 +17,7 @@ struct MessageRow: View {
 
   var body: some View {
     VStack(alignment: isUser ? .trailing : .leading, spacing: 0) {
-      if let fold = message.fold, !feed.isOpen(row.id), feed.foundRow != row.id {
+      if let fold = message.fold, !feed.isOpen(row.id), feed.found?.row != row.id {
         BubbleWidth { foldedMessage(fold) }
       } else {
         if let fold = message.fold { closeFold(fold) }
@@ -28,7 +28,9 @@ struct MessageRow: View {
           content
             .padding(Self.replyInset)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if message.canCopy || message.canUndoFiles || message.forkMessageId != nil { ReplyFooter(message: message) }
+          if message.canCopy || message.canUndoFiles || message.forkMessageId != nil {
+            ReplyFooter(message: message)
+          }
         }
       }
     }
@@ -75,12 +77,15 @@ struct MessageRow: View {
 
   @ViewBuilder private var text: some View {
     if isUser {
-      FoundText(text: row.text, pattern: feed.findPattern)
-        .rycoFont(.body)
-        .textSelection(.enabled)
-        .accessibilityIdentifier("thread.user")
+      FoundText(
+        text: row.text, pattern: feed.findPattern, current: feed.occurrence(in: row.id),
+        onShow: feed.showMatch
+      )
+      .rycoFont(.body)
+      .textSelection(.enabled)
+      .accessibilityIdentifier("thread.user")
     } else {
-      ThreadText(row.text.isEmpty && row.streaming ? "…" : row.text)
+      ThreadText(row.text.isEmpty && row.streaming ? "…" : row.text, rowId: row.id)
         .accessibilityIdentifier("thread.\(row.kind.rawValue)")
     }
   }
@@ -88,7 +93,9 @@ struct MessageRow: View {
   // MARK: A message from another chat's agent
 
   private func foldedMessage(_ fold: ThreadMessageFold) -> some View {
-    Button { feed.toggle(row.id) } label: {
+    Button {
+      feed.toggle(row.id)
+    } label: {
       HStack(spacing: .ryco.x2) {
         Text(fold.label).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
         if !fold.summary.isEmpty {
@@ -107,7 +114,9 @@ struct MessageRow: View {
   }
 
   private func closeFold(_ fold: ThreadMessageFold) -> some View {
-    Button { feed.toggle(row.id) } label: {
+    Button {
+      feed.toggle(row.id)
+    } label: {
       HStack(spacing: .ryco.x1) {
         Text(fold.label).rycoFont(.caption, .medium).foregroundStyle(.ryco.foregroundMuted)
         RycoSymbol("chevron.up", size: 10).foregroundStyle(.ryco.foregroundTertiary)
@@ -217,44 +226,21 @@ private struct ReplyFooter: View {
         .disabled(isAsking)
       }
       if let messageId = message.forkMessageId {
-        Button { actions.sheet = .fork(messageId: messageId) } label: {
+        Button {
+          actions.sheet = .fork(messageId: messageId)
+        } label: {
           RycoSymbol("arrow.triangle.branch", size: 12)
             .foregroundStyle(.ryco.foregroundTertiary)
-            .frame(width: 28, height: 28)
-            .contentShape(Rectangle().inset(by: -8))
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+            .padding(.vertical, -8)
         }
         .buttonStyle(.rycoPress)
-        .accessibilityLabel("Fork from here")
+        .accessibilityLabel(actions.words.forkFromHere)
         .accessibilityIdentifier("thread.fork")
       }
     }
     .padding(.top, .ryco.x1)
-  }
-}
-
-/// The reader's own text, with what a search found in it marked.
-private struct FoundText: View {
-  let text: String
-  let pattern: String?
-
-  var body: some View {
-    if let pattern,
-      let expression = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
-    {
-      Text(marked(expression))
-    } else {
-      Text(text)
-    }
-  }
-
-  private func marked(_ expression: NSRegularExpression) -> AttributedString {
-    let marked = NSMutableAttributedString(string: text)
-    let whole = NSRange(location: 0, length: marked.length)
-    let color = UIColor(Color.ryco.warning.opacity(0.35))
-    for match in expression.matches(in: text, range: whole) {
-      marked.addAttribute(.backgroundColor, value: color, range: match.range)
-    }
-    return (try? AttributedString(marked, including: \.uiKit)) ?? AttributedString(text)
   }
 }
 

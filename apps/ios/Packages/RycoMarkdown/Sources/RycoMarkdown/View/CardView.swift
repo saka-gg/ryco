@@ -85,6 +85,26 @@ final class SidewaysScrollView: PlatformScrollView {
     #endif
   }
 
+  /// As far as it takes to see all of `rect` with a little around it.
+  func reveal(_ rect: CGRect) {
+    let wanted = CGRect(x: rect.minX - 24, y: 0, width: rect.width + 48, height: 1)
+    #if canImport(UIKit)
+      let shown = bounds
+    #else
+      let shown = contentView.bounds
+    #endif
+    var x = shown.minX
+    if wanted.maxX > shown.maxX { x = wanted.maxX - shown.width }
+    if wanted.minX < x { x = wanted.minX }
+    x = max(0, min(x, content.frame.width - shown.width))
+    if x == shown.minX { return }
+    #if canImport(UIKit)
+      contentOffset.x = x
+    #else
+      contentView.scroll(to: CGPoint(x: x, y: 0))
+    #endif
+  }
+
   #if !canImport(UIKit)
     /// Scrolling up and down is for the view around this one.
     override func scrollWheel(with event: NSEvent) {

@@ -177,6 +177,11 @@ import XCTest
     }
   }
 
+  /// Lets animations and what they lead to end.
+  func settle(_ seconds: TimeInterval) {
+    RunLoop.current.run(until: .now.addingTimeInterval(seconds))
+  }
+
   /// Sends what the composer holds, and waits until it is empty or has left with its screen.
   func tapSend(within limit: TimeInterval = 20) throws {
     // The first of them: a new task's screen gives way to its chat, which has a composer too.
@@ -224,7 +229,7 @@ import XCTest
     try hasPixel(element) { min($0, $1, $2) > 200 }
   }
 
-  private func hasPixel(
+  func hasPixel(
     _ element: XCUIElement, where matches: (_ red: Int, _ green: Int, _ blue: Int) -> Bool
   ) throws -> Bool {
     let image = try XCTUnwrap(element.screenshot().image.cgImage)

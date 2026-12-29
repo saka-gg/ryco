@@ -12,6 +12,14 @@ enum ThreadSheet: Identifiable, Hashable {
   var id: Self { self }
 }
 
+@dynamicMemberLookup struct ThreadWords {
+  fileprivate let state: ThreadWordsTopic.State?
+
+  subscript(dynamicMember word: KeyPath<ThreadWordsTopic.State, String>) -> String {
+    state?[keyPath: word] ?? ""
+  }
+}
+
 /// What the reader can do in one chat. Every rule about whether it may be done is the core's; this
 /// runs the commands and holds what they ask or answer with while it is on screen.
 @MainActor @Observable final class ThreadActions {
@@ -54,6 +62,11 @@ enum ThreadSheet: Identifiable, Hashable {
   /// The tiles read so far: a row that scrolls back does not ask the machine again.
   @ObservationIgnored let tiles = NSCache<NSString, UIImage>()
 
+  /// The fixed labels of what opens from a chat, in the reader's language.
+  var words: ThreadWords { ThreadWords(state: wordStore?.state) }
+  /// Set once the screen shows, and kept with it.
+  var wordStore: TopicStore<ThreadWordsTopic>?
+
   @ObservationIgnored private let core: RycoCore
   @ObservationIgnored private let files: ThreadFiles
 
@@ -80,8 +93,9 @@ enum ThreadSheet: Identifiable, Hashable {
   }
 
   /// The row that shows a message, once the history around it is there.
-  func row(showing messageId: String) async -> String? {
-    let title = "Message not found"
+  func row(
+    showing messageId: String, orSay title: String = "Message not found"
+  ) async -> String? {
     guard
       let result = await core.attempt(
         ThreadShowMessageCommand(
@@ -98,29 +112,26 @@ enum ThreadSheet: Identifiable, Hashable {
   func find(_ query: String) {
     core.send(
       ThreadFindCommand(environmentId: environmentId, threadId: threadId, query: query),
-      orSay: "Could not search the chat")
+      orSay: words.searchFailed)
   }
 
   func findStep(_ direction: ThreadFindDirection) {
     core.send(
       ThreadFindStepCommand(
         environmentId: environmentId, threadId: threadId, direction: direction),
-      orSay: "Could not search the chat")
+      orSay: words.searchFailed)
   }
 
-  /// The row of a match. One that is gone by now is no failure of the reader's.
+  /// The row of a match, or nil after saying why there is none.
   func foundRow(of messageId: String) async -> String? {
-    try? await core.run(
-      ThreadShowMessageCommand(
-        environmentId: environmentId, threadId: threadId, messageId: messageId)
-    ).rowId
+    await row(showing: messageId, orSay: words.matchFailed)
   }
 
   func loadOlderArtifacts() {
     // The row that asked says when the machine did not answer.
     core.send(
       ThreadLoadOlderArtifactsCommand(environmentId: environmentId, threadId: threadId),
-      orSay: "Could not load older artifacts")
+      orSay: words.olderArtifactsFailed)
   }
 
   func text(of messageId: String) async throws -> String {
@@ -168,11 +179,11 @@ enum ThreadSheet: Identifiable, Hashable {
       return try await file(attachment, of: messageId)
     } catch let error as CommandError<ThreadReadAttachmentCommand.Failure> {
       if error != .cancelled {
-        CoreNotices.shared.say("Could not open \(attachment.name)", detail: error.message)
+        CoreNotices.shared.say(words.openFailed, detail: error.message)
       }
     } catch {
       CoreNotices.shared.say(
-        "Could not open \(attachment.name)", detail: error.localizedDescription)
+        words.openFailed, detail: error.localizedDescription)
     }
     return nil
   }
@@ -380,9 +391,14 @@ enum ThreadSheet: Identifiable, Hashable {
 }
 
 /// The files of one open chat, in a folder that goes when the chat closes.
-private final class ThreadFiles: Sendable {
-  private let folder = FileManager.default.temporaryDirectory
-    .appending(path: "thread-files/\(UUID().uuidString)", directoryHint: .isDirectory)
+final class ThreadFiles: Sendable {
+  private static let all = FileManager.default.temporaryDirectory
+    .appending(path: "thread-files", directoryHint: .isDirectory)
+
+  private let folder = all.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+
+  /// What an app that was ended with a chat open left behind. For the start of the app.
+  static func removeAll() { try? FileManager.default.removeItem(at: all) }
 
   deinit { try? FileManager.default.removeItem(at: folder) }
 

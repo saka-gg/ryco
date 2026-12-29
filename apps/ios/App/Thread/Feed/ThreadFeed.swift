@@ -4,14 +4,22 @@ import RycoMarkdown
 import RycoRuntime
 import SwiftUI
 
+/// A match of a search: its row, and which of the matches in it.
+struct FoundMatch: Equatable {
+  var row: String
+  var occurrence: Int
+  /// Its text shows it; else the row is marked.
+  var isShown = true
+}
+
 /// What is open, highlighted and followed in one chat's feed, and the way to scroll it from
 /// elsewhere on the screen. It outlives the rows, which come and go as they scroll.
 @MainActor @Observable final class ThreadFeedModel {
   fileprivate(set) var isFollowing = true
   /// The row a link led to, marked for a moment.
   private(set) var highlightedRow: String?
-  /// The row with the match the reader is at, marked while they search.
-  var foundRow: String?
+  /// The match the reader is at, marked while they search.
+  var found: FoundMatch?
   /// What a search marks in the texts, as a regular expression.
   var findPattern: String?
   /// Rows and steps the reader opened, by id.
@@ -20,17 +28,41 @@ import SwiftUI
   @ObservationIgnored var onScroll: ((FeedScroll) -> Void)?
   @ObservationIgnored fileprivate weak var list: FeedListView?
   @ObservationIgnored private var pendingRow: String?
+  /// On the way to the match, until the reader scrolls themselves: its text may still be laid out.
+  @ObservationIgnored fileprivate var isSeeking = false
+  /// Where a text last said the match is.
+  @ObservationIgnored private var place: (match: FoundMatch, rect: CGRect, view: WeakView)?
 
   func isOpen(_ id: String) -> Bool { opened.contains(id) }
   func toggle(_ id: String) { if opened.remove(id) == nil { opened.insert(id) } }
 
   /// Goes to the end and follows it again. The composer calls it when the reader sends.
-  func jumpToLatest() { list?.jumpToLatest() }
+  func jumpToLatest() {
+    isSeeking = false
+    list?.jumpToLatest()
+  }
 
-  func showFound(row: String) {
-    foundRow = row
-    pendingRow = row
+  func showFound(_ match: FoundMatch) {
+    found = match
+    isSeeking = true
+    // In a row on screen the text says where its match is; going to its start first would jump.
+    guard list?.isShowing(RowID(match.row)) != true else {
+      if let place, place.match == match, let view = place.view.view {
+        list?.scroll(to: place.rect, in: view)
+      }
+      return
+    }
+    pendingRow = match.row
     showPendingRow()
+  }
+
+  /// Which match of this row the reader is at.
+  func occurrence(in row: String) -> Int? { found?.row == row ? found?.occurrence : nil }
+
+  /// A text says where the match the reader is at is.
+  func showMatch(_ rect: CGRect, in view: UIView) {
+    if let found { place = (found, rect, WeakView(view: view)) }
+    if isSeeking { list?.scroll(to: rect, in: view) }
   }
 
   func show(row: String) {
@@ -50,6 +82,8 @@ import SwiftUI
     list.scroll(to: RowID(row))
   }
 }
+
+private struct WeakView { weak var view: UIView? }
 
 /// One chat's conversation as a list that follows its end. `insets` are what lies over it at the
 /// top and the bottom of the screen.
@@ -79,6 +113,7 @@ struct ThreadFeed: UIViewRepresentable {
       // Not inside the layout pass or the update the change came from.
       Task { @MainActor in model.isFollowing = isFollowing }
     }
+    list.onReaderScroll = { model.isSeeking = false }
     list.onScroll = { scroll in
       Task { @MainActor in model.onScroll?(scroll) }
     }

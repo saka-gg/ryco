@@ -24,6 +24,7 @@ import {
 } from "./model/htmlRenderSource.ts";
 import { createThreadReader, type ThreadReader } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
+import { threadTexts, type ThreadTexts } from "./texts.ts";
 import { wireAttachment } from "./timelineRows.ts";
 
 type ArtifactsTopic = (typeof threadContract)["topics"]["artifacts"];
@@ -40,12 +41,6 @@ export interface ArtifactRead {
 const NO_MESSAGES: ReadonlyArray<ChatMessage> = [];
 const NO_EARLIER: ReadonlyArray<ThreadArtifactSource> = [];
 const reads = createEarlierArtifactReads();
-
-const LABELS = {
-  idle: "Load earlier artifacts",
-  loading: "Looking further back…",
-  failed: "Could not read further back. Tap to retry.",
-} as const;
 
 function readState(services: ThreadServices, reader: ThreadReader) {
   const view = reader.read();
@@ -104,7 +99,7 @@ export const earlierArtifactMessage = (
 /** The base64 of a `data:` picture. */
 const pictureOf = (url: string | undefined) => url?.slice(url.indexOf(",") + 1) ?? null;
 
-function wireArtifact(artifact: ThreadArtifact): WireArtifact {
+function wireArtifact(artifact: ThreadArtifact, t: ThreadTexts): WireArtifact {
   const attachment = wireAttachment(artifact.attachment);
   const thumbnails = artifact.kind === "page" ? artifact.htmlRender.thumbnails : undefined;
   return {
@@ -112,10 +107,11 @@ function wireArtifact(artifact: ThreadArtifact): WireArtifact {
     messageId: artifact.messageId,
     title: attachment.name,
     detail: [
-      ...(artifact.handoff === null ? [] : ["From another chat"]),
-      ...(artifact.kind === "page" ? ["Page"] : []),
+      ...(artifact.handoff === null ? [] : [t("artifacts.handedOver")]),
+      ...(artifact.kind === "page" ? [t("artifacts.page")] : []),
       formatAttachmentBytes(attachment.sizeBytes),
     ].join(" · "),
+    moreLabel: t("artifacts.more", { name: attachment.name }),
     darkThumbnail: pictureOf(thumbnails?.dark ?? thumbnails?.light),
     lightThumbnail: pictureOf(thumbnails?.light ?? thumbnails?.dark),
     attachment,
@@ -131,28 +127,34 @@ export function artifactsTopic(
     (input: {
       readonly messages: ReadonlyArray<ThreadArtifactSource>;
       readonly earlier: ReadonlyArray<ThreadArtifactSource>;
-    }) => deriveThreadArtifacts(input.messages, input.earlier).map(wireArtifact),
+      readonly t: ThreadTexts;
+    }) =>
+      deriveThreadArtifacts(input.messages, input.earlier).map((artifact) =>
+        wireArtifact(artifact, input.t),
+      ),
   );
   return {
     read: () => {
       const { view, state } = readState(services, reader);
       const { loading, failed } = state;
+      const t = threadTexts.read();
       return {
         state: {
-          emptyLabel: loading
-            ? LABELS.loading
-            : "Pages and files the agent publishes in this chat show up here.",
+          emptyLabel: loading ? t("artifacts.loading") : t("artifacts.empty"),
           older: {
             available: state.identity !== "" && (state.read === null || state.read.cursor !== null),
             loading,
             failed,
-            label: loading ? LABELS.loading : failed ? LABELS.failed : LABELS.idle,
+            label: t(
+              loading ? "artifacts.loading" : failed ? "artifacts.failed" : "artifacts.older",
+            ),
           },
         },
         lists: {
           artifacts: wire({
             messages: view.chrome?.messages ?? NO_MESSAGES,
             earlier: state.read?.messages ?? NO_EARLIER,
+            t,
           }),
         },
       };
@@ -163,9 +165,11 @@ export function artifactsTopic(
         readOlderArtifacts(services, reader, false);
         onChange();
       });
+      const stopTexts = threadTexts.subscribe(onChange);
       readOlderArtifacts(services, reader, false);
       return () => {
         stop();
+        stopTexts();
         release();
       };
     },

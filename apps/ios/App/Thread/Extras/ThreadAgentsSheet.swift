@@ -16,6 +16,7 @@ struct ThreadAgentsSheet: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: .ryco.x5) {
             Text(state.summary).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+              .padding(.horizontal, .ryco.x2)
               .accessibilityIdentifier("thread.agents.summary")
             ForEach(state.sections, id: \.id) { section in
               RycoListSection(section.title, footer: section.status) {
@@ -30,7 +31,7 @@ struct ThreadAgentsSheet: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color.ryco.screen)
-      .navigationTitle("Agents")
+      .navigationTitle(actions.words.agents)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.close) { dismiss() } }
     }
@@ -46,6 +47,7 @@ struct ThreadAgentsSheet: View {
 private struct AgentRow: View {
   let agent: ThreadAgent
   let open: (String) -> Void
+  @Environment(ThreadActions.self) private var actions
   @State private var isOpen = false
 
   var body: some View {
@@ -53,18 +55,33 @@ private struct AgentRow: View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
         if let threadId = agent.threadId { open(threadId) } else { isOpen.toggle() }
-      } label: { line }
-        .buttonStyle(.rycoPress)
-        // Not `.disabled`, which would dim an agent that has nothing more to show.
-        .allowsHitTesting(canPress)
-        .accessibilityElement(children: .combine)
-        .accessibilityRemoveTraits(canPress ? [] : .isButton)
-        .accessibilityValue(
-          agent.threadId == nil && canPress ? (isOpen ? "Expanded" : "Collapsed") : "")
-        .accessibilityHint(agent.threadId == nil ? "" : "Opens the chat")
-        .accessibilityIdentifier("thread.agent")
+      } label: {
+        line
+      }
+      .buttonStyle(.rycoPress)
+      // Not `.disabled`, which would dim an agent that has nothing more to show.
+      .allowsHitTesting(canPress)
+      .accessibilityElement(children: .combine)
+      .accessibilityRemoveTraits(canPress ? [] : .isButton)
+      .accessibilityValue(
+        agent.threadId == nil && canPress
+          ? (isOpen ? actions.words.expanded : actions.words.collapsed) : ""
+      )
+      .accessibilityHint(agent.threadId == nil ? "" : actions.words.opensChat)
+      .accessibilityIdentifier("thread.agent")
       if isOpen, let details = agent.details { AgentDetails(details: details) }
     }
+  }
+
+  /// One text, so that it wraps as one at large sizes.
+  private var status: Text {
+    let state = [agent.statusLabel, agent.role].compactMap(\.self).joined(separator: " · ")
+    if let since = agent.runningSince.flatMap(ThreadDate.parse) {
+      return Text(
+        "\(state) · \(Text(timerInterval: since...Date.distantFuture, countsDown: false).monospacedDigit())"
+      )
+    }
+    return Text([state, agent.elapsedLabel].compactMap(\.self).joined(separator: " · "))
   }
 
   private var line: some View {
@@ -72,16 +89,9 @@ private struct AgentRow: View {
       Circle().fill(color).frame(width: 8, height: 8).padding(.top, 7)
       VStack(alignment: .leading, spacing: .ryco.x0_5) {
         Text(agent.label).rycoFont(.body, .medium).foregroundStyle(.ryco.foreground).lineLimit(2)
-        HStack(spacing: .ryco.x1_5) {
-          Text([agent.statusLabel, agent.role].compactMap(\.self).joined(separator: " · "))
-          if let since = agent.runningSince.flatMap(ThreadDate.parse) {
-            Text(timerInterval: since...Date.distantFuture, countsDown: false).monospacedDigit()
-          } else if let elapsed = agent.elapsedLabel {
-            Text(elapsed)
-          }
-        }
-        .rycoFont(.label)
-        .foregroundStyle(.ryco.foregroundMuted)
+        status
+          .rycoFont(.label)
+          .foregroundStyle(.ryco.foregroundMuted)
         if let activity = agent.activity {
           Text(activity).rycoFont(.label).lineLimit(2)
             .foregroundStyle(

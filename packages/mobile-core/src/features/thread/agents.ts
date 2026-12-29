@@ -32,6 +32,7 @@ import {
 } from "./model/threadAgentsSheetModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 
 type AgentsTopic = (typeof threadContract)["topics"]["agents"];
 type Activities = Thread["activities"];
@@ -101,14 +102,15 @@ export function parentOf(reader: ThreadReader, view: ThreadView) {
     scopeThreadRef(reader.environmentId, lineage.parentThreadId),
   );
   if (!parent) return null;
-  const title = parent.title.trim() || "Untitled task";
+  const t = threadTexts.read();
+  const title = parent.title.trim() || t("parent.untitled");
   const { sourceMessageId } = lineage;
   const delegated = isDelegatedThreadLineage(lineage);
   return {
     threadId: parent.id,
     messageId: delegated ? null : (sourceMessageId ?? null),
     label: title,
-    accessibilityLabel: `${delegated ? "Started by" : "Forked from"} ${title}. Go back to it.`,
+    accessibilityLabel: t(delegated ? "parent.delegated" : "parent.forked", { title }),
   };
 }
 
@@ -119,7 +121,8 @@ const wireAgent = (sectionId: string, row: ThreadAgentRow): WireAgent => ({
   role: row.role,
   statusLabel: row.statusLabel,
   tone: row.tone,
-  activity: row.activity,
+  // A finished agent can be named after its result: once is enough.
+  activity: row.activity === row.label ? null : row.activity,
   activityFailed: row.activityFailed,
   runningSince: row.elapsed?.kind === "live" ? row.elapsed.since : null,
   elapsedLabel: row.elapsed?.kind === "frozen" ? row.elapsed.text : null,
@@ -127,7 +130,13 @@ const wireAgent = (sectionId: string, row: ThreadAgentRow): WireAgent => ({
   details: row.details && {
     title: row.details.title,
     facts: row.details.facts,
-    recent: row.details.recentActivity.map(({ summary }) => summary),
+    // Its result ends the list below, and a step can be reported twice.
+    recent: row.details.recentActivity
+      .map(({ summary }) => summary)
+      .filter(
+        (summary, index, all) =>
+          summary !== all[index - 1] && summary !== row.details?.outcome?.text,
+      ),
     outcome: row.details.outcome?.text ?? null,
     outcomeFailed: row.details.outcome?.failed === true,
   },

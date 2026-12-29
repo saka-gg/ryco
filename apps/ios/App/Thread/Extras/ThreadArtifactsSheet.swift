@@ -20,7 +20,7 @@ struct ThreadArtifactsSheet: View {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: .ryco.x2) {
             if artifacts.isEmpty, !state.older.loading {
-              RycoEmptyState("No artifacts", detail: state.emptyLabel, variant: .plain)
+              RycoEmptyState(actions.words.noArtifacts, detail: state.emptyLabel, variant: .plain)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, .ryco.x8)
             }
@@ -40,7 +40,7 @@ struct ThreadArtifactsSheet: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color.ryco.screen)
-      .navigationTitle("Artifacts")
+      .navigationTitle(actions.words.artifacts)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.close) { dismiss() } }
     }
@@ -81,14 +81,18 @@ private struct ArtifactRow: View {
   let press: (ThreadArtifact) -> Void
   let choose: (Choice, ThreadArtifact) -> Void
 
+  @Environment(ThreadActions.self) private var actions
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var thumbnail: UIImage?
 
   var body: some View {
     HStack(spacing: 0) {
-      Button { press(artifact) } label: {
+      Button {
+        press(artifact)
+      } label: {
         HStack(spacing: .ryco.x3) {
-          picture
+          if !typeSize.isAccessibilitySize { picture }
           VStack(alignment: .leading, spacing: .ryco.x0_5) {
             Text(artifact.title).rycoFont(.body, .medium).foregroundStyle(.ryco.foreground)
               .lineLimit(2)
@@ -104,14 +108,18 @@ private struct ArtifactRow: View {
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("thread.artifact")
       Menu {
-        Button("Share or save", systemImage: "square.and.arrow.up") { choose(.share, artifact) }
-        Button("Show in chat", systemImage: "text.bubble") { choose(.showInChat, artifact) }
+        Button(actions.words.shareOrSave, systemImage: "square.and.arrow.up") {
+          choose(.share, artifact)
+        }
+        Button(actions.words.showInChat, systemImage: "text.bubble") {
+          choose(.showInChat, artifact)
+        }
       } label: {
         RycoSymbol("ellipsis", size: 15).foregroundStyle(.ryco.iconMuted)
           .frame(width: 44, height: 44)
           .contentShape(.rect)
       }
-      .accessibilityLabel("More for \(artifact.title)")
+      .accessibilityLabel(artifact.moreLabel)
     }
     .padding(.leading, .ryco.x3)
     .padding(.vertical, .ryco.x2)
