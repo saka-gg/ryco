@@ -141,6 +141,55 @@ import XCTest
     try waitUntil(task, "is still there") { !$0.exists }
   }
 
+  /// Whatever ends each screen is still reached and says its words at the largest text.
+  func testFitsTheLargestText() async throws {
+    let node = try ScratchNode()
+    let second = try await node.secondNodePairingLink()
+    let chat = try await node.startChat("Large", "Say hello")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    app.launchArguments += [
+      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+    ]
+    app.launchEnvironment["RYCO_PAIRING_URL"] = second
+    relaunch()
+    app.launchEnvironment = [:]
+
+    try openTool("Run script", of: chat)
+    let check = app.buttons["scripts.script.Check"]
+    try reach(check)
+    try waitUntil(check, "cannot be run") { $0.isEnabled }
+    screenshot("scripts large")
+    check.tap()
+    try require(line("all good"), "The script printed nothing.")
+    screenshot("script output large")
+    let close = app.buttons["scripts.output.close"]
+    try waitUntil(close, "cannot be tapped") { $0.isHittable }
+
+    relaunch()
+    try openTool("Notes", of: chat)
+    try require(app.textViews["notes.text"], "The notes cannot be written.")
+    screenshot("notes large")
+
+    for (title, start) in [
+      ("Continue on another computer…", "move.start"),
+      ("Copy project to another machine…", "copy.start"),
+    ] {
+      relaunch()
+      try openMore(title, of: chat)
+      try require(app.buttons[start], "\(title) has no screen.", within: 30)
+      screenshot("\(start) large top")
+      try reach(app.buttons[start])
+      screenshot("\(start) large")
+    }
+  }
+
+  private func reach(_ element: XCUIElement) throws {
+    try require(element, "It is missing.", within: 30)
+    for _ in 0..<12 where !element.isHittable { app.swipeUp() }
+    XCTAssertTrue(element.isHittable, "\(element) cannot be reached.")
+  }
+
   /// Starts a chat, pairs a second machine and picks an action behind the menu's More.
   private func openMoreTool(_ title: String, ofNewChat name: String, _ prompt: String)
     async throws
@@ -154,8 +203,14 @@ import XCTest
     relaunch()
     app.launchEnvironment = [:]
     try require(app.staticTexts["2 online"], "The second machine is not connected.", within: 30)
+    try openMore(title, of: chat)
+  }
+
+  private func openMore(_ title: String, of chat: String) throws {
     try open(chat: chat)
-    app.buttons["thread.menu"].firstMatch.tap()
+    let menu = app.buttons["thread.menu"].firstMatch
+    try require(menu, "The menu is missing.")
+    menu.tap()
     let more = app.buttons["More"].firstMatch
     try require(more, "The menu has no more actions.")
     more.tap()

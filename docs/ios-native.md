@@ -357,6 +357,25 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### A project's tools
+
+Five features a chat's menu leads to; the last has no screen of its own.
+
+- **Scripts** (`App/Scripts`, `features/scripts`). A command runs in a terminal of its own on the chat's machine.
+  The run lives in the core (`runs.ts`), so closing the page ends nothing; it shows the output as plain text and
+  tells from the shell's prompt when the command is over. After a lost connection it asks for what was
+  missed, once the machine takes terminals again. Runs are not kept over a restart of the app.
+- **Notes** (`App/Notes`, `features/notes`). They save themselves. What the machine does not have yet is kept
+  in this phone's storage until it does (`ryco.notes.unsaved.v1`), and goes with the machine when it is
+  removed. A change made elsewhere never replaces what was typed: the person chooses.
+- **Continue elsewhere** (`App/Moves`, `features/continueElsewhere`) and **Copy project** (`App/Projects`,
+  `features/projectCopy`) are `packages/client-runtime`'s moves and copies behind a page. Both go on when the page
+  closes; `movedChats()` and `projectCopies()` in `RootView` tell how they ended. A copy that an agent asks for is
+  approved on the proposal's card, with its destination, and runs from this phone.
+- **Hardware keyboard** (`App/Navigation/HardwareKeyboard.swift`, `features/keyboard`). `model.ts` is the one table of
+  keys and where each works; `StageView` has them for the screen in front, and iOS lists them while Command is held.
+  A new shortcut is a line there, its title in the catalog and a case in `HardwareShortcuts.run`.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -676,6 +695,10 @@ CI does not build the app yet.
 
 ## Open
 
+- **A project's tools**: a script's output is plain text; `ScriptOutputSheet` is to lead to the terminal
+  screen. The keyboard has no Command-Shift-F, T and R for a chat's files, terminal and review, and no command
+  palette, which the Expo app has on an iPad only. What a move or copy says about a refusal comes from
+  `packages/client-runtime` in English.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
