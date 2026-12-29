@@ -75,7 +75,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Notiz hinzufügen"
+            "value": "Notiz"
           }
         },
         "en": {
@@ -92,7 +92,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ryco öffnet sich damit ausgefüllt. Du wählst, wo es läuft, und sendest es."
+            "value": "Ryco öffnet sich mit diesem Inhalt. Wo der Agent arbeitet, wählst du dort, und du sendest selbst."
           }
         },
         "en": {

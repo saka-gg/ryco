@@ -18,13 +18,14 @@ import UniformTypeIdentifiers
 
   enum Item: Identifiable {
     case text(Int, String)
-    case link(Int, URL)
+    /// With the page's title, if the other app said it.
+    case link(Int, URL, title: String?)
     case image(Int, name: String, preview: UIImage?)
     case file(Int, name: String, detail: String?, isVideo: Bool)
 
     var id: Int {
       switch self {
-      case .text(let id, _), .link(let id, _), .image(let id, _, _), .file(let id, _, _, _): id
+      case .text(let id, _), .link(let id, _, _), .image(let id, _, _), .file(let id, _, _, _): id
       }
     }
   }
@@ -75,7 +76,7 @@ import UniformTypeIdentifiers
       let text = url.absoluteString
       guard !content.texts.contains(text) else { return }
       content.texts.append(text)
-      items.append(.link(items.count, url))
+      items.append(.link(items.count, url, title: nil))
       return
     }
     let media = provider.registeredTypes.first { type in
@@ -95,7 +96,10 @@ import UniformTypeIdentifiers
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty, !content.texts.contains(text) else { return }
     let item = Item.text(items.count, text)
-    if first {
+    if first, items.count == 1, case .link(let id, let url, _) = items[0], !text.contains("\n") {
+      content.texts.insert(text, at: 0)
+      items = [.link(id, url, title: text)]
+    } else if first {
       content.texts.insert(text, at: 0)
       items.insert(item, at: 0)
     } else {

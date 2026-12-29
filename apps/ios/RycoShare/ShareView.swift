@@ -13,10 +13,18 @@ struct ShareView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button(model.phase == .saved ? "Done" : "Cancel") { model.cancel() }
-              // The app has it already.
-              .disabled(model.isOpening)
-              .accessibilityIdentifier("share.close")
+            // As the app closes its sheets; a word would not fit the bar at the largest text.
+            Button {
+              model.cancel()
+            } label: {
+              Image(systemName: model.phase == .saved ? "checkmark" : "xmark")
+                // The bar does not grow with the text, so the symbol must not leave it.
+                .font(.system(size: 17, weight: .medium))
+            }
+            .accessibilityLabel(model.phase == .saved ? "Done" : "Cancel")
+            // The app has it already.
+            .disabled(model.isOpening)
+            .accessibilityIdentifier("share.close")
           }
         }
     }
@@ -51,6 +59,7 @@ struct ShareView: View {
 
 private struct ShareForm: View {
   @Bindable var model: ShareModel
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     ScrollView {
@@ -60,6 +69,8 @@ private struct ShareForm: View {
           .accessibilityIdentifier("share.note")
         if !images.isEmpty { ShareImages(images: images) }
         ForEach(others) { ShareRow(item: $0) }
+        // Below the button it would leave no room for what is shared.
+        if textSize.isAccessibilitySize { explanation }
       }
       .padding(.horizontal, .ryco.pageInset)
       .padding(.vertical, .ryco.x4)
@@ -72,21 +83,26 @@ private struct ShareForm: View {
         } label: {
           // Keeps its height while the app opens.
           Text("Start a chat")
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
             .opacity(model.isOpening ? 0 : 1)
             .overlay { if model.isOpening { ProgressView().tint(.ryco.primaryForeground) } }
         }
         .buttonStyle(.rycoPrimary(.large))
         .disabled(model.isOpening)
         .accessibilityIdentifier("share.start")
-        Text("Ryco opens with this filled in. You choose where it runs and send it.")
-          .rycoFont(.caption)
-          .foregroundStyle(.ryco.foregroundMuted)
-          .multilineTextAlignment(.center)
+        if !textSize.isAccessibilitySize { explanation.multilineTextAlignment(.center) }
       }
       .padding(.horizontal, .ryco.pageInset)
       .padding(.vertical, .ryco.x3)
       .background(Color.ryco.screen.ignoresSafeArea(edges: .bottom))
     }
+  }
+
+  private var explanation: some View {
+    Text("Ryco opens with this filled in. You choose where it runs and send it.")
+      .rycoFont(.caption)
+      .foregroundStyle(.ryco.foregroundMuted)
   }
 
   private var images: [ShareModel.Item] {
@@ -137,12 +153,14 @@ private struct ShareImages: View {
 
 private struct ShareRow: View {
   let item: ShareModel.Item
+  /// Grows with the text beside it.
+  @ScaledMetric private var symbolWidth = 24
 
   var body: some View {
     HStack(alignment: .top, spacing: .ryco.x3) {
       Image(systemName: symbol)
         .foregroundStyle(.ryco.icon)
-        .frame(width: 24)
+        .frame(width: symbolWidth)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: .ryco.x0_5) {
         Text(title)
@@ -176,14 +194,14 @@ private struct ShareRow: View {
   private var title: String {
     switch item {
     case .text(_, let text): text
-    case .link(_, let url): url.host() ?? url.absoluteString
+    case .link(_, let url, let title): title ?? url.host() ?? url.absoluteString
     case .image(_, let name, _), .file(_, let name, _, _): name
     }
   }
 
   private var detail: String? {
     switch item {
-    case .link(_, let url): url.absoluteString
+    case .link(_, let url, _): url.absoluteString
     case .file(_, _, let detail, _): detail
     case .text, .image: nil
     }

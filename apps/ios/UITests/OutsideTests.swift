@@ -159,16 +159,16 @@ import XCTest
   // MARK: The icon
 
   func testQuickActionsLeadToTheirPlaces() async throws {
-    let node = try ScratchNode()
-    let waiting = try await node.start("Waits for you", agent: .asks)
-    launchFresh(pairingLink: try await node.pairingLink())
-    try showChatRow(node)
-
+    let node = try await launchPaired()
     try chooseFromIcon("new-chat")
     try require(app.navigationBars["New Chat"], "New chat did not open.")
     app.buttons["shell.close"].tap()
     try chooseFromIcon("search")
     try require(app.navigationBars["Search"], "Search did not open.")
+    app.navigationBars.buttons.firstMatch.tap()
+    let waiting = try await node.start("Waits for you", agent: .asks)
+    try require(chatRow(titled: "Waits for you"), "The chat did not arrive.", within: 40)
+    try await Task.sleep(for: .seconds(2))
     try chooseFromIcon("chat", screenshot: "icon menu")
     try requireChat("Waits for you", waiting)
 
@@ -186,7 +186,7 @@ import XCTest
     try require(app.navigationBars["Search"], "A link no longer leads anywhere.")
   }
 
-  func testNothingIsOfferedOnceTheLastMachineIsGone() async throws {
+  func testTheLastMachineTakesWhatWasOfferedWithIt() async throws {
     let node = try ScratchNode()
     _ = try await node.start("Waits as well", agent: .asks)
     launchFresh(pairingLink: try await node.pairingLink())
@@ -242,6 +242,53 @@ import XCTest
     screenshot("shortcuts new task")
   }
 
+  /// A shortcut of the person's own, whose prompt New Task gets.
+  func testAShortcutHandsItsPromptOver() async throws {
+    _ = try await launchPaired()
+    try openRycoInShortcuts()
+    shortcuts.buttons["BackButton"].firstMatch.tap()
+    tap(["All Shortcuts", "Alle Kurzbefehle"], in: shortcuts)
+    shortcuts.buttons["main.button.newshortcut"].firstMatch.tap()
+    tap(["Editor", "Edit"], in: shortcuts)
+    let search = shortcuts.searchFields.firstMatch
+    try require(search, "Shortcuts did not open its editor.")
+    // The list of actions is still moving in.
+    try await Task.sleep(for: .seconds(2))
+    search.tap()
+    search.typeText("Ryco")
+    tap(["Start a chat", "Chat starten"], in: shortcuts)
+    let summary = shortcuts.otherElements.matching(
+      NSPredicate(format: "label CONTAINS 'Text' OR label CONTAINS 'Prompt'")
+    ).matching(NSPredicate(format: "label CONTAINS[c] 'chat'")).firstMatch
+    try require(summary, "The action does not show its prompt.")
+    try await Task.sleep(for: .seconds(1))
+    screenshotOfScreen("shortcuts action")
+    named(["Text", "Prompt"], in: shortcuts).tap()
+    try await Task.sleep(for: .seconds(1))
+    dump(shortcuts, "shortcuts prompt")
+    shortcuts.typeText("Tidy up the readme")
+    screenshotOfScreen("shortcuts prompt typed")
+    // The bar for variables is over the buttons.
+    shortcuts.buttons["xmark"].firstMatch.tap()
+    try await Task.sleep(for: .seconds(1))
+    tap(["Play", "play", "wiedergeben", "Wiedergeben"], in: shortcuts)
+    try requireTask(holding: "Tidy up the readme")
+    screenshotInBothAppearances("shortcuts prompt taken")
+    XCTAssertFalse(sent(containing: "Tidy up the readme").firstMatch.exists, "It was sent.")
+
+    // Leaves none behind.
+    shortcuts.launch()
+    let made = shortcuts.cells.matching(
+      NSPredicate(format: "label BEGINSWITH 'Chat starten' OR label BEGINSWITH 'Start a chat'")
+    ).firstMatch
+    for _ in 0..<3 where made.waitForExistence(timeout: 5) {
+      made.press(forDuration: 1.2)
+      tap(["Delete", "Löschen"], in: shortcuts, within: 3)
+      tap(["Delete Shortcut", "Kurzbefehl löschen"], in: shortcuts, within: 3)
+    }
+    dump(shortcuts, "shortcuts left")
+  }
+
   // MARK: The crash log
 
   func testACrashOfTheCoreIsListedAfterTheNextStart() async throws {
@@ -293,18 +340,45 @@ import XCTest
     try require(
       safari.webViews.staticTexts["A page to share"], "Safari did not show the page.", within: 90)
     declineSystemQuestion()
-    safari.buttons["MoreMenuButton"].firstMatch.tap()
-    tap(["Share", "Teilen"], in: safari)
+    // Beside the address when the text is large.
+    let share = safari.buttons["ShareButton"].firstMatch
+    if share.exists {
+      share.tap()
+    } else {
+      safari.buttons["MoreMenuButton"].firstMatch.tap()
+      tap(["Share", "Teilen"], in: safari)
+    }
     try openShareSheet(in: safari)
   }
 
   private func openShareSheet(in host: XCUIApplication) throws {
     let ryco = named(["Ryco Native"], in: host)
+    var isMoved = false
+    // The apps are a row that only has those in sight.
+    let row = host.scrollViews.containing(.cell, identifier: "shareCell").firstMatch
+    if row.waitForExistence(timeout: 30) {
+      // By place: XCTest calls the row offscreen, which another process draws.
+      let frame = row.frame
+      let origin = host.coordinate(withNormalizedOffset: .zero)
+      for _ in 0..<8 where !ryco.exists {
+        isMoved = true
+        origin.withOffset(CGVector(dx: frame.maxX - 20, dy: frame.midY)).press(
+          forDuration: 0.05,
+          thenDragTo: origin.withOffset(CGVector(dx: frame.minX + 40, dy: frame.midY)))
+      }
+    }
     guard ryco.waitForExistence(timeout: 30) else {
       dump(host, "failure sheet")
       throw Missing(errorDescription: "The share sheet does not offer Ryco.")
     }
-    ryco.tap()
+    if !isMoved {
+      ryco.tap()
+    } else {
+      // The last of the row, before "More", once the row rests at its end.
+      Thread.sleep(forTimeInterval: 2)
+      host.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: row.frame.minX + 20, dy: row.frame.midY)).tap()
+    }
     guard element("share.start", in: host).waitForExistence(timeout: 60) else {
       dump(host, "failure sheet")
       throw Missing(errorDescription: "Ryco did not show what is shared.")
@@ -320,8 +394,9 @@ import XCTest
     XCUIDevice.shared.press(.home)
     let icon = springboard.icons["Ryco Native"].firstMatch
     try require(icon, "The app has no icon.")
-    // The home screen is still moving in.
+    // The home screen is still moving in, and may show another of its pages.
     Thread.sleep(forTimeInterval: 1)
+    for _ in 0..<3 where !icon.isHittable { springboard.swipeLeft() }
     icon.press(forDuration: 1.2)
     try require(springboard.buttons["new-chat"], "The icon has no menu.")
   }
