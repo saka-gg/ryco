@@ -14,6 +14,9 @@ import { isRecord } from "@ryco/shared/unknownValue";
  */
 export const DESKTOP_WINDOW_STATE_FILE_NAME = "desktop-window-state.json";
 export const DESKTOP_WINDOW_DEFAULT_SIZE = { width: 1100, height: 780 } as const;
+/** A thread opened in its own window. */
+export const DESKTOP_THREAD_WINDOW_DEFAULT_SIZE = { width: 1100, height: 800 } as const;
+/** Smaller on a display whose work area is smaller (see `fitWindowSize`). */
 export const DESKTOP_WINDOW_MIN_SIZE = { width: 840, height: 620 } as const;
 export const DESKTOP_WINDOW_STATE_SAVE_DEBOUNCE_MS = 500;
 
@@ -110,6 +113,41 @@ function clampInto(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+interface DesktopWindowSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The size and minimum size of a window on a work area. The minimum gives way on a small
+ * display: Electron would otherwise grow the window past the screen again.
+ */
+function fitWindowSize(
+  size: DesktopWindowSize,
+  area: DesktopWindowSize,
+): { readonly size: DesktopWindowSize; readonly minSize: DesktopWindowSize } {
+  const minSize = {
+    width: Math.min(area.width, DESKTOP_WINDOW_MIN_SIZE.width),
+    height: Math.min(area.height, DESKTOP_WINDOW_MIN_SIZE.height),
+  };
+  return {
+    size: {
+      width: clampInto(size.width, minSize.width, area.width),
+      height: clampInto(size.height, minSize.height, area.height),
+    },
+    minSize,
+  };
+}
+
+function centreInto(size: DesktopWindowSize, area: DesktopWindowBounds): DesktopWindowBounds {
+  return {
+    x: area.x + Math.round((area.width - size.width) / 2),
+    y: area.y + Math.round((area.height - size.height) / 2),
+    width: size.width,
+    height: size.height,
+  };
+}
+
 /**
  * Fit saved bounds onto a display that exists now: the work area they overlap
  * most (the primary on a tie), sized into it, or centred on the primary when
@@ -119,10 +157,16 @@ export function resolveVisibleWindowBounds(input: {
   readonly saved: DesktopWindowBounds;
   /** Display work areas, primary first. */
   readonly workAreas: ReadonlyArray<DesktopWindowBounds>;
-}): { readonly bounds: DesktopWindowBounds; readonly clamped: boolean } {
+}): {
+  readonly bounds: DesktopWindowBounds;
+  readonly minSize: DesktopWindowSize;
+  readonly clamped: boolean;
+} {
   const { saved, workAreas } = input;
   const [primary] = workAreas;
-  if (primary === undefined) return { bounds: saved, clamped: false };
+  if (primary === undefined) {
+    return { bounds: saved, minSize: DESKTOP_WINDOW_MIN_SIZE, clamped: false };
+  }
 
   let area = primary;
   let overlap = intersectionArea(saved, primary);
@@ -134,24 +178,17 @@ export function resolveVisibleWindowBounds(input: {
     }
   }
 
-  // Below the minimum, Electron's minWidth/minHeight still win.
-  const width = Math.min(area.width, Math.max(DESKTOP_WINDOW_MIN_SIZE.width, saved.width));
-  const height = Math.min(area.height, Math.max(DESKTOP_WINDOW_MIN_SIZE.height, saved.height));
+  const { size, minSize } = fitWindowSize(saved, area);
   const bounds: DesktopWindowBounds =
     overlap === 0
-      ? {
-          x: area.x + Math.round((area.width - width) / 2),
-          y: area.y + Math.round((area.height - height) / 2),
-          width,
-          height,
-        }
+      ? centreInto(size, area)
       : {
-          x: clampInto(saved.x, area.x, area.x + area.width - width),
-          y: clampInto(saved.y, area.y, area.y + area.height - height),
-          width,
-          height,
+          x: clampInto(saved.x, area.x, area.x + area.width - size.width),
+          y: clampInto(saved.y, area.y, area.y + area.height - size.height),
+          width: size.width,
+          height: size.height,
         };
-  return { bounds, clamped: !sameBounds(bounds, saved) };
+  return { bounds, minSize, clamped: !sameBounds(bounds, saved) };
 }
 
 export interface RestoredDesktopWindowState {
@@ -162,12 +199,38 @@ export interface RestoredDesktopWindowState {
     readonly width: number;
     readonly height: number;
   };
+  /** BrowserWindow constructor minWidth/minHeight. */
+  readonly minSize: DesktopWindowSize;
   readonly maximize: boolean;
   readonly source: "saved" | "default" | "unreadable";
   readonly clamped: boolean;
 }
 
-/** First launch, an unreadable file or no display information: today's default, centred. */
+/**
+ * A window without saved bounds, on the primary display: Electron centres it, unless the
+ * size has to shrink to the work area.
+ */
+export function resolveDefaultDesktopWindowState(input: {
+  readonly size: DesktopWindowSize;
+  /** Display work areas, primary first. */
+  readonly workAreas: ReadonlyArray<DesktopWindowBounds>;
+}): RestoredDesktopWindowState {
+  const [primary] = input.workAreas;
+  const { size, minSize } =
+    primary === undefined
+      ? { size: input.size, minSize: DESKTOP_WINDOW_MIN_SIZE }
+      : fitWindowSize(input.size, primary);
+  const clamped = size.width !== input.size.width || size.height !== input.size.height;
+  return {
+    bounds: primary !== undefined && clamped ? centreInto(size, primary) : { ...size },
+    minSize,
+    maximize: false,
+    source: "default",
+    clamped,
+  };
+}
+
+/** First launch, an unreadable file or no display information: the default size. */
 export function resolveRestoredDesktopWindowState(input: {
   readonly read: DesktopWindowStateRead;
   readonly workAreas: ReadonlyArray<DesktopWindowBounds>;
@@ -180,16 +243,18 @@ export function resolveRestoredDesktopWindowState(input: {
     });
     return {
       bounds: visible.bounds,
+      minSize: visible.minSize,
       maximize: read.state.isMaximized,
       source: "saved",
       clamped: visible.clamped,
     };
   }
   return {
-    bounds: { ...DESKTOP_WINDOW_DEFAULT_SIZE },
-    maximize: false,
+    ...resolveDefaultDesktopWindowState({
+      size: DESKTOP_WINDOW_DEFAULT_SIZE,
+      workAreas: input.workAreas,
+    }),
     source: read.kind === "unreadable" ? "unreadable" : "default",
-    clamped: false,
   };
 }
 

@@ -18,6 +18,7 @@ import type {
 import {
   AGENT_CONTROL_MCP_LIST_LIMIT_DEFAULT,
   AGENT_CONTROL_MCP_LIST_LIMIT_MAX,
+  AGENT_CONTROL_WAIT_THREADS_MESSAGE_LIMIT_MAX,
   AgentControlMcpListProjectsResult,
   AgentControlMcpListThreadsResult,
   AgentControlMcpReadThreadResult,
@@ -568,10 +569,27 @@ export const waitThreads = <E>(
       access,
       wake,
     );
+    const messageLimit = input.messageLimit ?? AGENT_CONTROL_WAIT_THREADS_MESSAGE_LIMIT_MAX;
     const threads = yield* Effect.forEach(
       ids,
       (threadId) =>
-        readThreadPage(projections, { threadId, messageLimit: 5 }, visible).pipe(
+        // A thread window holds at least one message, so "none" reads one and leaves it out;
+        // hasMoreBefore then says whether ryco_read_thread has anything to show.
+        readThreadPage(
+          projections,
+          { threadId, messageLimit: Math.max(1, messageLimit) },
+          visible,
+        ).pipe(
+          Effect.map((result) =>
+            messageLimit > 0
+              ? result
+              : {
+                  ...result,
+                  messages: [],
+                  hasMoreBefore: result.hasMoreBefore || result.messages.length > 0,
+                  nextCursor: null,
+                },
+          ),
           Effect.match({
             onFailure: (failure) => ({
               threadId,

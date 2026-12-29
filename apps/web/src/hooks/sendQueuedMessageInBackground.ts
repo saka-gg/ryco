@@ -173,6 +173,7 @@ export async function sendQueuedMessageInBackground(
       isFirstMessage: false,
       isServerThread: true,
       isLocalDraftThread: false,
+      temporary: thread.temporary?.rule,
       activeThreadBranch: thread.branch,
       worktreePath: thread.worktreePath,
       createdAt: thread.createdAt,

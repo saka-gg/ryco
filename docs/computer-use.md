@@ -39,7 +39,13 @@ A queued task carries a frozen generation. Stop, changing **Use in every chat**,
 
 ## Original Cua Driver on a personal Mac
 
-Ryco automatically uses the bundled Cua Driver 0.85.0 for Full Access tasks on this Mac, including **Use Computer Use in every chat** if enabled. Confirm the native sheet before the first tool call in each task. No separate installation, version switch, MCP configuration or device management is required. Approval-required turns and **Background only** use the guarded driver for input. Changing **Background only** stops running work.
+When Computer Use is available on this Mac, the chat's access mode determines how Ryco uses the bundled Cua Driver 0.85.0. This applies both to `/computer-use` and to **Use in every chat**.
+
+- **Full Access** starts the driver without a separate task prompt. It does not save an approval for Auto.
+- **Auto** asks before the first Cua action in a task. Choose **Allow for this task** to be asked again next task, or **Always allow in this chat** to remember the choice on this Mac across restarts. In a temporary chat, **Allow for this chat** lasts only until Ryco quits. **Cancel** declines the task.
+- Other access modes use the guarded driver. **Background only** selects the guarded driver in every mode. Changing it stops running work.
+
+To make Auto ask again, go to **Settings → Computer Use → Saved Cua Driver approvals** and remove the chat. This also stops its current Auto task. **Stop** by itself ends the task and leaves saved approvals in place. macOS permissions still apply in every mode.
 
 The original mode uses the bundled binary’s `mcp --direct --legacy-mcp` registry under its standard authorization policy. Ryco discovers the platform’s tools and passes their schemas and arguments through its private MCP connection. Start with `list_windows` and `get_window_state`, then use `click`, `scroll`, `drag`, `type_text` or the other advertised tools. Cua can refuse operations under its own policy. Platform support and the tool inventory vary.
 

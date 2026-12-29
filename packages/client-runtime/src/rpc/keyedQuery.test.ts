@@ -240,6 +240,78 @@ describe("keyed query retention", () => {
     releaseTwo();
     releaseThree();
   });
+
+  it.each(["by input", "by key"] as const)(
+    "delivers to every watcher beyond the entry budget and returns to it on release (%s)",
+    async (form) => {
+      const registry = makeRegistry({ gcTime: 60_000, maxEntries: 16 });
+      const definition = {
+        label: "family",
+        staleTime: 60_000,
+        isEnabled: (_input: { readonly key: string }) => true,
+        buildKey: (input: { readonly key: string }) => `${environmentId}${KEY_SEP}${input.key}`,
+        resolveEnvironmentId: () => environmentId,
+        createControllerFields: () => ({}),
+        run: (input: { readonly key: string }) => Promise.resolve(input.key),
+      };
+      const needsRead = (controller: { readonly hasData: boolean }) => !controller.hasData;
+      const watch =
+        form === "by input"
+          ? defineKeyedQueryByInput(registry, definition, needsRead).watch
+          : defineKeyedQueryByKey(registry, definition, needsRead).watch;
+      const stateOf = (key: string) =>
+        registry.getQueryState(`family${KEY_SEP}${environmentId}${KEY_SEP}${key}`);
+      const settle = () =>
+        Promise.all([...registry.controllers.values()].map((entry) => entry.inFlightPromise));
+
+      // An idle entry is the one to go, before any watched entry.
+      const releaseIdle = watch({ key: "idle" });
+      await settle();
+      releaseIdle();
+
+      const keys = Array.from({ length: 17 }, (_, index) => String(index + 1));
+      const releases = keys.map((key) => watch({ key }));
+      await settle();
+      expect(stateOf("idle")).toEqual(initialState);
+      for (const key of keys) expect(stateOf(key)).toMatchObject({ data: key, fetching: false });
+      expect(registry.controllers.size).toBe(17);
+
+      for (const release of releases) release();
+      expect(registry.controllers.size).toBe(16);
+      expect(registry.controllerKeys({ environmentId }).size).toBe(16);
+      expect(registry.controllerKeys({ family: "family" }).size).toBe(16);
+      registry.dispose();
+    },
+  );
+
+  it("discards a watched entry with its timers, indexes and read in flight", async () => {
+    vi.useFakeTimers();
+    const registry = makeRegistry();
+    const answers: Array<(value: string) => void> = [];
+    const binding = makeBinding(registry, () => new Promise((resolve) => answers.push(resolve)));
+    const input = { key: "one" };
+    const compositeKey = binding.targetKey(input) as string;
+
+    const releaseDiscarded = binding.watch(input);
+    registry.discard(compositeKey);
+    expect(registry.controllerKeys({ environmentId }).size).toBe(0);
+    expect(registry.controllerKeys({ family: "family" }).size).toBe(0);
+
+    const release = binding.watch(input);
+    // The discarded entry's watcher and read must not touch its replacement.
+    releaseDiscarded();
+    answers[0]?.("old");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(binding.snapshotFor(input)).toMatchObject({ data: null, fetching: true });
+    answers[1]?.("new");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(binding.snapshotFor(input)).toMatchObject({ data: "new", fetching: false });
+
+    release();
+    registry.discard(compositeKey);
+    expect(vi.getTimerCount()).toBe(0);
+    registry.dispose();
+  });
 });
 
 describe("retained key tracker", () => {

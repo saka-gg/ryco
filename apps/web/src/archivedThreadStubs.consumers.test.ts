@@ -159,12 +159,12 @@ describe("archived stubs in web consumers", () => {
   it("lists only unarchived threads as command palette thread actions", () => {
     const items = buildThreadActionItems({
       threads: rows,
-      projectTitleById: new Map(),
+      projectTitleByKey: new Map(),
       sortOrder: "updated_at",
       icon: null,
       runThread: async () => undefined,
     });
-    expect(items.map((item) => item.value)).toEqual(["thread:live"]);
+    expect(items.map((item) => item.value)).toEqual([`thread:${environmentId}:live`]);
   });
 
   it("never counts a stub as a running desktop turn", () => {

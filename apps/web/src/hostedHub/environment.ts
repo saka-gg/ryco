@@ -6,6 +6,7 @@ import {
 } from "@ryco/client-runtime/authorization";
 import { clearAllProjectIconCaches } from "@ryco/client-runtime/connection";
 import { dailyRecapCache } from "@ryco/client-runtime/state/dailyRecap";
+import { clearParkedNotesDrafts } from "@ryco/client-runtime/state/notes";
 import { statisticsSnapshotCache } from "@ryco/client-runtime/usage";
 import type { EnvironmentId } from "@ryco/contracts";
 
@@ -99,6 +100,7 @@ export function clearWebHostedAccountScopedState(): void {
     stickyModelSelectionByProvider: {},
     stickyActiveProvider: null,
   });
+  clearParkedNotesDrafts();
   forgetRememberedProjectPreferences();
   useTerminalStateStore.setState({
     terminalStateByThreadKey: {},

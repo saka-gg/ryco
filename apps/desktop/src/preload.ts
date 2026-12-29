@@ -287,6 +287,8 @@ const bridge: DesktopBridge = {
     setupPermission: (permission) =>
       ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaSetupPermission, permission),
     revokeApp: (key) => ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaRevokeApp, key),
+    revokeCuaThread: (threadId) =>
+      ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaRevokeCuaThread, { threadId }),
     openPrivacyPane: (service) =>
       ipcRenderer.invoke(DESKTOP_COMPUTER_USE_IPC.betaPrivacyPane, service),
     exportPrivacyProfile: (services) =>

@@ -2,20 +2,53 @@ import type { SDKMessage, SDKResultMessage } from "@anthropic-ai/claude-agent-sd
 import type { ProviderRuntimeTurnStatus } from "@ryco/contracts";
 
 /**
- * Claude active-turn steering rules. A steer is an SDK user message offered with
- * `priority: "now"` and its own uuid while a Ryco turn runs. The CLI either folds it into the
- * running CLI turn or aborts that turn and runs it as the next one. The Ryco turn keeps its id
- * and absorbs every CLI segment until no accepted steer is pending, so these rules decide which
- * results belong to a turn, when a turn waits for a steer's segment instead of completing, and
- * what Stop does with steers the CLI still holds.
+ * Claude active-turn steering rules. A steer is an SDK user message offered with its own uuid
+ * and a priority while a Ryco turn runs (`ClaudeSteerDelivery`). At `next`, Claude Code keeps
+ * the message in its queue and folds it into the running CLI turn between tool rounds, or runs
+ * it as the next CLI turn when the reply ends first. At `now` it aborts the running CLI turn
+ * and runs the message next. The Ryco turn keeps its id and absorbs every CLI segment until no
+ * accepted steer is pending, so these rules decide which results belong to a turn, when a turn
+ * waits for a steer's segment instead of completing, and what Stop does with steers the CLI
+ * still holds. They hold for either priority: a fold shows only in the result's echo, an abort
+ * in its terminal reason.
  *
  * Pure module: no Effect services, no I/O.
  */
+
+/**
+ * When Claude reads a steered message (`ClaudeSettings.steerDelivery`).
+ * - `nextStep`: at the turn's next step. The reply or tool call in progress finishes first, so
+ *   nothing is cut off, and the message is answered in the same request.
+ * - `now`: Claude Code aborts the request in progress and runs the message as its next one.
+ *   Against 2.1.358 a running command still finished first, and the aborted result reported no
+ *   queued work; the turn waits for the steer's request all the same (`abortedBySteer`).
+ */
+export type ClaudeSteerDelivery = "nextStep" | "now";
+
+export const DEFAULT_CLAUDE_STEER_DELIVERY: ClaudeSteerDelivery = "nextStep";
+
+/** The configured delivery; anything other than `now` is the default (a typo never breaks steering). */
+export function resolveClaudeSteerDelivery(raw: string): ClaudeSteerDelivery {
+  return raw.trim() === "now" ? "now" : DEFAULT_CLAUDE_STEER_DELIVERY;
+}
+
+/** The SDK user-message priority that delivers a steer. */
+export function claudeSteerPriority(delivery: ClaudeSteerDelivery): "now" | "next" {
+  return delivery === "now" ? "now" : "next";
+}
 
 /** The interrupt control response carries `still_queued` (and `cancelled`). Steering requires it. */
 export const CLAUDE_CLI_CAPABILITY_INTERRUPT_RECEIPT = "interrupt_receipt_v1";
 /** The interrupt control request honours `cancel_queued: true`. */
 export const CLAUDE_CLI_CAPABILITY_INTERRUPT_CANCEL_QUEUED = "interrupt_cancel_queued_v1";
+/**
+ * How long a turn waits for a steer's request that Claude Code did not announce. A steer sent
+ * `now` aborts the running request after Claude Code has taken the message out of its queue, so
+ * the aborted result reports no queued work although the steer runs next. Claude Code starts
+ * that request at once; the wait ends the moment it does, and only a session that starts nothing
+ * waits the whole time before the turn completes on its own.
+ */
+export const CLAUDE_STEER_CONTINUATION_GRACE_MS = 20_000;
 /** Bound for the per-session set of steer uuids Stop cancelled but the CLI may still run. */
 export const CLAUDE_DISCARDED_STEER_CAP = 64;
 
@@ -42,7 +75,7 @@ export function isInterruptedResult(result: SDKResultMessage): boolean {
   );
 }
 
-/** The CLI ended the segment by aborting it (a Stop or a `priority: "now"` steer). */
+/** The CLI ended the segment by aborting it (a Stop, or a steer delivered `now`). */
 export function isClaudeAbortTerminalReason(result: SDKResultMessage): boolean {
   const terminalReason = Reflect.get(result, "terminal_reason");
   return typeof terminalReason === "string" && ABORT_TERMINAL_REASONS.has(terminalReason);
@@ -136,17 +169,21 @@ export interface ClaudeTurnResultDecision {
    */
   readonly discardUnsettled: boolean;
   /**
-   * Completing: no Stop, yet the segment aborted while a steer was pending, so the steer aborted
-   * it. The turn completes as `completed` (a steer is never an interrupt) and the steer runs as
-   * Claude's next request, whose reply lands in a background turn.
+   * No Stop, yet the segment aborted while a steer was pending and Claude Code promised no
+   * further result: the steer aborted it. The turn waits for the steer's segment like any
+   * `await-steer`, but only for `CLAUDE_STEER_CONTINUATION_GRACE_MS`. If Claude Code starts no
+   * request in that time, the turn completes as `completed` (a steer is never an interrupt) and
+   * a reply to the steer that still comes lands in a background turn.
    */
   readonly abortedBySteer: boolean;
 }
 
 /**
- * The turn waits only when Stop was not requested, a steer is still unsettled, the segment ended
- * by abort or success, and the CLI positively promised another result (`queued_turn_count > 0`).
- * Every other result completes the turn, so no waiting is unbounded.
+ * The turn waits when Stop was not requested, a steer is still unsettled, and the steer's own
+ * request is still to come: the CLI promised another result (`queued_turn_count > 0`) after a
+ * segment that ended by abort or success, or the steer aborted the segment (`abortedBySteer`).
+ * The first wait rests on the CLI's promise and the second is bounded by a grace period, so no
+ * waiting is unbounded. Every other result completes the turn.
  */
 export function decideClaudeTurnResult(
   input: ClaudeTurnResultDecisionInput,
@@ -159,12 +196,14 @@ export function decideClaudeTurnResult(
     if (echoed.has(uuid)) newlySettled.push(uuid);
     else unsettled.push(uuid);
   }
-  const awaitSteer =
-    !input.interruptRequested &&
-    unsettled.length > 0 &&
+  const steerPending = !input.interruptRequested && unsettled.length > 0;
+  const promised =
+    steerPending &&
     (input.kind === "abort" || input.kind === "success") &&
     typeof input.queuedTurnCount === "number" &&
     input.queuedTurnCount > 0;
+  const abortedBySteer = steerPending && !promised && input.kind === "abort";
+  const awaitSteer = promised || abortedBySteer;
   const completingWithSteers = !awaitSteer && unsettled.length > 0;
   return {
     decision: awaitSteer ? "await-steer" : "complete",
@@ -172,7 +211,7 @@ export function decideClaudeTurnResult(
     unsettled,
     discardUnsettled:
       completingWithSteers && (input.interruptRequested || input.kind === "failure"),
-    abortedBySteer: completingWithSteers && !input.interruptRequested && input.kind === "abort",
+    abortedBySteer,
   };
 }
 
@@ -180,7 +219,10 @@ export function decideClaudeTurnResult(
 export type ClaudeTurnCloseCause =
   /** The result's own status. */
   | "result"
-  /** A steer aborted the segment and no further result was promised; a steer is never a Stop. */
+  /**
+   * A steer aborted the segment, no further result was promised, and none came within the grace
+   * period; a steer is never a Stop.
+   */
   | "aborted-by-steer"
   /**
    * Stop was requested, and the result ends one of the turn's steers' CLI turns (whose own
@@ -358,6 +400,15 @@ export function isClaudeRootTurnFrame(message: SDKMessage): boolean {
     }
   }
   return isRootFrame(message);
+}
+
+/** Claude Code's own signal that it starts a model request: `system/status` "requesting". */
+export function isClaudeRequestStartFrame(message: SDKMessage): boolean {
+  return (
+    message.type === "system" &&
+    Reflect.get(message, "subtype") === "status" &&
+    Reflect.get(message, "status") === "requesting"
+  );
 }
 
 /**

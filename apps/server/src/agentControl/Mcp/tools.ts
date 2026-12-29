@@ -32,7 +32,6 @@ import {
   AGENT_CONTROL_MCP_LIST_LIMIT_MAX,
   AGENT_CONTROL_MCP_AUTOMATION_LIST_PROMPT_MAX_CHARS,
   AGENT_CONTROL_MCP_MESSAGE_LIMIT_MAX,
-  AGENT_CONTROL_MCP_MODELS_PER_INSTANCE_MAX,
   AGENT_CONTROL_MCP_TOOLS,
   AGENT_CONTROL_MCP_TOOL_NAMES,
   AGENT_CONTROL_MCP_USAGE_LIMITS_MAX,
@@ -128,6 +127,7 @@ import type {
   AgentControlSessionRecord,
   AgentControlTurnAuthority,
 } from "../Services/AgentControlSessionRegistry.ts";
+import { agentControlModelSummaries } from "../modelOptionSummary.ts";
 import { agentControlSupportForDriver } from "../ProviderInjection.ts";
 import {
   automationDefinitionAfterUpdateInput,
@@ -154,7 +154,7 @@ import {
 } from "./threadReads.ts";
 import { readControlRequestReceipt, waitForControlRequestReceipt } from "./proposalReads.ts";
 import { decodeToolArgs } from "./toolFailure.ts";
-import { modelSelectionSchema } from "./modelSelectionToolSchema.ts";
+import { modelOptionsSchema, modelSelectionSchema } from "./modelSelectionToolSchema.ts";
 import {
   createThreadEntries,
   interruptThreadPlan,
@@ -793,7 +793,11 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
         archived: { type: "boolean" },
         persistentGoal: { anyOf: [{ type: "string", maxLength: 4000 }, { type: "null" }] },
         goalStatus: { type: "string", enum: ["complete", "blocked"] },
-        modelSelection: modelSelectionSchema,
+        modelSelection: {
+          ...modelSelectionSchema,
+          description:
+            "Replaces the whole selection: re-send options (e.g. fastMode) to keep them.",
+        },
         runtimeMode: {
           type: "string",
           enum: ["approval-required", "auto-accept-edits", "auto", "full-access"],
@@ -1039,7 +1043,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
         title: { type: "string", maxLength: 200 },
         prompt: { type: "string", maxLength: 12000 },
         model: { type: "string" },
-        options: { type: "array" },
+        options: modelOptionsSchema,
         runtimeMode: { type: "string" },
         tokenMode: { type: "string", enum: ["off", "balanced", "aggressive"] },
         envMode: { type: "string", enum: ["local", "worktree"] },
@@ -1077,7 +1081,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
         prompt: { type: "string", maxLength: 12000 },
         providerInstanceId: { type: "string", maxLength: 256 },
         model: { type: "string" },
-        options: { type: "array" },
+        options: modelOptionsSchema,
         runtimeMode: { type: "string" },
         tokenMode: { type: "string", enum: ["off", "balanced", "aggressive"] },
         envMode: { type: "string", enum: ["local", "worktree"] },
@@ -1326,9 +1330,7 @@ export const toInstanceSummary = (
       available: unavailableReason === null,
       unavailableReason,
     },
-    models: provider.models
-      .slice(0, AGENT_CONTROL_MCP_MODELS_PER_INSTANCE_MAX)
-      .map((model) => ({ slug: model.slug, name: model.name })),
+    models: agentControlModelSummaries(provider.models),
   };
 };
 

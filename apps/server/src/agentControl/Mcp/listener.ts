@@ -41,8 +41,8 @@ import {
   rejectAgentControlBootstrapTransport,
   rejectAgentControlMcpTransport,
 } from "./transportGuard.ts";
+import { advertisedToolDescriptor } from "./advertisedSchema.ts";
 import type { AgentControlMcpTools } from "./tools.ts";
-import { AGENT_CONTROL_HTML_RENDER_INSTRUCTIONS } from "../htmlRenderInstructions.ts";
 
 /** Newest first; an unknown requested version negotiates to the newest. */
 export const AGENT_CONTROL_MCP_PROTOCOL_VERSIONS = [
@@ -59,6 +59,9 @@ export const AGENT_CONTROL_MCP_SERVER_INFO = {
 /**
  * The adapter must not inject this server at all when setup fails. Tools are advertised at session startup; execution requires an exact active turn. Ryco state mutations create
  * approval proposals; desktop control uses its separate local consent policy.
+ *
+ * When to answer with an HTML render is not said here: it is in the host context only
+ * (`htmlRenderInstructions.ts` says why).
  */
 export const AGENT_CONTROL_MCP_INITIALIZE_INSTRUCTIONS =
   "Ryco Agent Control tools over a private local connection. Read tools inspect Ryco state. " +
@@ -80,7 +83,6 @@ export const AGENT_CONTROL_MCP_INITIALIZE_INSTRUCTIONS =
   "when a command there waits for a password or a sign-in, the user types it in that terminal, never in chat. " +
   "To work on another of the user's machines, pass node (from ryco_list_nodes, linked nodes only) to the thread tools; " +
   "changes there wait for user approval unless the owner set that link to auto. " +
-  `${AGENT_CONTROL_HTML_RENDER_INSTRUCTIONS} ` +
   "Respect local denials and verify results.";
 
 export class AgentControlMcpListenerError extends Schema.TaggedError<AgentControlMcpListenerError>()(
@@ -260,7 +262,11 @@ const makeRequestHandler = (deps: AgentControlMcpListenerDeps) => {
       case "tools/list": {
         const tools = await Effect.runPromise(deps.tools);
         const descriptors = await Effect.runPromise(tools.descriptorsFor(session.value));
-        endJson(response, 200, jsonRpcResult(id ?? null, { tools: descriptors }));
+        endJson(
+          response,
+          200,
+          jsonRpcResult(id ?? null, { tools: descriptors.map(advertisedToolDescriptor) }),
+        );
         return;
       }
       case "tools/call": {

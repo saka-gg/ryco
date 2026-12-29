@@ -18,8 +18,14 @@ import {
   type ServerProviderModel,
   type ServerSettings,
 } from "@ryco/contracts";
-import type { HubAppModelsListResult } from "@ryco/contracts/hub-app-calls";
-import { getProviderOptionCurrentValue, REASONING_DESCRIPTOR_IDS } from "@ryco/shared/model";
+import type { HubAppModelsListResult, HubAppSpeed } from "@ryco/contracts/hub-app-calls";
+import {
+  getProviderOptionCurrentValue,
+  modelSelectionSpeed,
+  offeredFasterSpeeds,
+  REASONING_DESCRIPTOR_IDS,
+  withModelSelectionSpeed,
+} from "@ryco/shared/model";
 import { findServerProviderModel } from "@ryco/shared/serverProviderModels";
 import { Effect } from "effect";
 
@@ -128,12 +134,14 @@ export const listAgents = (
           models: models.map((model) => {
             const descriptor = effortDescriptor(model);
             const current = getProviderOptionCurrentValue(descriptor);
+            const speeds = offeredFasterSpeeds(model.capabilities?.optionDescriptors);
             return {
               model: model.slug,
               name: model.name,
               efforts:
                 descriptor === undefined ? [] : effortLevels(descriptor).map((option) => option.id),
               defaultEffort: typeof current === "string" ? current : null,
+              ...(speeds.length === 0 ? {} : { speeds }),
             };
           }),
         },
@@ -153,7 +161,7 @@ export const modelName = (
     : (findServerProviderModel(provider.models, selection.model)?.name ?? selection.model);
 };
 
-/** "Claude Fable 5.2 (high)", for the sentence an app reads back to its person. */
+/** "Claude Fable 5.2 (high, fast)", for the sentence an app reads back to its person. */
 export const describeSelection = (
   providers: ReadonlyArray<ServerProvider>,
   selection: ModelSelection,
@@ -164,7 +172,12 @@ export const describeSelection = (
   const descriptor = model === undefined ? undefined : effortDescriptor(model);
   const effort = selection.options?.find((option) => option.id === descriptor?.id)?.value;
   const name = modelName(providers, selection);
-  return typeof effort === "string" ? `${name} (${effort})` : name;
+  const speed = modelSelectionSpeed(selection);
+  const details = [
+    ...(typeof effort === "string" ? [effort] : []),
+    ...(speed === undefined ? [] : [speed]),
+  ];
+  return details.length === 0 ? name : `${name} (${details.join(", ")})`;
 };
 
 export interface ModelRequest {
@@ -176,6 +189,7 @@ export interface ModelRequest {
   readonly model?: string | undefined;
   readonly agent?: string | undefined;
   readonly effort?: string | undefined;
+  readonly speed?: HubAppSpeed | undefined;
 }
 
 /**
@@ -185,6 +199,13 @@ export interface ModelRequest {
  * then the others in Ryco's order; the kind of match counts before the order.
  */
 export const resolveModelSelection = (request: ModelRequest) =>
+  Effect.flatMap(resolveModelAndEffort(request), (selection) =>
+    request.speed === undefined
+      ? Effect.succeed(selection)
+      : withSpeed(request.providers, selection, request.speed),
+  );
+
+const resolveModelAndEffort = (request: ModelRequest) =>
   Effect.gen(function* () {
     const { providers, settings } = request;
     const enabled = providers.filter((provider) => provider.enabled);
@@ -441,6 +462,32 @@ export const withEffort = (
         { id: descriptor.id, value: level },
       ],
     } satisfies ModelSelection;
+  });
+
+/** The selection at another speed tier, its other options kept. */
+export const withSpeed = (
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+  speed: HubAppSpeed,
+) =>
+  Effect.gen(function* () {
+    const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
+    const model =
+      provider === undefined
+        ? undefined
+        : findServerProviderModel(provider.models, selection.model);
+    const offered = offeredFasterSpeeds(model?.capabilities?.optionDescriptors);
+    if (speed !== "standard" && !offered.includes(speed)) {
+      return yield* failCall(
+        "invalid",
+        `${model?.name ?? selection.model} does not run at ${speed} speed here. ${
+          offered.length === 0
+            ? "It has standard speed only: leave speed out."
+            : `It has ${listChoices(["standard", ...offered])}.`
+        }`,
+      );
+    }
+    return withModelSelectionSpeed(selection, speed, offered);
   });
 
 /** The most `ceiling` lets this model run at: Auto needs a model that can. */

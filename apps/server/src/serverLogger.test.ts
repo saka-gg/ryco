@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { AsyncRotatingFileSink } from "@ryco/shared/logging";
+import { assert, describe, it, vi } from "@effect/vitest";
 import { Cause, Effect, Layer, Logger, References } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -99,6 +100,81 @@ describe("makeServerLogFileLogger", () => {
         assert.match(lines[0]!, /message="line 0 x+"/);
         assert.match(lines[1]!, /message="line 1 x+"/);
         assert.match(lines[2]!, /level=WARN message="server log dropped 8 lines/);
+      }),
+    ),
+  );
+
+  for (const [name, log] of [
+    ["errors", (line: string, _index: number) => Effect.logError(line)],
+    ["fatals", (line: string, _index: number) => Effect.logFatal(line)],
+    [
+      "mixed levels",
+      (line: string, index: number) =>
+        index % 3 === 0 ? Effect.logInfo(line) : Effect.logError(line),
+    ],
+  ] as const) {
+    it.live(`bounds a flood of ${name} behind blocked writes and sums up the drops once`, () =>
+      Effect.gen(function* () {
+        const maxPendingChars = 400;
+        const gate = Promise.withResolvers<void>();
+        const chunks: Array<string> = [];
+        const writeSpy = vi
+          .spyOn(AsyncRotatingFileSink.prototype, "write")
+          .mockImplementation((chunk) => {
+            chunks.push(String(chunk));
+            return gate.promise;
+          });
+        const lines = () => chunks.join("").split("\n").slice(0, -1);
+        try {
+          yield* withTempDir((dir) =>
+            Effect.gen(function* () {
+              for (let index = 0; index < 50; index += 1) yield* log(`line ${index}`, index);
+              // Long enough for batch windows to pass while the writes are held.
+              yield* sleep(30);
+              const blocked = lines();
+              assert.isAbove(blocked.length, 0);
+              assert.isAtMost(chunks.join("").length, maxPendingChars);
+              assert.notInclude(chunks.join(""), "server log dropped");
+
+              // No further line is logged: the drained backlog reports by itself.
+              gate.resolve();
+              yield* sleep(30);
+              const drained = lines();
+              assert.equal(drained.length, blocked.length + 1);
+              assert.include(
+                drained.at(-1),
+                `level=WARN message="server log dropped ${50 - blocked.length} lines`,
+              );
+              blocked.forEach((line, index) => assert.include(line, `message="line ${index}"`));
+
+              yield* Effect.logError("after recovery");
+              assert.include(lines().at(-1), 'message="after recovery"');
+            }).pipe(
+              Effect.provide(
+                fileLoggerLayer({
+                  filePath: path.join(dir, "server.log"),
+                  batchWindowMs: 5,
+                  maxPendingChars,
+                }),
+              ),
+            ),
+          );
+        } finally {
+          gate.resolve();
+          writeSpy.mockRestore();
+        }
+      }),
+    );
+  }
+
+  it.live("writes a line over the cap while nothing is pending", () =>
+    withTempDir((dir) =>
+      Effect.gen(function* () {
+        const filePath = path.join(dir, "server.log");
+        yield* Effect.logError("x".repeat(500)).pipe(
+          Effect.provide(fileLoggerLayer({ filePath, maxPendingChars: 100 })),
+        );
+        assert.equal(readLines(filePath).length, 1);
       }),
     ),
   );

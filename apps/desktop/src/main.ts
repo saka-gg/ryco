@@ -42,6 +42,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  net,
   powerMonitor,
   powerSaveBlocker,
   Notification,
@@ -234,10 +235,11 @@ import {
 import { watchUpdateDownload, type WatchedUpdateDownload } from "./updateDownloadWatchdog.ts";
 import {
   createDesktopWindowStateStore,
-  DESKTOP_WINDOW_MIN_SIZE,
   DESKTOP_WINDOW_STATE_FILE_NAME,
+  DESKTOP_THREAD_WINDOW_DEFAULT_SIZE,
   type DesktopWindowBounds,
   isWindowPositionUnreported,
+  resolveDefaultDesktopWindowState,
 } from "./windowState.ts";
 
 import {
@@ -246,9 +248,14 @@ import {
 } from "./serverExposure.ts";
 import type { DesktopSshEnvironmentBridge } from "./sshEnvironment.ts";
 import { DESKTOP_SSH_INVOKE_CHANNELS } from "./sshEnvironmentChannels.ts";
+import { createDesktopStaticProtocolHandler } from "./desktopStaticProtocol.ts";
 import { createStartupTiming, formatStartupTimingEntry } from "./startupTiming.ts";
 import { waitForBackendStartupReady } from "./backendStartupReadiness.ts";
-import { getAutoUpdateDisabledReason, shouldBroadcastDownloadProgress } from "./updateState.ts";
+import {
+  canDownloadDesktopUpdate,
+  getAutoUpdateDisabledReason,
+  shouldBroadcastDownloadProgress,
+} from "./updateState.ts";
 import { doesVersionMatchDesktopUpdateChannel } from "./updateChannels.ts";
 import { AutomaticAppUpdates } from "./automaticAppUpdates.ts";
 import {
@@ -2738,38 +2745,6 @@ function resolveDesktopStaticDir(): string | null {
   return null;
 }
 
-function resolveDesktopStaticPath(staticRoot: string, requestUrl: string): string {
-  const url = new URL(requestUrl);
-  const rawPath = decodeURIComponent(url.pathname);
-  const normalizedPath = Path.posix.normalize(rawPath).replace(/^\/+/, "");
-  if (normalizedPath.includes("..")) {
-    return Path.join(staticRoot, "index.html");
-  }
-
-  const requestedPath = normalizedPath.length > 0 ? normalizedPath : "index.html";
-  const resolvedPath = Path.join(staticRoot, requestedPath);
-
-  if (Path.extname(resolvedPath)) {
-    return resolvedPath;
-  }
-
-  const nestedIndex = Path.join(resolvedPath, "index.html");
-  if (FS.existsSync(nestedIndex)) {
-    return nestedIndex;
-  }
-
-  return Path.join(staticRoot, "index.html");
-}
-
-function isStaticAssetRequest(requestUrl: string): boolean {
-  try {
-    const url = new URL(requestUrl);
-    return Path.extname(url.pathname).length > 0;
-  } catch {
-    return false;
-  }
-}
-
 function handleFatalStartupError(stage: string, error: unknown): void {
   const message = formatErrorMessage(error);
   const detail =
@@ -2795,32 +2770,13 @@ function registerDesktopProtocol(): void {
     );
   }
 
-  const staticRootResolved = Path.resolve(staticRoot);
-  const staticRootPrefix = `${staticRootResolved}${Path.sep}`;
-  const fallbackIndex = Path.join(staticRootResolved, "index.html");
-
-  protocol.registerFileProtocol(DESKTOP_SCHEME, (request, callback) => {
-    try {
-      const candidate = resolveDesktopStaticPath(staticRootResolved, request.url);
-      const resolvedCandidate = Path.resolve(candidate);
-      const isInRoot =
-        resolvedCandidate === fallbackIndex || resolvedCandidate.startsWith(staticRootPrefix);
-      const isAssetRequest = isStaticAssetRequest(request.url);
-
-      if (!isInRoot || !FS.existsSync(resolvedCandidate)) {
-        if (isAssetRequest) {
-          callback({ error: -6 });
-          return;
-        }
-        callback({ path: fallbackIndex });
-        return;
-      }
-
-      callback({ path: resolvedCandidate });
-    } catch {
-      callback({ path: fallbackIndex });
-    }
-  });
+  protocol.handle(
+    DESKTOP_SCHEME,
+    createDesktopStaticProtocolHandler({
+      staticRoot,
+      fetchFile: (fileUrl, init) => net.fetch(fileUrl, init),
+    }),
+  );
 
   desktopProtocolRegistered = true;
 }
@@ -3418,7 +3374,7 @@ async function downloadAvailableUpdate(): Promise<{
     isQuitting ||
     !updaterConfigured ||
     updateDownloadInFlight ||
-    updateState.status !== "available"
+    !canDownloadDesktopUpdate(updateState)
   ) {
     return { accepted: false, completed: false };
   }
@@ -5388,18 +5344,14 @@ function readDisplayWorkAreas(): DesktopWindowBounds[] {
 
 function createWindow(thread?: ScopedThreadRef): BrowserWindow {
   markDesktopStartupPhase("desktop.window.create");
+  const workAreas = readDisplayWorkAreas();
   const restoredWindowState = thread
-    ? {
-        bounds: { width: 1100, height: 800 },
-        maximize: false,
-        source: "default" as const,
-        clamped: false,
-      }
-    : desktopWindowState.restore(readDisplayWorkAreas());
+    ? resolveDefaultDesktopWindowState({ size: DESKTOP_THREAD_WINDOW_DEFAULT_SIZE, workAreas })
+    : desktopWindowState.restore(workAreas);
   const window = new BrowserWindow({
     ...restoredWindowState.bounds,
-    minWidth: DESKTOP_WINDOW_MIN_SIZE.width,
-    minHeight: DESKTOP_WINDOW_MIN_SIZE.height,
+    minWidth: restoredWindowState.minSize.width,
+    minHeight: restoredWindowState.minSize.height,
     show: false,
     autoHideMenuBar: true,
     backgroundColor: getInitialWindowBackgroundColor(),

@@ -10,7 +10,7 @@ import { GitHubIcon } from "@/assets/brands";
 import { RycoMark, RycoWordmark } from "@/assets/RycoLogo";
 import { SITE } from "@/data/content";
 import { cn } from "@/lib/cn";
-import { gsap, prefersReducedMotion, ScrollTrigger, scrollToId } from "@/lib/motion";
+import { gsap, ScrollTrigger, scrollToId, useReducedMotion } from "@/lib/motion";
 import { Button } from "./ui/Button";
 import { useDownload } from "./useDownload";
 import { focusRing } from "./theme";
@@ -31,13 +31,16 @@ export function Nav() {
   const [active, setActive] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const dl = useDownload();
+  const reduced = useReducedMotion();
+  const skipEntrance = useRef(false);
 
   useEffect(() => {
-    const reduce = prefersReducedMotion();
+    /* once shown without motion, the bar never re-enters */
+    if (reduced) skipEntrance.current = true;
     /* a context, so StrictMode's mount/unmount/mount reverts the entrance
        instead of tweening "from" an already-hidden state */
     const ctx = gsap.context(() => {
-      if (!reduce && bar.current) {
+      if (!skipEntrance.current && bar.current) {
         gsap.from(bar.current, {
           yPercent: -140,
           autoAlpha: 0,
@@ -65,7 +68,7 @@ export function Nav() {
       end: "max",
       onUpdate: (self) => {
         if (progress.current) progress.current.style.transform = `scaleX(${self.progress})`;
-        if (reduce || !bar.current) return;
+        if (reduced || !bar.current) return;
         /* never tuck away while keyboard focus is inside the bar */
         if (bar.current.contains(document.activeElement)) return setHidden(false);
         setHidden(self.direction === 1 && self.scroll() > 240);
@@ -90,8 +93,13 @@ export function Nav() {
       ctx.revert();
       st.kill();
       spies.forEach((s) => s.kill());
+      /* a bar tucked away when motion is turned off comes back */
+      if (barEl) {
+        gsap.killTweensOf(barEl);
+        gsap.set(barEl, { clearProps: "transform" });
+      }
     };
-  }, []);
+  }, [reduced]);
 
   const go = (id: string) => (e: React.MouseEvent) => {
     e.preventDefault();
@@ -166,8 +174,8 @@ export function Nav() {
               <GitHubIcon className="size-[18px]" />
             </a>
             <Button
-              href={dl.href}
-              external={dl.href === dl.releasesUrl}
+              href={dl.chooserHref}
+              external={dl.chooserHref === dl.releasesUrl}
               size="sm"
               magnetic={false}
               icon={<Download />}

@@ -35,6 +35,31 @@ export interface AsyncRotatingFileSinkOptions extends RotatingFileSinkOptions {
    * sink starts; the default probes only a few indices past `maxFiles`.
    */
   readonly pruneBackupsUpTo?: number;
+  /**
+   * Called at most once, when the setup that starts with the sink fails. The
+   * next write runs the setup again, so this is a health signal and not the
+   * end of the sink. Must not log through the same sink.
+   */
+  readonly onInitializeError?: (error: LogFileSinkError) => void;
+}
+
+/** `open` covers the directory and the file handle. */
+export type LogFileSinkStage = "open" | "prune" | "rotate" | "write";
+
+/** A failed sink operation: which step failed and the system error code, if any. */
+export class LogFileSinkError extends Error {
+  override readonly name = "LogFileSinkError";
+  readonly stage: LogFileSinkStage;
+  readonly code: string | undefined;
+
+  constructor(filePath: string, stage: LogFileSinkStage, cause: unknown) {
+    const code = errorCode(cause);
+    super(`Log file ${stage} failed for ${filePath}${code === undefined ? "" : ` (${code})`}`, {
+      cause,
+    });
+    this.stage = stage;
+    this.code = code;
+  }
 }
 
 export class RotatingFileSink {
@@ -152,6 +177,10 @@ export class RotatingFileSink {
  * busy trace or provider stream cannot stall the server event loop. Owners
  * must call `close()` when they drop a sink so the handle is not left for the
  * garbage collector.
+ *
+ * Setup starts in the constructor. If it fails, the first write tries it once
+ * more: a directory that still cannot be created fails that write, while old
+ * backups that still cannot be pruned are left alone and never block writing.
  */
 export class AsyncRotatingFileSink {
   private readonly filePath: string;
@@ -163,6 +192,10 @@ export class AsyncRotatingFileSink {
   private currentSize = 0;
   private handle: FileHandle | undefined;
   private compression: Promise<void> | undefined;
+  /** Setup steps the next write still has to run. */
+  private directoryPending = true;
+  private prunePending = true;
+  /** Never rejects; failures go to the caller of the operation that failed. */
   private writeTail: Promise<void>;
 
   constructor(options: AsyncRotatingFileSinkOptions) {
@@ -182,7 +215,14 @@ export class AsyncRotatingFileSink {
       this.maxFiles + OVERFLOW_BACKUP_PROBE_COUNT,
       options.pruneBackupsUpTo ?? 0,
     );
-    this.writeTail = this.initialize();
+    const { onInitializeError } = options;
+    this.writeTail = this.initialize().catch((error: unknown) => {
+      try {
+        onInitializeError?.(this.toSinkError(error, "open"));
+      } catch {
+        // A failing reporter must not take the sink down with it.
+      }
+    });
   }
 
   write(chunk: string | Buffer): Promise<void> {
@@ -230,21 +270,34 @@ export class AsyncRotatingFileSink {
   }
 
   private async initialize(): Promise<void> {
+    await this.prepareDirectory();
+    await this.pruneOverflowBackups();
+    this.prunePending = false;
+  }
+
+  private async prepareDirectory(): Promise<void> {
     try {
       await fs.promises.mkdir(path.dirname(this.filePath), { recursive: true });
-      await this.pruneOverflowBackups();
-      this.currentSize = await this.readCurrentSize();
-    } catch {
-      this.currentSize = 0;
-      if (this.throwOnError) {
-        throw new Error(`Failed to initialize log file ${this.filePath}`);
-      }
+    } catch (error) {
+      throw this.toSinkError(error, "open");
+    }
+    this.currentSize = await this.readCurrentSize();
+    this.directoryPending = false;
+  }
+
+  /** The one retry of a setup that failed when the sink was created. */
+  private async retryInitialize(): Promise<void> {
+    if (this.directoryPending) await this.prepareDirectory();
+    if (this.prunePending) {
+      this.prunePending = false;
+      await this.pruneOverflowBackups().catch(() => undefined);
     }
   }
 
   private async writeNow(buffers: ReadonlyArray<Buffer>): Promise<number> {
     let written = 0;
     try {
+      await this.retryInitialize();
       let segment: Array<Buffer> = [];
       let segmentBytes = 0;
       for (const buffer of buffers) {
@@ -270,18 +323,20 @@ export class AsyncRotatingFileSink {
         await this.rotate();
       }
       return written;
-    } catch {
+    } catch (error) {
       await this.closeHandle();
       this.currentSize = await this.readCurrentSize();
       if (this.throwOnError) {
-        throw new Error(`Failed to write log chunk to ${this.filePath}`);
+        throw this.toSinkError(error, "write");
       }
       return written;
     }
   }
 
   private async append(buffers: ReadonlyArray<Buffer>, bytes: number): Promise<void> {
-    this.handle ??= await fs.promises.open(this.filePath, "a");
+    this.handle ??= await fs.promises.open(this.filePath, "a").catch((error: unknown) => {
+      throw this.toSinkError(error, "open");
+    });
     const { bytesWritten } = await this.handle.writev(buffers);
     if (bytesWritten < bytes) {
       // libuv already retries short writes; this only guards exotic file systems.
@@ -322,10 +377,10 @@ export class AsyncRotatingFileSink {
           this.compression = undefined;
         });
       }
-    } catch {
+    } catch (error) {
       this.currentSize = await this.readCurrentSize();
       if (this.throwOnError) {
-        throw new Error(`Failed to rotate log file ${this.filePath}`);
+        throw this.toSinkError(error, "rotate");
       }
     }
   }
@@ -340,10 +395,8 @@ export class AsyncRotatingFileSink {
       for (let index = this.maxFiles + 1; index <= this.pruneBackupsUpTo; index += 1) {
         await this.removeBackup(index);
       }
-    } catch {
-      if (this.throwOnError) {
-        throw new Error(`Failed to prune log backups for ${this.filePath}`);
-      }
+    } catch (error) {
+      throw this.toSinkError(error, "prune");
     }
   }
 
@@ -367,6 +420,13 @@ export class AsyncRotatingFileSink {
     } catch {
       return 0;
     }
+  }
+
+  /** Keeps the stage of an error an inner step already labelled. */
+  private toSinkError(error: unknown, stage: LogFileSinkStage): LogFileSinkError {
+    return error instanceof LogFileSinkError
+      ? error
+      : new LogFileSinkError(this.filePath, stage, error);
   }
 
   private withSuffix(index: number): string {
@@ -407,10 +467,10 @@ async function renameIfPresent(source: string, target: string): Promise<void> {
 }
 
 function isMissingFileError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { readonly code?: unknown }).code === "ENOENT"
-  );
+  return errorCode(error) === "ENOENT";
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  return typeof error.code === "string" ? error.code : undefined;
 }

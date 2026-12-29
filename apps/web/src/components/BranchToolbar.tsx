@@ -189,7 +189,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             />
           )}
 
-          {canChooseEnvMode ? (
+          {canChooseEnvMode && !draftThread.temporary ? (
             <BranchToolbarEnvModeSelector value={envMode} onChange={handleEnvModeChange} />
           ) : worktreeLaunch ? (
             <span className={LOCKED_TOOLBAR_LABEL_CLASS_NAME}>
