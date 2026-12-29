@@ -16,7 +16,7 @@ import {
   initialCustomSnoozeDraft,
   resolveCustomSnoozeDraft,
 } from "./model/customSnoozeDraft.ts";
-import { snoozeDayText } from "./model/homeSnooze.ts";
+import { snoozeDayText, snoozeClockText } from "./model/homeSnooze.ts";
 import type { HomeTexts } from "./model/homeWords.ts";
 import { inboxRowRequest, snoozeRowCommand } from "./model/inboxRowCommand.ts";
 import { connectionLog } from "../../diagnostics/connectionLog.ts";
@@ -169,6 +169,7 @@ export function chatsFeature(core: PhoneCore): Feature {
         return {
           draft: next,
           dayLabel: snoozeDayText(next, now, homeTexts.read()),
+          timeLabel: snoozeClockText(next),
           canStepDayBack: canStepCustomSnoozeDayBack(next, now),
         };
       },

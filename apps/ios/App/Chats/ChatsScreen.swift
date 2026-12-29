@@ -59,6 +59,7 @@ private struct ChatsHome: View {
   @Environment(ChatActions.self) private var actions
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.accessibilityVoiceOverEnabled) private var speaks
   @State private var memory = ChatsScrollMemory()
   @State private var reveal = ChipsReveal()
   @State private var chipsHeight: CGFloat = 44
@@ -121,7 +122,8 @@ private struct ChatsHome: View {
   // MARK: Chips
 
   private var chips: some View {
-    let isHidden = reveal.isHidden
+    // Whoever listens to the screen always finds them.
+    let isHidden = reveal.isHidden && !speaks
     return RycoChipBar(
       state.chips.map { chip in
         RycoChoice(
@@ -151,9 +153,9 @@ private struct ChatsHome: View {
     .accessibilityLabel(words.filters)
     .accessibilityIdentifier("chats.chips")
     .onGeometryChange(for: CGFloat.self, of: \.size.height) { chipsHeight = $0 }
-    .offset(y: isHidden ? -chipsHeight : 0)
     .allowsHitTesting(!isHidden)
     .accessibilityHidden(isHidden)
+    .offset(y: isHidden ? -chipsHeight : 0)
     .animation(
       reduceMotion ? nil : .timingCurve(0.22, 0.85, 0.25, 1, duration: 0.26), value: isHidden)
   }

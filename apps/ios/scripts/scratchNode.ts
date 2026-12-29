@@ -316,13 +316,21 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     running = serve();
     await waitUntilReady(origin, running.server, home, log);
   };
+  // A message to a chat at work waits for its turn, and would keep this process alive for good.
+  const commands = new AbortController();
   const stop = async () => {
+    commands.abort();
     await pause();
     fs.rmSync(root, { recursive: true, force: true });
   };
   const command = async (...args: ReadonlyArray<string>) => {
     try {
-      return (await run(process.execPath, [cli, ...args, "--base-dir", home], { env })).stdout;
+      return (
+        await run(process.execPath, [cli, ...args, "--base-dir", home], {
+          env,
+          signal: commands.signal,
+        })
+      ).stdout;
     } catch (error) {
       // The agent asked for something before the command was done with the chat, which it prints.
       const { code, stdout } = error as { readonly code?: number; readonly stdout?: string };

@@ -170,6 +170,7 @@ export default {
   "line.and": "{first} und {second}",
   "line.resets": "neu ab {time}",
   "line.read": "gelesen {time}",
+  "line.readNow": "gerade gelesen",
 
   "words.filters": "Chats anzeigen",
   "words.search": "Suchen",

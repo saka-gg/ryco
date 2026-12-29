@@ -11,7 +11,7 @@ export const mobileHomeMessages = defineMessages("mobileHome", {
   "time.hoursAgo": "{count} h ago",
   "time.yesterday": "Yesterday {time}",
   "time.tomorrow": "tomorrow",
-  // The same inside a sentence: "read just now".
+  // The same inside a sentence: "archived just now".
   "time.inline.justNow": "just now",
   "time.inline.yesterday": "yesterday {time}",
   // After "waiting" and "Working for".
@@ -170,6 +170,7 @@ export const mobileHomeMessages = defineMessages("mobileHome", {
   "line.and": "{first} and {second}",
   "line.resets": "resets {time}",
   "line.read": "read {time}",
+  "line.readNow": "read just now",
 
   "words.filters": "Show chats",
   "words.search": "Search",

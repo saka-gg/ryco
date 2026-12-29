@@ -671,17 +671,20 @@ public struct ChatsEditSnoozeCommand: BridgeCommand, Codable, Hashable {
   public struct Result: Codable, Hashable, Sendable {
     public var draft: ChatsSnoozeDraft
     public var dayLabel: String
+    public var timeLabel: String
     public var canStepDayBack: Bool
 
-    public init(draft: ChatsSnoozeDraft, dayLabel: String, canStepDayBack: Bool) {
+    public init(draft: ChatsSnoozeDraft, dayLabel: String, timeLabel: String, canStepDayBack: Bool) {
       self.draft = draft
       self.dayLabel = dayLabel
+      self.timeLabel = timeLabel
       self.canStepDayBack = canStepDayBack
     }
 
     public static func == (left: Result, right: Result) -> Bool {
       guard left.draft == right.draft else { return false }
       guard ExactText.equal(left.dayLabel, right.dayLabel) else { return false }
+      guard ExactText.equal(left.timeLabel, right.timeLabel) else { return false }
       guard left.canStepDayBack == right.canStepDayBack else { return false }
       return true
     }
@@ -2409,5 +2412,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "21cadfaf5888f9fb"
+  public static let fingerprint = "2ac8f4a270975702"
 }

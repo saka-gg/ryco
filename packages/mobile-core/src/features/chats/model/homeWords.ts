@@ -6,7 +6,7 @@ import type { mobileHomeMessages } from "@ryco/client-runtime/i18n/messages/mobi
 /** The texts of the native home. */
 export type HomeTexts = Translator<typeof mobileHomeMessages.source>;
 
-const MINUTE = 60_000;
+export const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** Whether this device writes 18:42 rather than 6:42 PM. */

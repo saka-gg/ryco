@@ -290,13 +290,20 @@ import Testing
     if size.isAccessibilitySize { #expect(height(row(.regular), size) > 100) }
   }
 
-  @Test func theMachineControlKeepsItsSize() {
-    for (title, size) in [
-      ("3 machines", DynamicTypeSize.large), ("A machine with a very long name", .xxxLarge),
-    ] {
+  @Test func theMachineControlGrowsOnlyForALongName() {
+    func size(_ title: String, _ size: DynamicTypeSize, in room: CGFloat? = nil) -> CGSize {
       let control = RycoMachineControl(title, detail: "Online", kind: nil, warns: true) {}
-      let fitting = NSHostingView(rootView: control.rycoRoot().dynamicTypeSize(size)).fittingSize
-      #expect(fitting == CGSize(width: 164, height: 44))
+      return NSHostingView(
+        rootView: HStack(spacing: 0) { control }.frame(maxWidth: room).rycoRoot()
+          .dynamicTypeSize(size)
+      ).fittingSize
     }
+    #expect(size("3 machines", .large) == CGSize(width: 164, height: 44))
+    let long = size("A machine with a very long name", .large)
+    #expect(long.width > 200)
+    #expect(long.height == 44)
+    let narrow = size("A machine with a very long name", .xxxLarge, in: 200)
+    #expect(narrow.width <= 200)
+    #expect(narrow.height == 44)
   }
 }

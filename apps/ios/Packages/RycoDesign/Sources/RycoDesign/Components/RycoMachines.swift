@@ -223,13 +223,14 @@ public struct RycoMachineControl: View {
             .foregroundStyle(.ryco.foregroundSecondary)
         }
         .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
       }
       .foregroundStyle(.ryco.foreground)
       // As a bar's text, it stops growing where it would no longer fit.
       .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       .padding(.horizontal, 11)
-      .frame(width: dynamicTypeSize.isAccessibilitySize ? 170 : 162, height: 42)
+      // Wider only for a long name, as far as the bar has room.
+      .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? 170 : 162, alignment: .leading)
+      .frame(height: 42)
       .rycoGlass(in: .capsule)
       .contentShape(RycoTouchShape(.capsule))
     }

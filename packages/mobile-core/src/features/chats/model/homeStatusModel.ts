@@ -3,7 +3,7 @@ import { providerInstanceDisplayName } from "@ryco/client-runtime/state/composer
 import { listDirectProviderAccounts, rateLimitsObservedAt } from "@ryco/client-runtime/usage";
 import type { EnvironmentId, EnvironmentMachineKind, ServerProvider } from "@ryco/contracts";
 
-import { agoLabel, epochOf, resetLabel, type HomeTexts } from "./homeWords.ts";
+import { agoLabel, epochOf, MINUTE, resetLabel, type HomeTexts } from "./homeWords.ts";
 import type { InboxEnvironment } from "./inboxModel.ts";
 import { machineTone } from "./machinePickerModel.ts";
 import type { WorkspaceConnectionState } from "./workspaceConnectionStatus.ts";
@@ -168,7 +168,10 @@ function limitLine(
   const [first] = reached;
   if (first === undefined) return null;
   const readAt = Math.min(...reached.map((limit) => limit.readAt));
-  const read = t("line.read", { time: agoLabel(readAt, nowMs, t, true) });
+  const read =
+    nowMs - readAt < MINUTE
+      ? t("line.readNow")
+      : t("line.read", { time: agoLabel(readAt, nowMs, t, true) });
   const base = { icon: "limit", action: "open-usage", actionLabel: null } as const;
   if (reached.length > 1) {
     const names = [...new Set(reached.map((limit) => limit.name))];

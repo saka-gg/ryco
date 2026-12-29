@@ -50,7 +50,7 @@ struct CustomSnoozeForm: View {
         RycoStepperRow(words.day, value: form.dayLabel, canStepBack: form.canStepDayBack) {
           step($0 ? .laterDay : .earlierDay)
         }
-        RycoStepperRow(words.time, value: form.draft.time) { step($0 ? .laterTime : .earlierTime) }
+        RycoStepperRow(words.time, value: form.timeLabel) { step($0 ? .laterTime : .earlierTime) }
       }
     case .duration:
       VStack(spacing: .ryco.x2) {

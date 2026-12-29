@@ -566,6 +566,8 @@ export const chatsContract = defineFeature("chats", {
         draft: SnoozeDraft,
         /** "Tomorrow". */
         dayLabel: Schema.String,
+        /** "18:42", or "6:42 PM" on a device that counts to twelve. */
+        timeLabel: Schema.String,
         canStepDayBack: Schema.Boolean,
       }),
     }),

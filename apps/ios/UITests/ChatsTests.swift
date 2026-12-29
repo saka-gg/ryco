@@ -58,7 +58,7 @@ import XCTest
     relaunch()
     try require(project.firstMatch, "The projects chosen before are not shown.", within: 30)
     XCTAssertTrue(chip("By project").isSelected)
-    XCTAssertFalse(chats.firstMatch.exists)
+    XCTAssertFalse(chip("All").isSelected)
     screenshot("projects after the relaunch")
 
     chip("All").tap()
@@ -234,6 +234,8 @@ import XCTest
 
     app.buttons["chats.search"].tap()
     try require(app.textFields["chats.search.field"], "Search did not open.")
+    // XCTest never sees the end of a keyboard's animation that is cut short.
+    try require(app.keyboards.firstMatch, "The keyboard did not come up.")
     app.buttons["chats.search.cancel"].tap()
 
     try require(app.buttons["chats.new"], "The New task button is missing.")

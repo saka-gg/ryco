@@ -105,6 +105,7 @@ import XCTest
     try requireGone(archive, "The details stayed.")
 
     let failed = chatRow(titled: "Port the importer to streams")
+    try reachRow(failed)
     drag(failed, by: -130)
     try require(app.buttons["Archive Port the importer to streams"], "The swipe shows no Archive.")
     measure("swiped")
@@ -256,7 +257,12 @@ import XCTest
     screenshotInBothAppearances("scrolled")
     let back = start.withOffset(CGVector(dx: 0, dy: -150))
     up.press(forDuration: 0.05, thenDragTo: back, withVelocity: .default, thenHoldForDuration: 0.2)
-    try waitUntil(all, "does not come back with the first movement up") { $0.exists && $0.isHittable }
+    // A real touch: `isHittable` stays stale until something else on the screen changes.
+    try await Task.sleep(for: .seconds(1))
+    let working = chip("Working")
+    working.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    try waitUntil(working, "does not come back with the first movement up") { $0.isSelected }
+    all.tap()
 
     for _ in 0..<6 { app.swipeUp() }
     let last = app.buttons["chats.archived"]
@@ -288,21 +294,17 @@ import XCTest
     let node = try ScratchNode()
     try await launch(.many, on: node, machines: 1)
     screenshotInBothAppearances("many")
-    let more = app.buttons["chats.show-more"]
+    let last = app.buttons["chats.archived"]
     var swipes = 0
-    while !more.exists, swipes < 60 {
+    let start = Date.now
+    while !last.exists, swipes < 60 {
       app.swipeUp(velocity: .fast)
       swipes += 1
     }
-    print("MANY: \(swipes) swipes to the first Show more")
-    try require(more, "The list has no end.")
-    try reachRow(more)
-    more.tap()
-    let start = Date.now
-    for _ in 0..<15 { app.swipeUp(velocity: .fast) }
-    print("MANY: 15 swipes in \(Date.now.timeIntervalSince(start)) s")
+    print("MANY: \(swipes) swipes to the end in \(Date.now.timeIntervalSince(start)) s")
+    try require(last, "The list has no end.")
     XCTAssertGreaterThan(titles.count, 3, "The rows did not follow the finger.")
-    screenshot("many far down")
+    screenshotInBothAppearances("many end")
     chatsTab.tap()
     try waitUntil(chip("All"), "did not come back with the top") { $0.exists && $0.isHittable }
   }

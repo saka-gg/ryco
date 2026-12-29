@@ -12,6 +12,7 @@ import {
   STUDIO,
   thread,
 } from "../../../test/support/chatsHost.ts";
+import { clockTime } from "./model/homeWords.ts";
 
 let host: Awaited<ReturnType<typeof startChatsHost>>;
 const settled = { settledOverride: "settled", settledAt: minutesAgo(20) };
@@ -658,10 +659,13 @@ describe("the custom snooze form", () => {
       (await host.run("editSnooze", payload)).value as {
         draft: Record<string, unknown>;
         dayLabel: string;
+        timeLabel: string;
         canStepDayBack: boolean;
       };
     const first = await edit({ draft: null, edit: null });
     expect(first).toMatchObject({ dayLabel: "Today", canStepDayBack: false });
+    // As this machine writes times, like every other time on the screen.
+    expect(first.timeLabel).toBe(clockTime(new Date(NOW + 3_600_000)));
     const next = await edit({ draft: first.draft, edit: "later-day" });
     expect(next).toMatchObject({ dayLabel: "Tomorrow", canStepDayBack: true });
     expect((await host.run("resolveSnooze", { draft: next.draft })).value).toEqual({

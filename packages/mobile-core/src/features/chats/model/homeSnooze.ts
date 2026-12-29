@@ -1,7 +1,7 @@
 import { localSnoozeDate } from "@ryco/shared/threadSnooze";
 
 import type { CustomSnoozeDraft } from "./customSnoozeDraft.ts";
-import { dayLabel, type HomeTexts } from "./homeWords.ts";
+import { clockTime, dayLabel, type HomeTexts } from "./homeWords.ts";
 import { CUSTOM_SNOOZE_ACTION_ID } from "./inboxRowActions.ts";
 
 // The words of snoozing in the native app. When a chat comes back is decided elsewhere.
@@ -27,4 +27,10 @@ export function snoozeDayText({ date }: CustomSnoozeDraft, now: Date, t: HomeTex
   // Noon, so that no change of the clocks moves it to another day.
   const day = new Date(`${date}T12:00:00`);
   return Number.isNaN(day.getTime()) ? date : dayLabel(day, "weekdayAndDay", t);
+}
+
+/** The draft's time as the device writes times. */
+export function snoozeClockText({ time }: CustomSnoozeDraft): string {
+  const at = new Date(`2026-01-01T${time}:00`);
+  return Number.isNaN(at.getTime()) ? time : clockTime(at);
 }
