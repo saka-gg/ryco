@@ -659,6 +659,11 @@ function escapeSqlLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
+/**
+ * An excerpt of `text` around its first match: the text's start when that shows
+ * the whole match early on, else the match with up to a quarter of the excerpt
+ * before it. A match longer than the excerpt shows from its first character.
+ */
 function buildMessageSearchSnippet(input: {
   readonly text: string;
   readonly query: string;
@@ -668,9 +673,11 @@ function buildMessageSearchSnippet(input: {
   const normalizedQuery = input.query.trim().toLowerCase();
   const normalizedText = input.text.toLowerCase();
   const matchIndex = normalizedQuery.length > 0 ? normalizedText.indexOf(normalizedQuery) : -1;
-  const contextLength = Math.floor(maxLength / 2);
-  const start =
-    matchIndex <= contextLength ? 0 : Math.max(0, matchIndex - Math.floor(contextLength / 2));
+  const showsFromStart =
+    matchIndex <= Math.floor(maxLength / 2) && matchIndex + normalizedQuery.length <= maxLength;
+  const spareLength = Math.max(0, maxLength - normalizedQuery.length);
+  const leadLength = Math.min(Math.floor(maxLength / 4), Math.floor(spareLength / 2));
+  const start = matchIndex < 0 || showsFromStart ? 0 : Math.max(0, matchIndex - leadLength);
   const end = Math.min(input.text.length, start + maxLength);
   const snippet = input.text.slice(start, end).replace(/\s+/g, " ").trim();
   const prefix = start > 0 ? "..." : "";

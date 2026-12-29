@@ -1,12 +1,10 @@
 import { createContext, use, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
   ScrollView,
-  Share,
   StatusBar,
   useWindowDimensions,
   View,
@@ -23,7 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { appMotion } from "../../lib/motion";
-import { shareAttachment } from "./attachmentShare";
+import { shareGalleryImage } from "./attachmentShare";
 import {
   galleryBackdropOpacity,
   galleryPageLoads,
@@ -153,17 +151,7 @@ export function ImageGalleryModal(props: {
             accessibilityRole="button"
             accessibilityLabel={`Share ${current?.name ?? "image"}`}
             onPress={() => {
-              if (current === undefined) return;
-              if (current.uri !== undefined) {
-                void Share.share({ url: current.uri }).catch(() => undefined);
-                return;
-              }
-              void shareAttachment(current.reference).catch(() =>
-                Alert.alert(
-                  "Could not share the image",
-                  "Ryco could not load it from the machine.",
-                ),
-              );
+              if (current !== undefined) void shareGalleryImage(current);
             }}
             hitSlop={8}
             className="h-11 w-11 items-center justify-center rounded-full bg-black/50 active:opacity-70"

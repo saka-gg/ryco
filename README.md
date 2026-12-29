@@ -110,9 +110,11 @@ Get the latest installer from [GitHub Releases](https://github.com/saka-gg/ryco/
 
 | Platform | Format                      | Install                                     |
 | -------- | --------------------------- | ------------------------------------------- |
-| macOS    | `.dmg` (Apple Silicon)      | Open the DMG and drag Ryco to Applications. |
-| Linux    | `.AppImage` (x64)           | `yay -S ryco-bin` (AUR)                     |
+| macOS    | `.dmg` (Apple Silicon only) | Open the DMG and drag Ryco to Applications. |
+| Linux    | `.AppImage` (x64 and ARM64) | `yay -S ryco-bin` (AUR)                     |
 | Windows  | NSIS `.exe` (x64 and ARM64) | Run the installer that matches your PC.     |
+
+There is no desktop build for Intel Macs; run `npx ryco-cli` there instead.
 
 Official macOS builds are signed with Developer ID and notarized by Apple.
 

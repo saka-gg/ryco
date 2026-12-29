@@ -16,7 +16,7 @@ import {
   type RuntimeMode,
   type ThreadTurnStartCommand,
 } from "@ryco/contracts";
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeKeyedSerialWorker } from "@ryco/shared/KeyedSerialWorker";
@@ -34,8 +34,10 @@ import {
   QUEUE_DISPATCH_STALL_MS,
   queueDispatchModes,
   queueDispatchRuntimeMode,
+  QUEUE_DRAIN_SWEEP_INTERVAL,
   queueStartEndedOf,
   RESTART_HOLD_DETAIL,
+  runServerQueueDrain,
   sweptThreadIds,
 } from "./serverQueueDrainRuntime.ts";
 import type { ServerWakeFenceShape, ServerWakeHold } from "./Services/ServerWakeFence.ts";
@@ -79,9 +81,11 @@ const harness = (
     readonly claudeResumeReview?: Parameters<typeof makeServerQueueDrain>[0]["claudeResumeReview"];
     /** Instances whose adapter asks for a resume cache review; only Claude's by default. */
     readonly resumeCacheReviewInstances?: ReadonlyArray<string>;
+    readonly threadId?: ThreadId;
   } = {},
 ) =>
   Effect.gen(function* () {
+    const harnessThreadId = options.threadId ?? threadId;
     const receipts: Receipts = options.receipts ?? new Map();
     const state = {
       entries: [...entries],
@@ -92,6 +96,8 @@ const harness = (
       slotFree: true,
       reverting: false,
       refuse: null as string | null,
+      /** Fails holds: `refused` spends the command id, `lost` lands but reports a failure. */
+      failHolds: null as "refused" | "unavailable" | "lost" | null,
       startStates: new Map<string, WakeStartState>(),
       trashedAt: null as string | null,
       threadRuntimeMode: "full-access" as RuntimeMode,
@@ -130,7 +136,7 @@ const harness = (
       latestUserMessageId: () => Effect.succeed(MessageId.make("latest-user")),
     };
     const thread = () => ({
-      id: threadId,
+      id: harnessThreadId,
       deletedAt: null,
       trashedAt: state.trashedAt,
       session: state.session,
@@ -141,16 +147,16 @@ const harness = (
     });
     const shell = () =>
       ({
-        id: threadId,
+        id: harnessThreadId,
         projectId,
         runtimeMode: state.threadRuntimeMode,
         worktreePath: null,
         modelSelection: { instanceId: CODEX, model: "gpt-5.4" },
       }) as unknown as OrchestrationThreadShell;
-    const drain = yield* makeServerQueueDrain({
+    const deps: Parameters<typeof makeServerQueueDrain>[0] = {
       readModel: Effect.sync(() => ({ threads: [thread()] }) as unknown as OrchestrationReadModel),
       findThread: (threads, id) => threads.find((candidate) => candidate.id === id),
-      subscribeDomainEvents: Effect.die("not used"),
+      subscribeDomainEvents: Effect.succeed(Stream.never),
       getThreadShellById: () => Effect.sync(() => Option.some(shell())),
       fence,
       serverWakeGuard,
@@ -166,6 +172,13 @@ const harness = (
               : Effect.fail(new OrchestrationDispatchCommandError({ message: receipt.rejected }));
           }
           if (command.type === "thread.queue.hold.record") {
+            const failed = new OrchestrationDispatchCommandError({ message: "Not recorded." });
+            if (state.failHolds === "refused") {
+              receipts.set(command.commandId, { rejected: failed.message });
+            }
+            if (state.failHolds === "refused" || state.failHolds === "unavailable") {
+              return Effect.fail(failed);
+            }
             receipts.set(command.commandId, "accepted");
             if (state.entries.length > 0) {
               state.hold = {
@@ -175,7 +188,9 @@ const harness = (
                 heldAt: state.hold?.heldAt ?? command.createdAt,
               };
             }
-            return Effect.succeed({ sequence: 1 });
+            return state.failHolds === "lost"
+              ? Effect.fail(failed)
+              : Effect.succeed({ sequence: 1 });
           }
           if (state.refuse !== null) {
             receipts.set(command.commandId, { rejected: state.refuse });
@@ -195,12 +210,13 @@ const harness = (
             resumeCacheReviewSupported: (instanceId) =>
               Effect.succeed((options.resumeCacheReviewInstances ?? [CLAUDE]).includes(instanceId)),
           }),
-    });
+    };
+    const drain = yield* makeServerQueueDrain(deps);
     const sent = () =>
       dispatched.flatMap((command) =>
         command.type === "thread.turn.start" ? [command.message.messageId as string] : [],
       );
-    return { drain, state, dispatched, sent, fenceCalls, holdReasonInputs, receipts };
+    return { drain, deps, state, dispatched, sent, fenceCalls, holdReasonInputs, receipts };
   });
 
 describe("ServerQueueDrain: Claude resume review", () => {
@@ -505,6 +521,162 @@ describe("ServerQueueDrain", () => {
       ] as never);
       yield* h.drain.drainThread(threadId);
       assert.deepEqual(h.sent(), []);
+    }),
+  );
+
+  for (const failure of ["refused", "unavailable"] as const) {
+    it.effect(`sends nothing until a restart hold that was ${failure} lands and is resumed`, () =>
+      Effect.gen(function* () {
+        const h = yield* harness([entry("a")], [threadId]);
+        h.state.failHolds = failure;
+        yield* h.drain.holdQueuedAtBoot;
+        for (let pass = 0; pass < 10; pass += 1) {
+          yield* h.drain.drainThread(threadId);
+          yield* TestClock.adjust(QUEUE_DRAIN_SWEEP_INTERVAL);
+        }
+        assert.deepEqual(h.sent(), []);
+        assert.equal(h.state.hold, null);
+        assert.deepEqual(h.drain.blockedThreadIds(), [threadId]);
+
+        h.state.failHolds = null;
+        yield* h.drain.drainThread(threadId);
+        yield* h.drain.drainThread(threadId);
+        assert.deepEqual(h.sent(), []);
+        assert.deepEqual(h.state.hold?.causeKeys, [restartCauseKey("42")]);
+        assert.deepEqual(h.drain.blockedThreadIds(), []);
+
+        h.state.hold = null;
+        yield* h.drain.drainThread(threadId);
+        yield* h.drain.drainThread(threadId);
+        assert.deepEqual(h.sent(), ["a"]);
+      }),
+    );
+  }
+
+  it.effect("backs off between retries of a hold, however often the thread wakes", () =>
+    Effect.gen(function* () {
+      const h = yield* harness([entry("a")], [threadId]);
+      h.state.failHolds = "refused";
+      yield* h.drain.holdQueuedAtBoot;
+      // One minute of a wake every 100 ms: retries at 0, 1, 3, 7, 15, 31 s, each under two ids.
+      for (let wake = 0; wake < 600; wake += 1) {
+        yield* h.drain.drainThread(threadId);
+        yield* TestClock.adjust(Duration.millis(100));
+      }
+      assert.equal(h.dispatched.length, 1 + 6 * 2);
+      assert.deepEqual(h.sent(), []);
+    }),
+  );
+
+  it.effect("does not hold again after a Resume of a hold that landed but reported a failure", () =>
+    Effect.gen(function* () {
+      const h = yield* harness([entry("a")], [threadId]);
+      h.state.failHolds = "lost";
+      yield* h.drain.holdQueuedAtBoot;
+      assert.equal(h.state.hold?.reason, "restart");
+      h.state.failHolds = null;
+      h.state.hold = null;
+      yield* h.drain.drainThread(threadId);
+      yield* h.drain.drainThread(threadId);
+      assert.equal(h.state.hold, null);
+      assert.deepEqual(h.sent(), ["a"]);
+    }),
+  );
+
+  it.effect("forgets a hold that never landed once its queue is empty", () =>
+    Effect.gen(function* () {
+      const h = yield* harness([entry("a")], [threadId]);
+      h.state.failHolds = "refused";
+      yield* h.drain.holdQueuedAtBoot;
+      h.state.entries = [];
+      yield* h.drain.drainThread(threadId);
+      assert.deepEqual(h.drain.blockedThreadIds(), []);
+      h.state.entries = [entry("b")];
+      yield* h.drain.drainThread(threadId);
+      assert.deepEqual(h.sent(), ["b"]);
+    }),
+  );
+
+  it.effect(
+    "a failed start, a stall and a refused head block the queue until their hold lands",
+    () =>
+      Effect.gen(function* () {
+        const failedStart = yield* harness([entry("a"), entry("b")]);
+        yield* failedStart.drain.drainThread(threadId);
+        failedStart.state.failHolds = "refused";
+        yield* failedStart.drain.onStartEnded(threadId, {
+          messageId: MessageId.make("a"),
+          activityId: "activity-1",
+          cancelled: false,
+          detail: null,
+        });
+
+        const stalled = yield* harness([entry("a"), entry("b")]);
+        yield* stalled.drain.drainThread(threadId);
+        stalled.state.failHolds = "refused";
+        yield* TestClock.adjust(Duration.millis(QUEUE_DISPATCH_STALL_MS));
+        yield* stalled.drain.drainThread(threadId);
+
+        const refused = yield* harness([entry("b")]);
+        refused.state.failHolds = "refused";
+        refused.state.refuse = "Thread is busy.";
+        for (let pass = 0; pass < MAX_QUEUE_DISPATCH_ATTEMPTS; pass += 1) {
+          yield* refused.drain.drainThread(threadId);
+        }
+        refused.state.refuse = null;
+
+        for (const [h, causeKey] of [
+          [failedStart, turnStartFailedCauseKey("activity-1")],
+          [stalled, "stalled:a"],
+          [refused, "dispatch-refused:b:1"],
+        ] as const) {
+          const sent = h.sent();
+          yield* h.drain.drainThread(threadId);
+          yield* TestClock.adjust(QUEUE_DRAIN_SWEEP_INTERVAL);
+          h.state.failHolds = null;
+          yield* h.drain.drainThread(threadId);
+          assert.deepEqual(h.sent(), sent);
+          assert.deepEqual(h.state.hold?.causeKeys, [causeKey]);
+          h.state.hold = null;
+          yield* h.drain.drainThread(threadId);
+          assert.deepEqual(h.sent(), [...sent, "b"]);
+        }
+      }),
+  );
+
+  it.effect("the sweep lands a missing hold while other threads keep sending", () =>
+    Effect.gen(function* () {
+      const otherId = ThreadId.make("thread-2");
+      const blocked = yield* harness([entry("a")], [threadId]);
+      const other = yield* harness([entry("b")], [], { threadId: otherId });
+      blocked.state.failHolds = "refused";
+      yield* Effect.forkScoped(
+        runServerQueueDrain({
+          ...blocked.deps,
+          readModel: Effect.zipWith(blocked.deps.readModel, other.deps.readModel, (one, two) => ({
+            ...one,
+            threads: [...one.threads, ...two.threads],
+          })),
+          getThreadShellById: (id) =>
+            (id === otherId ? other : blocked).deps.getThreadShellById(id),
+          dispatch: (command) =>
+            ("threadId" in command && command.threadId === otherId ? other : blocked).deps.dispatch(
+              command,
+            ),
+        }),
+      );
+      yield* TestClock.adjust(QUEUE_DRAIN_SWEEP_INTERVAL);
+      assert.deepEqual(other.sent(), ["b"]);
+      assert.deepEqual(blocked.sent(), []);
+      assert.equal(blocked.state.hold, null);
+      blocked.state.failHolds = null;
+      yield* TestClock.adjust(Duration.times(QUEUE_DRAIN_SWEEP_INTERVAL, 2));
+      assert.equal((blocked.state.hold as FollowUpQueueHold | null)?.reason, "restart");
+      assert.deepEqual(blocked.sent(), []);
+      // Resumed: the next sweep sends it, once.
+      blocked.state.hold = null;
+      yield* TestClock.adjust(Duration.times(QUEUE_DRAIN_SWEEP_INTERVAL, 2));
+      assert.deepEqual(blocked.sent(), ["a"]);
     }),
   );
 

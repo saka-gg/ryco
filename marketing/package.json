@@ -8,6 +8,7 @@
     "dev": "vite",
     "assets:optimize": "bun scripts/optimize-assets.mjs",
     "build": "effect-tsgo tsrs --noEmit && vite build",
+    "check:pages": "node scripts/errcheck.mjs",
     "preview": "vite preview --port 4173",
     "typecheck": "effect-tsgo tsrs --noEmit"
   },

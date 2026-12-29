@@ -167,10 +167,27 @@ export interface KeyedQueryRegistry<TState> {
   pollInterval(controller: KeyedQueryControllerBase & Record<string, unknown>): number | null;
   schedulePoll(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
   clearPollTimer(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
-  touch(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
+  /**
+   * A watcher joins: the entry is in use, so neither GC nor the entry budget
+   * drops it. Entries in use may exceed `maxEntries`; only idle ones are
+   * trimmed for it.
+   */
+  retain(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
+  /**
+   * That watcher leaves. The last one makes the entry idle: collected after its
+   * `gcTime`, or at once while the registry is over `maxEntries`. No-op for a
+   * controller the registry no longer holds.
+   */
+  release(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
   cancel(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
-  scheduleGc(controller: KeyedQueryControllerBase & Record<string, unknown>): void;
+  /** Drops an idle entry; false when it is watched, being read or unknown. */
   evict(compositeKey: string): boolean;
+  /**
+   * Forgets an entry whatever its state: a read in flight never publishes, its
+   * timers are cancelled and its data is reset. Never remove a controller from
+   * `controllers` directly.
+   */
+  discard(compositeKey: string): void;
   controllerKeys(filters?: {
     readonly environmentId?: EnvironmentId;
     readonly family?: string;
@@ -345,20 +362,33 @@ export function createKeyedQueryRegistry<TState>(
     if (keys.size === 0) index.delete(key);
   }
 
+  /** The one way a controller leaves the registry: timers, reads in flight and indexes go with it. */
+  function removeController(controller: KeyedQueryControllerBase & Record<string, unknown>): void {
+    cancelController(controller);
+    clearControllerGcTimer(controller);
+    controllers.delete(controller.compositeKey);
+    removeIndexValue(
+      controllerKeysByEnvironment,
+      controller.environmentId,
+      controller.compositeKey,
+    );
+    removeIndexValue(controllerKeysByFamily, controller.family, controller.compositeKey);
+  }
+
+  function discard(compositeKey: string): void {
+    const controller = controllers.get(compositeKey);
+    if (controller) removeController(controller);
+    if (knownStateKeys.delete(compositeKey)) {
+      appAtomRegistry.set(queryStateAtom(compositeKey), config.initialState);
+    }
+  }
+
   function evict(compositeKey: string): boolean {
     const controller = controllers.get(compositeKey);
     if (!controller || controller.subscriberCount > 0 || controller.inFlightPromise !== null) {
       return false;
     }
-    clearControllerPollTimer(controller);
-    clearControllerGcTimer(controller);
-    controller.fetchToken += 1;
-    controllers.delete(compositeKey);
-    removeIndexValue(controllerKeysByEnvironment, controller.environmentId, compositeKey);
-    removeIndexValue(controllerKeysByFamily, controller.family, compositeKey);
-    if (knownStateKeys.delete(compositeKey)) {
-      appAtomRegistry.set(queryStateAtom(compositeKey), config.initialState);
-    }
+    discard(compositeKey);
     return true;
   }
 
@@ -406,6 +436,26 @@ export function createKeyedQueryRegistry<TState>(
     const familyKeys = controllerKeysByFamily.get(controller.family) ?? new Set();
     familyKeys.add(controller.compositeKey);
     controllerKeysByFamily.set(controller.family, familyKeys);
+  }
+
+  function retainController(controller: KeyedQueryControllerBase & Record<string, unknown>): void {
+    touchController(controller);
+    controller.subscriberCount += 1;
+    // Only now: a new entry without its watcher would look like the idle one to
+    // drop when every other entry is in use.
+    evictToCapacity();
+  }
+
+  function releaseController(controller: KeyedQueryControllerBase & Record<string, unknown>): void {
+    // The entry was cleared while watched; a newer one may hold its key now.
+    if (controllers.get(controller.compositeKey) !== controller) return;
+    controller.subscriberCount = Math.max(0, controller.subscriberCount - 1);
+    if (controller.subscriberCount > 0) {
+      scheduleControllerPoll(controller);
+      return;
+    }
+    clearControllerPollTimer(controller);
+    scheduleControllerGc(controller);
     evictToCapacity();
   }
 
@@ -645,14 +695,7 @@ export function createKeyedQueryRegistry<TState>(
   }
 
   function clearAll(): void {
-    for (const controller of controllers.values()) {
-      clearControllerPollTimer(controller);
-      clearControllerGcTimer(controller);
-      controller.fetchToken += 1;
-    }
-    controllers.clear();
-    controllerKeysByEnvironment.clear();
-    controllerKeysByFamily.clear();
+    for (const controller of controllers.values()) removeController(controller);
     for (const compositeKey of knownStateKeys) {
       appAtomRegistry.set(queryStateAtom(compositeKey), config.initialState);
     }
@@ -717,14 +760,9 @@ export function createKeyedQueryRegistry<TState>(
     for (const compositeKey of controllerKeys({ environmentId })) {
       const controller = controllers.get(compositeKey);
       if (!controller) continue;
-      clearControllerPollTimer(controller);
-      clearControllerGcTimer(controller);
-      controller.fetchToken += 1;
-      controllers.delete(compositeKey);
-      removeIndexValue(controllerKeysByFamily, controller.family, compositeKey);
+      removeController(controller);
       removedKeys.add(compositeKey);
     }
-    controllerKeysByEnvironment.delete(environmentId);
     for (const compositeKey of knownStateKeys) {
       if (
         !removedKeys.has(compositeKey) &&
@@ -805,10 +843,11 @@ export function createKeyedQueryRegistry<TState>(
     pollInterval: resolveControllerPollInterval,
     schedulePoll: scheduleControllerPoll,
     clearPollTimer: clearControllerPollTimer,
-    touch: touchController,
+    retain: retainController,
+    release: releaseController,
     cancel: cancelController,
-    scheduleGc: scheduleControllerGc,
     evict,
+    discard,
     controllerKeys,
     fenceActiveEnvironment,
     refreshActiveEnvironment,
@@ -941,20 +980,13 @@ export function defineKeyedQueryByKey<
       registry.registerController(controller);
     }
 
-    registry.touch(controller);
-    controller.subscriberCount += 1;
+    const watched = controller;
+    registry.retain(watched);
     if (shouldFetchOnWatch(controller)) {
       void registry.runController(controller);
     }
 
-    return () => {
-      const current = registry.controllers.get(compositeKey);
-      if (!current) {
-        return;
-      }
-      current.subscriberCount = Math.max(0, current.subscriberCount - 1);
-      registry.scheduleGc(current);
-    };
+    return () => registry.release(watched);
   }
 
   function refresh(compositeKey: string | null): void {
@@ -1067,7 +1099,8 @@ export function defineKeyedQueryByInput<
       registry.registerController(controller);
     }
 
-    registry.touch(controller);
+    const watched = controller;
+    registry.retain(watched);
     const subscriptionId = controller.nextPollSubscriberId++;
     const normalizedOptions =
       typeof options === "function" ? { resolveIntervalMs: options } : (options ?? {});
@@ -1090,7 +1123,6 @@ export function defineKeyedQueryByInput<
         ? { allowsRetryAfterFailure: normalizedOptions.allowsRetryAfterFailure }
         : {}),
     });
-    controller.subscriberCount += 1;
     if (shouldFetchOnWatch(controller)) {
       void registry.runController(controller);
     } else if (controller.hasData) {
@@ -1098,18 +1130,8 @@ export function defineKeyedQueryByInput<
     }
 
     return () => {
-      const current = registry.controllers.get(compositeKey);
-      if (!current) {
-        return;
-      }
-      current.subscriberCount = Math.max(0, current.subscriberCount - 1);
-      current.pollSubscribers.delete(subscriptionId);
-      if (current.subscriberCount <= 0) {
-        registry.clearPollTimer(current);
-        registry.scheduleGc(current);
-      } else {
-        registry.schedulePoll(current);
-      }
+      watched.pollSubscribers.delete(subscriptionId);
+      registry.release(watched);
     };
   }
 
