@@ -12,6 +12,7 @@
  */
 import { parseArgs } from "node:util";
 
+import { automationRequests } from "./scratchAutomations.ts";
 import { startScratchNode } from "./scratchNode.ts";
 import { runUITests } from "./uiTests.ts";
 
@@ -21,4 +22,8 @@ const { values } = parseArgs({
     only: { type: "string", multiple: true },
   },
 });
-await runUITests({ ...values, startNode: startScratchNode });
+await runUITests({
+  ...values,
+  startNode: startScratchNode,
+  prepare: async (node) => ({ environment: {}, requests: automationRequests(node) }),
+});

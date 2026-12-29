@@ -29,6 +29,8 @@ export interface ScratchNodeHub {
 
 export interface ScratchNode {
   readonly environmentId: string;
+  /** The file of its data, to be written to only where nothing else can make what a test needs. */
+  readonly database: string;
   /** A fresh one-time link; each one pairs one device. */
   readonly pairingUrl: () => Promise<string>;
   /**
@@ -168,6 +170,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   const project = path.join(root, "project");
   const agent = path.join(root, "cursor");
   const log = path.join(root, "server.log");
+  const database = path.join(home, "userdata/state.sqlite");
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, "README.md"), "# Demo\n");
@@ -262,6 +265,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
 
   return {
     environmentId,
+    database,
     pairingUrl: async () => {
       const issued = await command(
         ...["auth", "pairing", "create", "--role", "owner", "--base-url", origin, "--json"],
@@ -281,11 +285,9 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
       await command("thread", "send", threadId, prompt);
     },
     pendingApproval: async (threadId) => {
-      const database = new DatabaseSync(path.join(home, "userdata/state.sqlite"), {
-        readOnly: true,
-      });
+      const data = new DatabaseSync(database, { readOnly: true });
       try {
-        const row = database
+        const row = data
           .prepare(
             "SELECT request_id FROM projection_pending_approvals WHERE thread_id = ? AND status = 'pending'",
           )
@@ -293,7 +295,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
         if (row === undefined) throw new Error("The chat waits for no approval.");
         return String(row["request_id"]);
       } finally {
-        database.close();
+        data.close();
       }
     },
     cli: command,
