@@ -18,6 +18,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const hoisted = vi.hoisted(() => ({
   selectors: [] as Array<(state: unknown) => unknown>,
   submitChangeRequestReview: vi.fn(async (_input: unknown) => ({})),
+  updateChangeRequest: vi.fn(async (_input: unknown) => ({})),
+  refreshPullRequestReads: vi.fn(),
 }));
 
 vi.mock("react", async (importOriginal) => {
@@ -43,10 +45,15 @@ vi.mock("../../providers/ConnectionRegistryProvider", () => ({
 }));
 vi.mock("../../connection/environmentApi", () => ({
   readRpcClient: () => ({
-    sourceControl: { submitChangeRequestReview: hoisted.submitChangeRequestReview },
+    sourceControl: {
+      submitChangeRequestReview: hoisted.submitChangeRequestReview,
+      updateChangeRequest: hoisted.updateChangeRequest,
+    },
   }),
 }));
-vi.mock("../../rpc/pullRequestAtoms", () => ({ refreshPullRequestReads: () => undefined }));
+vi.mock("../../rpc/pullRequestAtoms", () => ({
+  refreshPullRequestReads: hoisted.refreshPullRequestReads,
+}));
 vi.mock("@ryco/client-runtime/state/composer", () => ({
   captureReviewedSendReadiness: () => () => undefined,
 }));
@@ -346,5 +353,26 @@ describe("the review draft and the pull request screen", () => {
       }),
     );
     expect(selectReviewDraft(usePullRequestReviewDrafts.getState(), KEY).summary).toBe("");
+  });
+});
+
+describe("an edit of the pull request", () => {
+  it.each([
+    { kind: "edit", title: "Pull requests on the phone" },
+    { kind: "labels", add: ["phone"], remove: [] },
+    { kind: "reviewers", add: ["octocat"], remove: [] },
+  ] as const)("reads the detail again after changing $kind", async (action) => {
+    hoisted.refreshPullRequestReads.mockClear();
+    const onDone = vi.fn();
+    screenActions().runUpdate(action, "Saved.", onDone);
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(hoisted.updateChangeRequest).toHaveBeenLastCalledWith({
+      cwd: "/repo",
+      reference: "42",
+      action,
+    });
+    expect(hoisted.refreshPullRequestReads).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: expect.objectContaining({ detail: true }) }),
+    );
   });
 });
