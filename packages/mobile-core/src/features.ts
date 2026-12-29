@@ -3,6 +3,7 @@ import { accessFeature } from "./features/access/feature.ts";
 import { chatsFeature } from "./features/chats/feature.ts";
 import { composerFeature } from "./features/composer/feature.ts";
 import { connectionFeature } from "./features/connection/feature.ts";
+import { continueElsewhereFeature } from "./features/continueElsewhere/feature.ts";
 import { diagnosticsFeature } from "./features/diagnostics/feature.ts";
 import { hubFeature } from "./features/hub/feature.ts";
 import { navigationFeature } from "./features/navigation/feature.ts";
@@ -20,6 +21,7 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   chatsFeature(core),
   composerFeature(core),
   connectionFeature(core),
+  continueElsewhereFeature(core),
   diagnosticsFeature(),
   hubFeature(core),
   navigationFeature(),

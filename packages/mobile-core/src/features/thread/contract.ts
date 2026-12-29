@@ -390,6 +390,7 @@ const MenuItem = Schema.Struct({
     "delete",
     "scripts",
     "notes",
+    "continue-elsewhere",
   ]).annotate({ identifier: "MenuItemKind" }),
   title: Schema.String,
   /** Why it is disabled. */

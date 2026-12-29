@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@ryco/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { subscribeHubLeaseInputs } from "./hubLeaseInputs";
+import { subscribeHubLeaseInputs } from "./hubLeaseInputs.ts";
 
 const MINI = "env-mini" as EnvironmentId;
 

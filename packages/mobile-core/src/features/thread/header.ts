@@ -8,6 +8,8 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
+import { CONTINUE_ELSEWHERE_COPY } from "@ryco/client-runtime/state/threads/continueElsewhere";
+import { continueElsewhereBlockedReason } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import { isChatProject } from "@ryco/shared/projectKind";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
@@ -84,6 +86,7 @@ function menuItemId(
     case "delete":
     case "scripts":
     case "notes":
+    case "continue-elsewhere":
       return action.id;
     case "settlement":
       return model.settlementAction?.kind ?? null;
@@ -358,6 +361,14 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             sideChatAvailable: false,
             forkAvailable: false,
             addTaskAvailable: false,
+            continueElsewhere: {
+              title: CONTINUE_ELSEWHERE_COPY.menuLabel,
+              blockedReason: continueElsewhereBlockedReason({
+                project: view.project,
+                sourceConfig: view.config,
+                summary: view.summary,
+              }),
+            },
             // The live thread, not its list row: the row's session lags a Stop.
             sessionStoppable:
               view.summary !== null &&

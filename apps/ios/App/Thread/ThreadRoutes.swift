@@ -22,6 +22,13 @@ struct ThreadContinueElsewhereRoute: AppRoute {
 
   var environmentId: String
   var threadId: String
+
+  var screen: some View {
+    ContinueElsewhereScreen(
+      topic: ContinueElsewherePageTopic(environmentId: environmentId, threadId: threadId)
+    )
+    .screenBackground()
+  }
 }
 
 struct ThreadPromoteChatRoute: AppRoute {

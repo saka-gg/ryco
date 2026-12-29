@@ -23,7 +23,7 @@ import { resolveEnvironmentMachineKind } from "@ryco/shared/environmentIcon";
  */
 
 /** One directly paired machine as the catalog reads it. */
-export interface MobileSavedNodeSource {
+export interface SavedNodeSource {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   /** Switched off by the user: left out, it never connects. */
@@ -36,8 +36,8 @@ export interface MobileSavedNodeSource {
   readonly disconnectedAt: string | null;
 }
 
-export interface MobileNodeCatalogInput {
-  readonly saved: ReadonlyArray<MobileSavedNodeSource>;
+export interface NodeCatalogInput {
+  readonly saved: ReadonlyArray<SavedNodeSource>;
   /** The Hub machines as the native workspace catalog reconciled them; null when signed out. */
   readonly hosted: ReadonlyArray<WorkspaceMachineCatalogEntry> | null;
   /** What each connected node last reported. */
@@ -64,12 +64,12 @@ function liveFactsFrom(
   };
 }
 
-export const EMPTY_MOBILE_NODE_CATALOG: NodeCatalogSnapshot = {
+export const EMPTY_NODE_CATALOG: NodeCatalogSnapshot = {
   nodes: [],
   ownerEnvironmentIds: new Set(),
 };
 
-export function buildMobileNodeCatalog(input: MobileNodeCatalogInput): NodeCatalogSnapshot {
+export function buildPhoneNodeCatalog(input: NodeCatalogInput): NodeCatalogSnapshot {
   const savedById = new Map(input.saved.map((source) => [source.environmentId, source] as const));
   const saved: NodeCatalogSavedSource[] = input.saved
     .filter((source) => !source.switchedOff)
@@ -98,7 +98,7 @@ export function buildMobileNodeCatalog(input: MobileNodeCatalogInput): NodeCatal
 }
 
 /** The previous snapshot when nothing a picker shows changed, so subscribers re-render less. */
-export function stableMobileNodeCatalog(
+export function stableNodeCatalog(
   previous: NodeCatalogSnapshot,
   next: NodeCatalogSnapshot,
 ): NodeCatalogSnapshot {

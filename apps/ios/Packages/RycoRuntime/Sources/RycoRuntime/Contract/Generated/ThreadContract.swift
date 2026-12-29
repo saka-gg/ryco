@@ -2973,6 +2973,7 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case delete
   case scripts
   case notes
+  case continueElsewhere = "continue-elsewhere"
 }
 
 public struct ThreadMenuItem: Codable, Hashable, Sendable {
@@ -3180,5 +3181,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "50932752d9bb9b7d"
+  public static let fingerprint = "edaa1995d4175b02"
 }

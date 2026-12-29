@@ -137,6 +137,9 @@ extension ThreadHeaderTopic.State {
         ProjectNotesRoute(
           environmentId: chat.environmentId, projectId: $0, worktreeId: worktreeId)
       }
+    case .continueElsewhere:
+      return ThreadContinueElsewhereRoute(
+        environmentId: chat.environmentId, threadId: chat.threadId)
     default: return nil
     }
   }

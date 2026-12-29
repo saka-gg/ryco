@@ -3,6 +3,7 @@ import { accessContract } from "./features/access/contract.ts";
 import { chatsContract } from "./features/chats/contract.ts";
 import { composerContract } from "./features/composer/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
+import { continueElsewhereContract } from "./features/continueElsewhere/contract.ts";
 import { diagnosticsContract } from "./features/diagnostics/contract.ts";
 import { hubContract } from "./features/hub/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
@@ -19,6 +20,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   chatsContract,
   composerContract,
   connectionContract,
+  continueElsewhereContract,
   diagnosticsContract,
   hubContract,
   navigationContract,

@@ -16,7 +16,7 @@ import {
   optimisticUserMessagesStore,
   settleOptimisticUserMessages,
 } from "./delivery/optimisticUserMessages.ts";
-import { createDrafts } from "./drafts.ts";
+import { createDrafts, withoutSentText } from "./drafts.ts";
 import type { DraftComposerAttachment } from "./model/draftAttachments.ts";
 import { modelSelectionsEqual } from "./model/threadOutboxModel.ts";
 import { withUploadedFileTokens } from "./model/threadComposerModel.ts";
@@ -239,6 +239,21 @@ export function createComposer(deps: ComposerDeps) {
           uploads.add({ ...ref, environmentId }, attachment);
         }
       }
+    },
+    /** The unsent text and files of a chat that moved to another machine go along. */
+    moveDraft: (from: ScopedThreadRef, to: ScopedThreadRef): void => {
+      const [fromKey, toKey] = [scopedThreadKey(from), scopedThreadKey(to)];
+      // The field holds a queued message, which travels with the queue.
+      if (sessions.read(fromKey).queueEdit !== null) return;
+      const draft = drafts.read(fromKey);
+      if (draft.text.trim() === "" && draft.attachments.length === 0) return;
+      const attachments = draft.attachments.map(notUploaded);
+      uploads.release(draft.attachments);
+      // Only what moves leaves the field: what it typed and has not handed over yet stays in it.
+      drafts.replaceText(fromKey, (current) => withoutSentText(current, draft.text));
+      drafts.setAttachments(fromKey, () => []);
+      drafts.restore(toKey, { prompt: draft.text, attachments });
+      for (const attachment of attachments) uploads.add(to, attachment);
     },
     /** The machine was removed from this phone: so is everything written to it. */
     forgetEnvironment: (environmentId: EnvironmentId): void => {

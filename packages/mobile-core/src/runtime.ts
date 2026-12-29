@@ -34,9 +34,12 @@ import type { NotificationDevice } from "./host/notificationDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
+import { createPhoneMoves, type PhoneMoves } from "./features/continueElsewhere/phoneMoves.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
+import { createDeviceThreadPinStore } from "./features/chats/model/threadPinStore.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { createProjectNotes, type ProjectNotes } from "./features/notes/projectNotes.ts";
+import { createCopyNodes, type CopyNodes } from "./features/projectCopy/copies.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
@@ -81,12 +84,18 @@ export interface PhoneCore {
   readonly settings: PhoneSettings;
   /** When this phone last saw each chat that woke from snooze. */
   readonly wokeSeen: ReturnType<typeof createSnoozeWokeSeenStore>;
+  /** The chats pinned on this phone. */
+  readonly pins: ReturnType<typeof createDeviceThreadPinStore>;
   /** Drafts, sends and the offline outbox, for every chat. */
   readonly composer: Composer;
   /** The tasks this phone sent, and those it keeps for a machine that is away. */
   readonly newTaskLaunches: NewTaskLaunches;
   /** The projects' notes, and what was typed in them and is not saved yet. */
   readonly notes: ProjectNotes;
+  /** Holds two machines while work goes from one to the other. */
+  readonly copyNodes: CopyNodes;
+  /** The chats on their way to another machine. */
+  readonly moves: PhoneMoves;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -167,6 +176,9 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     apis: composer.services.apis,
     environments: composer.services.environments,
   });
+  const pins = createDeviceThreadPinStore(platform.kv);
+  const copyNodes = createCopyNodes({ platform, registry, hub, apis: composer.services.apis });
+  const moves = createPhoneMoves({ platform, registry, composer, pins, copyNodes });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
@@ -174,6 +186,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
     notes.forgetEnvironment(environmentId);
+    moves.forgetEnvironment(environmentId);
   };
 
   return {
@@ -183,9 +196,12 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     savedContent,
     settings,
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
+    pins,
     composer,
     newTaskLaunches,
     notes,
+    copyNodes,
+    moves,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),

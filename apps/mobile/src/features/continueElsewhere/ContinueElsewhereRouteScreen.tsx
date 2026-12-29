@@ -38,7 +38,7 @@ import {
   useStore,
 } from "../../state/threadsRuntime";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { buildContinueElsewhereCandidates } from "./continueElsewhereCandidatesModel";
+import { buildContinueElsewhereCandidates } from "@ryco/mobile-core/features/continueElsewhere/model/candidatesModel";
 import {
   cancelContinueElsewhere,
   continueElsewherePreflight,
@@ -127,7 +127,7 @@ export function ContinueElsewhereRouteScreen(props: ContinueElsewhereRouteScreen
   // "Try again" goes to the machine the failed attempt went to, whatever is picked now.
   const picked = run.retry !== null && run.retryTarget !== null ? run.retryTarget : target;
   const busy = continueElsewhereBusy(run.phase);
-  const cancellable = continueElsewhereCancellable(run.phase);
+  const cancellable = continueElsewhereCancellable(run.phase) && !run.begun;
 
   // Before confirming: can the checkout move (changed Git LFS files can't), and would it pass
   // the Hub's cap? Checked again with every attachment once the move reads the thread.
