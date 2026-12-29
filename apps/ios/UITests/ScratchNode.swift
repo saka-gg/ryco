@@ -66,9 +66,10 @@ struct ScratchNode {
   }
 
   /// Adds a project with a history and a remote on disk, on a branch that is pushed.
-  /// `scripts/scratchRepository.ts` says what is in it.
-  func addRepository(_ title: String) async throws -> Repository {
-    let added = try await post("repository", ["title": title])
+  /// `scripts/scratchRepository.ts` says what is in it. An empty one has no commit.
+  func addRepository(_ title: String, isEmpty: Bool = false) async throws -> Repository {
+    struct Request: Encodable { var title: String, empty: Bool }
+    let added = try await post("repository", Request(title: title, empty: isEmpty))
     return try JSONDecoder().decode(Repository.self, from: Data(added.utf8))
   }
 

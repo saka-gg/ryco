@@ -67,8 +67,14 @@ export interface ScratchNode {
       readonly detached?: boolean;
     },
   ) => Promise<string>;
-  /** Adds a project whose repository has a history and a remote; see `scratchRepository.ts`. */
-  readonly addRepository: (title: string) => Promise<{ readonly id: string; folder: string }>;
+  /**
+   * Adds a project whose repository has a history and a remote; see `scratchRepository.ts`. An empty
+   * one has no commit, so no worktree can start from it.
+   */
+  readonly addRepository: (
+    title: string,
+    options?: { readonly empty?: boolean | undefined },
+  ) => Promise<{ readonly id: string; folder: string }>;
   /** Another project, with a repository of its name. */
   readonly addProject: (title: string) => Promise<void>;
   /**
@@ -460,9 +466,10 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
       );
       return (JSON.parse(started) as { threadId: string }).threadId;
     },
-    addRepository: async (title) => {
+    addRepository: async (title, { empty = false } = {}) => {
       const folder = path.join(root, `repository-${randomBytes(4).toString("hex")}`);
-      createRepository(folder, env);
+      if (empty) await run("git", ["init", "--quiet", folder], { env });
+      else createRepository(folder, env);
       await command("project", "add", folder, "--title", title);
       const row = read(
         "SELECT project_id AS value FROM projection_projects WHERE workspace_root = ?",

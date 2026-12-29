@@ -24,7 +24,7 @@ import UIKit
           contextWindow: "1M", dial: null, options: [],
         },
         access: { label: "Full access", caution: true, symbol: "lock", accessibilityLabel: "Access", mode: [], access: [], tokens: [] },
-        contextPercent: 42, controlsEnabled: true, usageLimit: null,
+        contextUse: { percent: 42, accessibilityLabel: "Context window 42%" }, controlsEnabled: true, usageLimit: null,
       },
       lists: {},
     };

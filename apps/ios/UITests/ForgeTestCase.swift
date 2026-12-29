@@ -48,20 +48,30 @@ import XCTest
     let window = app.windows.firstMatch
     // One that does not exist may be on either side: look below first, then above.
     var tries = 0
+    // Half as far each time it turns back, or a tall row at a large text is passed again and again.
+    var step = 0.15
+    var wentUp: Bool?
     while Date.now < end {
       let top = app.navigationBars.firstMatch.frame.maxY
       let bar = app.buttons["pullrequest.approve"]
       let bottom =
         bar.exists ? bar.frame.minY : window.frame.maxY - 100
-      if element.exists, element.isHittable, element.frame.minY >= top,
-        element.frame.midY <= bottom, element.frame.minY + 40 <= bottom
+      // A row taller than the screen cannot be clear of the bars, but its middle can, where it is
+      // tapped.
+      let frame = element.exists ? element.frame : .zero
+      let start = frame.height < bottom - top ? frame.minY : frame.midY
+      if element.exists, element.isHittable, start >= top,
+        frame.midY <= bottom, frame.minY + 40 <= bottom
       {
         return
       }
-      let goesUp = element.exists ? element.frame.minY < top : tries >= 6
+      let goesUp = element.exists ? start < top : tries >= 6
       tries += 1
-      let from = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: goesUp ? 0.35 : 0.65))
-      let to = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: goesUp ? 0.65 : 0.35))
+      if element.exists, let wentUp, wentUp != goesUp { step = max(step / 2, 0.04) }
+      wentUp = goesUp
+      let away = goesUp ? -step : step
+      let from = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5 + away))
+      let to = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5 - away))
       from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
     }
     screenshot("failure")

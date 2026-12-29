@@ -276,7 +276,8 @@ import XCTest
 
   func testForksFromAReply() async throws {
     let node = try ScratchNode()
-    let chat = try await node.startChat("To fork", "Say hello")
+    let project = try await node.addRepository("Without a commit", isEmpty: true)
+    let chat = try await node.startChat("To fork", "Say hello", in: project)
     launchFresh(pairingLink: try await node.pairingLink())
     try open(chat: chat)
     let fork = app.buttons["thread.fork"].firstMatch
