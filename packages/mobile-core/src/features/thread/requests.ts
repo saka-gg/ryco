@@ -1,5 +1,3 @@
-import { i18n } from "@ryco/client-runtime/i18n";
-import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import {
   agentControlCardDecisions,
   buildAgentControlProposalCardModel,
@@ -36,6 +34,7 @@ import { USER_ACTION_HINT_INTERNATIONAL_NOTE } from "@ryco/shared/userActionHint
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { every, subscribeAll } from "../../bridge/source.ts";
+import { projectToolsText } from "../../i18n/projectTools.ts";
 import { createAlertExcerpt } from "../notifications/alertExcerpt.ts";
 import { NO_ALERT_EXCERPT_PROMPTS } from "../notifications/model/alertExcerpts.ts";
 import { APPROVAL_KIND_LABEL, isDetailCut } from "../notifications/model/approvalAlert.ts";
@@ -301,7 +300,7 @@ function copyPreview(
   proposal: AgentControlProposalView,
 ): WireProposal["copyPreview"] {
   if (executor?.previews === undefined || !model.isPending || !decisions.canApprove) return null;
-  const t = i18n.translator(i18n.getSnapshot(), mobileProjectToolsMessages);
+  const t = projectToolsText();
   const state = executor.previews.read(proposal.proposalId);
   if (state === null || state.status === "loading") {
     return { title: t("copy.preview.checking"), path: null, tag: null, lines: [], problem: null };

@@ -8,14 +8,13 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
-import { i18n } from "@ryco/client-runtime/i18n";
-import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import { CONTINUE_ELSEWHERE_COPY } from "@ryco/client-runtime/state/threads/continueElsewhere";
 import { continueElsewhereBlockedReason } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import { isChatProject } from "@ryco/shared/projectKind";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { projectToolsText } from "../../i18n/projectTools.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
 import { displayedThreadTitle } from "./model/optimisticThreadActionsModel.ts";
 import { chatFolderForThreadDelete, threadDeleteConfirmation } from "./model/threadDeleteModel.ts";
@@ -375,10 +374,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             copyProject:
               view.project !== null && !isChatProject(view.project)
                 ? {
-                    title: i18n.translator(
-                      i18n.getSnapshot(),
-                      mobileProjectToolsMessages,
-                    )("copy.menu"),
+                    title: projectToolsText()("copy.menu"),
                   }
                 : null,
             // The live thread, not its list row: the row's session lags a Stop.

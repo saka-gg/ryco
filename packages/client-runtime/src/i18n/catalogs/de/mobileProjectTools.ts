@@ -188,6 +188,7 @@ export default {
   "copy.after": "Nach dem Kopieren",
   "copy.setup": "Setup-Befehl ausführen",
   "copy.setupLabel": "Setup-Befehl",
+  "copy.setupPlaceholder": "bun install",
   "copy.followUp": "Agent das Setup abschließen lassen",
   "copy.followUpDetail": "Startet einen Chat auf {machine}, sobald die Kopie fertig ist",
   "copy.followUpLabel": "Was der Agent tun soll",

@@ -246,7 +246,7 @@ function formPage(form: CopyFormReading, wasCancelled: boolean): PageValue {
           hasTarget && options && form.runSetup
             ? {
                 label: t("copy.setupLabel"),
-                placeholder: "bun install",
+                placeholder: t("copy.setupPlaceholder"),
                 command: form.setupCommand,
               }
             : null,

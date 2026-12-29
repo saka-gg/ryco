@@ -177,6 +177,7 @@ export const mobileProjectToolsMessages = defineMessages("mobileProjectTools", {
   "copy.after": "After copying",
   "copy.setup": "Run a setup command",
   "copy.setupLabel": "Setup command",
+  "copy.setupPlaceholder": "bun install",
   "copy.followUp": "Let an agent finish setup",
   "copy.followUpDetail": "Starts a chat on {machine} once the copy is ready",
   "copy.followUpLabel": "What the agent should do",
