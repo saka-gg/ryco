@@ -73,6 +73,9 @@ export function registerComputerUseIpc(
       visible: value.visible === true,
     };
   };
+  handle(DESKTOP_COMPUTER_USE_IPC.betaRevokeCuaThread, (input) =>
+    runtime.beta.revokeCuaThread(threadInput(input).threadId),
+  );
   handle(DESKTOP_COMPUTER_USE_IPC.betaPrepare, (input) => {
     const value = threadInput(input);
     return runtime.beta.prepare(value.threadId, value.explicit);
