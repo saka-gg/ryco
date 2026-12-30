@@ -15,13 +15,15 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
   @State private var store: TopicStore<Topic>?
   @State private var last: TopicStore<Topic>?
 
+  /// - Parameter opened: a subscription to `topic` from before the view was there, to show at once.
   init(
-    _ topic: Topic, isSteady: Bool = false,
+    _ topic: Topic, isSteady: Bool = false, opened: TopicStore<Topic>? = nil,
     @ViewBuilder content: @escaping (TopicStore<Topic>, Topic.State) -> Content
   ) {
     self.topic = topic
     self.isSteady = isSteady
     self.content = content
+    _store = State(initialValue: opened)
   }
 
   var body: some View {

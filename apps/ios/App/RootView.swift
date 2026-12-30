@@ -9,7 +9,7 @@ struct RootView: View {
 
   var body: some View {
     content
-      .onChange(of: model.gate.state?.status) { model.gateDidChange() }
+      .onChange(of: model.gate.state?.status, initial: true) { model.gateDidChange() }
       .onChange(of: core.phase) { if core.phase == .running { Task { await model.readLinks() } } }
       .onChange(of: model.router.chatInFront, initial: true) { _, chat in
         core.keep(NotificationsShowChatCommand(chat: chat))
@@ -34,7 +34,13 @@ struct RootView: View {
         case .locked:
           StageView(stage: model.router.stage(of: .chats)) { FirstRunScreen() }
             .topicFailureBanner(model.gate)
-        case .unlocked: RootTabs().composerQuestions().topicFailureBanner(model.gate)
+        case .unlocked:
+          // The core has the chats of last time: the first frame of the workspace shows them.
+          if let chats = model.chats, chats.status != .loading {
+            RootTabs().composerQuestions().topicFailureBanner(model.gate)
+          } else {
+            LaunchScreen()
+          }
         }
       }
     }

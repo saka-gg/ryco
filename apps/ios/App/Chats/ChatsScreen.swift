@@ -4,13 +4,14 @@ import SwiftUI
 
 /// The Chats tab: what needs the person first, then what works, then the rest.
 struct ChatsScreen: View {
+  @Environment(AppModel.self) private var model
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
   @State private var actions = ChatActions()
 
   var body: some View {
-    TopicReader(ChatsListTopic()) { ChatsHome(chats: $0, state: $1) }
+    TopicReader(ChatsListTopic(), opened: model.chats) { ChatsHome(chats: $0, state: $1) }
       .chatActions(actions)
       // The header is the screen's own.
       .toolbarVisibility(.hidden, for: .navigationBar)

@@ -9,6 +9,8 @@ import SwiftUI
   let core: RycoCore
   /// Whether this phone may enter the workspace. The core decides.
   let gate: TopicStore<AccessGateTopic>
+  /// The chats list, asked for as soon as the workspace may open, so that it opens with it.
+  private(set) var chats: TopicStore<ChatsListTopic>?
   let router = Router()
   let launch: LaunchOptions
   /// Colors and text sizes, as chosen in Settings.
@@ -127,6 +129,8 @@ import SwiftUI
   /// Follows the links the gate held back, or drops them, as the core said to.
   func gateDidChange() {
     let status = gate.state?.status
+    if status == .unlocked { chats = chats ?? core.subscribe(to: ChatsListTopic()) }
+    if status == .locked { chats = nil }
     // The first run and the workspace share a stack: neither starts with the other's screens.
     if let status, status != .hydrating, status != gateStatus {
       gateStatus = status

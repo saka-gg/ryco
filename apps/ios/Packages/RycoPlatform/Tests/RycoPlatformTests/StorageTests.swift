@@ -94,6 +94,40 @@ import Testing
     await cache.close()
   }
 
+  @Test func aDamagedCacheStartsOver() async throws {
+    let databases = AppDatabases(documentsDirectory: folder.url)
+    let file = URL(fileURLWithPath: databases.clientCache().path)
+    try FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    // Not a database at all, and one that ends in the middle.
+    try Data(repeating: 7, count: 9_000).write(to: file)
+    let first = databases.clientCache()
+    try await first.execute("CREATE TABLE t (v)")
+    for _ in 0..<300 {
+      try await first.run("INSERT INTO t VALUES (?)", [.text(String(repeating: "x", count: 900))])
+    }
+    await first.close()
+    let whole = try Data(contentsOf: file)
+    try (whole.prefix(4096) + Data(repeating: 9, count: whole.count - 4096)).write(to: file)
+    let second = databases.clientCache()
+    await #expect(throws: SQLiteError.self) { try await second.all("SELECT v FROM t") }
+    try await second.execute("CREATE TABLE t (v)")
+    #expect(try await second.all("SELECT v FROM t").isEmpty)
+    await second.close()
+  }
+
+  @Test func onlyWhatCanBeFetchedAgainIsEverRemoved() async throws {
+    let databases = AppDatabases(documentsDirectory: folder.url)
+    let store = databases.keyValueStore()
+    let file = URL(fileURLWithPath: folder.path("SQLite/ExpoSQLiteStorage"))
+    try FileManager.default.createDirectory(
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let damaged = Data(repeating: 7, count: 9_000)
+    try damaged.write(to: file)
+    await #expect(throws: (any Error).self) { try await store.setItem("k", "v") }
+    #expect(try Data(contentsOf: file) == damaged)
+  }
+
   @Test func everyKindOfValueSurvives() async throws {
     let database = database
     try await database.execute("CREATE TABLE t (v); CREATE TABLE u (v)")

@@ -93,6 +93,7 @@ struct ChatsList: View {
       }
     }
     .accessibilityIdentifier("chats.list")
+    .onChange(of: rows.isEmpty, initial: true) { if !rows.isEmpty { LaunchMark.chats.reached() } }
   }
 
   /// What stands over the rows, whatever they are.
