@@ -270,7 +270,8 @@ account and "Clear cache".
 - `App/AppModel.swift` subscribes to the chats before the tabs exist, and the launch surface stays until the first
   answer, so the first frame of the workspace has the chats. The core waits at most 1.5 s for the file.
 - Nothing of a temporary chat is saved, nor a pointer to one from another chat, nor the checkout only it used
-  (`savableThreads.ts`). That is taken out before a list is written, so a screen that reads a saved list has
+  (`savableThreads.ts`). A pointer to one this phone never knew as temporary cannot be told from any other and
+  stays, as an id. That is taken out before a list is written, so a screen that reads a saved list has
   nothing to hide.
 - At most 400 chats and 2 MB for each machine (archived ones go first, then the oldest), 32 machines and 16 MB
   in all (the machine written longest ago goes first). A row that cannot be read is dropped, and a file that is

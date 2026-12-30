@@ -350,6 +350,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     EnvironmentId,
     { slices: PersistedSlices | null; epoch: number; rows: StoredRows }
   >();
+  let knownStartedOver = 0;
   const removalEpochs = new Map<EnvironmentId, number>();
   const removalEpochOf = (environmentId: EnvironmentId) => removalEpochs.get(environmentId) ?? 0;
   const bumpRemovalEpoch = (environmentId: EnvironmentId) =>
@@ -473,6 +474,11 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     // stream gives the active thread a fresh `updatedAt` several times a
     // second, so the serializer re-stringifies only that row, and only the
     // rows whose hash changed are written.
+    const startedOver = deps.db.startedOver?.() ?? 0;
+    if (startedOver !== knownStartedOver) {
+      knownStartedOver = startedOver;
+      written.clear();
+    }
     const includeContent = contentEnabled();
     const slices = persistedSlices(environmentState, includeContent, temporaryIds);
     const previous = written.get(environmentId);

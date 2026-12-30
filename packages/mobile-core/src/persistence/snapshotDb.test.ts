@@ -19,3 +19,18 @@ it("ends a transaction whose BEGIN ran although its caller was told it failed", 
   await expect(db.removeEnvironment("studio")).rejects.toThrow("did not answer");
   await expect(db.removeEnvironment("studio")).resolves.toBeUndefined();
 });
+
+it("goes on with a file that was damaged and started over while it was in use", async () => {
+  let cache = createTestClientCache();
+  const db = createSnapshotDb(async () => ({
+    execAsync: (sql) => cache.execAsync(sql),
+    runAsync: (sql, params) => cache.runAsync(sql, params),
+    getAllAsync: (sql, params) => cache.getAllAsync(sql, params),
+    getFirstAsync: (sql, params) => cache.getFirstAsync(sql, params),
+  }));
+  expect(await db.loadEnvironmentEnvelopes()).toEqual([]);
+  cache = createTestClientCache();
+  await expect(db.loadEnvironmentEnvelopes()).rejects.toThrow("no such table");
+  expect(await db.loadEnvironmentEnvelopes()).toEqual([]);
+  expect(db.startedOver?.()).toBe(1);
+});

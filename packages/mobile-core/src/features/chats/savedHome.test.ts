@@ -207,6 +207,21 @@ describe("the home after a restart", () => {
     expect(await savedChats(LAPTOP)).toEqual([]);
   });
 
+  it("saves a whole list again after its damaged file was started over", async () => {
+    host.sync([thread("a"), thread("b")]);
+    await saved(["a", "b"]);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const table of ["environment_envelopes", "environment_threads"])
+      await host.clientCache.execAsync(`DROP TABLE ${table}`);
+    // The write that finds out fails; the next one has everything, not only what changed since.
+    for (const title of ["Once", "Twice", "Again"]) {
+      host.sync([thread("a", { title }), thread("b")]);
+      host.leaveFront();
+      await settle();
+    }
+    expect((await savedChats()).toSorted()).toEqual(["a", "b"]);
+  });
+
   it("does not write one machine again when another changes", async () => {
     await host.pairMachine(LAPTOP, "Laptop");
     host.sync([thread("a"), thread("b")]);
@@ -270,6 +285,21 @@ describe("a temporary chat", () => {
     expect(ids(list)).toContain(rowId("one"));
     expect(ids(list).filter((id) => id.startsWith("group:"))).toEqual([]);
     expect(await kept()).not.toMatch(/private words|brief/u);
+  });
+
+  it("leaves no choice for a group that only it held together", async () => {
+    host.sync([
+      thread("brief", { ...temporary, title: SECRET }),
+      thread("one", startedBy("brief")),
+      thread("two", startedBy("brief")),
+    ]);
+    openList();
+    await host.run("toggleWorkGroup", { rowId: groupId("brief") });
+    await saved(["one", "two"]);
+    await settle();
+    expect(host.storage.has("ryco.home.groupChoices.v1")).toBe(false);
+    await relaunch();
+    expect(ids(openList()).filter((id) => id.startsWith("group:"))).toEqual([]);
   });
 
   it("goes from what was saved of another machine before it was known to be one", async () => {
