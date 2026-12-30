@@ -35,7 +35,7 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 | Area                                             | Result                                                                                                              |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | Connection including navigation language changes | 107 passed                                                                                                          |
-| Hub                                              | 257 passed and one timeout. The account state test then passed alone.                                               |
+| Hub                                              | 257 passed. One account remained in `starting` during the check. That test passed alone and in the full suite.      |
 | Search and Usage                                 | 83 passed. After shared selector changes, 59 Usage, 25 client-runtime and 17 Expo statistics tests passed.          |
 | Project transfers and terminal                   | 145 passed. The transfer API regression check brought the focused continue-elsewhere run to 16 passing tests.       |
 | Projects                                         | 20 passed, including read-only machines, disconnection, changed values, clear, length limits and German validation. |
@@ -49,11 +49,13 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 - `bun run --cwd packages/mobile-core test -- --maxWorkers=2` passed 3,678 tests, one skipped, across all 326 files. The final targeted runs also covered the two additional Projects cases and the Usage defaults.
 - `bun run --cwd packages/client-runtime test -- --maxWorkers=2` first reported missing German reset labels during edits. The six catalog checks passed after the catalogs were complete. The subsequent full run via `check:changed` passed 6,362 tests in 451 files.
 - `bun run --cwd apps/mobile test -- --maxWorkers=2` timed out in the 240,000 ms React Compiler coverage hook, as did a file-only attempt while other suites were active. The full Expo run under `check:changed` then passed 1,805 tests with nine skipped. All 47 compiler checks passed in 223.4 seconds with the original timeout.
-- `bun run check:changed --base a1cd49ac13` compares with the assigned integration tip. The default comparison with main would include the rest of the integration branch. Git signing was disabled for fixture commits through the requested environment variables. The combined run failed in web, with 6,254 passes, one skip and 13 failures. Twelve timed out at five or fifteen seconds. The following Hub-linked pairing assertion reported one unexpected mock call. Repeating each file separately with `bun run --cwd apps/web test -- <file> --maxWorkers=1` passed every case with no changes to the tests.
+- `bun run check:changed --base a1cd49ac13` compares with the assigned integration tip. The default comparison with main would include the rest of the integration branch. Git signing was disabled for fixture commits through the requested environment variables. The combined command returned exit 1 in web and server. Desktop passed 1,909 tests with 28 skipped. Web finished with 6,254 passes, one skip and 13 failures. Twelve timed out at five or fifteen seconds. A Hub-linked pairing assertion after a timeout reported one unexpected mock call. Repeating each file separately with `bun run --cwd apps/web test -- <file> --maxWorkers=1` passed every case with no changes to the tests.
   - `src/environments/runtime/service.addSavedEnvironment.test.ts` passed 40.
   - `src/components/chat/MessagesTimeline.test.tsx` passed 23.
   - `src/lib/threadDetailPrewarm.test.ts` passed eight.
   - `src/markdown-blocks.test.tsx` passed 92.
+- Server passed 14,762 tests, skipped 75 and failed one. `src/mcp/nativeConfig/guardedJsonDocument.test.ts` expected file mode `0640` and got `0600` under this machine's `0077` mask, including in isolation. All three passed with `(umask 0027; bun run --cwd apps/server test -- src/mcp/nativeConfig/guardedJsonDocument.test.ts --maxWorkers=1)`. The subshell leaves the machine's mask intact. The implementation and test are unchanged from main. Recommend checking mode preservation under a restrictive mask in a separate server change.
+- All six groups of tests that read the repository from disk passed, with 905 tests passed and 34 skipped. They overlap the totals above. The full combined command was not repeated after the isolated reruns.
 
 ## Unbuilt Swift
 
