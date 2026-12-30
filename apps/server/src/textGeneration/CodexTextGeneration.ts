@@ -39,7 +39,7 @@ import {
   sanitizeWorkspaceChangesSummary,
   toJsonSchemaObject,
 } from "./TextGenerationUtils.ts";
-import { getModelSelectionStringOptionValue } from "@ryco/shared/model";
+import { getModelSelectionStringOptionValue, normalizeModelSlug } from "@ryco/shared/model";
 import { codexServiceTierForSelection } from "../provider/CodexServiceTier.ts";
 import {
   type AgentProcessPriorityShape,
@@ -258,7 +258,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "-s",
           "read-only",
           "--model",
-          modelSelection.model,
+          normalizeModelSlug(modelSelection.model) ?? modelSelection.model,
           "--config",
           `model_reasoning_effort="${reasoningEffort}"`,
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),

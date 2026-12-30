@@ -605,7 +605,7 @@ describe("draft settings for canonical environment identities", () => {
         getProjectPreferences: async () => ({
           ...effective,
           initialModelSelection: {
-            value: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-terra" },
+            value: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-terra" },
             source: "builtin",
           },
         }),

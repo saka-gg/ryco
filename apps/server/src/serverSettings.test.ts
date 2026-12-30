@@ -661,7 +661,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
 
       const fallback = {
         instanceId: ProviderInstanceId.make("claudeAgent"),
-        model: "claude-haiku-4-5",
+        model: "claude-haiku-5-5",
       };
       assert.deepEqual(next.textGenerationModelSelection, fallback);
       assert.deepEqual((yield* serverSettings.getSettings).textGenerationModelSelection, fallback);
@@ -694,7 +694,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
 
       assert.deepEqual(next.textGenerationModelSelection, {
         instanceId: ProviderInstanceId.make("claude_hub"),
-        model: "claude-haiku-4-5",
+        model: "claude-haiku-5-5",
       });
     }).pipe(Effect.provide(makeServerSettingsLayer())),
   );

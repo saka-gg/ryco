@@ -132,15 +132,14 @@ describe("ModelManifest", () => {
     assert.deepEqual(fable51?.model.aliases, ["fable-5.1", "claude-fable-5.1"]);
     assert.notEqual(fable51?.model.capabilities, null);
 
-    const opus5 = catalog.models.find((entry) => entry.model.slug === "claude-opus-5");
-    assert.equal(opus5?.model.isDefault, true);
-    assert.equal(catalog.defaults.chat, "claude-opus-5");
+    assert.equal(catalog.defaults.chat, "claude-opus-5-6");
 
     const opus55 = catalog.models.find((entry) => entry.model.slug === "claude-opus-5-5");
     assert.equal(opus55?.model.name, "Claude Opus 5.5");
     assert.equal(opus55?.model.isLegacy, undefined);
 
     const opus56 = catalog.models.find((entry) => entry.model.slug === "claude-opus-5-6");
+    assert.equal(opus56?.model.isDefault, true);
     assert.deepEqual(
       opus56?.model.capabilities?.optionDescriptors?.map((descriptor) => descriptor.id),
       ["effort", "contextWindow"],
