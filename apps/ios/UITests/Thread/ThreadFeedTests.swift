@@ -74,7 +74,13 @@ import XCTest
     try paste(expecting: "All of it is **done**, and the tests pass.")
 
     // A note is copied by selecting its text: a long press takes the word under it.
-    if !note.isHittable { list.swipeDown() }
+    // Under the bar it counts as touchable, and the bar takes the press.
+    if note.frame.minY < app.navigationBars.firstMatch.frame.maxY + 20 {
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2))
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 130)),
+        withVelocity: .default, thenHoldForDuration: 0.2)
+    }
     note.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(forDuration: 1.2)
     let copyItem = app.menuItems["Copy"]
     try require(copyItem, "A note cannot be copied.")

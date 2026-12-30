@@ -58,7 +58,8 @@ import XCTest
     // The node looks at its agents once an app is connected, and then can hand work over.
     try showChatRow(node)
     let chat = try await node.startChat("Parent chat", "[delegate]")
-    try open(chat: chat)
+    // The list is scrolled by now, and lists the chat as a group once the work is handed over.
+    openLink("threads/\(node.environmentID)/\(chat)")
     let chip = app.buttons["thread.agents"].firstMatch
     try require(chip, "Nothing says that work was handed over.")
     chip.tap()
