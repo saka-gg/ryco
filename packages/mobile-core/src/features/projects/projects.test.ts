@@ -80,18 +80,28 @@ describe("a project's page", () => {
 
   it("renames and removes the project on its machine", async () => {
     await host.runCommand("projects.rename", { ...RYCO, title: " Ryco app " });
-    await host.runCommand("projects.remove", { ...RYCO, chats: 2 });
+    const { chats } = host.open("page", RYCO).read().state.removal;
+    await host.runCommand("projects.remove", { ...RYCO, chats });
     expect(host.commands()).toMatchObject([
       { type: "project.meta.update", projectId: "ryco", title: "Ryco app" },
-      { type: "project.delete", projectId: "ryco", force: true },
+      {
+        type: "project.delete",
+        projectId: "ryco",
+        force: true,
+        expectedThreadIds: ["busy", "new"],
+        expectedUpdatedAt: expect.any(String),
+      },
     ]);
   });
 
   it("does not remove a chat that the question did not name", async () => {
     const page = host.open("page", RYCO);
-    expect(page.read().state.removal).toMatchObject({ chats: 2 });
+    expect(page.read().state.removal).toMatchObject({ chats: { count: 2 } });
     expect(page.read().state.removal.detail).toContain("Files on disk are not touched");
-    const answer = await host.runCommand("projects.remove", { ...RYCO, chats: 1 });
+    const { chats } = page.read().state.removal;
+    expect(JSON.stringify(chats)).not.toContain("busy");
+    host.sync([thread("new"), thread("replacement")]);
+    const answer = await host.runCommand("projects.remove", { ...RYCO, chats });
     expect(JSON.stringify(answer.error)).toContain("nothing was removed");
     expect(host.commands()).toEqual([]);
   });
@@ -268,6 +278,75 @@ describe("project settings", () => {
     await eventually(() => expect(page.read().state.canChangeFolder).toBe(false));
     await host.runCommand("projects.changeRoot", { ...RYCO, ...folder });
     await host.runCommand("projects.saveInstructions", { ...RYCO, ...instructions });
+    expect(host.commands()).toEqual([]);
+  });
+});
+
+describe("the project settings header and machines", () => {
+  const existing = { ...RYCO, folder: null, instructions: null };
+  it("offers a copy only after the other machine has sent its shell", async () => {
+    host.addMachine(LAPTOP, "Laptop", "owner");
+    const page = host.open("settings", existing);
+    expect(page.read().state.copyTargets).toEqual([]);
+    host.sync([], { environmentId: LAPTOP, projects: [] });
+    await eventually(() =>
+      expect(page.read().state.copyTargets).toMatchObject([
+        { ...RYCO, targetEnvironmentId: LAPTOP },
+      ]),
+    );
+    host.goOffline(LAPTOP);
+    await eventually(() => expect(page.read().state.copyTargets).toEqual([]));
+  });
+  it("keeps the original project and image when a confirmation is stale", async () => {
+    host.sync([], { projects: [project("ryco", "ryco", { customAvatarContentHash: "previous" })] });
+    const page = host.open("settings", existing);
+    expect(page.read().state.customImage?.revision).toBe("previous");
+    host.sync([], { projects: [project("ryco", "ryco", { customAvatarContentHash: "new" })] });
+    const rejected = await host.run("clearImage", { ...RYCO, revision: "previous" });
+    expect(rejected.error?.code).toBe("failed");
+    expect(host.commands()).toEqual([]);
+    expect((await host.run("clearImage", { ...RYCO, revision: "new" })).error).toBeUndefined();
+    expect(host.commands()).toMatchObject([
+      { type: "project.avatar.set", projectId: "ryco", contentHash: null },
+    ]);
+  });
+  it("updates group and checkout labels and hides machine-specific settings from a viewer", async () => {
+    host.addMachine(LAPTOP, "Laptop", "client");
+    host.sync([], { environmentId: LAPTOP });
+    const page = host.open("settings", { ...existing, environmentId: LAPTOP });
+    const selection = i18n.getSnapshot().selection;
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      await eventually(() =>
+        expect(page.read().state.groups[0]?.sections[0]).toEqual({
+          id: "devices",
+          label: "Rechner",
+        }),
+      );
+      const state = page.read().state;
+      expect(state.canEdit).toBe(false);
+      expect(state.checkouts[0]).toMatchObject({ current: true, label: "Laptop" });
+      expect(state.groups.flatMap((group) => group.sections.map((row) => row.id))).toEqual([
+        "devices",
+        "location",
+        "repository",
+        "workspaces",
+        "actions",
+        "instructions",
+        "danger",
+      ]);
+    } finally {
+      await i18n.select(selection);
+    }
+  });
+  it("refuses rename, deletion and image reset on a cached copy even after reconnecting", async () => {
+    host.sync([], { projects: [project("ryco", "ryco", { customAvatarContentHash: "image" })] });
+    const { chats } = host.open("page", RYCO).read().state.removal;
+    host.goOffline(STUDIO);
+    host.setSocketOpen(STUDIO, true);
+    await host.run("rename", { ...RYCO, title: "Other" });
+    await host.run("remove", { ...RYCO, chats });
+    await host.run("clearImage", { ...RYCO, revision: "image" });
     expect(host.commands()).toEqual([]);
   });
 });

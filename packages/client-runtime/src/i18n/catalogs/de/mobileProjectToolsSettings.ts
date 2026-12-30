@@ -1,0 +1,56 @@
+import type { mobileProjectToolsSettingsMessages } from "../en/mobileProjectToolsSettings.ts";
+import type { TranslationCatalog } from "../../messages.ts";
+
+export default {
+  "repo.title": "Repository",
+  "repo.none": "Kein Remote",
+  "repo.noneDetail":
+    "Füge dem Repository ein Remote hinzu, um es im Browser zu öffnen und Pull Requests zu prüfen.",
+  "repo.notGit": "Kein Git-Repository",
+  "repo.notGitDetail":
+    "Initialisiere Git, um Änderungen zu verfolgen, Worktrees anzulegen und Pull Requests zu öffnen.",
+  "repo.initialize": "Git initialisieren",
+  "repo.initializing": "Git wird initialisiert …",
+  "repo.footer": "Pull Requests und Links verwenden das primäre Remote.",
+  "repo.auto": "Automatisch erkennen",
+  "repo.current": "Derzeit {name}",
+  "repo.browser": "{name} im Browser öffnen",
+  "repo.changed": "Der Ordner oder seine Remotes haben sich geändert. Prüfe das Repository erneut.",
+  "repo.initFailed": "Git konnte nicht initialisiert werden.",
+  "repo.chooseFailed": "Das primäre Remote konnte nicht geändert werden.",
+  "actions.title": "Aktionen",
+  "actions.footer":
+    "Hier legst du Befehle für Tests, einen Entwicklungsserver oder einen Build fest. Die Einrichtungsaktion läuft einmal für jeden neuen Worktree.",
+  "actions.edit": "{name} bearbeiten",
+  "actions.setup": "Einrichtung",
+  "actions.add": "Aktion hinzufügen",
+  "actions.changed":
+    "Diese Aktion wurde geändert oder entfernt. Öffne sie erneut, bevor du sie bearbeitest.",
+  "actions.saveFailed": "Die Aktion konnte nicht gespeichert werden.",
+  "actions.deleteFailed": "Die Aktion konnte nicht gelöscht werden.",
+  "editor.title": "Aktion bearbeiten",
+  "editor.cancel": "Abbrechen",
+  "editor.name": "Name",
+  "editor.nameLabel": "Name der Aktion",
+  "editor.nameHint": "Test",
+  "editor.command": "Befehl",
+  "editor.commandHint": "bun run test",
+  "editor.icon": "Symbol",
+  "editor.setup": "Neue Worktrees einrichten",
+  "editor.setupDetail":
+    "Diese Aktion läuft einmal für jeden neuen Worktree. Nur eine Aktion kann das übernehmen.",
+  "editor.save": "Speichern",
+  "editor.saving": "Wird gespeichert …",
+  "editor.remove": "Aktion löschen",
+  "editor.question": "„{name}“ löschen?",
+  "editor.warning": "Die Aktion wird aus diesem Projekt entfernt.",
+  "editor.confirm": "Löschen",
+  "editor.missingName": "Gib einen Namen ein.",
+  "editor.missingCommand": "Gib einen Befehl ein.",
+  "icon.play": "Ausführen",
+  "icon.test": "Test",
+  "icon.lint": "Lint",
+  "icon.configure": "Konfigurieren",
+  "icon.build": "Build",
+  "icon.debug": "Debuggen",
+} satisfies TranslationCatalog<typeof mobileProjectToolsSettingsMessages.source>;

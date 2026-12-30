@@ -16,6 +16,18 @@ const Note = Schema.Struct({ title: Schema.String, detail: Schema.String }).anno
   identifier: "Note",
 });
 
+const RemovalScope = Schema.Struct({
+  count: Schema.Number.check(Schema.isInt()),
+  revision: Schema.String,
+}).annotate({ identifier: "RemovalScope" });
+
+const Removal = Schema.Struct({
+  title: Schema.String,
+  detail: Schema.String,
+  /** Echo this exact scope after confirmation. It contains no chat identifiers. */
+  chats: RemovalScope,
+}).annotate({ identifier: "Removal" });
+
 const Chat = Schema.Struct({
   id: Schema.String,
   threadId: Schema.String,
@@ -88,6 +100,54 @@ export const projectsContract = defineFeature("projects", {
         name: Schema.String,
         machine: Schema.String,
         unavailable: Schema.NullOr(Schema.String),
+        canEdit: Schema.Boolean,
+        nodeReason: Schema.NullOr(Schema.String),
+        groups: Schema.Array(
+          Schema.Struct({
+            label: Schema.NullOr(Schema.String),
+            sections: Schema.Array(
+              Schema.Struct({
+                id: Schema.Literals([
+                  "devices",
+                  "location",
+                  "repository",
+                  "workspaces",
+                  "defaults",
+                  "actions",
+                  "instructions",
+                  "integrations",
+                  "danger",
+                ]).annotate({ identifier: "SectionId" }),
+                label: Schema.String,
+              }).annotate({ identifier: "SettingsSection" }),
+            ),
+          }).annotate({ identifier: "SettingsGroup" }),
+        ),
+        checkouts: Schema.Array(
+          Schema.Struct({
+            ...Project,
+            key: Schema.String,
+            label: Schema.String,
+            path: Schema.String,
+            status: Schema.String,
+            current: Schema.Boolean,
+          }).annotate({ identifier: "Checkout" }),
+        ),
+        copyTargets: Schema.Array(
+          Schema.Struct({
+            ...Project,
+            targetEnvironmentId: Schema.String,
+            label: Schema.String,
+          }).annotate({ identifier: "CopyTarget" }),
+        ),
+        customImage: Schema.NullOr(
+          Schema.Struct({
+            revision: Schema.String,
+            title: Schema.String,
+            detail: Schema.String,
+          }).annotate({ identifier: "CustomImage" }),
+        ),
+        removal: Removal,
         currentFolder: Schema.String,
         savedInstructions: Schema.NullOr(Schema.String),
         folderError: Schema.NullOr(Schema.String),
@@ -102,6 +162,12 @@ export const projectsContract = defineFeature("projects", {
         maxCharacters: Schema.Number.check(Schema.isInt()),
         texts: Schema.Struct({
           title: Schema.String,
+          rename: Schema.String,
+          removeImage: Schema.String,
+          remove: Schema.String,
+          current: Schema.String,
+          checkoutsHint: Schema.String,
+          copyHere: Schema.String,
           root: Schema.String,
           changeRoot: Schema.String,
           instructions: Schema.String,
@@ -137,12 +203,7 @@ export const projectsContract = defineFeature("projects", {
         /** In place of the chats; null when there are some. */
         noChats: Schema.NullOr(Note),
         /** What to confirm before `remove`. */
-        removal: Schema.Struct({
-          title: Schema.String,
-          detail: Schema.String,
-          /** How many chats it says go along; `remove` takes it back. */
-          chats: Schema.Number.check(Schema.isInt()),
-        }).annotate({ identifier: "Removal" }),
+        removal: Removal,
         texts: PageTexts,
       }),
       lists: { chats: list(Chat) },
@@ -204,6 +265,12 @@ export const projectsContract = defineFeature("projects", {
       result: Empty,
       errors: ["failed"],
     }),
+    /** Reverts to the repository icon only if the confirmed image is still current. */
+    clearImage: command({
+      payload: Schema.Struct({ ...Project, revision: Schema.String }),
+      result: Empty,
+      errors: ["failed"],
+    }),
     rename: command({
       payload: Schema.Struct({ ...Project, title: Schema.String }),
       result: Empty,
@@ -211,10 +278,10 @@ export const projectsContract = defineFeature("projects", {
     }),
     /**
      * Takes the project and its chats out of Ryco, after the person confirmed `removal`. Refused
-     * when there are more chats by now than it named.
+     * when the project or the set of affected chats has changed.
      */
     remove: command({
-      payload: Schema.Struct({ ...Project, chats: Schema.Number.check(Schema.isInt()) }),
+      payload: Schema.Struct({ ...Project, chats: RemovalScope }),
       result: Empty,
       errors: ["failed"],
     }),

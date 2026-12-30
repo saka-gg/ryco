@@ -2,7 +2,7 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileFilesMessages } from "@ryco/client-runtime/i18n/messages/mobileFiles";
 import {
   buildProjectDeleteCommand,
-  buildProjectMetaUpdateCommand,
+  buildProjectAvatarSetCommand,
   type ProjectMetaPatch,
 } from "@ryco/client-runtime/projectSettings/commands";
 import {
@@ -13,9 +13,7 @@ import {
   selectSidebarThreadsAcrossEnvironments,
   useStore,
 } from "@ryco/client-runtime/state/threads";
-import type { ClientOrchestrationCommand } from "@ryco/contracts";
 import { CommandId, EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
-import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import { isChatProject } from "@ryco/shared/projectKind";
 import {
@@ -30,22 +28,28 @@ import {
 
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
-import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 import { projectToolsText } from "../../i18n/projectTools.ts";
 import { relativeTime } from "../../model/relativeTime.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { inboxThreadStatus, type InboxEnvironment } from "../chats/model/inboxModel.ts";
 import { buildMachinePickerModel } from "../chats/model/machinePickerModel.ts";
 import { buildProjectDetail } from "../chats/model/projectsModel.ts";
-import { machineFactsSource, workspaceSource, type Workspace } from "../chats/sources.ts";
+import { machineFactsSource, type Workspace } from "../chats/sources.ts";
 import {
   buildProjectCreateCommand,
   buildProjectRenameCommand,
   validateNodeWorkspacePath,
 } from "../newTask/model/projectActions.ts";
+import { projectContext, type ProjectCommand } from "./context.ts";
+import {
+  projectCheckouts,
+  projectSectionLabel,
+  projectSettingsGroups,
+  copyProjectRouteParams,
+} from "./sections.ts";
 import { projectsContract } from "./contract.ts";
 import { chatTone, sortProjectChats } from "./model.ts";
-import { checkProjectRoot, instructionsDraftView, projectSettingsAccess } from "./settingsModel.ts";
+import { checkProjectRoot, instructionsDraftView } from "./settingsModel.ts";
 
 type SettingsParams = (typeof projectsContract)["topics"]["settings"]["params"]["Type"];
 type PageParams = (typeof projectsContract)["topics"]["page"]["params"]["Type"];
@@ -55,49 +59,71 @@ const CLOCK_MS = 60_000;
 
 const folderFailure = failureOf(projectsContract.commands.changeRoot);
 const instructionsFailure = failureOf(projectsContract.commands.saveInstructions);
+const imageFailure = failureOf(projectsContract.commands.clearImage);
 const renameFailure = failureOf(projectsContract.commands.rename);
 const removeFailure = failureOf(projectsContract.commands.remove);
 const browseFailure = failureOf(projectsContract.commands.browse);
 const addFailure = failureOf(projectsContract.commands.addFolder);
 
 export function projectsFeature(core: PhoneCore): Feature {
-  const workspace = workspaceSource(core);
+  const context = projectContext(core);
+  const { workspace, allows, machineOf, takesChanges } = context;
   const machineFacts = machineFactsSource(core);
   const { apis, newId } = core.composer.services;
   const translator = () => i18n.translator(i18n.getSnapshot(), mobileFilesMessages);
 
-  const machineOf = ({ environments }: Workspace, id: string): InboxEnvironment | undefined =>
-    environments.find((environment) => environment.environmentId === id);
+  // Tie each question to the exact project and chat set, including archived chats.
+  // Never send the IDs of hidden chats to the view. Drop the scope with its project.
+  const scopes = new WeakMap<
+    Workspace["projects"][number],
+    { ids: readonly string[]; revision: string }
+  >();
+  const removalScope = (ref: PageParams) => {
+    const { project } = context.read(ref);
+    const ids = selectSidebarThreadsAcrossEnvironments(useStore.getState())
+      .filter(
+        (thread) =>
+          thread.environmentId === ref.environmentId && thread.projectId === ref.projectId,
+      )
+      .map((thread) => thread.id)
+      .sort();
+    if (!project) return { ids, revision: "" };
+    const scope = scopes.get(project);
+    if (
+      scope &&
+      scope.ids.length === ids.length &&
+      ids.every((id, index) => scope.ids[index] === id)
+    )
+      return { ids, revision: scope.revision };
+    const next = { ids, revision: newId() };
+    scopes.set(project, next);
+    return next;
+  };
 
-  /** By the shared hosted policy for a Hub machine; a paired one checks the call itself. */
-  const allows = (environmentId: EnvironmentId, method: string) =>
-    apis.read(environmentId) !== undefined &&
-    readNodeMethodCapability(apis.readConnection(environmentId), environmentId, method).allowed;
-  const takesChanges = (machine: InboxEnvironment | undefined) =>
-    machine?.connectionState === "connected" &&
-    allows(machine.environmentId, ORCHESTRATION_WS_METHODS.dispatchCommand);
-
-  /** Every chat a removal deletes, also archived ones and those sharing mode hides. */
-  const chatCount = (environmentId: string, projectId: string) =>
-    selectSidebarThreadsAcrossEnvironments(useStore.getState()).filter(
-      (thread) => thread.environmentId === environmentId && thread.projectId === projectId,
-    ).length;
+  const removalOf = (ref: PageParams, name: string, machine: string) => {
+    const t = translator();
+    const { ids, revision } = removalScope(ref);
+    const chats = ids.length;
+    return {
+      chats: { count: chats, revision },
+      title: t("projects.removeTitle", { name }),
+      detail:
+        chats === 0
+          ? t("projects.removeDetail", { machine })
+          : t("projects.removeDetailChats", { machine, count: chats }),
+    };
+  };
 
   /** Sends one change; `fail` turns what went wrong into the command's own failure. */
   async function change(
     id: string,
-    command: ClientOrchestrationCommand,
+    command: ProjectCommand,
     fail: (message: string, cause?: unknown) => Error,
   ): Promise<void> {
-    const t = translator();
-    const machine = machineOf(workspace.read(), id);
-    if (machine === undefined || !takesChanges(machine)) {
-      throw fail(t("projects.notReady", { machine: machine?.label ?? "Ryco" }));
-    }
     try {
-      await apis.ensure(machine.environmentId).orchestration.dispatchCommand(command);
+      await context.dispatch(id, command);
     } catch (error) {
-      throw fail(t("projects.failed"), error);
+      throw fail(error instanceof Error ? error.message : translator()("projects.failed"), error);
     }
   }
 
@@ -105,25 +131,33 @@ export function projectsFeature(core: PhoneCore): Feature {
   // stale view, another checkout or a concurrent change cannot authorize the write.
   function settings({ environmentId, projectId, folder, instructions }: SettingsParams) {
     const t = translator();
-    const snapshot = workspace.read();
-    const machine = machineOf(snapshot, environmentId);
-    const project = snapshot.projects.find(
-      (p) => p.environmentId === environmentId && p.id === projectId && !isChatProject(p),
+    const ref = { environmentId, projectId };
+    const { snapshot, project, machine, access, canEdit, unavailable } = context.read(ref);
+    const groups = projectSettingsGroups({ canManageNode: canEdit && access.canManageNode }, t).map(
+      (group) => ({
+        label: group.label,
+        sections: group.sections.map((id) => ({ id, label: projectSectionLabel(id, t) })),
+      }),
     );
-    const access = projectSettingsAccess(machine, t);
-    const live =
-      access.canEdit &&
-      machine?.shellCurrent === true &&
-      machine.mutationReady === true &&
-      !machine.stale &&
-      takesChanges(machine);
-    const unavailable =
-      access.reason ??
-      (!live
-        ? t("projects.notReady", { machine: machine?.label ?? "Ryco" })
-        : project === undefined
-          ? t("projects.gone")
-          : null);
+    const { checkouts, missing } = project
+      ? projectCheckouts(
+          { project, projects: snapshot.projects, environments: snapshot.environments },
+          t,
+        )
+      : { checkouts: [], missing: [] };
+    const copyTargets =
+      project && canEdit
+        ? missing
+            .filter((target) => takesChanges(machineOf(snapshot, target.environmentId)))
+            .map((target) => ({
+              ...copyProjectRouteParams(
+                { environmentId: project.environmentId, projectId: project.id },
+                target,
+              ),
+              label: t("checkout.missing", { machine: target.label }),
+            }))
+        : [];
+    const revision = project?.customAvatarContentHash;
     const currentFolder = project?.cwd ?? "";
     const savedInstructions = project?.customSystemPrompt ?? null;
     const move = checkProjectRoot(currentFolder, folder?.draft ?? "");
@@ -149,6 +183,15 @@ export function projectsFeature(core: PhoneCore): Feature {
         name: project?.name ?? "",
         machine: machine?.label ?? "",
         unavailable,
+        canEdit,
+        nodeReason: canEdit ? access.nodeReason : null,
+        groups: project ? groups : [],
+        checkouts,
+        copyTargets,
+        customImage: revision
+          ? { revision, title: t("checkout.imageTitle"), detail: t("checkout.imageDetail") }
+          : null,
+        removal: removalOf(ref, project?.name ?? "", machine?.label ?? ""),
         currentFolder,
         savedInstructions,
         folderError,
@@ -164,6 +207,12 @@ export function projectsFeature(core: PhoneCore): Feature {
         maxCharacters: view.max,
         texts: {
           title: t("projects.settings"),
+          rename: t("projects.rename"),
+          removeImage: t("checkout.image"),
+          remove: t("projects.remove"),
+          current: t("checkout.current"),
+          checkoutsHint: checkouts.length > 1 ? t("checkout.choose") : t("checkout.where"),
+          copyHere: t("checkout.copy"),
           root: t("projects.root"),
           changeRoot: t("projects.changeRoot"),
           instructions: t("projects.instructions"),
@@ -181,12 +230,11 @@ export function projectsFeature(core: PhoneCore): Feature {
     patch: ProjectMetaPatch,
     fail: (message: string, cause?: unknown) => Error,
   ) {
-    const command = buildProjectMetaUpdateCommand({
-      commandId: CommandId.make(newId()),
-      projectId: ProjectId.make(projectId),
-      patch,
-    });
-    await change(environmentId, command, fail);
+    try {
+      await context.update({ environmentId, projectId }, patch);
+    } catch (error) {
+      throw fail(error instanceof Error ? error.message : translator()("projects.failed"), error);
+    }
     return {};
   }
 
@@ -283,7 +331,6 @@ export function projectsFeature(core: PhoneCore): Feature {
         const reachable =
           machine !== undefined && ["connected", "read-only"].includes(machine.connectionState);
         const count = threads.length;
-        const doomed = chatCount(environmentId, projectId);
         return {
           state: {
             loading: detail === null && !settled && reachable,
@@ -321,14 +368,7 @@ export function projectsFeature(core: PhoneCore): Feature {
               detail !== null && count === 0
                 ? { title: t("projects.noChats"), detail: t("projects.noChatsDetail") }
                 : null,
-            removal: {
-              chats: doomed,
-              title: t("projects.removeTitle", { name }),
-              detail:
-                doomed === 0
-                  ? t("projects.removeDetail", { machine: machineLabel })
-                  : t("projects.removeDetailChats", { machine: machineLabel, count: doomed }),
-            },
+            removal: removalOf({ environmentId, projectId }, name, machineLabel),
             texts: {
               newChat: t("projects.newChat"),
               browseFiles: t("projects.browseFiles"),
@@ -463,6 +503,20 @@ export function projectsFeature(core: PhoneCore): Feature {
           instructionsFailure("failed", message, cause),
         );
       },
+      clearImage: async ({ environmentId, projectId, revision }) => {
+        const { project, unavailable } = context.read({ environmentId, projectId });
+        if (unavailable || !revision || project?.customAvatarContentHash !== revision)
+          throw imageFailure("failed", unavailable ?? translator()("projects.changed"));
+        const command = buildProjectAvatarSetCommand({
+          commandId: CommandId.make(newId()),
+          projectId: project.id,
+          contentHash: null,
+        });
+        await change(environmentId, command, (message, cause) =>
+          imageFailure("failed", message, cause),
+        );
+        return {};
+      },
       rename: async ({ environmentId, projectId, title }) => {
         if (title.trim() === "") {
           throw renameFailure("failed", translator()("projects.nameRequired"));
@@ -478,17 +532,20 @@ export function projectsFeature(core: PhoneCore): Feature {
         return {};
       },
       remove: async ({ environmentId, projectId, chats }) => {
-        const doomed = chatCount(environmentId, projectId);
-        // Nobody agreed to lose a chat that came after the question.
-        if (doomed > chats) {
+        const ref = { environmentId, projectId };
+        const { ids, revision } = removalScope(ref);
+        const expectedUpdatedAt = context.read(ref).project?.updatedAt;
+        if (!revision || revision !== chats.revision || ids.length !== chats.count)
           throw removeFailure("failed", translator()("projects.removeChanged"));
-        }
-        // Without `force` the machine refuses a project that still has chats.
-        const command = buildProjectDeleteCommand({
-          commandId: CommandId.make(newId()),
-          projectId: ProjectId.make(projectId),
-          force: doomed > 0,
-        });
+        const command = {
+          ...buildProjectDeleteCommand({
+            commandId: CommandId.make(newId()),
+            projectId: ProjectId.make(projectId),
+            force: ids.length > 0,
+          }),
+          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+          expectedThreadIds: ids,
+        };
         await change(environmentId, command, (message, cause) =>
           removeFailure("failed", message, cause),
         );

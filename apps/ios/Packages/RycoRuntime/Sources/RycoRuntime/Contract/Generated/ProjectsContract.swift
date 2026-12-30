@@ -43,6 +43,13 @@ public struct ProjectsSettingsTopic: BridgeTopic, Codable, Hashable {
     public var name: String
     public var machine: String
     public var unavailable: String?
+    public var canEdit: Bool
+    public var nodeReason: String?
+    public var groups: [ProjectsSettingsGroup]
+    public var checkouts: [ProjectsCheckout]
+    public var copyTargets: [ProjectsCopyTarget]
+    public var customImage: ProjectsCustomImage?
+    public var removal: ProjectsRemoval
     public var currentFolder: String
     public var savedInstructions: String?
     public var folderError: String?
@@ -55,10 +62,17 @@ public struct ProjectsSettingsTopic: BridgeTopic, Codable, Hashable {
     public var maxCharacters: Int
     public var texts: ProjectsSettingsTexts
 
-    public init(name: String, machine: String, unavailable: String?, currentFolder: String, savedInstructions: String?, folderError: String?, confirmFolder: String?, canChangeFolder: Bool, instructionsError: String?, canSaveInstructions: Bool, counter: String, counterTone: ProjectsCounterTone, maxCharacters: Int, texts: ProjectsSettingsTexts) {
+    public init(name: String, machine: String, unavailable: String?, canEdit: Bool, nodeReason: String?, groups: [ProjectsSettingsGroup], checkouts: [ProjectsCheckout], copyTargets: [ProjectsCopyTarget], customImage: ProjectsCustomImage?, removal: ProjectsRemoval, currentFolder: String, savedInstructions: String?, folderError: String?, confirmFolder: String?, canChangeFolder: Bool, instructionsError: String?, canSaveInstructions: Bool, counter: String, counterTone: ProjectsCounterTone, maxCharacters: Int, texts: ProjectsSettingsTexts) {
       self.name = name
       self.machine = machine
       self.unavailable = unavailable
+      self.canEdit = canEdit
+      self.nodeReason = nodeReason
+      self.groups = groups
+      self.checkouts = checkouts
+      self.copyTargets = copyTargets
+      self.customImage = customImage
+      self.removal = removal
       self.currentFolder = currentFolder
       self.savedInstructions = savedInstructions
       self.folderError = folderError
@@ -76,6 +90,13 @@ public struct ProjectsSettingsTopic: BridgeTopic, Codable, Hashable {
       case name
       case machine
       case unavailable
+      case canEdit
+      case nodeReason
+      case groups
+      case checkouts
+      case copyTargets
+      case customImage
+      case removal
       case currentFolder
       case savedInstructions
       case folderError
@@ -94,6 +115,13 @@ public struct ProjectsSettingsTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.name, forKey: .name)
       try container.encode(self.machine, forKey: .machine)
       try container.encode(self.unavailable, forKey: .unavailable)
+      try container.encode(self.canEdit, forKey: .canEdit)
+      try container.encode(self.nodeReason, forKey: .nodeReason)
+      try container.encode(self.groups, forKey: .groups)
+      try container.encode(self.checkouts, forKey: .checkouts)
+      try container.encode(self.copyTargets, forKey: .copyTargets)
+      try container.encode(self.customImage, forKey: .customImage)
+      try container.encode(self.removal, forKey: .removal)
       try container.encode(self.currentFolder, forKey: .currentFolder)
       try container.encode(self.savedInstructions, forKey: .savedInstructions)
       try container.encode(self.folderError, forKey: .folderError)
@@ -111,6 +139,13 @@ public struct ProjectsSettingsTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.name, right.name) else { return false }
       guard ExactText.equal(left.machine, right.machine) else { return false }
       guard ExactText.equal(left.unavailable, right.unavailable) else { return false }
+      guard left.canEdit == right.canEdit else { return false }
+      guard ExactText.equal(left.nodeReason, right.nodeReason) else { return false }
+      guard left.groups == right.groups else { return false }
+      guard left.checkouts == right.checkouts else { return false }
+      guard left.copyTargets == right.copyTargets else { return false }
+      guard left.customImage == right.customImage else { return false }
+      guard left.removal == right.removal else { return false }
       guard ExactText.equal(left.currentFolder, right.currentFolder) else { return false }
       guard ExactText.equal(left.savedInstructions, right.savedInstructions) else { return false }
       guard ExactText.equal(left.folderError, right.folderError) else { return false }
@@ -409,6 +444,33 @@ public struct ProjectsSaveInstructionsCommand: BridgeCommand, Codable, Hashable 
   }
 }
 
+public struct ProjectsClearImageCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var projectId: String
+  public var revision: String
+
+  public init(environmentId: String, projectId: String, revision: String) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.revision = revision
+  }
+
+  public static func == (left: ProjectsClearImageCommand, right: ProjectsClearImageCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.revision, right.revision) else { return false }
+    return true
+  }
+
+  public static let name = "projects.clearImage"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
 public struct ProjectsRenameCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var projectId: String
@@ -439,9 +501,9 @@ public struct ProjectsRenameCommand: BridgeCommand, Codable, Hashable {
 public struct ProjectsRemoveCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var projectId: String
-  public var chats: Int
+  public var chats: ProjectsRemovalScope
 
-  public init(environmentId: String, projectId: String, chats: Int) {
+  public init(environmentId: String, projectId: String, chats: ProjectsRemovalScope) {
     self.environmentId = environmentId
     self.projectId = projectId
     self.chats = chats
@@ -578,6 +640,168 @@ public struct ProjectsAddFolderCommand: BridgeCommand, Codable, Hashable {
   }
 }
 
+public enum ProjectsSectionId: String, Codable, Hashable, Sendable, CaseIterable {
+  case devices
+  case location
+  case repository
+  case workspaces
+  case defaults
+  case actions
+  case instructions
+  case integrations
+  case danger
+}
+
+public struct ProjectsSettingsSection: Codable, Hashable, Sendable {
+  public var id: ProjectsSectionId
+  public var label: String
+
+  public init(id: ProjectsSectionId, label: String) {
+    self.id = id
+    self.label = label
+  }
+
+  public static func == (left: ProjectsSettingsSection, right: ProjectsSettingsSection) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+}
+
+public struct ProjectsSettingsGroup: Codable, Hashable, Sendable {
+  public var label: String?
+  public var sections: [ProjectsSettingsSection]
+
+  public init(label: String?, sections: [ProjectsSettingsSection]) {
+    self.label = label
+    self.sections = sections
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case sections
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.sections, forKey: .sections)
+  }
+
+  public static func == (left: ProjectsSettingsGroup, right: ProjectsSettingsGroup) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.sections == right.sections else { return false }
+    return true
+  }
+}
+
+public struct ProjectsCheckout: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var projectId: String
+  public var key: String
+  public var label: String
+  public var path: String
+  public var status: String
+  public var current: Bool
+
+  public init(environmentId: String, projectId: String, key: String, label: String, path: String, status: String, current: Bool) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.key = key
+    self.label = label
+    self.path = path
+    self.status = status
+    self.current = current
+  }
+
+  public static func == (left: ProjectsCheckout, right: ProjectsCheckout) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.key, right.key) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.path, right.path) else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard left.current == right.current else { return false }
+    return true
+  }
+}
+
+public struct ProjectsCopyTarget: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var projectId: String
+  public var targetEnvironmentId: String
+  public var label: String
+
+  public init(environmentId: String, projectId: String, targetEnvironmentId: String, label: String) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.targetEnvironmentId = targetEnvironmentId
+    self.label = label
+  }
+
+  public static func == (left: ProjectsCopyTarget, right: ProjectsCopyTarget) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.targetEnvironmentId, right.targetEnvironmentId) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+}
+
+public struct ProjectsCustomImage: Codable, Hashable, Sendable {
+  public var revision: String
+  public var title: String
+  public var detail: String
+
+  public init(revision: String, title: String, detail: String) {
+    self.revision = revision
+    self.title = title
+    self.detail = detail
+  }
+
+  public static func == (left: ProjectsCustomImage, right: ProjectsCustomImage) -> Bool {
+    guard ExactText.equal(left.revision, right.revision) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
+  }
+}
+
+public struct ProjectsRemovalScope: Codable, Hashable, Sendable {
+  public var count: Int
+  public var revision: String
+
+  public init(count: Int, revision: String) {
+    self.count = count
+    self.revision = revision
+  }
+
+  public static func == (left: ProjectsRemovalScope, right: ProjectsRemovalScope) -> Bool {
+    guard left.count == right.count else { return false }
+    guard ExactText.equal(left.revision, right.revision) else { return false }
+    return true
+  }
+}
+
+public struct ProjectsRemoval: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+  public var chats: ProjectsRemovalScope
+
+  public init(title: String, detail: String, chats: ProjectsRemovalScope) {
+    self.title = title
+    self.detail = detail
+    self.chats = chats
+  }
+
+  public static func == (left: ProjectsRemoval, right: ProjectsRemoval) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.chats == right.chats else { return false }
+    return true
+  }
+}
+
 public enum ProjectsCounterTone: String, Codable, Hashable, Sendable, CaseIterable {
   case muted
   case warning
@@ -586,6 +810,12 @@ public enum ProjectsCounterTone: String, Codable, Hashable, Sendable, CaseIterab
 
 public struct ProjectsSettingsTexts: Codable, Hashable, Sendable {
   public var title: String
+  public var rename: String
+  public var removeImage: String
+  public var remove: String
+  public var current: String
+  public var checkoutsHint: String
+  public var copyHere: String
   public var root: String
   public var changeRoot: String
   public var instructions: String
@@ -594,8 +824,14 @@ public struct ProjectsSettingsTexts: Codable, Hashable, Sendable {
   public var revert: String
   public var cancel: String
 
-  public init(title: String, root: String, changeRoot: String, instructions: String, instructionsHint: String, save: String, revert: String, cancel: String) {
+  public init(title: String, rename: String, removeImage: String, remove: String, current: String, checkoutsHint: String, copyHere: String, root: String, changeRoot: String, instructions: String, instructionsHint: String, save: String, revert: String, cancel: String) {
     self.title = title
+    self.rename = rename
+    self.removeImage = removeImage
+    self.remove = remove
+    self.current = current
+    self.checkoutsHint = checkoutsHint
+    self.copyHere = copyHere
     self.root = root
     self.changeRoot = changeRoot
     self.instructions = instructions
@@ -607,6 +843,12 @@ public struct ProjectsSettingsTexts: Codable, Hashable, Sendable {
 
   public static func == (left: ProjectsSettingsTexts, right: ProjectsSettingsTexts) -> Bool {
     guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.rename, right.rename) else { return false }
+    guard ExactText.equal(left.removeImage, right.removeImage) else { return false }
+    guard ExactText.equal(left.remove, right.remove) else { return false }
+    guard ExactText.equal(left.current, right.current) else { return false }
+    guard ExactText.equal(left.checkoutsHint, right.checkoutsHint) else { return false }
+    guard ExactText.equal(left.copyHere, right.copyHere) else { return false }
     guard ExactText.equal(left.root, right.root) else { return false }
     guard ExactText.equal(left.changeRoot, right.changeRoot) else { return false }
     guard ExactText.equal(left.instructions, right.instructions) else { return false }
@@ -780,25 +1022,6 @@ public struct ProjectsIcon: Codable, Hashable, Sendable {
   }
 }
 
-public struct ProjectsRemoval: Codable, Hashable, Sendable {
-  public var title: String
-  public var detail: String
-  public var chats: Int
-
-  public init(title: String, detail: String, chats: Int) {
-    self.title = title
-    self.detail = detail
-    self.chats = chats
-  }
-
-  public static func == (left: ProjectsRemoval, right: ProjectsRemoval) -> Bool {
-    guard ExactText.equal(left.title, right.title) else { return false }
-    guard ExactText.equal(left.detail, right.detail) else { return false }
-    guard left.chats == right.chats else { return false }
-    return true
-  }
-}
-
 public struct ProjectsPageTexts: Codable, Hashable, Sendable {
   public var newChat: String
   public var browseFiles: String
@@ -959,5 +1182,5 @@ public struct ProjectsFolder: Codable, Hashable, Sendable {
 }
 
 public enum ProjectsContract {
-  public static let fingerprint = "5ee25fd2cb028d4c"
+  public static let fingerprint = "953a413b231b63e1"
 }

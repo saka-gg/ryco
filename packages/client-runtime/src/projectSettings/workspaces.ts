@@ -6,6 +6,7 @@
  */
 import type { LifecycleSuggestions, WorkspaceLifecycleSummary } from "@ryco/contracts";
 
+import type { ProjectWorkspacesTranslator } from "../i18n/catalogs/en/mobileProjectWorkspaces.ts";
 import { listWorkspaceLifecycleActions, type WorkspaceActionId } from "../state/lifecycle/index.ts";
 import { formatCount } from "@ryco/shared/String";
 
@@ -40,26 +41,29 @@ export interface WorkspaceFact {
  * What the inspection found, as short facts stated once. A clean, present,
  * merged checkout has none: the row stays quiet unless something needs care.
  */
-export function workspaceFacts(summary: WorkspaceLifecycleSummary): WorkspaceFact[] {
+export function workspaceFacts(
+  summary: WorkspaceLifecycleSummary,
+  t?: ProjectWorkspacesTranslator,
+): WorkspaceFact[] {
   const facts: WorkspaceFact[] = [];
   switch (summary.checkout) {
     case "removed":
       facts.push({
-        label: "Checkout removed",
+        label: t?.("facts.removed") ?? "Checkout removed",
         tone: "muted",
         detail: "The directory is gone; the branch and every conversation are kept.",
       });
       break;
     case "missing":
       facts.push({
-        label: "Checkout missing",
+        label: t?.("facts.missing") ?? "Checkout missing",
         tone: "warning",
         detail: "The directory no longer exists on disk.",
       });
       break;
     case "unavailable":
       facts.push({
-        label: "Not verifiable",
+        label: t?.("facts.unavailable") ?? "Not verifiable",
         tone: "warning",
         detail: "Git could not inspect this checkout.",
       });
@@ -67,9 +71,13 @@ export function workspaceFacts(summary: WorkspaceLifecycleSummary): WorkspaceFac
     case "present":
       break;
   }
-  facts.push(...workspaceLostWorkFacts(summary));
+  facts.push(...workspaceLostWorkFacts(summary, t));
   if (summary.activeWork.length > 0) {
-    facts.push({ label: "In use", tone: "warning", detail: summary.activeWork.join("; ") });
+    facts.push({
+      label: t?.("facts.busy") ?? "In use",
+      tone: "warning",
+      detail: summary.activeWork.join("; "),
+    });
   }
   return facts;
 }
@@ -79,29 +87,39 @@ export function workspaceFacts(summary: WorkspaceLifecycleSummary): WorkspaceFac
  * the workspace would lose (uncommitted and untracked files, ignored files
  * that are not caches, unmerged commits).
  */
-export function workspaceLostWorkFacts(summary: WorkspaceLifecycleSummary): WorkspaceFact[] {
+export function workspaceLostWorkFacts(
+  summary: WorkspaceLifecycleSummary,
+  t?: ProjectWorkspacesTranslator,
+): WorkspaceFact[] {
   const facts: WorkspaceFact[] = [];
   const changes = summary.checkout === "present" ? summary.changes : null;
   if (changes) {
     if (changes.truncated) {
-      facts.push({ label: "Many uncommitted changes", tone: "warning" });
+      facts.push({ label: t?.("facts.many") ?? "Many uncommitted changes", tone: "warning" });
     } else {
       const parts = [
-        changes.modified > 0 ? `${changes.modified} modified` : null,
-        changes.untracked > 0 ? `${changes.untracked} untracked` : null,
+        changes.modified > 0
+          ? (t?.("facts.modified", { count: changes.modified }) ?? `${changes.modified} modified`)
+          : null,
+        changes.untracked > 0
+          ? (t?.("facts.untracked", { count: changes.untracked }) ??
+            `${changes.untracked} untracked`)
+          : null,
       ].filter((part): part is string => part !== null);
       if (parts.length > 0) facts.push({ label: parts.join(", "), tone: "warning" });
     }
     if (changes.protectedIgnored > 0) {
       facts.push({
-        label: formatCount(changes.protectedIgnored, "ignored file"),
+        label:
+          t?.("facts.ignored", { count: changes.protectedIgnored }) ??
+          formatCount(changes.protectedIgnored, "ignored file"),
         tone: "warning",
         detail: `Ignored files that are not caches, e.g. ${changes.protectedIgnoredSample.join(", ")}`,
       });
     }
   }
   if (!summary.main && summary.unmerged === true) {
-    facts.push({ label: "Unmerged commits", tone: "warning" });
+    facts.push({ label: t?.("facts.unmerged") ?? "Unmerged commits", tone: "warning" });
   }
   return facts;
 }
