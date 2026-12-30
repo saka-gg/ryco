@@ -287,6 +287,16 @@ only look, and is the only way to write: the shared permission checks run there.
 `prompt` asks for texts in a sheet that stays open until the core took them (a secret goes in and never comes
 back), and a page with `refresh` can be pulled down.
 
+Four pages are forms or jobs rather than lists: an MCP server (`machineMcpServer.ts`), an ACP agent out of the registry
+(`machineAcpAgent.ts`), a usage price (`machineUsagePrices.ts`) and importing conversations (`machineImport.ts`). A
+form keeps its draft in the core's memory and asks before it is left. A stored secret of an MCP server comes from the machine as
+"stored", never as its value; a new one is dropped once it is saved. Signing in to an ACP agent (`acpSignIn.ts`)
+runs on the machine: the phone starts it, opens the provider's own page in the browser and never sees a password.
+
+What a machine says about its storage arrives as English sentences. `model/storageText.ts` knows them and says them in
+the person's language; one it does not know shows as it came. `test/storageSentences.test.ts` fails when the server's
+sentences change.
+
 A page's own state (a search, an open choice) lives as long as somebody looks at it.
 
 - **The look.** `settings.look` has the theme, the text sizes and the language. `App/Support/AppLook.swift`
@@ -413,6 +423,10 @@ base of a new worktree. For anything else the machine first makes the worktree a
 (`git.createWorktreeForProject`), and the task's first message goes into that chat; when that fails, the
 draft stays. It needs the machine connected, so such a task never waits in the outbox.
 
+A task opens on the project's or the machine's own model only if its agent can run there; otherwise on one that can
+(`newTaskDefaultModel`, the rule of the web's new drafts). A chosen model whose agent was turned off since blocks Send
+and says so.
+
 ### The chats list
 
 `App/Chats/` draws the `chats` feature. `model/homeListModel.ts` puts every chat of the chosen machines into
@@ -463,6 +477,10 @@ services under them (`model/`, `service.ts`), so a rule has one home.
 - **Text belongs to the field while it is typed.** Swift sends every change (`tasks.write`) and shows what
   `tasks.endEditing` answers. The core saves notes a moment later, a title when its field is left, and
   whatever is left when the sheet's topic ends.
+  A sheet that closes while its machine is away keeps what could not be saved, in memory only: it goes out when the
+  machine is back, and shows again when the sheet opens before that.
+- **The quick capture** can start from a chat's menu or a pull request (`origin`). It then belongs to that machine and
+  carries a link, which can be taken off. Nothing is offered when that machine is away, as the link points there.
 - **A checked task stays in place for a moment** before it moves to Done; the core times that, and the list
   going away sends it at once.
 - **Starting a chat** opens the New Task screen with `localTaskId`. The core fills the form in from the task
@@ -577,8 +595,16 @@ putting it back rejects the change. When the machine refuses, the switch goes ba
 with something in it asks before the cross closes it (`Stage.asksBeforeClosing`), and it does not save over a
 change made elsewhere since it opened (`openedRevision`). `problems.ts` has the sentence for each thing a form
 can lack; `words.ts` puts a schedule in words, and says "your time" where its clock is another zone's.
-One that a webhook starts is shown and switched like the others, but its last refused call and its secret stay
-on the machine: the only call that names them carries the secret.
+
+- **A webhook** has a topic of its own (`webhook.ts`). The one call that says how it was last called also returns its
+  secret, so the core takes the secret out before it keeps anything, and the topic never has it. A tap on Show or Copy
+  asks the machine again and hands the answer to the view that asked. `AutomationWebhookSection` forgets it when the
+  screen or the app goes away and while the screen is recorded or shared; the core refuses Show then too. The copy
+  stays on this phone and leaves the pasteboard after five minutes. The ready-made snippets (curl, GitHub Actions) are left to the web: nobody
+  sets up a workflow file on a phone.
+- **"Let runs start without asking"** shows only where the machine offers it, starts off, says what it means, and is taken back
+  when the form moves to another machine.
+- **The Tasks tab** shows the automations over its list through the `section` topic.
 
 ### Search
 
@@ -1000,18 +1026,13 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
   time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
   A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
-- **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`). A default model whose agent is turned off on the
-  machine is offered all the same, as in the Expo app.
 - **From outside the app**: a phone build needs the App Group `group.<id>` on `<id>.share`. A form closed after it
   took a share loses it as it loses any task that was not sent, with the files it still showed as arriving. The app
   is also declared in German, so the system's own buttons and dates are German on a German phone while much of
   the app is still English.
-- **Tasks** (`App/Tasks`): the schedules over the list (`ScheduledSection` in `apps/mobile`), and adding a
-  task from a chat or a pull request (`TaskCaptureHost`, with its link on the capture). A task's file only shows its name, as in the Expo app.
-- **Automations** (`App/Schedules`): starting one from a webhook, its secret, letting runs start without asking,
-  naming a branch, and the notice of runs missed while a machine was off are missing; one set up elsewhere keeps
-  its values. A machine on the Hub that is asleep is not woken up to be asked. The names of permissions are English.
-  A notification or link that opens another screen closes a form without asking.
+- **Tasks** (`App/Tasks`): a task's file only shows its name, as in the Expo app.
+- **Automations** (`App/Schedules`): a machine on the Hub that is asleep is not woken up to be asked. A webhook's
+  ready-made snippets are only on the web.
 - **Thread**: the "Started by" line of a chat a connected app started, side chats and pull request watches are not
   in the core yet. A subagent cannot be stopped or written to from the list of agents. A page cannot send a message
   to the chat (`ryco.send`), and shows as a tile in the conversation, not in place.
@@ -1021,8 +1042,6 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
   the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
   the saved pull requests.
-- **A machine's settings**: adding or changing an MCP server, the registry of ACP agents and signing in to one, usage
-  prices, and importing conversations are only in `apps/mobile`.
 - **Files** (`App/Files`): editing a file, find in all files (`ThreadFileSearchRoute`), and SVG and HTML as
   they look instead of as source. A machine reads out texts up to 512 KB; larger ones say so.
 - **Projects** (`App/Projects`): a project's settings, its scripts, cloning a repository and copying a project
@@ -1066,8 +1085,7 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   source control, find, agents, artifacts, forks, read aloud and dictation have text catalogs, so with the phone in
   German the rest is English, and a chat's menu mixes both: the tabs and their names for VoiceOver, a chat, Statistics, Search, Machines, the Hub account, pairing and
   access, a machine's own page, node verification and the title of the licenses. In Settings the
-  defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
-  storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
+  defaults for new tasks (`newTaskDefaults.ts`) and the provider sign-in sheet are English too.
   What the Expo app shares of the Pull requests screens is English too.
 - **Review and source control**: comments on lines, staging single files, comparing branches, publishing a repository
   and notes have no screen yet. Whitespace changes cannot be hidden, and a diff has no search.
