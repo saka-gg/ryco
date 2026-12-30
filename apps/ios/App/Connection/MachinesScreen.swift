@@ -22,6 +22,7 @@ struct MachinesSheet: View {
 /// The Hub's machines and the ones paired directly. A row identifies and says how the machine is;
 /// its page acts.
 struct MachinesScreen: View {
+  @Environment(\.connectionTexts) private var texts
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
 
@@ -30,11 +31,11 @@ struct MachinesScreen: View {
       if !state.loading {
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
-            Button("Pair directly") { router.open(ConnectionsNewRoute()) }
+            Button(texts.pairDirect) { router.open(ConnectionsNewRoute()) }
               .buttonStyle(PairDirectlyStyle())
               .padding(.horizontal, .ryco.listInset)
               .padding(.top, .ryco.x3)
-              .accessibilityLabel("Pair a machine directly")
+              .accessibilityLabel(texts.pairMachine)
               .accessibilityIdentifier("machines.pair")
             HubSection()
             Text(state.title)
@@ -61,7 +62,7 @@ struct MachinesScreen: View {
           }
           .padding(.bottom, .ryco.x10)
         }
-        .refreshable { await core.attempt(HubRefreshMachinesCommand(), orSay: "Not refreshed") }
+        .refreshable { await core.attempt(HubRefreshMachinesCommand(), orSay: texts.refreshFailed) }
       } else {
         ProgressView().tint(.ryco.spinner)
       }
@@ -111,6 +112,7 @@ private struct PairDirectlyStyle: ButtonStyle {
 }
 
 private struct MachineRow: View {
+  @Environment(\.connectionTexts) private var texts
   let machine: ConnectionMachineRow
 
   @Environment(\.dynamicTypeSize) private var textSize
@@ -156,7 +158,7 @@ private struct MachineRow: View {
     .contentShape(.rect)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(machine.accessibilityLabel)
-    .accessibilityHint("Opens the machine's page")
+    .accessibilityHint(texts.openMachine)
     .accessibilityAddTraits(machine.selected ? [.isButton, .isSelected] : .isButton)
   }
 

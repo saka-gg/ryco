@@ -5,6 +5,7 @@ import SwiftUI
 /// Pairs another device with a machine this phone owns: a one-time code as a QR code, a link and
 /// letters to type.
 struct AddDeviceSheet: View {
+  @Environment(\.connectionTexts) private var texts
   let environmentId: String
   let close: () -> Void
 
@@ -26,19 +27,18 @@ struct AddDeviceSheet: View {
     .task {
       await core.attempt(
         ConnectionCreateDeviceCodeCommand(environmentId: environmentId, label: ""),
-        orSay: noCode, failureIsShown: true)
+        orSay: texts.createFailed, failureIsShown: true)
     }
     .onDisappear {
       core.send(
         ConnectionCloseDeviceCodeCommand(environmentId: environmentId),
-        orSay: "The code may still work")
+        orSay: texts.codeMayWork)
     }
   }
 }
 
-private let noCode = "Could not create a code"
-
 private struct AddDeviceContent: View {
+  @Environment(\.connectionTexts) private var texts
   let environmentId: String
   let state: ConnectionDeviceCodeTopic.State
   let close: () -> Void
@@ -78,13 +78,13 @@ private struct AddDeviceContent: View {
           .rycoFont(.footnote, leading: .relaxed)
           .foregroundStyle(.ryco.foregroundMuted)
         if state.step == .joined {
-          Button("Add another device") { create("") }.buttonStyle(.rycoQuiet)
-          Button("Done", action: close).buttonStyle(.rycoPrimary(.large))
+          Button(texts.another) { create("") }.buttonStyle(.rycoQuiet)
+          Button(texts.done, action: close).buttonStyle(.rycoPrimary(.large))
         } else if state.reachable {
           RycoSegmentedControl(
             [
-              RycoChoice("Phone or tablet", value: Device.phone),
-              RycoChoice("Computer", value: Device.computer),
+              RycoChoice(texts.phone, value: Device.phone),
+              RycoChoice(texts.computer, value: Device.computer),
             ], selection: $device)
           endpoints
           card
@@ -104,7 +104,7 @@ private struct AddDeviceContent: View {
       let code = await core.attempt(
         ConnectionReadDeviceCodeCommand(
           environmentId: environmentId, endpointId: wanted.endpointId),
-        orSay: "Could not show the code")
+        orSay: texts.showFailed)
       if let code, !Task.isCancelled { read = (wanted, code) }
     }
   }
@@ -112,7 +112,7 @@ private struct AddDeviceContent: View {
   @ViewBuilder private var endpoints: some View {
     if !state.choices.isEmpty {
       VStack(alignment: .leading, spacing: .ryco.x1_5) {
-        Text("Reach it via")
+        Text(texts.reach)
           .rycoFont(.label, .medium)
           .foregroundStyle(.ryco.foregroundMuted)
         ForEach(state.choices, id: \.id) { choice in
@@ -157,12 +157,12 @@ private struct AddDeviceContent: View {
           Text(error)
             .rycoFont(.footnote)
             .foregroundStyle(.ryco.dangerForeground)
-          Button("Try again") { create(usedName) }.buttonStyle(.rycoRowAction)
+          Button(texts.retry) { create(usedName) }.buttonStyle(.rycoRowAction)
         }
       } else {
         HStack(spacing: .ryco.x2) {
           ProgressView().tint(.ryco.spinner)
-          Text("Creating a code…")
+          Text(texts.creating)
             .rycoFont(.footnote)
             .foregroundStyle(.ryco.foregroundMuted)
         }
@@ -176,7 +176,7 @@ private struct AddDeviceContent: View {
             .rycoFont(.label)
             .foregroundStyle(.ryco.foregroundMuted)
             .padding(.bottom, .ryco.x2)
-          Button("New code") { create(usedName) }.buttonStyle(.rycoRowAction)
+          Button(texts.newCode) { create(usedName) }.buttonStyle(.rycoRowAction)
         }
       }
     }
@@ -193,14 +193,14 @@ private struct AddDeviceContent: View {
       if let link = code.qrLink {
         RycoQRCode(link).accessibilityIdentifier("add-device.qr")
       } else {
-        Text("No QR for this address. Another device scanning a loopback link would reach itself.")
+        Text(texts.noQR)
           .rycoFont(.label)
           .foregroundStyle(.ryco.foregroundMuted)
           .frame(maxWidth: 240)
       }
     case .computer:
       VStack(spacing: .ryco.x3) {
-        Text("Pairing code")
+        Text(texts.code)
           .rycoFont(.caption, .bold)
           .textCase(.uppercase)
           .foregroundStyle(.ryco.foregroundMuted)
@@ -211,7 +211,7 @@ private struct AddDeviceContent: View {
           .foregroundStyle(.ryco.foreground)
           .accessibilityIdentifier("add-device.code")
         if let address = code.address {
-          Text("Address \(Text(address).foregroundStyle(.ryco.foreground).monospaced())")
+          Text("\(texts.address) \(Text(address).foregroundStyle(.ryco.foreground).monospaced())")
             .rycoFont(.label)
             .foregroundStyle(.ryco.foregroundMuted)
         }
@@ -223,7 +223,7 @@ private struct AddDeviceContent: View {
   private func sharing(_ code: ConnectionReadDeviceCodeCommand.Result) -> some View {
     VStack(spacing: .ryco.x3) {
       if let countdown = state.countdown {
-        Text("Expires in \(countdown)")
+        Text(countdown)
           .rycoFont(.label)
           .monospacedDigit()
       }
@@ -231,24 +231,24 @@ private struct AddDeviceContent: View {
         switch device {
         case .phone:
           if let link = code.link {
-            ShareLink("Share link", item: link).labelStyle(.titleOnly)
-            Button("Copy link") { copyText(link) }
+            ShareLink(texts.shareLink, item: link).labelStyle(.titleOnly)
+            Button(texts.copyLink) { copyText(link) }
           }
         case .computer:
           if let address = code.address {
-            Button("Copy address") { copyText(address) }
+            Button(texts.copyAddress) { copyText(address) }
           }
         }
-        Button("Copy code") { copyText(code.code) }
+        Button(texts.copyCode) { copyText(code.code) }
       }
       .buttonStyle(.rycoRowAction)
-      Button("New code") { create(usedName) }
+      Button(texts.newCode) { create(usedName) }
         .buttonStyle(.rycoRowAction)
         .disabled(isBusy)
       Text(
         device == .phone
-          ? "Scan it with the Ryco app, or with the camera to open Ryco in the phone's browser."
-          : "On the other computer, open Settings → Devices & connections → Add a device → Connect and enter this address and code."
+          ? texts.scanInstructions
+          : texts.desktopInstructions
       )
       .rycoFont(.label, leading: .relaxed)
     }
@@ -259,13 +259,13 @@ private struct AddDeviceContent: View {
 
   private var naming: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      Text("Device name (optional)")
+      Text(texts.optionalName)
         .rycoFont(.label, .medium)
         .foregroundStyle(.ryco.foregroundMuted)
-      RycoTextField("e.g. Living room iPad", text: $name)
+      RycoTextField(texts.nameExample, text: $name)
         .submitLabel(.done)
-        .accessibilityLabel("Device name")
-      Button("New code with this name") { create(name) }
+        .accessibilityLabel(texts.deviceName)
+      Button(texts.namedCode) { create(name) }
         .buttonStyle(.rycoRowAction)
         .disabled(isBusy || name.trimmingCharacters(in: .whitespaces).isEmpty)
     }
@@ -276,6 +276,6 @@ private struct AddDeviceContent: View {
     usedName = name
     core.send(
       ConnectionCreateDeviceCodeCommand(environmentId: environmentId, label: name),
-      orSay: noCode, failureIsShown: true)
+      orSay: texts.createFailed, failureIsShown: true)
   }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 /// A QR code: dark modules on a light surface in both themes, because many scanners cannot read
 /// it the other way round. Nothing shows for a text that is too long for one.
 public struct RycoQRCode: View {
+  @Environment(\.rycoLabels) private var words
   private let code: Matrix?
   private let size: CGFloat
 
@@ -37,7 +38,7 @@ public struct RycoQRCode: View {
     .frame(width: size, height: size)
     .rycoSurface(.ryco.qrSurface, border: .ryco.border)
     .accessibilityElement()
-    .accessibilityLabel("QR code")
+    .accessibilityLabel(words["code"] ?? "QR code")
     .accessibilityAddTraits(.isImage)
   }
 

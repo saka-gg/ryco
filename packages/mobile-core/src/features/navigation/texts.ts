@@ -1,0 +1,76 @@
+import { i18n, type Translator } from "@ryco/client-runtime/i18n";
+import { mobileNavigationMessages } from "@ryco/client-runtime/i18n/messages/mobileNavigation";
+import type { LinkRouteName } from "./model/links.ts";
+import type { MainTabName } from "./model/mainTabs.ts";
+
+export function navigationTexts(
+  t: Translator<typeof mobileNavigationMessages.source> = i18n.translator(
+    i18n.getSnapshot(),
+    mobileNavigationMessages,
+  ),
+) {
+  return {
+    loading: t("ui.loading"),
+    startupFailed: t("ui.startupFailed"),
+    incompatible: t("ui.incompatible"),
+    loadFailed: t("ui.loadFailed"),
+    retry: t("ui.retry"),
+    retrying: t("ui.retrying"),
+    linkFailed: t("ui.linkFailed"),
+    notificationFailed: t("ui.notificationFailed"),
+    pairingFailed: t("ui.pairingFailed"),
+    unknownLink: t("ui.unknownLink"),
+    placeholder: t("ui.placeholder"),
+    placeholderDetail: t("ui.placeholderDetail"),
+    chatFailed: t("ui.chatFailed"),
+    commandFailed: t("ui.commandFailed"),
+    dismissHint: t("ui.dismissHint"),
+    controls: {
+      close: t("controls.close"),
+      cancel: t("controls.cancel"),
+      done: t("controls.done"),
+      back: t("controls.back"),
+      clear: t("controls.clear"),
+      copied: t("controls.copied"),
+      checked: t("controls.checked"),
+      unchecked: t("controls.unchecked"),
+      code: t("controls.code"),
+      allMachines: t("controls.allMachines"),
+      machine: t("controls.machine"),
+      manage: t("controls.manage"),
+      from: t("controls.from"),
+    },
+    tabs: {
+      Chats: t("tab.Chats"),
+      Tasks: t("tab.Tasks"),
+      PullRequests: t("tab.PullRequests"),
+      Usage: t("tab.Usage"),
+      Settings: t("tab.Settings"),
+    } satisfies Record<MainTabName, string>,
+    routes: {
+      Access: t("route.Access"),
+      AddProject: t("route.AddProject"),
+      CopyProject: t("route.CopyProject"),
+      Project: t("route.Project"),
+      ProjectSettings: t("route.ProjectSettings"),
+      ProjectExplorer: t("route.ProjectExplorer"),
+      ProjectNewIssue: t("route.ProjectNewIssue"),
+      ProjectIssue: t("route.ProjectIssue"),
+      ProjectWorkflowRun: t("route.ProjectWorkflowRun"),
+      ProjectWorkItem: t("route.ProjectWorkItem"),
+      ThreadFiles: t("route.ThreadFiles"),
+      ThreadFileSearch: t("route.ThreadFileSearch"),
+      ThreadScripts: t("route.ThreadScripts"),
+      Connections: t("route.Connections"),
+      ConnectionsNew: t("route.ConnectionsNew"),
+      MachineAccess: t("route.MachineAccess"),
+      Search: t("route.Search"),
+      SettingsNodeSecurity: t("route.SettingsNodeSecurity"),
+      SettingsNodeVerification: t("route.SettingsNodeVerification"),
+      SettingsOpenSourceLicenses: t("route.SettingsOpenSourceLicenses"),
+      SettingsOpenSourceLicense: t("route.SettingsOpenSourceLicense"),
+      SettingsMachines: t("route.SettingsMachines"),
+      SettingsAccount: t("route.SettingsAccount"),
+    } satisfies Partial<Record<LinkRouteName, string>>,
+  };
+}

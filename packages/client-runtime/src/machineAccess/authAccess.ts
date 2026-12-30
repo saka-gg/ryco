@@ -165,8 +165,11 @@ export function accessRoleLabel(role: "owner" | "client"): string {
 }
 
 /** The link's own label, else "<role> link". */
-export function pairingLinkPrimaryLabel(pairingLink: ServerPairingLinkRecord): string {
-  return pairingLink.label ?? `${accessRoleLabel(pairingLink.role)} link`;
+export function pairingLinkPrimaryLabel(
+  pairingLink: ServerPairingLinkRecord,
+  fallback?: string,
+): string {
+  return pairingLink.label ?? fallback ?? `${accessRoleLabel(pairingLink.role)} link`;
 }
 
 /**
@@ -194,14 +197,20 @@ export function clientSessionPrimaryLabel(clientSession: ServerClientSessionReco
 }
 
 /** "Role · Device type · OS · Browser · IP", leaving out what the node does not know. */
-export function clientSessionDetail(clientSession: ServerClientSessionRecord): string {
+export function clientSessionDetail(
+  clientSession: ServerClientSessionRecord,
+  labels?: { readonly role: string; readonly deviceType: string | null },
+): string {
   const deviceInfoBits = [
-    clientSession.client.deviceType !== "unknown"
-      ? clientSession.client.deviceType[0]?.toUpperCase() + clientSession.client.deviceType.slice(1)
-      : null,
+    labels
+      ? labels.deviceType
+      : clientSession.client.deviceType !== "unknown"
+        ? clientSession.client.deviceType[0]?.toUpperCase() +
+          clientSession.client.deviceType.slice(1)
+        : null,
     clientSession.client.os ?? null,
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,
   ].filter((value): value is string => value !== null);
-  return [accessRoleLabel(clientSession.role), ...deviceInfoBits].join(" · ");
+  return [labels?.role ?? accessRoleLabel(clientSession.role), ...deviceInfoBits].join(" · ");
 }

@@ -373,11 +373,12 @@ public struct RycoMachinePanel: View {
 /// ``RycoMachineControl`` with the panel it opens, for a tab that needs nothing else in either. It
 /// narrows the tab to one machine, or opens Machines.
 public struct RycoMachinePicker: View {
+  @Environment(\.rycoLabels) private var words
   @State private var panel: Panel?
   @State private var picks = 0
   @Binding private var selection: String?
   private let machines: [RycoMachine]
-  private let title: String
+  private let title: String?
   private let allowsAll: Bool
   private let allStatus: String
   private let allDetail: String
@@ -404,7 +405,7 @@ public struct RycoMachinePicker: View {
   ///   - allStatus: what the control says under "All machines", such as "2 online".
   ///   - allDetail: what the panel says beside "All machines", such as "2 of 3 online".
   public init(
-    _ machines: [RycoMachine], selection: Binding<String?>, title: String = "Show work from",
+    _ machines: [RycoMachine], selection: Binding<String?>, title: String? = nil,
     allowsAll: Bool = true, allStatus: String, allDetail: String,
     look: Look = .control, onManage: @escaping () -> Void
   ) {
@@ -434,7 +435,10 @@ public struct RycoMachinePicker: View {
 
   public var body: some View {
     let shown = shown
-    let name = shown?.name ?? "All machines"
+    let all = words["allMachines"] ?? "All machines"
+    let machine = words["machine"] ?? "Machine"
+    let action = title ?? words["from"] ?? "Show work from"
+    let name = shown?.name ?? all
     let state = shown?.state ?? allStatus
     let warns = (shown.map { [$0] } ?? machines).contains { $0.tone != .connected }
     Group {
@@ -455,14 +459,14 @@ public struct RycoMachinePicker: View {
         .buttonStyle(.rycoPress(opacity: 0.6))
       }
     }
-    .accessibilityLabel("Machine: \(name), \(state). \(title)")
+    .accessibilityLabel("\(machine): \(name), \(state). \(action)")
     .sensoryFeedback(.selection, trigger: picks)
     .rycoPanel(
       item: $panel, place: { _ in .header(look == .icon(.trailing) ? .trailing : .leading, width: 316) }
     ) { _ in
       RycoMachinePanel(
-        all: allowsAll && machines.count > 1 ? ("All machines", allDetail) : nil,
-        machines: machines, selection: shown?.id, retryTitle: nil, manageTitle: "Manage machines…"
+        all: allowsAll && machines.count > 1 ? (all, allDetail) : nil,
+        machines: machines, selection: shown?.id, retryTitle: nil, manageTitle: words["manage"] ?? "Manage machines…"
       ) { id in
         panel = nil
         // With one machine there is nothing to choose.

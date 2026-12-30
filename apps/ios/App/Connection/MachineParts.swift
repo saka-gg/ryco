@@ -130,6 +130,7 @@ struct MachineValue: View {
 
 /// Asks in the core's own words before something is taken away.
 struct ConfirmationQuestion: ViewModifier {
+  @Environment(\.connectionTexts) private var texts
   @Binding var question: ConnectionConfirmation?
   let confirmed: () -> Void
 
@@ -144,7 +145,7 @@ struct ConfirmationQuestion: ViewModifier {
       presenting: question
     ) { question in
       Button(question.confirmLabel, role: .destructive, action: confirmed)
-      Button("Cancel", role: .cancel) {}
+      Button(texts.cancel, role: .cancel) {}
     } message: { question in
       Text(question.message)
     }

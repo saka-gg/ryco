@@ -13,11 +13,11 @@ import {
 } from "@ryco/client-runtime/connection/connectFailure";
 
 import type { MachineTone } from "../../chats/model/machinePickerModel.ts";
+import { englishConnectionText, type ConnectionText } from "../texts.ts";
 import type { ConnectionRow } from "./connectionRows.ts";
 import {
   directConnectActionLabel,
   directNodeActions,
-  directRoleLabel,
   directTransportLabel,
   type DirectNodeAction,
 } from "./nodesModel.ts";
@@ -47,6 +47,7 @@ export interface DirectMachineFacts {
   readonly connectionState: DirectConnectionState;
   /** The status as the connection rows word it: "Connected", "Needs re-pair", "Switched off". */
   readonly statusLabel: string;
+  readonly tone?: MachineTone;
   /**
    * Why it is not connected, in one plain sentence (`ConnectionRow.statusDetail`): "Can't reach
    * this machine. It may be off, asleep or on another network." Never the platform's error text.
@@ -58,11 +59,11 @@ export interface DirectMachineFacts {
   readonly freezeNotice: string | null;
 }
 
-function endpointLabel(httpBaseUrl: string): string {
+function endpointLabel(httpBaseUrl: string, t: ConnectionText): string {
   try {
     return new URL(httpBaseUrl).host;
   } catch {
-    return "Saved endpoint";
+    return t("machine.saved");
   }
 }
 
@@ -72,16 +73,19 @@ function transportWord(httpBaseUrl: string): DirectMachineFacts["transport"] {
 }
 
 /** What the Machines sheet knows about a machine paired directly. */
-export function directMachineFacts(input: {
-  readonly row: Omit<ConnectionRow, "displayState">;
-  readonly selected: boolean;
-  readonly freezeNotice: string | null;
-}): DirectMachineFacts {
+export function directMachineFacts(
+  input: {
+    readonly row: Omit<ConnectionRow, "displayState">;
+    readonly selected: boolean;
+    readonly freezeNotice: string | null;
+  },
+  t = englishConnectionText,
+): DirectMachineFacts {
   const { row } = input;
   return {
     plane: "direct",
     label: row.record.label,
-    host: endpointLabel(row.record.httpBaseUrl),
+    host: endpointLabel(row.record.httpBaseUrl, t),
     transport: transportWord(row.record.httpBaseUrl),
     role: row.runtime.role,
     connectionState: directMachineConnectionState(
@@ -221,37 +225,40 @@ export interface MachineDetailModel {
 }
 
 /** The confirmation Forget asks first, the same words the sheet always used. */
-export function forgetMachineConfirm(label: string): {
+export function forgetMachineConfirm(
+  label: string,
+  t = englishConnectionText,
+): {
   readonly title: string;
   readonly message: string;
   readonly confirmText: string;
 } {
   return {
-    title: `Forget ${label}?`,
-    message:
-      "This removes the saved direct pairing and its local credential. You can pair the machine again later. Switch it off instead to keep the pairing.",
-    confirmText: "Forget",
+    title: t("machine.forget", { machine: label }),
+    message: t("machine.forgetHint"),
+    confirmText: t("machine.forgetAction"),
   };
 }
 
-export const MACHINES_SHEET_FOOTER = "Tap a machine for its connection, access, name and icon.";
-export const FORGET_FOOTER =
-  "Removes the saved pairing and its credential. Switch it off instead to keep the pairing.";
-export const ICON_FOOTER = "Connect as the device owner to change its icon.";
-export const SWITCHED_OFF_SETTINGS_FOOTER = "Switch it on to change its settings.";
+export const MACHINES_SHEET_FOOTER = englishConnectionText("machine.footer");
+export const FORGET_FOOTER = englishConnectionText("machine.forgetFooter");
+export const ICON_FOOTER = englishConnectionText("machine.iconOwner");
+export const SWITCHED_OFF_SETTINGS_FOOTER = englishConnectionText("machine.switchOn");
 
 /** Why the machine's settings take no change now, said for the machine's own state. */
 export function machineSettingsFooter(
   facts: MachineFacts,
   readOnlyReason: string | null,
+  t = englishConnectionText,
 ): string | null {
-  if (facts.plane === "direct" && facts.switchedOff) return SWITCHED_OFF_SETTINGS_FOOTER;
+  if (facts.plane === "direct" && facts.switchedOff) return t("machine.switchOn");
   return readOnlyReason;
 }
 
 const CONNECTING = "Connecting";
 
 function directTone(facts: DirectMachineFacts): MachineTone {
+  if (facts.tone !== undefined) return facts.tone;
   if (facts.switchedOff) return "offline";
   // The connection rows' own words (`connectionTone.ts`), so the ring never disagrees with them.
   if (facts.statusLabel === "Connected") return "connected";
@@ -261,15 +268,23 @@ function directTone(facts: DirectMachineFacts): MachineTone {
 
 /** A switched-off machine is not trying to connect, so it has nothing to explain. */
 function directHint(facts: DirectMachineFacts): string | null {
-  return facts.switchedOff || facts.statusLabel === "Connected" ? null : facts.statusDetail;
+  return facts.switchedOff || directTone(facts) === "connected" ? null : facts.statusDetail;
 }
 
-function directReach(facts: DirectMachineFacts): string {
-  return facts.transport === "Direct" ? "Direct" : `${facts.transport} · Direct`;
+function directReach(facts: DirectMachineFacts, t: ConnectionText): string {
+  return t(
+    facts.transport === "Direct"
+      ? "reach.direct"
+      : facts.transport === "LAN"
+        ? "reach.lan"
+        : "reach.tailscale",
+  );
 }
 
-function statusWord(status: string, connecting: boolean): string {
-  return connecting && status === CONNECTING ? "Connecting…" : status;
+function statusWord(status: string, connecting: boolean, t: ConnectionText): string {
+  return connecting && (status === CONNECTING || status === t("status.connecting"))
+    ? t("status.busy")
+    : status;
 }
 
 function joinRest(parts: ReadonlyArray<string | null>): string {
@@ -279,18 +294,27 @@ function joinRest(parts: ReadonlyArray<string | null>): string {
     .join("");
 }
 
-function hubStatus(facts: HubMachineFacts): string {
-  if (facts.revoked) return "Revoked";
-  if (facts.offline) return facts.offlineSince ? `Offline ${facts.offlineSince}` : "Offline";
+function hubStatus(facts: HubMachineFacts, t: ConnectionText): string {
+  if (facts.revoked) return t("machine.revoked");
+  if (facts.offline)
+    return facts.offlineSince
+      ? t("machine.offlineSince", { since: facts.offlineSince })
+      : t("status.offline");
   return facts.status;
 }
 
-export function machineListRow(facts: MachineFacts): MachineListRowModel {
+export function machineListRow(
+  facts: MachineFacts,
+  t = englishConnectionText,
+): MachineListRowModel {
   if (facts.plane === "direct") {
     const tone = directTone(facts);
     const connecting = tone === "connecting";
-    const status = statusWord(facts.statusLabel, connecting);
-    const detailRest = joinRest([facts.transport, facts.host]);
+    const status = statusWord(facts.statusLabel, connecting, t);
+    const detailRest = joinRest([
+      facts.transport === "Direct" ? t("reach.direct") : facts.transport,
+      facts.host,
+    ]);
     return {
       tone,
       status,
@@ -303,13 +327,14 @@ export function machineListRow(facts: MachineFacts): MachineListRowModel {
         facts.label,
         [`${status}${detailRest}`, directHint(facts)].filter(Boolean).join(", "),
         facts,
+        t,
       ),
     };
   }
   const connecting = facts.tone === "connecting";
-  const status = statusWord(hubStatus(facts), connecting);
+  const status = statusWord(hubStatus(facts, t), connecting, t);
   const shortReach =
-    facts.offline || facts.revoked ? null : facts.reach === "Direct" ? "Direct" : "Hub";
+    facts.offline || facts.revoked ? null : facts.reach === "Direct" ? t("reach.direct") : "Hub";
   const detailRest = joinRest([shortReach, facts.role, facts.directNotice]);
   const lead = facts.trustDetail ? `${facts.trustDetail} · ` : "";
   return {
@@ -320,33 +345,36 @@ export function machineListRow(facts: MachineFacts): MachineListRowModel {
     notice: facts.routeNotice ?? facts.freezeNotice,
     hint: null,
     dimmed: false,
-    accessibilityLabel: accessibilityLabel(facts.label, `${lead}${status}${detailRest}`, facts),
+    accessibilityLabel: accessibilityLabel(facts.label, `${lead}${status}${detailRest}`, facts, t),
   };
 }
 
-function accessibilityLabel(label: string, detail: string, facts: MachineFacts): string {
+function accessibilityLabel(
+  label: string,
+  detail: string,
+  facts: MachineFacts,
+  t: ConnectionText,
+): string {
   const notice =
     facts.plane === "direct" ? facts.freezeNotice : (facts.routeNotice ?? facts.freezeNotice);
-  return [label, detail, facts.selected ? "in use on this phone" : null, notice]
+  return [label, detail, facts.selected ? t("machine.selected") : null, notice]
     .filter((part): part is string => part !== null)
     .join(", ");
 }
 
 function action(
+  t: ConnectionText,
   id: MachineActionId,
-  label: string,
   symbol: MachineActionSymbol,
   machine: string,
   enabled = true,
-  spoken?: string,
 ): MachineAction {
   return {
     id,
-    label,
     symbol,
     enabled,
-    accessibilityLabel:
-      id === "in-use" ? `${machine} is in use on this phone` : `${spoken ?? label} ${machine}`,
+    label: t(`action.${id}`),
+    accessibilityLabel: t(`spoken.${id}`, { machine }),
   };
 }
 
@@ -355,137 +383,129 @@ const IN_USE_SYMBOL: MachineActionSymbol = "checkmark";
 function directActions(
   facts: DirectMachineFacts,
   allowed: ReadonlyArray<DirectNodeAction>,
+  t: ConnectionText,
 ): MachineDetailModel["actions"] {
   const has = (id: DirectNodeAction) => allowed.includes(id);
   const name = facts.label;
   let primary: MachineAction;
-  if (has("switch-on")) primary = action("switch-on", "Switch on", "power", name);
-  else if (has("re-pair")) primary = action("re-pair", "Re-pair", "qrcode.viewfinder", name);
+  if (has("switch-on")) primary = action(t, "switch-on", "power", name);
+  else if (has("re-pair")) primary = action(t, "re-pair", "qrcode.viewfinder", name);
   else if (has("connect")) {
     const label = directConnectActionLabel(facts);
     primary =
       label === "Use"
-        ? action("use", "Use", "checkmark.circle", name)
+        ? action(t, "use", "checkmark.circle", name)
         : label === "Retry"
-          ? action("retry", "Retry", "arrow.clockwise", name)
-          : action("connect", "Connect", "link", name);
-  } else primary = action("in-use", "In use", IN_USE_SYMBOL, name, false);
+          ? action(t, "retry", "arrow.clockwise", name)
+          : action(t, "connect", "link", name);
+  } else primary = action(t, "in-use", IN_USE_SYMBOL, name, false);
   // A machine that refused its pairing offers Re-pair first and keeps Retry next to it.
   const second = has("disconnect")
-    ? action("disconnect", "Disconnect", "wifi.slash", name)
+    ? action(t, "disconnect", "wifi.slash", name)
     : has("re-pair") && has("connect")
-      ? action("retry", "Retry", "arrow.clockwise", name)
-      : action("disconnect", "Disconnect", "wifi.slash", name, false);
+      ? action(t, "retry", "arrow.clockwise", name)
+      : action(t, "disconnect", "wifi.slash", name, false);
   return [
     primary,
     second,
-    action("rename", "Rename", "pencil", name, has("rename")),
-    action("access", "Access", "key", name),
+    action(t, "rename", "pencil", name, has("rename")),
+    action(t, "access", "key", name),
   ];
 }
 
-function hubActions(facts: HubMachineFacts): MachineDetailModel["actions"] {
+function hubActions(facts: HubMachineFacts, t: ConnectionText): MachineDetailModel["actions"] {
   const name = facts.label;
   const primary = facts.selected
-    ? action("in-use", "In use", IN_USE_SYMBOL, name, false)
+    ? action(t, "in-use", IN_USE_SYMBOL, name, false)
     : facts.primary === "verify"
-      ? action("verify", "Verify", "checkmark.shield", name)
-      : action("use", "Use", "checkmark.circle", name, facts.primary === "use");
+      ? action(t, "verify", "checkmark.shield", name)
+      : action(t, "use", "checkmark.circle", name, facts.primary === "use");
   const direct =
     facts.directAccess === "remove"
-      ? action(
-          "remove-direct",
-          "Remove direct",
-          "bolt.slash",
-          name,
-          true,
-          "Remove direct access for",
-        )
-      : action(
-          "add-direct",
-          "Add direct",
-          "bolt.horizontal.circle",
-          name,
-          facts.directAccess === "add",
-          "Add direct access for",
-        );
+      ? action(t, "remove-direct", "bolt.slash", name, true)
+      : action(t, "add-direct", "bolt.horizontal.circle", name, facts.directAccess === "add");
   return [
     primary,
     direct,
-    action("rename", "Rename", "pencil", name, facts.canRename),
-    action("access", "Access", "key", name, facts.canOpenAccess),
+    action(t, "rename", "pencil", name, facts.canRename),
+    action(t, "access", "key", name, facts.canOpenAccess),
   ];
 }
 
 export function machineDetail(
   facts: MachineFacts,
   input: { readonly iconEditable: boolean },
+  t = englishConnectionText,
 ): MachineDetailModel {
-  const iconFooter = input.iconEditable ? null : ICON_FOOTER;
+  const iconFooter = input.iconEditable ? null : t("machine.iconOwner");
   if (facts.plane === "direct") {
     const allowed = directNodeActions(facts);
     const tone = directTone(facts);
     const connection: MachineInfoRow[] = [
-      { kind: "value", label: "Status", value: facts.statusLabel },
-      { kind: "value", label: "Reach", value: directReach(facts) },
-      { kind: "value", label: "Address", value: facts.host },
+      { kind: "value", label: t("machine.status"), value: facts.statusLabel },
+      { kind: "value", label: t("machine.reach"), value: directReach(facts, t) },
+      { kind: "value", label: t("ui.address"), value: facts.host },
       // A switched-off machine reports no role; "Role pending" would read as a fault.
       ...(facts.switchedOff && facts.role === null
         ? []
-        : [{ kind: "value", label: "Pairing", value: directRoleLabel(facts.role) } as const]),
+        : [
+            {
+              kind: "value",
+              label: t("machine.pairing"),
+              value: t(`role.${facts.role ?? "pending"}`),
+            } as const,
+          ]),
       {
         kind: "toggle",
-        label: "Switched on",
+        label: t("machine.enabled"),
         value: !facts.switchedOff,
         enabled: true,
         action: facts.switchedOff ? "switch-on" : "switch-off",
       },
     ];
     if (allowed.includes("disconnect")) {
-      connection.push({ kind: "action", label: "Disconnect", action: "disconnect" });
+      connection.push({ kind: "action", label: t("action.disconnect"), action: "disconnect" });
     }
     return {
       tone,
       dimmed: facts.switchedOff,
-      statusLine: `${statusWord(facts.statusLabel, tone === "connecting")} · ${directReach(facts)}`,
+      statusLine: `${statusWord(facts.statusLabel, tone === "connecting", t)} · ${directReach(facts, t)}`,
       hint: directHint(facts),
       notices: facts.freezeNotice ? [facts.freezeNotice] : [],
-      actions: directActions(facts, allowed),
+      actions: directActions(facts, allowed, t),
       connection,
       connectionFooter: null,
       security: false,
-      accessFooter:
-        facts.role === "client"
-          ? "This phone is paired as a client, so Access is read-only."
-          : "Share a pairing link or remove other clients.",
+      accessFooter: facts.role === "client" ? t("machine.client") : t("machine.manage"),
       renameEnabled: allowed.includes("rename"),
       iconFooter,
       forget: allowed.includes("forget"),
     };
   }
-  const status = hubStatus(facts);
+  const status = hubStatus(facts, t);
+  const reach = t(facts.reach === "Direct" ? "reach.direct" : "reach.relay");
   return {
     tone: facts.tone,
     dimmed: false,
     hint: null,
     statusLine: [
       facts.trustDetail,
-      statusWord(status, facts.tone === "connecting"),
-      facts.offline || facts.revoked ? null : facts.reach,
+      statusWord(status, facts.tone === "connecting", t),
+      facts.offline || facts.revoked ? null : reach,
     ]
       .filter((part): part is string => part !== null)
       .join(" · "),
     notices: [facts.routeNotice, facts.freezeNotice, facts.directNotice].filter(
       (notice): notice is string => notice !== null,
     ),
-    actions: hubActions(facts),
+    actions: hubActions(facts, t),
     connection: [
-      { kind: "value", label: "Status", value: status },
-      { kind: "value", label: "Reach", value: facts.reach },
-      { kind: "value", label: "Role", value: facts.role },
+      { kind: "value", label: t("machine.status"), value: status },
+      { kind: "value", label: t("machine.reach"), value: reach },
+      { kind: "value", label: t("machine.role"), value: facts.role },
       {
         kind: "toggle",
-        label: "Direct access",
+        label: t("machine.direct"),
         value: facts.linked,
         enabled: facts.directAccess !== null,
         action: facts.linked ? "remove-direct" : "add-direct",
@@ -493,10 +513,10 @@ export function machineDetail(
     ],
     connectionFooter:
       !facts.linked && facts.directAccess === null
-        ? `Direct access can be added while ${facts.label} is connected through the Hub.`
+        ? t("machine.directHint", { machine: facts.label })
         : null,
     security: facts.canOpenSecurity,
-    accessFooter: "Revoking this node from your Hub is in Access too.",
+    accessFooter: t("machine.hubAccess"),
     renameEnabled: facts.canRename,
     iconFooter,
     forget: false,

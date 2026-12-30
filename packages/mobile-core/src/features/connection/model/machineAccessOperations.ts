@@ -1,3 +1,4 @@
+import { englishConnectionText } from "../texts.ts";
 import { isRemoteEnvironmentAuthHttpError } from "@ryco/client-runtime/connection";
 import {
   addDeviceCodeFromCredential,
@@ -32,7 +33,7 @@ export interface DirectAccessDependencies {
 
 export class MachinePairingUnavailableError extends Error {
   constructor() {
-    super("This phone no longer has a saved pairing for the machine. Pair it again.");
+    super(englishConnectionText("error.missing"));
     this.name = "MachinePairingUnavailableError";
   }
 }
@@ -74,18 +75,19 @@ export function directAccessErrorMessage(
   error: unknown,
   action: string,
   machineLabel: string,
+  t = englishConnectionText,
 ): string {
-  if (error instanceof MachinePairingUnavailableError) return error.message;
+  if (error instanceof MachinePairingUnavailableError) return t("error.missing");
   if (isRemoteEnvironmentAuthHttpError(error)) {
     if (error.status === 401) {
-      return `${machineLabel} did not accept this phone's pairing. Pair it again, then retry.`;
+      return t("error.denied", { machine: machineLabel });
     }
     if (error.status === 403) {
-      return `Only an owner pairing can ${action} on ${machineLabel}.`;
+      return t("error.owner", { machine: machineLabel, action });
     }
-    return `${machineLabel} could not ${action}: ${error.message}`;
+    return t("error.failed", { machine: machineLabel, action, reason: error.message });
   }
-  return `Could not reach ${machineLabel} to ${action}. Check that it is online and reachable from this phone.`;
+  return t("error.offline", { machine: machineLabel, action });
 }
 
 export type ActionOutcome<T> =

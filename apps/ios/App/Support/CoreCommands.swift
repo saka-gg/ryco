@@ -10,7 +10,7 @@ extension RycoCore {
   ///   A core that is not there, or a bug, never is.
   @discardableResult
   func attempt<Command: BridgeCommand>(
-    _ command: Command, orSay title: String = "That did not work",
+    _ command: Command, orSay title: String? = nil,
     failureIsShown isShown: Bool = false
   ) async -> Command.Result? {
     do throws(CommandError<Command.Failure>) {
@@ -20,7 +20,7 @@ extension RycoCore {
       case .cancelled: break
       case .failed where isShown: break
       case .failed, .notRunning, .unexpected:
-        CoreNotices.shared.say(title, detail: error.message)
+        CoreNotices.shared.say(title ?? CoreNotices.shared.texts.commandFailed, detail: error.message)
       }
       return nil
     }
@@ -28,7 +28,7 @@ extension RycoCore {
 
   /// The same for a command nobody waits for, such as a choice whose effect comes with a topic.
   func send<Command: BridgeCommand>(
-    _ command: Command, orSay title: String = "That did not work", failureIsShown: Bool = false
+    _ command: Command, orSay title: String? = nil, failureIsShown: Bool = false
   ) {
     Task { await attempt(command, orSay: title, failureIsShown: failureIsShown) }
   }

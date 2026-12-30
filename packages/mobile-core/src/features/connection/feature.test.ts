@@ -1,3 +1,5 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
+import type { navigationContract } from "../navigation/contract.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { eventually } from "../../../test/support/eventually.ts";
@@ -6,6 +8,7 @@ import { startFakeMachine, type FakeMachine } from "../../../test/support/fakeMa
 import type { connectionContract } from "./contract.ts";
 
 type Topics = (typeof connectionContract)["topics"];
+type NavigationTopics = (typeof navigationContract)["topics"];
 
 const REGISTRY = "ryco.savedEnvironments.registry";
 /** Where the saved machine was reached before. Nothing listens on port 9. */
@@ -363,5 +366,87 @@ describe("the saved machines", () => {
       label: "",
     });
     expect(made.error?.code).toBe("failed");
+  });
+});
+
+describe("interface language", () => {
+  it("relabels open screens without changing the pending pairing or contacting its host", async () => {
+    const app = start();
+    const navigation = host.subscribe("navigation.texts", {});
+    const controls = host.subscribe("connection.texts", {});
+    const nav = () => host.value<NavigationTopics["texts"]>(navigation).state;
+    const words = () => host.value<Topics["texts"]>(controls).state;
+    await review(machine.link("ABC"), "scanned");
+    const prompt = await app.prompt("confirm");
+    expect(nav().tabs.Usage).toBe("Usage");
+    expect(words().scan).toBe("Scan QR code");
+    const previous = i18n.getSnapshot().selection;
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      await eventually(() => {
+        expect(nav().controls).toMatchObject({
+          clear: "Text löschen",
+          allMachines: "Alle Rechner",
+          done: "Fertig",
+        });
+        expect(nav().tabs).toEqual({
+          Chats: "Chats",
+          Tasks: "Aufgaben",
+          PullRequests: "Pull Requests",
+          Usage: "Nutzung",
+          Settings: "Einstellungen",
+        });
+        expect(nav().routes.SettingsOpenSourceLicenses).toBe("Open-Source-Lizenzen");
+        expect(nav().routes.Connections).toBe("Rechner");
+        expect(nav().retry).toBe("Erneut versuchen");
+        expect(words().scan).toBe("QR-Code scannen");
+        expect(app.state().methods[0]?.title).toBe("Kopplungs-URL");
+        expect(app.state().prompt).toMatchObject({
+          id: prompt.id,
+          host: prompt.host,
+          address: prompt.address,
+          title: "Mit diesem Rechner koppeln?",
+          detail: expect.stringContaining("gescannte Code"),
+          confirmLabel: "Koppeln",
+        });
+      });
+      expect(machine.requests).toEqual([]);
+      await host.run("connection.cancelPairing", { promptId: prompt.id });
+      expect((await pair("hello")).error).toMatchObject({
+        code: "invalid-link",
+        message: expect.stringContaining("kein Kopplungslink"),
+      });
+      expect(machine.requests).toEqual([]);
+    } finally {
+      await i18n.select(previous);
+    }
+  });
+
+  it("keeps actions, tone and the access decision when a saved machine changes language", async () => {
+    const app = start([{ id: "environment-1", label: "Studio", address: OLD_ADDRESS }]);
+    await eventually(() => expect(app.rows()).toHaveLength(1));
+    const ref = { environmentId: "environment-1" };
+    await host.run("connection.runMachineAction", { ...ref, action: "switch-off" });
+    const machinePage = host.subscribe("connection.machine", ref);
+    const access = host.subscribe("connection.access", ref);
+    const page = () => host.value<Topics["machine"]>(machinePage).state.page;
+    await eventually(() => expect(page()?.dimmed).toBe(true));
+    const actions = page()?.actions.map(({ id, enabled }) => ({ id, enabled }));
+    const previous = i18n.getSnapshot().selection;
+    try {
+      await i18n.select(resolveLocaleSelection("de", []));
+      await eventually(() => {
+        expect(page()?.forget?.title).toBe("Studio vergessen?");
+        expect(page()?.actions.map(({ id, enabled }) => ({ id, enabled }))).toEqual(actions);
+        expect(page()?.actions[0]?.accessibilityLabel).toBe("Studio einschalten");
+        expect(app.rows()[0]).toMatchObject({ tone: "offline", status: "Ausgeschaltet" });
+        expect(host.value<Topics["access"]>(access).state.unavailable).toMatchObject({
+          title: "Ausgeschaltet",
+          detail: expect.stringContaining("Studio"),
+        });
+      });
+    } finally {
+      await i18n.select(previous);
+    }
   });
 });

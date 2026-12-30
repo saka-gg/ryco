@@ -16,6 +16,7 @@ struct AddMachineScreen: View {
 }
 
 private struct AddMachineContent: View {
+  @Environment(\.connectionTexts) private var texts
   let state: ConnectionPairingTopic.State
 
   @Environment(RycoCore.self) private var core
@@ -44,7 +45,7 @@ private struct AddMachineContent: View {
             scanned: { link in
               core.send(
                 ConnectionReviewPairingCommand(link: link, source: .scanned),
-                orSay: "Could not read the code")
+                orSay: texts.readFailed)
             },
             pair: pairTyped)
         }
@@ -73,7 +74,7 @@ private struct AddMachineContent: View {
   private func run(_ command: some BridgeCommand) {
     Task {
       let isPaired =
-        await core.attempt(command, orSay: "Could not pair", failureIsShown: true) != nil
+        await core.attempt(command, orSay: texts.pairFailed, failureIsShown: true) != nil
       isPairingTyped = false
       // The first machine opens the workspace, which closes this too. The person may also have
       // left meanwhile.
@@ -82,13 +83,14 @@ private struct AddMachineContent: View {
   }
 
   private func cancel(_ prompt: String?) {
-    core.send(ConnectionCancelPairingCommand(promptId: prompt), orSay: "Could not cancel")
+    core.send(ConnectionCancelPairingCommand(promptId: prompt), orSay: texts.cancelFailed)
   }
 }
 
 /// The question, with the host as the largest thing on screen: it is all that tells a machine
 /// from somebody else's.
 private struct PairingQuestion: View {
+  @Environment(\.connectionTexts) private var texts
   let prompt: ConnectionPairingPrompt
   let state: ConnectionPairingTopic.State
   let confirm: () -> Void
@@ -104,17 +106,17 @@ private struct PairingQuestion: View {
       .accessibilityIdentifier("pairing.question")
     VStack(alignment: .leading, spacing: .ryco.x3) {
       if let previous = prompt.previousAddress {
-        address("Now", previous, id: "pairing.previous-address")
+        address(texts.previous, previous, id: "pairing.previous-address")
           .foregroundStyle(.ryco.foregroundMuted)
         Divider().overlay(.ryco.borderSubtle)
-        address("New", prompt.address, id: "pairing.address")
+        address(texts.replacement, prompt.address, id: "pairing.address")
           .foregroundStyle(.ryco.foreground)
       } else {
         Text(prompt.host)
           .rycoMono(.headline, .bold)
           .foregroundStyle(.ryco.foreground)
           .accessibilityIdentifier("pairing.host")
-        address("Address", prompt.address, id: "pairing.address")
+        address(texts.address, prompt.address, id: "pairing.address")
           .foregroundStyle(.ryco.foregroundMuted)
       }
       Text(prompt.reach)
@@ -132,15 +134,13 @@ private struct PairingQuestion: View {
       Button(action: confirm) {
         HStack(spacing: .ryco.x2) {
           if isConnecting { ProgressView().tint(.ryco.primaryForeground) }
-          Text(
-            isConnecting
-              ? "Connecting…" : state.step == .failed ? "Try again" : prompt.confirmLabel)
+          Text(prompt.confirmLabel)
         }
       }
       .buttonStyle(.rycoPrimary(.large))
       .disabled(isConnecting)
       .accessibilityIdentifier("pairing.confirm")
-      Button("Cancel", action: cancel)
+      Button(texts.cancel, action: cancel)
         .buttonStyle(.rycoQuiet)
         .disabled(!state.canCancel)
         .accessibilityIdentifier("pairing.cancel")
@@ -178,6 +178,7 @@ private struct PairingMessages: View {
 
 /// The ways to enter a machine by hand, and the scanner.
 private struct PairingForm: View {
+  @Environment(\.connectionTexts) private var texts
   struct Fields {
     var method: ConnectionPairingMethodId
     var link = ""
@@ -207,7 +208,7 @@ private struct PairingForm: View {
     PairingScanner(isScanning: $isScanning, scanned: scanned)
       .disabled(isPairing)
     LabeledDivider {
-      Text("Or enter details")
+      Text(texts.typeInstead)
         .rycoFont(.label, .bold)
         .textCase(.uppercase)
         .foregroundStyle(.ryco.foregroundTertiary)
@@ -223,28 +224,28 @@ private struct PairingForm: View {
     VStack(alignment: .leading, spacing: .ryco.x3) {
       switch fields.method {
       case .url:
-        field("Pairing URL", "ryco://pair?host=…#token=…", $fields.link, id: "pairing.link")
+        field(texts.pairingURL, "ryco://pair?host=…#token=…", $fields.link, id: "pairing.link")
           .keyboardType(.URL)
           .submitLabel(.go)
           .onSubmit(submit)
       case .lan, .tailscale:
         let isLAN = fields.method == .lan
         field(
-          isLAN ? "LAN host" : "Tailscale host",
+          isLAN ? texts.lanHost : texts.tailscaleHost,
           isLAN ? "macbook.local:44342" : "studio.example.ts.net:44342", $fields.host,
           id: "pairing.host-field"
         )
         .keyboardType(.URL)
         .submitLabel(.next)
         .onSubmit { isCodeFocused = true }
-        field("Pairing code", "Code shown by Ryco Desktop", $fields.code, id: "pairing.code")
+        field(texts.code, texts.codeHint, $fields.code, id: "pairing.code")
           .focused($isCodeFocused)
           .submitLabel(.go)
           .onSubmit(submit)
       }
     }
     .disabled(isPairing)
-    Button(isPairing ? "Pairing…" : "Pair", action: submit)
+    Button(isPairing ? texts.pairing : texts.pair, action: submit)
       .buttonStyle(.rycoPrimary(.large))
       .disabled(isPairing || !fields.isComplete)
       .accessibilityIdentifier("pairing.submit")

@@ -15,6 +15,7 @@ struct MachineAccessScreen: View {
 }
 
 private struct MachineAccessContent: View {
+  @Environment(\.connectionTexts) private var texts
   let environmentId: String
   let state: ConnectionAccessTopic.State
   let lists: ConnectionAccessTopic.Lists
@@ -64,7 +65,7 @@ private struct MachineAccessContent: View {
         }
         if state.known {
           if let unavailable = state.unavailable {
-            AccessSection("Pairing and clients") {
+            AccessSection(texts.pairingAndClients) {
               VStack(alignment: .leading, spacing: .ryco.x1) {
                 Text(unavailable.title)
                   .rycoFont(.body, .medium)
@@ -95,18 +96,18 @@ private struct MachineAccessContent: View {
 
   private var links: some View {
     AccessSection(
-      "Pairing links",
+      texts.links,
       footnote:
-        "A new code pairs one device as a client. It works once and expires in a few minutes."
+        texts.linkHint
     ) {
       Button {
         isAddingDevice = true
       } label: {
         VStack(alignment: .leading, spacing: .ryco.x0_5) {
-          Text("Add a device")
+          Text(texts.addDevice)
             .rycoFont(.body, .bold)
             .foregroundStyle(.ryco.accentStrong)
-          Text("Show a QR code, link and code to pair a phone or computer")
+          Text(texts.addDeviceHint)
             .rycoFont(.label)
             .foregroundStyle(.ryco.foregroundMuted)
         }
@@ -124,11 +125,11 @@ private struct MachineAccessContent: View {
       ForEach(lists.links.rows) { row in
         AccessRow(row: row.value) {
           if row.value.canShare {
-            Button("Share") { withLink(row.value.id) { shared = SharedLink(id: $0) } }
-            Button("Copy link") { withLink(row.value.id, { copyText($0) }) }
+            Button(texts.share) { withLink(row.value.id) { shared = SharedLink(id: $0) } }
+            Button(texts.copyLink) { withLink(row.value.id, { copyText($0) }) }
           }
           if let revoke = row.value.revoke {
-            Button(busy == row.value.id ? "Revoking…" : "Revoke", role: .destructive) {
+            Button(busy == row.value.id ? texts.revoking : texts.revoke, role: .destructive) {
               ask(revoke) {
                 perform(
                   ConnectionRevokePairingLinkCommand(
@@ -145,14 +146,14 @@ private struct MachineAccessContent: View {
   }
 
   private var clients: some View {
-    AccessSection("Clients") {
+    AccessSection(texts.clients) {
       if let status = state.clientsStatus {
         AccessQuietRow(status, isLoading: state.loading)
       }
       ForEach(lists.clients.rows) { row in
         AccessRow(row: row.value) {
           if let revoke = row.value.revoke {
-            Button(busy == row.value.id ? "Removing…" : "Remove", role: .destructive) {
+            Button(busy == row.value.id ? texts.removing : texts.remove, role: .destructive) {
               ask(revoke) {
                 perform(
                   ConnectionRemoveClientCommand(
@@ -166,7 +167,7 @@ private struct MachineAccessContent: View {
       }
     } trailing: {
       if let removeOthers = state.removeOthers {
-        Button("Remove others") {
+        Button(texts.removeOthers) {
           ask(removeOthers) {
             perform(ConnectionRemoveOtherClientsCommand(environmentId: environmentId), on: "") {
               notice = $0.notice
@@ -182,13 +183,13 @@ private struct MachineAccessContent: View {
   }
 
   private var network: some View {
-    AccessSection("Network", footnote: state.networkFootnote) {
+    AccessSection(texts.network, footnote: state.networkFootnote) {
       if let summary = state.networkSummary {
-        AccessEntry(title: "Network access", detail: summary)
+        AccessEntry(title: texts.networkAccess, detail: summary)
       }
       if let isOn = state.tailscaleHttps {
         AccessEntry(
-          title: "Tailscale HTTPS", status: isOn ? "On" : "Off", tone: isOn ? .success : .neutral)
+          title: texts.tailscale, status: isOn ? texts.on : texts.off, tone: isOn ? .success : .neutral)
       }
       if let status = state.endpointsStatus { AccessQuietRow(status, isLoading: false) }
       ForEach(lists.endpoints.rows) { row in

@@ -75,6 +75,7 @@ public struct RycoCodeGroups: View {
 
 /// A sentence the reader confirms before the next step appears.
 public struct RycoAffirmation: View {
+  @Environment(\.rycoLabels) private var words
   @Binding private var isOn: Bool
   private let sentence: String
 
@@ -103,7 +104,7 @@ public struct RycoAffirmation: View {
     .buttonStyle(.rycoPress(opacity: 0.8))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(sentence)
-    .accessibilityValue(isOn ? "Checked" : "Not checked")
+    .accessibilityValue(isOn ? (words["checked"] ?? "Checked") : (words["unchecked"] ?? "Not checked"))
     .accessibilityAddTraits(.isToggle)
     .accessibilityAction { isOn.toggle() }
   }

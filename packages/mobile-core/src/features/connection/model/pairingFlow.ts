@@ -1,8 +1,6 @@
+import { connectionText, failureText } from "../texts.ts";
 import type { SavedEnvironmentRecord } from "@ryco/client-runtime/connection";
-import {
-  describeSavedEnvironmentFailure,
-  savedEnvironmentFailureMessageFor,
-} from "@ryco/client-runtime/connection/connectFailure";
+import { describeSavedEnvironmentFailure } from "@ryco/client-runtime/connection/connectFailure";
 
 import {
   CredentialNotStoredError,
@@ -102,10 +100,9 @@ const IDLE: PairingFlowState = {
   canCancel: false,
 };
 
-const BUSY = "Another pairing is running. Wait for it or cancel it first.";
-
 /** The one address change the person approved. */
 interface AddressChange {
+  readonly label: string;
   readonly environmentId: string;
   readonly from: string;
   readonly to: string;
@@ -115,6 +112,7 @@ interface Pending {
   readonly id: string;
   readonly source: PairingSource;
   readonly request: PairingRequest;
+  readonly knownLabel: string | null;
   readonly label: string;
   /** The change the prompt asks about, or the one already approved. */
   readonly change: AddressChange | null;
@@ -123,12 +121,10 @@ interface Pending {
 /** Thrown out of the pairing, before the machine was given anything. */
 class AddressChangeError extends Error {
   readonly change: AddressChange;
-  readonly label: string;
 
-  constructor(change: AddressChange, label: string) {
+  constructor(change: AddressChange) {
     super("The machine is saved under another address.");
     this.change = change;
-    this.label = label;
   }
 }
 
@@ -144,54 +140,55 @@ export interface PairingFlowDependencies {
 const machineAt = (machines: ReadonlyArray<SavedEnvironmentRecord>, httpBaseUrl: string) =>
   machines.find((machine) => machine.httpBaseUrl === httpBaseUrl) ?? null;
 
-function firstPrompt(pending: Pending, saved: SavedEnvironmentRecord | null): PairingPrompt {
+function promptFor(pending: Pending, label: string | null, step: PairingStep): PairingPrompt {
   const { host, address, reach } = pending.request;
-  const asks = { opened: "A link", scanned: "The scanned code", typed: "This link" }[
-    pending.source
-  ];
+  const t = connectionText();
+  const change = pending.change;
+  const detail =
+    change !== null
+      ? t("pair.changeHint", { machine: change.label })
+      : label === null
+        ? t(`pair.${pending.source}`)
+        : t(`known.${pending.source}`, { machine: label });
   return {
     id: pending.id,
     host,
     address,
-    reach,
-    title: "Pair with this machine?",
-    detail:
-      saved === null
-        ? `${asks} asks this phone to connect here. Continue only if you know this machine.`
-        : `${asks} asks this phone to pair again with ${saved.label}, which it already reaches here. Its saved key is replaced.`,
-    confirmLabel: "Pair",
-    previousAddress: null,
-  };
-}
-
-function addressPrompt(pending: Pending, change: AddressChange, label: string): PairingPrompt {
-  const { host, address, reach } = pending.request;
-  return {
-    id: pending.id,
-    host,
-    address,
-    reach,
-    title: `Change the address of ${label}?`,
-    detail: `The machine at the new address says it is ${label}, which this phone already knows under another one. Continue only if you expect that: this phone will use the new address from now on.`,
-    confirmLabel: "Change address",
-    previousAddress: readableAddress(change.from),
+    reach: t(
+      reach === "Direct"
+        ? "reach.direct"
+        : reach === "LAN · Direct"
+          ? "reach.lan"
+          : "reach.tailscale",
+    ),
+    title: change ? t("pair.change", { machine: change.label }) : t("pair.confirm"),
+    detail,
+    confirmLabel:
+      step === "connecting"
+        ? t("status.busy")
+        : step === "failed"
+          ? t("ui.retry")
+          : change
+            ? t("pair.changeAction")
+            : t("ui.pair"),
+    previousAddress: change ? readableAddress(change.from) : null,
   };
 }
 
 export function createPairingFlow(deps: PairingFlowDependencies) {
   const listeners = new Set<() => void>();
-  let state = IDLE;
+  let state: Omit<PairingFlowState, "prompt"> = IDLE;
   let pending: Pending | null = null;
   /** The pairing under way. A cancelled one is let go of and no longer changes the state. */
   let active: { readonly id: string } | null = null;
 
-  const publish = (next: PairingFlowState) => {
+  const publish = (next: Omit<PairingFlowState, "prompt">) => {
     state = next;
     for (const listener of listeners) listener();
   };
 
-  const ask = (step: "confirm" | "confirm-address", prompt: PairingPrompt) =>
-    publish({ step, prompt, error: null, notice: null, canCancel: true });
+  const ask = (step: "confirm" | "confirm-address") =>
+    publish({ step, error: null, notice: null, canCancel: true });
 
   const end = () => {
     pending = null;
@@ -202,7 +199,7 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
   /** What was given names no machine: the form shows, and says so. */
   const refuse = ({ message }: InvalidPairingLinkError) => {
     pending = null;
-    publish({ step: "failed", prompt: null, error: message, notice: null, canCancel: false });
+    publish({ step: "failed", error: message, notice: null, canCancel: false });
   };
 
   function failureOf(
@@ -212,27 +209,27 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
   ): PairingError {
     if (error instanceof PairingError) return error;
     if (error instanceof CredentialNotStoredError) {
-      return new PairingError("not-stored", "This phone could not save the machine's key.", error);
+      return new PairingError("not-stored", connectionText()("pair.notStored"), error);
     }
     const { kind, message } = describeSavedEnvironmentFailure(error);
     if (kind === "unreachable" || kind === "timed-out") {
-      return new PairingError(kind, savedEnvironmentFailureMessageFor(kind, request.host), error);
+      return new PairingError(
+        kind,
+        connectionText()(`pair.${kind}`, { host: request.host }),
+        error,
+      );
     }
     if (stage === "identify") {
       return new PairingError(
         "not-a-machine",
-        `${request.host} answered, but not as a Ryco machine. Check the link.`,
+        connectionText()("pair.notMachine", { host: request.host }),
         error,
       );
     }
     if ((error as { readonly status?: unknown }).status === 401) {
-      return new PairingError(
-        "refused",
-        "This pairing link has expired or was already used. Create a new one on the machine.",
-        error,
-      );
+      return new PairingError("refused", connectionText()("pair.expired"), error);
     }
-    return new PairingError(kind, message, error);
+    return new PairingError(kind, failureText({ kind, message }), error);
   }
 
   /** Runs the pending pairing with whatever address change was approved. */
@@ -240,15 +237,11 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
     const own = { id: attempt.id };
     pending = attempt;
     active = own;
-    const prompt: PairingPrompt = {
-      ...(state.prompt ?? firstPrompt(attempt, null)),
-      id: attempt.id,
-    };
     let stage: "identify" | "sign-in" = "identify";
-    publish({ step: "connecting", prompt, error: null, notice: null, canCancel: true });
+    publish({ step: "connecting", error: null, notice: null, canCancel: true });
 
     const approve = ({ environmentId, httpBaseUrl, prior }: FoundMachine) => {
-      if (active !== own) throw new PairingError("closed", "The pairing was cancelled.");
+      if (active !== own) throw new PairingError("closed", connectionText()("pair.cancelled"));
       if (typeof environmentId !== "string" || environmentId === "") {
         throw new Error("The address described no machine.");
       }
@@ -259,10 +252,12 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
           change.from === prior.httpBaseUrl &&
           change.to === httpBaseUrl;
         if (!approved) {
-          throw new AddressChangeError(
-            { environmentId, from: prior.httpBaseUrl, to: httpBaseUrl },
-            prior.label,
-          );
+          throw new AddressChangeError({
+            environmentId,
+            from: prior.httpBaseUrl,
+            to: httpBaseUrl,
+            label: prior.label,
+          });
         }
       }
       stage = "sign-in";
@@ -286,14 +281,15 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
           .then(resolve, reject);
       });
     } catch (error) {
-      if (active !== own) throw new PairingError("closed", "The pairing was cancelled.", error);
+      if (active !== own)
+        throw new PairingError("closed", connectionText()("pair.cancelled"), error);
       active = null;
       if (error instanceof AddressChangeError) {
         pending = { ...attempt, id: deps.newId(), change: error.change };
-        ask("confirm-address", addressPrompt(pending, error.change, error.label));
+        ask("confirm-address");
         throw new PairingError(
           "needs-confirmation",
-          `${error.label} is saved under another address. Confirm the change first.`,
+          connectionText()("pair.confirmChange", { machine: error.change.label }),
         );
       }
       const failure = failureOf(error, stage, attempt.request);
@@ -301,7 +297,6 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
       if (typed) pending = null;
       publish({
         step: "failed",
-        prompt: typed ? null : prompt,
         error: failure.message,
         notice: null,
         canCancel: !typed,
@@ -313,7 +308,10 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
   }
 
   return {
-    read: (): PairingFlowState => state,
+    read: (): PairingFlowState => ({
+      ...state,
+      prompt: pending ? promptFor(pending, pending.knownLabel, state.step) : null,
+    }),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       return () => {
@@ -323,7 +321,7 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
     /** Asks about a link that was opened or scanned. A newer one replaces an unanswered one. */
     review: (link: string, source: Exclude<PairingSource, "typed">): void => {
       if (active !== null) {
-        publish({ ...state, notice: BUSY });
+        publish({ ...state, notice: connectionText()("pair.busy") });
         return;
       }
       let request: PairingRequest;
@@ -333,15 +331,19 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
         refuse(error as InvalidPairingLinkError);
         return;
       }
-      pending = { id: deps.newId(), source, request, label: "", change: null };
-      ask(
-        "confirm",
-        firstPrompt(pending, machineAt(deps.savedMachines(), pending.request.httpBaseUrl)),
-      );
+      pending = {
+        id: deps.newId(),
+        source,
+        request,
+        knownLabel: machineAt(deps.savedMachines(), request.httpBaseUrl)?.label ?? null,
+        label: "",
+        change: null,
+      };
+      ask("confirm");
     },
     /** Pairs with what the person typed and sent off. */
     pairTyped: async (read: () => PairingRequest, label: string): Promise<PairedMachine> => {
-      if (active !== null) throw new PairingError("busy", BUSY);
+      if (active !== null) throw new PairingError("busy", connectionText()("pair.busy"));
       let request: PairingRequest;
       try {
         request = read();
@@ -353,15 +355,18 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
         id: deps.newId(),
         source: "typed",
         request,
+        knownLabel: request.namesAnother
+          ? (machineAt(deps.savedMachines(), request.httpBaseUrl)?.label ?? null)
+          : null,
         label,
         change: null,
       } satisfies Pending;
       if (request.namesAnother) {
         pending = attempt;
-        ask("confirm", firstPrompt(attempt, machineAt(deps.savedMachines(), request.httpBaseUrl)));
+        ask("confirm");
         throw new PairingError(
           "needs-confirmation",
-          `This link leads to ${request.host}. Confirm it first.`,
+          connectionText()("pair.confirmHost", { host: request.host }),
         );
       }
       publish(IDLE);
@@ -369,9 +374,10 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
     },
     /** The person's yes to the prompt named, or their second try after it failed. */
     confirm: (id: string): Promise<PairedMachine> => {
-      if (active !== null) return Promise.reject(new PairingError("busy", BUSY));
+      if (active !== null)
+        return Promise.reject(new PairingError("busy", connectionText()("pair.busy")));
       if (pending === null || pending.id !== id) {
-        return Promise.reject(new PairingError("closed", "This pairing is no longer open."));
+        return Promise.reject(new PairingError("closed", connectionText()("pair.closed")));
       }
       // Another id from here on: a second tap on this prompt cannot answer the next one.
       return run({ ...pending, id: deps.newId() });

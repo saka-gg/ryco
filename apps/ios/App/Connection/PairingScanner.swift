@@ -1,9 +1,11 @@
 @preconcurrency import AVFoundation
 import RycoDesign
+import RycoRuntime
 import SwiftUI
 
 /// The row that opens the camera, and the camera in its place.
 struct PairingScanner: View {
+  @Environment(\.connectionTexts) private var texts
   @Binding var isScanning: Bool
   let scanned: (String) -> Void
 
@@ -12,10 +14,10 @@ struct PairingScanner: View {
       Button(action: open) {
         HStack(spacing: .ryco.x3) {
           VStack(alignment: .leading, spacing: .ryco.x0_5) {
-            Text("Scan QR code")
+            Text(texts.scan)
               .rycoFont(.body, .bold)
               .foregroundStyle(.ryco.foreground)
-            Text("Fastest — scan the code shown by Ryco Desktop.")
+            Text(texts.scanHint)
               .rycoFont(.label, .medium)
               .foregroundStyle(.ryco.foregroundMuted)
           }
@@ -39,10 +41,11 @@ struct PairingScanner: View {
 /// A button that opens the camera, and the camera in its place. What a code says goes to `scanned`
 /// as it is: reading and trusting it is the core's business.
 struct CodeScanner<Opener: View>: View {
+  @Environment(\.connectionTexts) private var texts
   /// What the identifiers of its controls start with.
   let id: String
   @Binding var isScanning: Bool
-  var noCamera = "The camera is not available. Enter the details below instead."
+  var noCamera: String? = nil
   let scanned: (String) -> Void
   @ViewBuilder let opener: (_ open: @escaping () -> Void) -> Opener
 
@@ -62,7 +65,7 @@ struct CodeScanner<Opener: View>: View {
           .clipShape(.ryco(.card))
           .overlay { RoundedRectangle.ryco(.card).strokeBorder(.ryco.border) }
           .overlay(alignment: .bottom) {
-            Button("Cancel scan") { isScanning = false }
+            Button(texts.cancelScan) { isScanning = false }
               .buttonStyle(.rycoPrimary)
               .padding(.bottom, .ryco.x3)
               .accessibilityIdentifier("\(id).cancel-scan")
@@ -71,12 +74,12 @@ struct CodeScanner<Opener: View>: View {
         opener(open)
       }
       if let problem {
-        Text(problem == .denied ? "Camera permission is needed to scan a QR code." : noCamera)
+        Text(problem == .denied ? texts.permission : (noCamera ?? texts.noCamera))
           .rycoFont(.footnote)
           .foregroundStyle(.ryco.dangerForeground)
           .accessibilityIdentifier("\(id).scan-problem")
         if problem == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
-          Button("Open Settings") { openURL(settings) }
+          Button(texts.openSettings) { openURL(settings) }
             .buttonStyle(.rycoRowAction)
         }
       }
@@ -91,7 +94,7 @@ struct CodeScanner<Opener: View>: View {
         problem = .noCamera
         isScanning = false
       }
-      .accessibilityLabel("Camera. Point it at the QR code.")
+      .accessibilityLabel(texts.camera)
     }
   }
 

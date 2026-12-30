@@ -9,17 +9,16 @@ import {
 import { useStore } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, EnvironmentMachineKind, ServerConfig } from "@ryco/contracts";
 import { ENVIRONMENT_MACHINE_KINDS } from "@ryco/contracts/environment";
-import { ENVIRONMENT_MACHINE_LABELS } from "@ryco/shared/environmentIcon";
 
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { resolveMachineKind } from "../chats/model/machineKindModel.ts";
 import { connectionRowsSource } from "./connectionRowsSource.ts";
+import { connectionText, failureText, type ConnectionText } from "./texts.ts";
 import type { ConnectionRow } from "./model/connectionRows.ts";
 import { machineSettingsSummary } from "./model/machineSettingsModel.ts";
 import {
   directMachineFacts,
-  FORGET_FOOTER,
   forgetMachineConfirm,
   machineDetail,
   machineListRow,
@@ -36,12 +35,12 @@ export const machineTexts = {
 };
 
 export const iconLabel = (kind: EnvironmentMachineKind | null) =>
-  kind === null ? "Automatic" : ENVIRONMENT_MACHINE_LABELS[kind];
+  connectionText()(`icon.${kind ?? "automatic"}`);
 
-export const ICON_CHOICES: ReadonlyArray<{
+export const iconChoices = (): ReadonlyArray<{
   readonly kind: EnvironmentMachineKind | null;
   readonly label: string;
-}> = [null, ...ENVIRONMENT_MACHINE_KINDS].map((kind) => ({ kind, label: iconLabel(kind) }));
+}> => [null, ...ENVIRONMENT_MACHINE_KINDS].map((kind) => ({ kind, label: iconLabel(kind) }));
 
 /** A connected owner of a machine that supports the setting. */
 const canEditIcon = (row: ConnectionRow, config: ServerConfig | null) =>
@@ -57,14 +56,43 @@ const kindOf = (row: ConnectionRow, config: ServerConfig | null) =>
     catalogKind: null,
   });
 
+/** Translate only at the native boundary: Expo and the connection stores keep their labels. */
+export function localizeRow(row: ConnectionRow, t: ConnectionText) {
+  const { runtime, statusDetail } = row;
+  const kind = runtime.lastErrorKind;
+  return {
+    ...row,
+    statusLabel:
+      runtime.authState === "requires-auth" ? t("status.repair") : t(`status.${row.displayState}`),
+    statusDetail:
+      kind && statusDetail ? failureText({ kind, message: statusDetail }) : statusDetail,
+  };
+}
+
+function nativeFacts(input: {
+  row: ConnectionRow;
+  selected: boolean;
+  freezeNotice: string | null;
+  t: ConnectionText;
+}) {
+  const { row, t } = input;
+  const tone =
+    row.runtime.authState !== "requires-auth" &&
+    (row.displayState === "connected" || row.displayState === "connecting")
+      ? row.displayState
+      : "offline";
+  return { ...directMachineFacts({ ...input, row: localizeRow(row, t) }, t), tone } as const;
+}
+
 function machineRow(input: {
   readonly row: ConnectionRow;
+  readonly t: ConnectionText;
   readonly config: ServerConfig | null;
   readonly selected: boolean;
   readonly freezeNotice: string | null;
 }) {
   const { row, config, selected } = input;
-  const listed = machineListRow(directMachineFacts(input));
+  const listed = machineListRow(nativeFacts(input), input.t);
   return {
     id: row.record.environmentId,
     label: row.record.label,
@@ -84,25 +112,30 @@ export const factRow = (row: MachineInfoRow) => ({
 
 function machinePage(input: {
   readonly row: ConnectionRow;
+  readonly t: ConnectionText;
   readonly config: ServerConfig | null;
   readonly selected: boolean;
   readonly freezeNotice: string | null;
   readonly texts: ReturnType<typeof machineTexts.read>;
 }) {
   const { row, config } = input;
-  const facts = directMachineFacts(input);
+  const facts = nativeFacts(input);
   const iconEditable = canEditIcon(row, config);
   const {
     connection,
     forget,
     security: _security,
     ...page
-  } = machineDetail(facts, {
-    iconEditable,
-  });
+  } = machineDetail(
+    facts,
+    {
+      iconEditable,
+    },
+    input.t,
+  );
   const summary = machineSettingsSummary(config, input.texts);
   const icon = config?.settings.environmentIcon ?? null;
-  const confirm = forgetMachineConfirm(row.record.label);
+  const confirm = forgetMachineConfirm(row.record.label, input.t);
   const { role, connectionState } = row.runtime;
   return {
     ...page,
@@ -115,10 +148,11 @@ function machinePage(input: {
     settingsFooter: machineSettingsFooter(
       facts,
       role === "client"
-        ? "Connect as the node owner to change this."
+        ? input.t("machine.owner")
         : connectionState === "connected" && role === "owner"
           ? null
-          : "Reconnect to change this.",
+          : input.t("machine.reconnect"),
+      input.t,
     ),
     icon,
     iconLabel: iconLabel(icon),
@@ -126,7 +160,7 @@ function machinePage(input: {
     forget: forget
       ? { title: confirm.title, message: confirm.message, confirmLabel: confirm.confirmText }
       : null,
-    forgetFooter: FORGET_FOOTER,
+    forgetFooter: input.t("machine.forgetFooter"),
   };
 }
 
@@ -138,6 +172,7 @@ export function machinesSource(core: PhoneCore) {
     const config = getEnvironmentServerConfigsSnapshot().get(environmentId) ?? null;
     return {
       row,
+      t: connectionText(),
       config,
       selected: useStore.getState().activeEnvironmentId === environmentId,
       freezeNotice: describeHostFreeze(config?.lastEventLoopStall, { nowMs: Date.now() }),

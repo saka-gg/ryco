@@ -1,3 +1,4 @@
+import { i18n } from "@ryco/client-runtime/i18n";
 import {
   describeSavedEnvironmentFailure,
   type SavedEnvironmentFailure,
@@ -25,13 +26,19 @@ import {
   machineAccessSources,
   MachineAccessError,
 } from "./machineAccess.ts";
-import { ICON_CHOICES, machinesSource, runMachineAction, setMachineIcon } from "./machines.ts";
+import {
+  iconChoices,
+  localizeRow,
+  machinesSource,
+  runMachineAction,
+  setMachineIcon,
+} from "./machines.ts";
 import type { ConnectionRow } from "./model/connectionRows.ts";
 import {
-  DIRECT_CONNECTION_METHODS,
+  directConnectionMethods,
   directRepairPrefill,
 } from "./model/directConnectionMethodsModel.ts";
-import { MACHINES_SHEET_FOOTER } from "./model/machinesSheetModel.ts";
+import { connectionText, connectionTexts, failureText } from "./texts.ts";
 import { createPairingFlow, PairingError, type PairedMachine } from "./model/pairingFlow.ts";
 import {
   InvalidPairingLinkError,
@@ -74,13 +81,8 @@ function connectFailure<Code extends string>(
   error: unknown,
 ) {
   const { kind, message } = describeSavedEnvironmentFailure(error);
-  return failure(kind, message, error);
+  return failure(kind, failureText({ kind, message }), error);
 }
-
-const PAIRING_INTRO =
-  "Pair this device straight to one of your machines. Direct credentials stay separate from your Hub account. The pairing renews itself while you use it; pair again after 30 days without use, or one year after pairing.";
-const UPDATE_FAILED = "The direct pairing could not be updated. Check the machine and try again.";
-const NOT_OFFERED = "This machine does not offer that right now.";
 
 /** A pairing's failure as the command's own, with the code its contract lists. */
 async function pairing(
@@ -118,11 +120,7 @@ export function connectionFeature(core: PhoneCore): Feature {
       // change unasked.
       await catalog.waitForHydration();
       await catalog.requireStoredRecords().catch((error: unknown) => {
-        throw new PairingError(
-          "failed",
-          "This phone could not read its saved machines, so nothing was paired. Try again.",
-          error,
-        );
+        throw new PairingError("failed", connectionText()("pair.readFailed"), error);
       });
       return core.environmentActions.addSavedEnvironment(input, guards);
     },
@@ -149,10 +147,17 @@ export function connectionFeature(core: PhoneCore): Feature {
 
   return implementFeature(connectionContract, {
     topics: {
+      texts: () => ({
+        read: () => ({ state: connectionTexts(), lists: {} }),
+        subscribe: i18n.subscribe,
+      }),
       status: () => {
         const rows = connectionRowsSource(core);
-        const machines = derived((inputs: { readonly rows: ReadonlyArray<ConnectionRow> }) =>
-          inputs.rows.map(machineOf),
+        const machines = derived(
+          (inputs: {
+            readonly rows: ReadonlyArray<ConnectionRow>;
+            t: ReturnType<typeof connectionText>;
+          }) => inputs.rows.map((row) => machineOf(localizeRow(row, inputs.t))),
         );
         return {
           read: () => {
@@ -166,13 +171,14 @@ export function connectionFeature(core: PhoneCore): Feature {
                     : ("ready" as const),
                 online: getWsConnectionStatus().online,
               },
-              lists: { machines: machines({ rows: listed }) },
+              lists: { machines: machines({ rows: listed, t: connectionText() }) },
             };
           },
           subscribe: (onChange) =>
             subscribeAll(
               [
                 rows.subscribe,
+                i18n.subscribe,
                 catalog.subscribeHydration,
                 (listener) => appAtomRegistry.subscribe(wsConnectionStatusAtom, listener),
               ],
@@ -187,18 +193,22 @@ export function connectionFeature(core: PhoneCore): Feature {
             ? null
             : catalog.get(EnvironmentId.make(repairEnvironmentId));
         const prefill = saved === null ? null : directRepairPrefill(saved.httpBaseUrl);
-        const form = {
-          intro:
-            saved === null
-              ? PAIRING_INTRO
-              : `${saved.label} no longer accepts this device's saved pairing. Enter a new pairing code from the machine to pair it again.`,
-          methods: [...DIRECT_CONNECTION_METHODS],
-          initialMethod: prefill?.mode ?? ("url" as const),
-          initialHost: prefill?.host ?? "",
-        };
         return {
-          read: () => ({ state: { ...flow.read(), ...form }, lists: {} }),
-          subscribe: flow.subscribe,
+          read: () => {
+            const t = connectionText();
+            return {
+              state: {
+                ...flow.read(),
+                intro:
+                  saved === null ? t("pair.intro") : t("pair.repair", { machine: saved.label }),
+                methods: directConnectionMethods(t),
+                initialMethod: prefill?.mode ?? ("url" as const),
+                initialHost: prefill?.host ?? "",
+              },
+              lists: {},
+            };
+          },
+          subscribe: (changed) => subscribeAll([flow.subscribe, i18n.subscribe], changed),
         };
       },
       machines: () => {
@@ -207,10 +217,10 @@ export function connectionFeature(core: PhoneCore): Feature {
           read: () => ({
             state: {
               loading: !catalog.hasHydrated(),
-              title: "Paired directly",
-              emptyTitle: "No machines paired directly",
-              emptyDetail: "Pair with a QR code, pairing URL, LAN address, or Tailscale address.",
-              footer: MACHINES_SHEET_FOOTER,
+              title: connectionText()("machine.title"),
+              emptyTitle: connectionText()("machine.empty"),
+              emptyDetail: connectionText()("machine.emptyHint"),
+              footer: connectionText()("machine.footer"),
             },
             lists: { rows: machines.rows() },
           }),
@@ -224,7 +234,7 @@ export function connectionFeature(core: PhoneCore): Feature {
             state: {
               loading: !catalog.hasHydrated(),
               page: machines.page(environmentId),
-              iconChoices: ICON_CHOICES,
+              iconChoices: iconChoices(),
             },
             lists: {},
           }),
@@ -235,14 +245,16 @@ export function connectionFeature(core: PhoneCore): Feature {
         const access = accessTo(environmentId);
         return {
           read: access.read,
-          subscribe: (onChange) => subscribeAll([access.subscribe, ACCESS_CLOCK], onChange),
+          subscribe: (onChange) =>
+            subscribeAll([access.subscribe, i18n.subscribe, ACCESS_CLOCK], onChange),
         };
       },
       deviceCode: ({ environmentId, endpointId }) => {
         const access = accessTo(environmentId);
         return {
           read: () => access.readCode(endpointId),
-          subscribe: (onChange) => subscribeAll([access.subscribe, CODE_CLOCK], onChange),
+          subscribe: (onChange) =>
+            subscribeAll([access.subscribe, i18n.subscribe, CODE_CLOCK], onChange),
         };
       },
     },
@@ -278,15 +290,15 @@ export function connectionFeature(core: PhoneCore): Feature {
         try {
           ran = await runMachineAction(core, EnvironmentId.make(environmentId), action);
         } catch (error) {
-          throw actionFailure("failed", UPDATE_FAILED, error);
+          throw actionFailure("failed", connectionText()("machine.updateFailed"), error);
         }
-        if (!ran) throw actionFailure("not-allowed", NOT_OFFERED);
+        if (!ran) throw actionFailure("not-allowed", connectionText()("machine.unavailable"));
         return {};
       },
       rename: ({ environmentId, label }) => {
         const id = EnvironmentId.make(environmentId);
         if (label.trim() === "" || catalog.get(id) === null) {
-          throw renameFailure("not-allowed", "Enter a name for this machine.");
+          throw renameFailure("not-allowed", connectionText()("machine.enterName"));
         }
         core.environmentActions.renameSavedEnvironment(id, label.trim());
         return {};
@@ -296,14 +308,10 @@ export function connectionFeature(core: PhoneCore): Feature {
         try {
           saved = await setMachineIcon(core, EnvironmentId.make(environmentId), kind);
         } catch (error) {
-          throw iconFailure(
-            "failed",
-            "Could not save the icon. Reconnect to the machine and try again.",
-            error,
-          );
+          throw iconFailure("failed", connectionText()("machine.iconFailed"), error);
         }
         if (!saved) {
-          throw iconFailure("not-allowed", "Connect as the device owner to change its icon.");
+          throw iconFailure("not-allowed", connectionText()("machine.iconOwner"));
         }
         return {};
       },

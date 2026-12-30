@@ -1,3 +1,4 @@
+import { englishConnectionText, type ConnectionText } from "../texts.ts";
 import { directTransportLabel } from "./nodesModel.ts";
 
 export type DirectConnectionMode = "url" | "lan" | "tailscale";
@@ -8,23 +9,25 @@ export interface DirectConnectionMethod {
   readonly detail: string;
 }
 
-export const DIRECT_CONNECTION_METHODS: ReadonlyArray<DirectConnectionMethod> = [
+export const directConnectionMethods = (t: ConnectionText): DirectConnectionMethod[] => [
   {
     id: "url",
-    title: "Pairing URL",
-    detail: "Paste the full link copied from Ryco Desktop.",
+    title: t("ui.pairingURL"),
+    detail: t("pair.urlHint"),
   },
   {
     id: "lan",
-    title: "LAN host + code",
-    detail: "Reach the machine directly while both devices are on the same network.",
+    title: t("pair.lan"),
+    detail: t("pair.lanHint"),
   },
   {
     id: "tailscale",
-    title: "Tailscale host + code",
-    detail: "Use your tailnet for direct reachability — no Hub account.",
+    title: t("pair.tail"),
+    detail: t("pair.tailHint"),
   },
 ];
+export const DIRECT_CONNECTION_METHODS: ReadonlyArray<DirectConnectionMethod> =
+  directConnectionMethods(englishConnectionText);
 
 export function canSubmitDirectConnection(input: {
   readonly mode: DirectConnectionMode;

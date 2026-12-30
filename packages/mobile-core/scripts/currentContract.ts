@@ -5,6 +5,7 @@ import { HOST_SERVICES } from "../src/host/services.ts";
 import { HOST_SIGNALS } from "../src/host/signals.ts";
 import { routePresentationsSource } from "./routePresentations.ts";
 import { generateSwift } from "./swiftContract.ts";
+import { startupTextsSource } from "./startupTexts.ts";
 
 export const generatedDirectory = path.resolve(
   import.meta.dirname,
@@ -18,5 +19,8 @@ export function generateCurrentSwift() {
     services: HOST_SERVICES,
     signals: HOST_SIGNALS,
   });
-  return { ...generated, files: [...generated.files, routePresentationsSource()] };
+  return {
+    ...generated,
+    files: [...generated.files, routePresentationsSource(), startupTextsSource()],
+  };
 }

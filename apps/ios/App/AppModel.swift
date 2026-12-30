@@ -9,6 +9,8 @@ import SwiftUI
   let core: RycoCore
   /// Whether this phone may enter the workspace. The core decides.
   let gate: TopicStore<AccessGateTopic>
+  let navigationTexts: TopicStore<NavigationTextsTopic>
+  let connectionTexts: TopicStore<ConnectionTextsTopic>
   let router = Router()
   let launch: LaunchOptions
   /// Colors and text sizes, as chosen in Settings.
@@ -55,12 +57,15 @@ import SwiftUI
     self.core = core
     let gate = core.subscribe(to: AccessGateTopic())
     self.gate = gate
+    navigationTexts = core.subscribe(to: NavigationTextsTopic())
+    connectionTexts = core.subscribe(to: ConnectionTextsTopic())
     self.launch = launch
     look = AppLook(core: core)
     reports = PhoneReports(core: core)
     reader = ReplyReader(core: core)
     outside = OutsideChats(core: core)
     shares = IncomingShares(core: core, router: router) { gate.state?.status == .unlocked }
+    CoreNotices.shared.words = navigationTexts
     let inbox = NotificationInbox.shared
     inbox.shows = { [weak core] question in
       // iOS waits for the answer, so not for a core that is still starting.
@@ -74,7 +79,7 @@ import SwiftUI
     Task { [core] in
       await core.start()
       if let link = launch.pairingLink {
-        await core.attempt(ConnectionPairCommand(link: link, label: ""), orSay: "Could not pair")
+        await core.attempt(ConnectionPairCommand(link: link, label: ""), orSay: (self.connectionTexts.state ?? .startup).pairFailed)
       }
     }
   }
@@ -117,7 +122,7 @@ import SwiftUI
         } catch {
           // The screen says that the core does not run, and offers to start it again.
           if error == .notRunning { return }
-          CoreNotices.shared.say("Could not open the link", detail: error.message)
+          CoreNotices.shared.say((navigationTexts.state ?? .startup).linkFailed, detail: error.message)
         }
         unreadLinks.removeFirst()
       case .response(let response):
@@ -127,7 +132,7 @@ import SwiftUI
           unreadLinks[0...0] = link.map { [.link($0)] } ?? []
         } catch {
           if error == .notRunning { return }
-          CoreNotices.shared.say("Could not open the notification", detail: error.message)
+          CoreNotices.shared.say((navigationTexts.state ?? .startup).notificationFailed, detail: error.message)
           unreadLinks.removeFirst()
         }
       }
@@ -171,7 +176,7 @@ import SwiftUI
       Task {
         let review = await core.attempt(
           ConnectionReviewPairingCommand(link: pairing.link, source: .opened),
-          orSay: "Could not open the pairing link")
+          orSay: (navigationTexts.state ?? .startup).pairingFailed)
         if review != nil { router.showAddMachine() }
       }
     case .unknown: router.showsUnknownLink = true

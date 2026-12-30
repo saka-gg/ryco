@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { command, defineFeature } from "../../bridge/define.ts";
+import { command, defineFeature, Empty, topic } from "../../bridge/define.ts";
 import { LINK_ROUTE_NAMES } from "./model/links.ts";
 import { MAIN_TAB_NAMES } from "./model/mainTabs.ts";
 
@@ -24,7 +24,33 @@ const Target = Schema.Union([
 ]).annotate({ identifier: "Target" });
 
 export const navigationContract = defineFeature("navigation", {
-  topics: {},
+  topics: {
+    /** Stable labels shared by these screens. Only sent again on a language change. */
+    texts: topic({
+      params: Empty,
+      state: Schema.Struct({
+        loading: Schema.String,
+        startupFailed: Schema.String,
+        incompatible: Schema.String,
+        loadFailed: Schema.String,
+        retry: Schema.String,
+        retrying: Schema.String,
+        linkFailed: Schema.String,
+        notificationFailed: Schema.String,
+        pairingFailed: Schema.String,
+        unknownLink: Schema.String,
+        placeholder: Schema.String,
+        placeholderDetail: Schema.String,
+        chatFailed: Schema.String,
+        commandFailed: Schema.String,
+        dismissHint: Schema.String,
+        controls: Schema.Record(Schema.String, Schema.String),
+        tabs: Schema.Record(Schema.String, Schema.String),
+        routes: Schema.Record(Schema.String, Schema.String),
+      }),
+      lists: {},
+    }),
+  },
   commands: {
     /** Where a link leads. */
     resolveLink: command({

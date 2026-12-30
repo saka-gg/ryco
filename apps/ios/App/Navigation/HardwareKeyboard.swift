@@ -6,6 +6,7 @@ import SwiftUI
 struct HardwareShortcuts: View {
   let topic: KeyboardShortcutsTopic
 
+  @Environment(\.navigationTexts) private var texts
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
   /// Not a `TopicReader`: without them the app works as it does without a keyboard, so there is
@@ -44,7 +45,7 @@ struct HardwareShortcuts: View {
       Task {
         guard
           let chat = await core.attempt(
-            ChatsOpenAtCommand(position: position), orSay: "Could not open the chat")?.chat
+            ChatsOpenAtCommand(position: position), orSay: texts.chatFailed)?.chat
         else { return }
         router.openOverSheets(
           ThreadRoute(environmentId: chat.environmentId, threadId: chat.threadId))

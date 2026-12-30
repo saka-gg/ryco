@@ -1,10 +1,13 @@
 import RycoDesign
+import RycoRuntime
 import SwiftUI
 
 /// What did not work and has no place of its own on screen: one line at the top of the screen, over
 /// sheets as well, until it is dismissed or a few seconds have passed.
 @MainActor @Observable final class CoreNotices {
   static let shared = CoreNotices()
+  @ObservationIgnored weak var words: TopicStore<NavigationTextsTopic>?
+  var texts: NavigationTextsTopic.State { words?.state ?? .startup }
 
   struct Notice: Equatable, Identifiable {
     let id: Int
@@ -85,7 +88,7 @@ private struct NoticeView: View {
       RycoNotice(notice.detail, title: notice.title, tone: .danger)
     }
     .buttonStyle(.rycoPress)
-    .accessibilityHint("Dismisses this message")
+    .accessibilityHint(CoreNotices.shared.texts.dismissHint)
     .accessibilityIdentifier("core.notice")
   }
 }

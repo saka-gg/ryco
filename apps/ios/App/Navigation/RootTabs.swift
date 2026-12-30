@@ -4,6 +4,7 @@ import SwiftUI
 
 /// The workspace: the native tab bar with a navigation stack in each tab.
 struct RootTabs: View {
+  @Environment(\.navigationTexts) private var texts
   @Environment(Router.self) private var router
   @Environment(RycoCore.self) private var core
   /// The chats that wait for the person: the number on the tab while another one is open.
@@ -22,7 +23,7 @@ struct RootTabs: View {
         Tab(value: tab) {
           StageView(stage: router.stage(of: tab)) {
             tab.screen
-              .navigationTitle(tab.title)
+              .navigationTitle(title(of: tab))
               .navigationBarTitleDisplayMode(.inline)
               // The rows of Chats go under the bar's glass as they are.
               .tabBarFade(isShown: tab != .chats)
@@ -43,9 +44,13 @@ struct RootTabs: View {
     .onAppear { waiting = waiting ?? core.subscribe(to: ChatsWaitingTopic()) }
   }
 
+  private func title(of tab: NavigationTab) -> String {
+    texts.tabs[tab.rawValue] ?? ""
+  }
+
   private func label(of tab: NavigationTab) -> String {
-    guard tab == .chats, let waiting = waiting?.state, waiting.count > 0 else { return tab.title }
-    return "\(tab.title), \(waiting.accessibilityLabel)"
+    guard tab == .chats, let waiting = waiting?.state, waiting.count > 0 else { return title(of: tab) }
+    return "\(title(of: tab)), \(waiting.accessibilityLabel)"
   }
 }
 
@@ -58,17 +63,6 @@ extension NavigationTab {
     case .pullRequests: PullRequestsScreen()
     case .usage: UsageScreen()
     case .settings: SettingsScreen()
-    }
-  }
-
-  /// The bar shows icons only; VoiceOver reads this.
-  fileprivate var title: String {
-    switch self {
-    case .chats: "Chats"
-    case .tasks: "Tasks"
-    case .pullRequests: "Pull requests"
-    case .usage: "Usage"
-    case .settings: "Settings"
     }
   }
 

@@ -510,6 +510,7 @@ public struct RycoHeaderIconButton: View {
 /// Back or close, for a header the screen draws itself. A `NavigationStack` brings its own back
 /// button; do not replace that one.
 public struct RycoNavigationButton: View {
+  @Environment(\.rycoLabels) private var words
   public enum Kind: Sendable {
     case back
     case close
@@ -533,12 +534,13 @@ public struct RycoNavigationButton: View {
         .contentShape(Circle().inset(by: -6))
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .circle))
-    .accessibilityLabel(title ?? (kind == .back ? "Back" : "Close"))
+    .accessibilityLabel(title ?? (kind == .back ? (words["back"] ?? "Back") : (words["close"] ?? "Close")))
   }
 }
 
 /// Copies a text and shows a checkmark for a moment.
 public struct RycoCopyButton: View {
+  @Environment(\.rycoLabels) private var words
   /// The colors and sizes a surface may change.
   public struct Appearance: Sendable {
     public var tint: Color = .ryco.iconSubtle
@@ -607,7 +609,7 @@ public struct RycoCopyButton: View {
     .buttonStyle(.rycoPress(opacity: 0.52))
     .disabled(isEmpty)
     .sensoryFeedback(.impact(weight: .light), trigger: copies)
-    .accessibilityLabel(isCopied ? "Copied" : title)
+    .accessibilityLabel(isCopied ? (words["copied"] ?? "Copied") : title)
     .task(id: copies) {
       guard copies > 0 else { return }
       try? await Task.sleep(for: .seconds(1.2))

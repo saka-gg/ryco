@@ -29,7 +29,7 @@ extension AppRoute {
 }
 
 extension AppRoute where Screen == PlaceholderScreen {
-  var screen: PlaceholderScreen { PlaceholderScreen(title: Self.title) }
+  var screen: PlaceholderScreen { PlaceholderScreen(name: Self.name, title: Self.title) }
 }
 
 /// Any route, for a navigation path.

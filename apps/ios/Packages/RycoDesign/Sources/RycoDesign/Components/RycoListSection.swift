@@ -348,6 +348,7 @@ extension Path {
 
 /// A page's search line, with a cross that empties it.
 public struct RycoSearchField: View {
+  @Environment(\.rycoLabels) private var words
   public enum Look: Sendable {
     /// A card among a page's cards.
     case card
@@ -358,13 +359,13 @@ public struct RycoSearchField: View {
   private let prompt: String
   private let label: String
   private let look: Look
-  private let clearLabel: String
+  private let clearLabel: String?
   @Binding private var text: String
 
   /// - Parameter label: What VoiceOver calls the field, where the prompt alone says too little.
   public init(
     _ prompt: String, text: Binding<String>, label: String? = nil, look: Look = .card,
-    clearLabel: String = "Clear text"
+    clearLabel: String? = nil
   ) {
     self.prompt = prompt
     self.label = label ?? prompt
@@ -401,7 +402,7 @@ public struct RycoSearchField: View {
             .padding(.leading, 2)
         }
         .buttonStyle(.rycoPress)
-        .accessibilityLabel(clearLabel)
+        .accessibilityLabel(clearLabel ?? words["clear"] ?? "Clear text")
       }
     }
     .padding(.horizontal, look == .card ? .ryco.x3 : .ryco.x3_5)

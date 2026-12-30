@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Changes a machine's name.
 struct RenameMachineSheet: View {
+  @Environment(\.connectionTexts) private var texts
   let explanation: String
   @State var name: String
   /// Answers with what went wrong, or nil.
@@ -19,13 +20,13 @@ struct RenameMachineSheet: View {
         Text(explanation)
           .rycoFont(.body)
           .foregroundStyle(.ryco.foregroundMuted)
-        RycoTextField("Machine name", text: $name)
+        RycoTextField(texts.machineName, text: $name)
           .focused($isFocused)
           .submitLabel(.done)
           .onSubmit(submit)
           .accessibilityIdentifier("machine.name-field")
         if let error { RycoErrorBanner(error) }
-        Button("Save", action: submit)
+        Button(texts.save, action: submit)
           .buttonStyle(.rycoPrimary(.large))
           .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
           .accessibilityIdentifier("machine.save-name")
@@ -33,7 +34,7 @@ struct RenameMachineSheet: View {
       .padding(.ryco.pageInset)
       .frame(maxHeight: .infinity, alignment: .top)
       .screenBackground()
-      .navigationTitle("Rename machine")
+      .navigationTitle(texts.rename)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.cancel) { dismiss() } }
     }
@@ -50,6 +51,7 @@ struct RenameMachineSheet: View {
 
 /// Chooses the machine's icon, which its other clients show too.
 struct MachineIconSheet: View {
+  @Environment(\.connectionTexts) private var texts
   let machine: String
   let current: ConnectionMachineKind?
   let choices: [ConnectionIconChoice]
@@ -64,7 +66,7 @@ struct MachineIconSheet: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: .ryco.x3) {
-          Text("Shown across mobile, desktop, and web.")
+          Text(texts.iconHint)
             .rycoFont(.footnote)
             .foregroundStyle(.ryco.foregroundMuted)
           if let error { RycoErrorBanner(error) }
@@ -81,7 +83,7 @@ struct MachineIconSheet: View {
         .padding(.ryco.pageInset)
       }
       .screenBackground()
-      .navigationTitle("\(machine) · Device icon")
+      .navigationTitle("\(machine) · \(texts.deviceIcon)")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.cancel) { dismiss() } }
     }

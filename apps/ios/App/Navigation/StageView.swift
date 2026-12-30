@@ -4,6 +4,7 @@ import SwiftUI
 
 /// A stage's navigation stack and whatever is presented above it.
 struct StageView<Root: View>: View {
+  @Environment(\.navigationTexts) private var texts
   @Bindable var stage: Stage
   @ViewBuilder let root: Root
 
@@ -26,7 +27,7 @@ struct StageView<Root: View>: View {
       }
     }
     // Here and not at the root, which could not show it above a sheet.
-    .rycoAlert("Ryco does not know this link", isPresented: unknownLink) {}
+    .rycoAlert(texts.unknownLink, isPresented: unknownLink) {}
     .composerQuestionAlert(on: stage)
     .sheet(item: modal { $0 != .fullScreen }) { ModalView(stage: $0) }
     .fullScreenCover(item: modal { $0 == .fullScreen }) { ModalView(stage: $0) }
@@ -91,6 +92,7 @@ private struct Detents: ViewModifier {
 
 /// A route's screen with what every screen has: the background and the bar.
 private struct RouteScreen: View {
+  @Environment(\.navigationTexts) private var texts
   let route: AnyRoute
 
   var body: some View {
@@ -104,7 +106,7 @@ private struct RouteScreen: View {
 
   private func content<Route: AppRoute>(_ route: Route) -> AnyView {
     // The title goes on a view around the screen, whose own title wins.
-    AnyView(route.screen.navigationTitle(Route.title))
+    AnyView(route.screen.navigationTitle(texts.routes[Route.name.rawValue] ?? Route.title))
   }
 }
 
@@ -119,11 +121,13 @@ extension View {
 
 /// Stands in for a screen nobody has built yet.
 struct PlaceholderScreen: View {
+  @Environment(\.navigationTexts) private var texts
+  let name: NavigationRouteName
   let title: String
 
   var body: some View {
     RycoEmptyState(
-      title.isEmpty ? "Not built yet" : title, detail: "This screen is not in the new app yet.",
+      texts.routes[name.rawValue] ?? (title.isEmpty ? texts.placeholder : title), detail: texts.placeholderDetail,
       variant: .plain
     )
     .frame(maxHeight: .infinity)

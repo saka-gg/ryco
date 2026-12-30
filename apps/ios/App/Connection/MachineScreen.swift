@@ -23,6 +23,7 @@ struct MachineScreen: View {
 }
 
 private struct MachinePage: View {
+  @Environment(\.connectionTexts) private var texts
   let environmentId: String
   let page: ConnectionMachinePage
   let iconChoices: [ConnectionIconChoice]
@@ -36,7 +37,7 @@ private struct MachinePage: View {
     MachinePageView(
       environmentId: environmentId, page: page, iconChoices: iconChoices, runner: runner,
       renaming:
-        "Choose the name shown on this device. The machine and its credentials do not change.",
+        texts.renameHint,
       run: run,
       rename: {
         await core.problem(
@@ -47,17 +48,17 @@ private struct MachinePage: View {
           running: ConnectionSetMachineIconCommand(environmentId: environmentId, kind: $0))
       }
     ) {
-      MachineGroup(title: "Access", footer: page.accessFooter) {
-        MachinePageRow(title: "Pairing links & clients") { run(.access) }
+      MachineGroup(title: texts.access, footer: page.accessFooter) {
+        MachinePageRow(title: texts.pairingClients) { run(.access) }
           .accessibilityIdentifier("machine.access")
       }
     } end: {
       if let forget = page.forget {
-        MachineGroup(title: "Danger zone", footer: page.forgetFooter) {
+        MachineGroup(title: texts.danger, footer: page.forgetFooter) {
           Button {
             forgetting = forget
           } label: {
-            Text("Forget machine")
+            Text(texts.forget)
               .rycoFont(size: 15.5)
               .foregroundStyle(.ryco.dangerForeground)
               .frame(maxWidth: .infinity, minHeight: 48)
@@ -93,6 +94,7 @@ private struct MachinePage: View {
 
 /// The page of any machine; who may use it and how it goes away depend on where it is listed.
 struct MachinePageView<Access: View, End: View>: View {
+  @Environment(\.connectionTexts) private var texts
   let environmentId: String
   let page: ConnectionMachinePage
   let iconChoices: [ConnectionIconChoice]
@@ -128,31 +130,31 @@ struct MachinePageView<Access: View, End: View>: View {
             .accessibilityIdentifier("machine.error")
         }
         MachineActionBar(actions: page.actions, isBusy: runner.isBusy, run: act)
-        MachineGroup(title: "Connection", footer: page.connectionFooter) {
+        MachineGroup(title: texts.connection, footer: page.connectionFooter) {
           ForEach(page.connection, id: \.label) { fact in
             MachineFactRow(fact: fact, isBusy: runner.isBusy, run: act)
           }
         }
-        MachineGroup(title: "Settings", footer: page.settingsFooter) {
-          MachinePageRow(title: "Providers", value: page.providersSummary) {
+        MachineGroup(title: texts.settings, footer: page.settingsFooter) {
+          MachinePageRow(title: texts.providers, value: page.providersSummary) {
             router.open(SettingsMachineProvidersRoute(environmentId: environmentId))
           }
-          MachinePageRow(title: "Agents", value: page.agentsSummary) {
+          MachinePageRow(title: texts.agents, value: page.agentsSummary) {
             router.open(SettingsMachineAgentsRoute(environmentId: environmentId))
           }
-          MachinePageRow(title: "Work") {
+          MachinePageRow(title: texts.work) {
             router.open(SettingsMachineWorkRoute(environmentId: environmentId))
           }
-          MachinePageRow(title: "System", value: page.systemSummary) {
+          MachinePageRow(title: texts.system, value: page.systemSummary) {
             router.open(SettingsMachineSystemRoute(environmentId: environmentId))
           }
         }
         access
-        MachineGroup(title: "Appearance", footer: page.iconFooter) {
-          MachinePageRow(title: "Name", value: page.label) { act(.rename) }
+        MachineGroup(title: texts.appearance, footer: page.iconFooter) {
+          MachinePageRow(title: texts.name, value: page.label) { act(.rename) }
             .disabled(!page.renameEnabled || runner.isBusy)
             .accessibilityIdentifier("machine.name")
-          MachinePageRow(title: "Device icon", value: page.iconLabel) { sheet = .icon }
+          MachinePageRow(title: texts.deviceIcon, value: page.iconLabel) { sheet = .icon }
             .disabled(!page.iconEditable)
             .accessibilityIdentifier("machine.icon")
         }

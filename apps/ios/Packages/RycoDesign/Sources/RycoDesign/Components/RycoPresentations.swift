@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  /// Supplied by the app. Standalone previews keep the English defaults.
+  @Entry public var rycoLabels: [String: String] = [:]
+}
+
 extension View {
   /// The system's popover in Ryco's grey, also on iPhone, up to 480 pt tall.
   ///
@@ -73,6 +78,7 @@ public struct RycoDismissButton: ToolbarContent {
 }
 
 struct RycoDismissControl: View {
+  @Environment(\.rycoLabels) private var words
   let label: RycoDismissButton.Label
   let action: @MainActor () -> Void
 
@@ -80,11 +86,11 @@ struct RycoDismissControl: View {
     Group {
       switch label {
       case .close:
-        Button("Close", systemImage: "xmark", action: action)
+        Button(words["close"] ?? "Close", systemImage: "xmark", action: action)
           .accessibilityIdentifier("shell.close")
-      case .cancel: Button(action: action) { RycoBarLabel("Cancel") }
+      case .cancel: Button(action: action) { RycoBarLabel(words["cancel"] ?? "Cancel") }
       case .done:
-        Button(action: action) { RycoBarLabel("Done") }.accessibilityIdentifier("shell.done")
+        Button(action: action) { RycoBarLabel(words["done"] ?? "Done") }.accessibilityIdentifier("shell.done")
       }
     }
     .tint(.ryco.foreground)

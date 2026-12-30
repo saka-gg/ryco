@@ -2,6 +2,11 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var navigationTexts = NavigationTextsTopic.State.startup
+  @Entry var connectionTexts = ConnectionTextsTopic.State.startup
+}
+
 /// The access gate: the first run until this phone may enter, then the workspace.
 struct RootView: View {
   @Environment(AppModel.self) private var model
@@ -9,6 +14,9 @@ struct RootView: View {
 
   var body: some View {
     content
+      .environment(\.rycoLabels, (model.navigationTexts.state ?? .startup).controls)
+      .environment(\.navigationTexts, model.navigationTexts.state ?? .startup)
+      .environment(\.connectionTexts, model.connectionTexts.state ?? .startup)
       .onChange(of: model.gate.state?.status) { model.gateDidChange() }
       .onChange(of: core.phase) { if core.phase == .running { Task { await model.readLinks() } } }
       .onChange(of: model.router.chatInFront, initial: true) { _, chat in
@@ -49,21 +57,23 @@ struct RootView: View {
 
 /// Usually on screen for a few frames, so it has nothing that moves.
 private struct LaunchScreen: View {
+  @Environment(\.navigationTexts) private var texts
   var body: some View {
     RycoLogo(size: 128)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .screenBackground()
-      .accessibilityLabel("Ryco is loading")
+      .accessibilityLabel(texts.loading)
   }
 }
 
 private struct CoreFaultView: View {
+  @Environment(\.navigationTexts) private var texts
   let fault: CoreFault
   let restart: () async -> Void
 
   var body: some View {
     RycoEmptyState(
-      "Ryco could not start", detail: detail, variant: .plain, actionTitle: "Try again"
+      texts.startupFailed, detail: detail, variant: .plain, actionTitle: texts.retry
     ) {
       Task { await restart() }
     }
@@ -74,7 +84,7 @@ private struct CoreFaultView: View {
     switch fault {
     case .scriptUnavailable(let reason), .couldNotStart(let reason): reason
     case .incompatible(let features):
-      "The core and the app were built from different versions: \(features.joined(separator: ", "))"
+      "\(texts.incompatible): \(features.joined(separator: ", "))"
     }
   }
 }

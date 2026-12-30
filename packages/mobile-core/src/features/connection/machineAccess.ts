@@ -1,3 +1,4 @@
+import { connectionText } from "./texts.ts";
 import {
   groupPairingCode,
   observeAccess,
@@ -110,11 +111,14 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
     rows.read().find((row) => row.record.environmentId === environmentId) ?? null;
   const header = () => {
     const row = machine();
-    return machineAccessHeader({
-      directLabel: row?.record.label ?? null,
-      directRole: row?.runtime.role ?? null,
-      hubNode: null,
-    });
+    return machineAccessHeader(
+      {
+        directLabel: row?.record.label ?? null,
+        directRole: row?.runtime.role ?? null,
+        hubNode: null,
+      },
+      connectionText(),
+    );
   };
   const availability = () => {
     const row = machine();
@@ -129,6 +133,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
             requiresAuth: row.runtime.authState === "requires-auth",
           },
       header().title,
+      connectionText(),
     );
   };
 
@@ -191,9 +196,12 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
     try {
       return await call();
     } catch (error) {
-      throw new MachineAccessError(directAccessErrorMessage(error, action, header().title), {
-        cause: error,
-      });
+      throw new MachineAccessError(
+        directAccessErrorMessage(error, action, header().title, connectionText()),
+        {
+          cause: error,
+        },
+      );
     }
   };
 
@@ -217,18 +225,22 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
     },
     read: () => {
       const nowMs = Date.now();
+      const t = connectionText();
       const { title, subtitle, known } = header();
       const available = availability();
-      const network = deriveNetworkExposure({
-        endpoints: live.addresses.endpoints(),
-        authPolicy: machine()?.runtime.serverConfig?.auth.policy ?? null,
-      });
-      const links = pairingLinkRows(live.list.pairingLinks, nowMs);
-      const clients = clientSessionRows(live.list.clientSessions, nowMs);
+      const network = deriveNetworkExposure(
+        {
+          endpoints: live.addresses.endpoints(),
+          authPolicy: machine()?.runtime.serverConfig?.auth.policy ?? null,
+        },
+        t,
+      );
+      const links = pairingLinkRows(live.list.pairingLinks, nowMs, t);
+      const clients = clientSessionRows(live.list.clientSessions, nowMs, t);
       return {
         state: {
           title,
-          subtitle: known ? subtitle : "This phone has no direct pairing for this machine.",
+          subtitle: known ? subtitle : t("access.noDirect"),
           known,
           unavailable:
             available.kind === "available"
@@ -236,27 +248,27 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
               : { title: available.title, detail: available.detail },
           linksStatus:
             live.listStatus === "failed"
-              ? "The machine stopped sending its access list. Reopen this screen to retry."
+              ? t("access.lost")
               : live.listStatus === "loading" && links.length === 0
-                ? "Loading pairing links…"
+                ? t("access.loadingLinks")
                 : null,
           clientsStatus:
             clients.length > 0
               ? null
               : live.listStatus === "loading"
-                ? "Loading clients…"
-                : "No clients paired yet.",
+                ? t("access.loadingClients")
+                : t("access.empty"),
           loading: live.listStatus === "loading",
           removeOthers: hasOtherClientSessions(live.list.clientSessions)
-            ? confirmation(revokeOtherClientSessionsConfirm(title))
+            ? confirmation(revokeOtherClientSessionsConfirm(title, t))
             : null,
           networkSummary: network.summary,
           tailscaleHttps: network.tailscaleHttps === null ? null : network.tailscaleHttps === "on",
           endpointsStatus: {
-            idle: `Connect to ${title} to see where it can be reached.`,
-            loading: "Reading reachable addresses…",
-            failed: "The machine did not list its addresses.",
-            ready: network.endpoints.length === 0 ? "The machine advertises no addresses." : null,
+            idle: t("network.idle", { machine: title }),
+            loading: t("network.loading"),
+            failed: t("network.failed"),
+            ready: network.endpoints.length === 0 ? t("network.empty") : null,
           }[live.addresses.status()],
           networkFootnote: network.footnote,
         },
@@ -271,7 +283,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
             canShare:
               link.credential !== null &&
               pairingLinkShareUrl(live.addresses.endpoints(), link.credential) !== null,
-            revoke: confirmation(revokePairingLinkConfirm(link)),
+            revoke: confirmation(revokePairingLinkConfirm(link, t)),
           })),
           clients: clients.map((client) => ({
             id: client.sessionId as string,
@@ -282,15 +294,17 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
             live: client.live,
             canShare: false,
             revoke: client.canRevoke
-              ? confirmation(revokeClientSessionConfirm(client, title))
+              ? confirmation(revokeClientSessionConfirm(client, title, t))
               : null,
           })),
           endpoints: network.endpoints.map((endpoint) => ({
             id: endpoint.id,
-            title: endpoint.isDefault ? `${endpoint.label} · used for links` : endpoint.label,
+            title: endpoint.isDefault
+              ? t("network.default", { label: endpoint.label })
+              : endpoint.label,
             hint: endpoint.hint,
             address: endpoint.url,
-            status: endpoint.status,
+            status: t(`network.${ENDPOINT_TONES[endpoint.status]}`),
             tone: ENDPOINT_TONES[endpoint.status],
           })),
         },
@@ -298,6 +312,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
     },
     readCode: (selectedEndpointId: string | null) => {
       const nowMs = Date.now();
+      const t = connectionText();
       const { title } = header();
       const code = observed(nowMs);
       const view: AddDeviceView = resolveAddDeviceView({
@@ -306,16 +321,19 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
         clientSessions: live.list.clientSessions,
         nowMs,
       });
-      const share = derivePairingShare({
-        endpoints: live.addresses.endpoints(),
-        selectedEndpointId,
-        credential: null,
-      });
+      const share = derivePairingShare(
+        {
+          endpoints: live.addresses.endpoints(),
+          selectedEndpointId,
+          credential: null,
+        },
+        t,
+      );
       const dead = view.kind === "expired" || view.kind === "used" || view.kind === "withdrawn";
       return {
         state: {
-          title: addDeviceTitle(view, title),
-          detail: addDeviceDescription(view, title),
+          title: addDeviceTitle(view, title, t),
+          detail: addDeviceDescription(view, title, t),
           reachable: view.kind !== "unreachable",
           step:
             view.kind === "joined"
@@ -328,9 +346,12 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
                   ? ("dead" as const)
                   : ("live" as const),
           codeId: code?.code.id ?? null,
-          countdown: view.kind === "code" ? view.countdown : null,
-          deadTitle: dead ? deadCodeTitle(view) : null,
-          deadHint: dead ? deadCodeHint(view) : null,
+          countdown:
+            view.kind === "code" && view.countdown !== null
+              ? t("access.countdown", { time: view.countdown })
+              : null,
+          deadTitle: dead ? deadCodeTitle(view, t) : null,
+          deadHint: dead ? deadCodeHint(view, t) : null,
           error: codeError,
           selectedEndpointId: share.selectedEndpointId,
           choices: [...share.choices],
@@ -352,7 +373,12 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
         await addresses.settled();
       } catch (error) {
         creating = false;
-        codeError = directAccessErrorMessage(error, "read its addresses", header().title);
+        codeError = directAccessErrorMessage(
+          error,
+          connectionText()("operation.read"),
+          header().title,
+          connectionText(),
+        );
         changed();
         throw new MachineAccessError(codeError, { cause: error });
       }
@@ -375,15 +401,18 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
         if (result.kind === "mint-failed") shown = null;
         codeError = directAccessErrorMessage(
           result.error,
-          result.kind === "mint-failed" ? "create a pairing code" : "withdraw the current code",
+          result.kind === "mint-failed"
+            ? connectionText()("operation.create")
+            : connectionText()("operation.withdraw"),
           header().title,
+          connectionText(),
         );
       }
       changed();
       if (codeError !== null) throw new MachineAccessError(codeError);
     },
     shareCode: (selectedEndpointId: string | null) => {
-      if (shown === null) throw new MachineAccessError("There is no code to share.");
+      if (shown === null) throw new MachineAccessError(connectionText()("device.noCode"));
       const { credential } = shown.code;
       const share = derivePairingShare({
         endpoints: live.addresses.endpoints(),
@@ -412,16 +441,21 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
         row === undefined || row.credential === null
           ? null
           : pairingLinkShareUrl(live.addresses.endpoints(), row.credential);
-      if (link === null) throw new MachineAccessError("This link can no longer be shared.");
+      if (link === null) throw new MachineAccessError(connectionText()("device.noLink"));
       return link;
     },
     revokeLink: (linkId: string) =>
-      run("revoke this pairing link", () => operations.revokeCode(linkId)),
+      run(connectionText()("operation.revoke"), () => operations.revokeCode(linkId)),
     removeClient: (sessionId: string) =>
-      run("remove this client", () => operations.revokeClientSession(sessionId as AuthSessionId)),
+      run(connectionText()("operation.remove"), () =>
+        operations.revokeClientSession(sessionId as AuthSessionId),
+      ),
     removeOthers: async () =>
       revokedOthersNotice(
-        await run("remove other clients", () => operations.revokeOtherClientSessions()),
+        await run(connectionText()("operation.others"), () =>
+          operations.revokeOtherClientSessions(),
+        ),
+        connectionText(),
       ),
   };
 }

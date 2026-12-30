@@ -1,3 +1,4 @@
+import { connectionText } from "../texts.ts";
 import { resolveRemotePairingTarget } from "@ryco/client-runtime/connection";
 
 import { extractPairingToken, extractPairingUrlFromQrPayload } from "./pairing.ts";
@@ -24,9 +25,6 @@ export class InvalidPairingLinkError extends Error {
     this.name = "InvalidPairingLinkError";
   }
 }
-
-const NOT_A_LINK = "This is not a pairing link. Copy it again from the machine you want to add.";
-const NOT_AN_ADDRESS = "This is not the address of a machine.";
 
 /** The address without its trailing slash, as people read it. */
 export const readableAddress = (httpBaseUrl: string): string => httpBaseUrl.replace(/\/$/u, "");
@@ -75,21 +73,25 @@ export function readPairingLink(link: string): PairingRequest {
     url = new URL(pairingUrl);
     credential = extractPairingToken(pairingUrl);
   } catch (error) {
-    throw new InvalidPairingLinkError(NOT_A_LINK, error);
+    throw new InvalidPairingLinkError(connectionText()("pair.badLink"), error);
   }
-  if (credential === null) throw new InvalidPairingLinkError(NOT_A_LINK);
+  if (credential === null) throw new InvalidPairingLinkError(connectionText()("pair.badLink"));
   const named = url.searchParams.get("host")?.trim() ?? "";
   // Only http and https name a machine themselves; the check on userinfo needs the whole link.
   if (named === "" && (url.username !== "" || url.password !== "")) {
-    throw new InvalidPairingLinkError(NOT_A_LINK);
+    throw new InvalidPairingLinkError(connectionText()("pair.badLink"));
   }
-  const request = requestAt(named === "" ? url.toString() : named, credential, NOT_A_LINK);
+  const request = requestAt(
+    named === "" ? url.toString() : named,
+    credential,
+    connectionText()("pair.badLink"),
+  );
   const web = url.protocol === "http:" || url.protocol === "https:";
   return { ...request, namesAnother: web && url.host !== request.host };
 }
 
 /** Reads a typed address and pairing code. An address without a scheme is https. */
 export function readPairingAddress(host: string, code: string): PairingRequest {
-  if (code.trim() === "") throw new InvalidPairingLinkError("Enter the pairing code.");
-  return requestAt(host, code.trim(), NOT_AN_ADDRESS);
+  if (code.trim() === "") throw new InvalidPairingLinkError(connectionText()("pair.enterCode"));
+  return requestAt(host, code.trim(), connectionText()("pair.badAddress"));
 }
