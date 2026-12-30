@@ -16,6 +16,7 @@ import { newTaskFeature } from "./features/newTask/feature.ts";
 import { notesFeature } from "./features/notes/feature.ts";
 import { notificationsFeature } from "./features/notifications/feature.ts";
 import { projectsFeature } from "./features/projects/feature.ts";
+import { projectCloneFeature } from "./features/projectClone/feature.ts";
 import { projectNodeSettingsFeature } from "./features/projectNodeSettings/feature.ts";
 import { projectWorkspacesFeature } from "./features/projectWorkspaces/feature.ts";
 import { projectToolsSettingsFeature } from "./features/projectToolsSettings/feature.ts";
@@ -53,6 +54,7 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   notesFeature(core),
   notificationsFeature(core),
   projectsFeature(core),
+  projectCloneFeature(core),
   projectNodeSettingsFeature(core),
   projectWorkspacesFeature(core),
   projectToolsSettingsFeature(core),

@@ -1,9 +1,5 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import {
-  buildCloneImportInput,
-  buildLinkImportInput,
-  cloneFolderName,
-} from "@ryco/client-runtime/projectCopy/addProject";
+import { buildLinkImportInput } from "@ryco/client-runtime/projectCopy/addProject";
 import type { Project } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
 import { ProjectImportId, type ProjectImportStartInput } from "@ryco/contracts/project-copy";
@@ -30,7 +26,10 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import {
   addProjectActionLabel,
   addProjectMachines,
-  cloneDestinationPath,
+  cloneButton,
+  cloneDraft,
+  cloneInput,
+  cloneStartPath,
   initialAddProjectMachine,
   otherMachineProjects,
   type AddProjectSource,
@@ -111,16 +110,10 @@ export function AddProjectRouteScreen() {
   const [cloneParent, setCloneParent] = useState<string | null>(null);
 
   const hints = useNodePathHints(machineId, machine?.projectCopySupport === "yes").data;
-  const knownHome =
-    hints?.homeDirectory ??
-    projects
-      .filter((project) => project.environmentId === machineId)
-      .map((project) => inferHomeDirectory(project.cwd))
-      .find((home) => home !== null) ??
-    null;
-  const startPath = hints?.defaultProjectDirectory ?? knownHome ?? "/";
+  const { knownHome, startPath } = cloneStartPath(hints, projects, machineId);
   const parent = cloneParent ?? startPath;
-  const folderName = remoteUrl.trim().length > 0 ? cloneFolderName(remoteUrl, remoteUrl) : null;
+  const { folderName, destinationPath } = cloneDraft(remoteUrl, parent);
+  const cloneAction = cloneButton(busy, folderName, machineLabel);
   const importSupported = machine?.projectCopySupport === "yes";
   const otherProjects = useMemo(
     () =>
@@ -239,10 +232,10 @@ export function AddProjectRouteScreen() {
 
   const clone = () => {
     if (machine === null || folderName === null) return;
-    const input = buildCloneImportInput({
+    const input = cloneInput({
       importId: ProjectImportId.make(uuidv4()),
       projectId: newProjectId(),
-      destinationPath: cloneDestinationPath(parent, folderName),
+      parent,
       remoteUrl,
     });
     if (input === null) {
@@ -427,22 +420,19 @@ export function AddProjectRouteScreen() {
               className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 active:bg-subtle"
             >
               <Text className="min-w-0 flex-1 font-mono text-sm text-foreground" numberOfLines={2}>
-                {formatProjectPath(
-                  folderName ? cloneDestinationPath(parent, folderName) : parent,
-                  knownHome,
-                )}
+                {formatProjectPath(destinationPath ?? parent, knownHome)}
               </Text>
               <Text className="text-sm font-ryco-medium text-primary">Change</Text>
             </Pressable>
           </View>
           <Pressable
             accessibilityRole="button"
-            disabled={busy || folderName === null}
+            disabled={cloneAction.disabled}
             onPress={clone}
             className="h-12 items-center justify-center rounded-full bg-primary px-5 active:opacity-80 disabled:opacity-40"
           >
             <Text className="text-base font-ryco-bold text-primary-foreground">
-              {busy ? "Starting…" : addProjectActionLabel("clone", machine.label)}
+              {cloneAction.label}
             </Text>
           </Pressable>
         </View>
