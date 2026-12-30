@@ -1,4 +1,7 @@
-import { projectRemoteChoices } from "@ryco/client-runtime/projectSettings/remotes";
+import {
+  projectActions,
+  projectRepository,
+} from "@ryco/mobile-core/features/projectToolsSettings/model/projectToolsSettings";
 import type { Project } from "@ryco/client-runtime/state/threads";
 import type { ProjectScript } from "@ryco/contracts";
 import { useState } from "react";
@@ -94,24 +97,15 @@ export function ProjectRepositorySection(props: {
   readonly onChoose: (remoteName: string | null) => void;
   readonly onInitializeGit: () => void;
 }) {
-  const choices = projectRemoteChoices(props.project);
+  const { repository, remotes } = projectRepository(props.project, props.isRepo, props.busy);
   const iconColor = useThemeColor("--color-icon");
-  if (choices.remotes.length === 0) {
-    const notARepository = props.isRepo === false;
+  if (repository.empty) {
     return (
       <ProjectSettingsSection section="repository">
-        <SettingsRow
-          first
-          label={notARepository ? "Not a git repository" : "No remote"}
-          detail={
-            notARepository
-              ? "Initialize git to track changes, create worktrees and open pull requests."
-              : "Add a remote to the repository to open it in the browser and review its pull requests."
-          }
-        />
-        {notARepository ? (
+        <SettingsRow first label={repository.empty.title} detail={repository.empty.detail} />
+        {repository.initialize ? (
           <SettingsRow
-            label={props.busy ? "Initializing…" : "Initialize git"}
+            label={repository.initialize}
             disabled={!props.canEdit || props.busy}
             onPress={props.onInitializeGit}
           />
@@ -121,29 +115,24 @@ export function ProjectRepositorySection(props: {
     );
   }
   return (
-    <ProjectSettingsSection
-      section="repository"
-      footer={
-        choices.choosable ? "The primary remote is the one pull requests and links use." : null
-      }
-    >
-      {choices.choosable ? (
+    <ProjectSettingsSection section="repository" footer={repository.footer}>
+      {repository.automatic ? (
         <RadioRow
           first
-          label="Auto-detect"
-          detail={choices.autoRemoteName ? `Currently ${choices.autoRemoteName}` : undefined}
-          selected={choices.preferred === null}
+          label={repository.automatic.label}
+          detail={repository.automatic.detail ?? undefined}
+          selected={repository.automatic.selected}
           disabled={!props.canEdit}
           onPress={() => props.onChoose(null)}
         />
       ) : null}
-      {choices.remotes.map((remote, index) => (
+      {remotes.map((remote, index) => (
         <View
           key={remote.name}
-          className={`flex-row items-center ${!choices.choosable && index === 0 ? "" : "border-t border-border-subtle"}`}
+          className={`flex-row items-center ${!repository.automatic && index === 0 ? "" : "border-t border-border-subtle"}`}
         >
           <View className="min-w-0 flex-1">
-            {choices.choosable ? (
+            {repository.automatic ? (
               <RadioRow
                 first
                 label={remote.name}
@@ -159,7 +148,7 @@ export function ProjectRepositorySection(props: {
           {remote.browserUrl ? (
             <Pressable
               accessibilityRole="link"
-              accessibilityLabel={`Open ${remote.name} in the browser`}
+              accessibilityLabel={remote.openLabel}
               hitSlop={6}
               onPress={() => openWebLink(remote.browserUrl)}
               className="mr-3 h-11 w-11 items-center justify-center rounded-full active:bg-subtle"
@@ -222,16 +211,14 @@ export function ProjectActionsSection(props: {
   readonly onAdd: () => void;
 }) {
   const iconColor = useThemeColor("--color-icon");
+  const actions = projectActions(props.scripts);
   return (
-    <ProjectSettingsSection
-      section="actions"
-      footer="Commands you run in this project: tests, a dev server, a build. The setup action runs once on every new worktree."
-    >
-      {props.scripts.map((script, index) => (
+    <ProjectSettingsSection section="actions" footer={actions.footer}>
+      {actions.rows.map(({ action: script, editLabel, setup }, index) => (
         <Pressable
           key={script.id}
           accessibilityRole="button"
-          accessibilityLabel={`Edit ${script.name}`}
+          accessibilityLabel={editLabel}
           disabled={!props.canEdit}
           onPress={() => props.onEdit(script)}
           className={`flex-row items-center gap-3 px-5 py-3 active:bg-subtle ${index === 0 ? "" : "border-t border-border-subtle"}`}
@@ -249,9 +236,9 @@ export function ProjectActionsSection(props: {
               <Text className="min-w-0 shrink text-[17px] text-foreground" numberOfLines={1}>
                 {script.name}
               </Text>
-              {script.runOnWorktreeCreate ? (
+              {setup ? (
                 <View className="rounded-md bg-subtle px-1.5 py-0.5">
-                  <Text className="text-[11px] text-foreground-muted">setup</Text>
+                  <Text className="text-[11px] text-foreground-muted">{setup}</Text>
                 </View>
               ) : null}
             </View>
@@ -263,7 +250,7 @@ export function ProjectActionsSection(props: {
       ))}
       <SettingsRow
         first={props.scripts.length === 0}
-        label="Add action"
+        label={actions.add}
         disabled={!props.canEdit}
         onPress={props.onAdd}
       />

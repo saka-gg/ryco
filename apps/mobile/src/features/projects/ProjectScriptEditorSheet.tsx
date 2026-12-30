@@ -1,8 +1,8 @@
+import type { ProjectScriptDraft } from "@ryco/client-runtime/projectSettings/scripts";
 import {
-  PROJECT_SCRIPT_ICONS,
-  projectScriptDraftError,
-  type ProjectScriptDraft,
-} from "@ryco/client-runtime/projectSettings/scripts";
+  prepareActionDraft,
+  projectActionEditor,
+} from "@ryco/mobile-core/features/projectToolsSettings/model/projectToolsSettings";
 import type { ProjectScript, ProjectScriptIcon } from "@ryco/contracts";
 import { useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, Switch, View } from "react-native";
@@ -67,28 +67,28 @@ function ScriptEditorBody(props: {
   readonly onDelete: (script: ProjectScript) => void;
 }) {
   const { script } = props;
-  const [name, setName] = useState(script?.name ?? "");
-  const [command, setCommand] = useState(script?.command ?? "");
-  const [icon, setIcon] = useState<ProjectScriptIcon>(script?.icon ?? "play");
+  const editor = projectActionEditor(script, props.busy);
+  const [name, setName] = useState(editor.initial.name);
+  const [command, setCommand] = useState(editor.initial.command);
+  const [icon, setIcon] = useState<ProjectScriptIcon>(editor.initial.icon);
   const [runOnWorktreeCreate, setRunOnWorktreeCreate] = useState(
-    script?.runOnWorktreeCreate ?? false,
+    editor.initial.runOnWorktreeCreate,
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   const iconColor = useThemeColor("--color-icon");
   const selectedIconColor = useThemeColor("--color-primary-foreground");
 
   const save = () => {
-    const draftError = projectScriptDraftError({ name, command });
-    setValidationError(draftError);
-    if (draftError) return;
-    props.onSave({ name: name.trim(), command: command.trim(), icon, runOnWorktreeCreate });
+    const prepared = prepareActionDraft({ name, command, icon, runOnWorktreeCreate });
+    setValidationError(prepared.error);
+    if (prepared.draft) props.onSave(prepared.draft);
   };
 
   const confirmDelete = () => {
-    if (!script) return;
-    Alert.alert(`Delete "${script.name}"?`, "The action is removed from this project.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => props.onDelete(script) },
+    if (!script || !editor.removal) return;
+    Alert.alert(editor.removal.title, editor.removal.detail, [
+      { text: editor.cancel, style: "cancel" },
+      { text: editor.removal.confirm, style: "destructive", onPress: () => props.onDelete(script) },
     ]);
   };
 
@@ -104,14 +104,14 @@ function ScriptEditorBody(props: {
       <View className="flex-row items-center gap-3">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Cancel"
+          accessibilityLabel={editor.cancel}
           className="h-11 min-w-11 items-center justify-center rounded-full px-2 active:bg-subtle"
           onPress={props.onClose}
         >
-          <Text className="font-ryco-medium text-base text-foreground">Cancel</Text>
+          <Text className="font-ryco-medium text-base text-foreground">{editor.cancel}</Text>
         </Pressable>
         <Text className="flex-1 text-center text-lg font-ryco-bold text-foreground">
-          {script ? "Edit action" : "Add action"}
+          {editor.title}
         </Text>
         <View className="h-11 min-w-11" />
       </View>
@@ -119,24 +119,26 @@ function ScriptEditorBody(props: {
       {error ? <ErrorBanner message={error} /> : null}
 
       <View className="gap-2">
-        <Text className="px-1 text-sm font-ryco-medium text-foreground-muted">Name</Text>
+        <Text className="px-1 text-sm font-ryco-medium text-foreground-muted">{editor.name}</Text>
         <AppTextInput
-          accessibilityLabel="Action name"
+          accessibilityLabel={editor.nameLabel}
           autoFocus={script === null}
           value={name}
           onChangeText={setName}
-          placeholder="Test"
+          placeholder={editor.nameHint}
           returnKeyType="next"
         />
       </View>
 
       <View className="gap-2">
-        <Text className="px-1 text-sm font-ryco-medium text-foreground-muted">Command</Text>
+        <Text className="px-1 text-sm font-ryco-medium text-foreground-muted">
+          {editor.command}
+        </Text>
         <AppTextInput
-          accessibilityLabel="Command"
+          accessibilityLabel={editor.command}
           value={command}
           onChangeText={setCommand}
-          placeholder="bun run test"
+          placeholder={editor.commandHint}
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
@@ -147,9 +149,9 @@ function ScriptEditorBody(props: {
       </View>
 
       <View className="gap-2">
-        <Text className="px-1 text-sm font-ryco-medium text-foreground-muted">Icon</Text>
+        <Text className="px-1 text-sm font-ryco-medium text-foreground-muted">{editor.icon}</Text>
         <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
-          {PROJECT_SCRIPT_ICONS.map((entry) => {
+          {editor.icons.map((entry) => {
             const selected = entry.id === icon;
             return (
               <Pressable
@@ -183,13 +185,11 @@ function ScriptEditorBody(props: {
 
       <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <View className="min-w-0 flex-1">
-          <Text className="text-[17px] text-foreground">Set up new worktrees</Text>
-          <Text className="mt-0.5 text-xs text-foreground-muted">
-            Runs once on every new worktree. Only one action does.
-          </Text>
+          <Text className="text-[17px] text-foreground">{editor.setup}</Text>
+          <Text className="mt-0.5 text-xs text-foreground-muted">{editor.setupDetail}</Text>
         </View>
         <Switch
-          accessibilityLabel="Set up new worktrees"
+          accessibilityLabel={editor.setup}
           value={runOnWorktreeCreate}
           onValueChange={setRunOnWorktreeCreate}
         />
@@ -201,18 +201,18 @@ function ScriptEditorBody(props: {
         onPress={save}
         className="h-12 items-center justify-center rounded-full bg-primary px-5 active:opacity-80 disabled:opacity-40"
       >
-        <Text className="text-base font-ryco-bold text-primary-foreground">
-          {props.busy ? "Saving…" : script ? "Save" : "Add action"}
-        </Text>
+        <Text className="text-base font-ryco-bold text-primary-foreground">{editor.save}</Text>
       </Pressable>
-      {script ? (
+      {editor.removal ? (
         <Pressable
           accessibilityRole="button"
           disabled={props.busy}
           onPress={confirmDelete}
           className="h-12 items-center justify-center rounded-full px-5 active:bg-subtle disabled:opacity-40"
         >
-          <Text className="text-base font-ryco-bold text-danger-foreground">Delete action</Text>
+          <Text className="text-base font-ryco-bold text-danger-foreground">
+            {editor.removal.label}
+          </Text>
         </Pressable>
       ) : null}
     </ScrollView>
