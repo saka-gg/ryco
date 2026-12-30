@@ -1,4 +1,9 @@
 {
   "extends": "../tsconfig.node.json",
+  "compilerOptions": {
+    "paths": {
+      "@xterm/headless": ["../apps/server/node_modules/@xterm/headless/typings/xterm-headless.d.ts"]
+    }
+  },
   "include": ["**/*.ts", "../apps/ios/scripts/*.ts"]
 }
