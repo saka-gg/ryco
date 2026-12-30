@@ -111,6 +111,18 @@ describe("buildForkOriginRowModel", () => {
     ]);
   });
 
+  it("neither names nor links a source that sharing mode hides", () => {
+    const model = buildForkOriginRowModel({
+      marker: marker(),
+      source: "available",
+      privateSource: FORK_ORIGIN_COPY.privateSource,
+    });
+    expect(model.headline).toBe("Forked from a private chat");
+    expect(model.accessibilityLabel).toContain("Forked from a private chat. ");
+    expect(JSON.stringify(model)).not.toContain(marker().sourceTitle);
+    expect(model).toMatchObject({ sourceThreadId: null, sourceMessageId: null });
+  });
+
   it("claims nothing about the source before the shell snapshot arrived", () => {
     const model = buildForkOriginRowModel({ marker: marker(), source: "unknown" });
     expect(model.sourceThreadId).toBeNull();

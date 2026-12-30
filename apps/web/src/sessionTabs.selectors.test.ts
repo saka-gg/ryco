@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { createSharingPrivacy, SHARING_PRIVACY_OFF } from "@ryco/client-runtime/state/threads";
 import { ThreadId } from "@ryco/contracts";
 import type { DraftThreadState } from "./composerDraftStore";
 import { createSessionTabsSelector, draftThreadToSidebarSummary } from "./sessionTabs.selectors";
@@ -48,6 +49,34 @@ describe("createSessionTabsSelector", () => {
     ];
     const result = select(threads, { worktreeId: "wt-1", worktreePath: "/tmp/wt" });
     expect(result.map((item) => item.key.split(":").at(-1))).toEqual(["a", "c"]);
+  });
+
+  it("leaves out temporary chats while sharing, but for the open one", () => {
+    const select = createSessionTabsSelector();
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: "2026-01-01T00:00:00Z",
+    };
+    const threads = [
+      makeThread({ id: ThreadId.make("plain") }),
+      makeThread({ id: ThreadId.make("open"), temporary }),
+      makeThread({ id: ThreadId.make("other"), temporary }),
+    ];
+    const keys = (active: boolean) =>
+      select(threads, {
+        worktreeId: "wt-1",
+        worktreePath: "/tmp/wt",
+        sharing: {
+          privacy: active
+            ? createSharingPrivacy({ active: true, privateTags: [] })
+            : SHARING_PRIVACY_OFF,
+          openThreadId: ThreadId.make("open"),
+        },
+      })
+        .map((item) => item.key.split(":").at(-1))
+        .toSorted();
+    expect(keys(false)).toEqual(["open", "other", "plain"]);
+    expect(keys(true)).toEqual(["open", "plain"]);
   });
 
   it("returns the same array reference when inputs are unchanged", () => {

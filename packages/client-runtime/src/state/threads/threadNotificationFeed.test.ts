@@ -21,11 +21,13 @@ import {
   syncServerShellSnapshot,
   type AppState,
 } from "./store.ts";
+import { createSharingPrivacy, threadTitleWhileSharing } from "./sharingPrivacy.ts";
 import {
   startThreadNotificationFeed,
   type ThreadNotificationCandidate,
   type ThreadNotificationSource,
 } from "./threadNotificationFeed.ts";
+import type { SidebarThreadOrStub } from "./types.ts";
 
 const env = EnvironmentId.make("environment-feed");
 const projectId = ProjectId.make("project-feed");
@@ -137,8 +139,9 @@ function harness() {
     },
   };
   const delivered: ThreadNotificationCandidate[] = [];
-  const startFeed = () =>
+  const startFeed = (presentTitle?: (thread: SidebarThreadOrStub) => string) =>
     startThreadNotificationFeed({
+      presentTitle,
       source,
       readEnvironmentThreads: (environmentId) =>
         Object.values(selectEnvironmentState(state, environmentId).sidebarThreadSummaryById),
@@ -466,6 +469,29 @@ describe("thread notification feed", () => {
     ).toEqual([
       [true, "Fix login redirect loop"],
       [false, null],
+    ]);
+  });
+
+  it("names a parent as titles may show now", async () => {
+    const test = harness();
+    test.register();
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: T0,
+    };
+    test.connect([shell("parent", { latestTurn: null, temporary }), shell("child")], 10);
+    const sharing = createSharingPrivacy({ active: true, privateTags: [] });
+    test.startFeed((thread) => threadTitleWhileSharing(thread, sharing));
+    const lineage: ThreadLineage = {
+      parentThreadId: ThreadId.make("parent"),
+      rootThreadId: ThreadId.make("parent"),
+      relationship: "delegated",
+    };
+
+    test.enqueue(upsert(11, shell("child", { lineage, hasPendingUserInput: true })));
+    test.flush();
+    expect((await test.settle()).map((candidate) => candidate.parentTitle)).toEqual([
+      "Private thread",
     ]);
   });
 

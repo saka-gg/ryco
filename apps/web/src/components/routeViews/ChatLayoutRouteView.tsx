@@ -29,6 +29,19 @@ import {
 
 const selectConfirmThreadUnpin = (settings: UnifiedSettings) => settings.confirmThreadUnpin;
 
+/** Sharing mode stays out of the boot chunk; the lists on screen have loaded it already. */
+async function toggleActiveThreadPin(
+  thread: NonNullable<ReturnType<typeof selectThreadByRef>>,
+  confirmUnpin: boolean,
+) {
+  const { shownThreadTitle } = await import("../../sharingMode");
+  await toggleThreadPin({
+    threadKey: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    threadTitle: shownThreadTitle(thread),
+    confirmUnpin,
+  });
+}
+
 function ChatRouteGlobalShortcuts() {
   const clearSelection = useThreadSelectionStore((state) => state.clearSelection);
   const selectedThreadKeysSize = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
@@ -102,11 +115,7 @@ function ChatRouteGlobalShortcuts() {
       if (!activeThread) return;
       event.preventDefault();
       event.stopPropagation();
-      void toggleThreadPin({
-        threadKey: scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id)),
-        threadTitle: activeThread.title,
-        confirmUnpin: confirmThreadUnpin,
-      });
+      void toggleActiveThreadPin(activeThread, confirmThreadUnpin);
       return;
     }
 

@@ -1,22 +1,15 @@
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { Link } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
-import { useMemo } from "react";
 
 import { cn } from "~/lib/utils";
-import { selectSidebarThreadSummaryByRef, useStore } from "../../store";
+import { useThreadTitle } from "../../hooks/useThreadTitle";
 import {
   COMPOSER_INLINE_CHIP_CLASS_NAME,
   COMPOSER_INLINE_CHIP_ICON_CLASS_NAME,
   COMPOSER_INLINE_CHIP_LABEL_CLASS_NAME,
 } from "../composerInlineChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-
-/** The live title of a thread; null while unknown on this client. */
-export function useThreadTitle(environmentId: EnvironmentId, threadId: ThreadId): string | null {
-  const ref = useMemo(() => ({ environmentId, threadId }), [environmentId, threadId]);
-  return useStore((state) => selectSidebarThreadSummaryByRef(state, ref)?.title || null);
-}
 
 /**
  * An `@thread:<id>` mention, named by the thread's current title. In a sent
@@ -28,7 +21,7 @@ export function ThreadMentionChip(props: {
   /** Opens the thread on click (sent messages). */
   readonly linked?: boolean;
 }) {
-  const title = useThreadTitle(props.environmentId, props.threadId);
+  const title = useThreadTitle(props.environmentId, props.threadId) || null;
   const label = title ?? "Unknown thread";
   const chipClassName = cn(
     COMPOSER_INLINE_CHIP_CLASS_NAME,

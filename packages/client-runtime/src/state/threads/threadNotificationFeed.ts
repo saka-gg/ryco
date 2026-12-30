@@ -137,12 +137,12 @@ export function startThreadNotificationFeed(input: {
     lineage: ThreadLineage | null | undefined,
   ): string | null =>
     isDelegatedThreadLineage(lineage)
-      ? delegatedParentTitle(
-          lineage,
-          (threadId) =>
-            input.readEnvironmentThreads(environmentId).find((thread) => thread.id === threadId)
-              ?.title,
-        )
+      ? delegatedParentTitle(lineage, (threadId) => {
+          const parent = input
+            .readEnvironmentThreads(environmentId)
+            .find((thread) => thread.id === threadId);
+          return parent && (input.presentTitle?.(parent) ?? parent.title);
+        })
       : null;
 
   const deliver = () => {

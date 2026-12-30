@@ -136,6 +136,8 @@ const HANDOFF_REASON_COPY = {
 export const FORK_ORIGIN_COPY = {
   forkedFrom: "Forked from",
   movedFrom: "Moved from",
+  /** Stands in for the source's title while sharing mode hides it. */
+  privateSource: "a private chat",
   /** Shown instead of a link once the source thread is gone. */
   sourceUnavailable: "The original thread is no longer available.",
   native: "Continues an independent copy of the provider's session from this point.",
@@ -170,13 +172,18 @@ export function forkOriginLead(entry: Pick<ForkOriginTimelineEntry, "origin">): 
     : FORK_ORIGIN_COPY.forkedFrom;
 }
 
-/** `Forked from “<source title>”`, or `Moved from Laptop to Mac mini: “<source title>”`. */
+/**
+ * `Forked from “<source title>”`, or `Moved from Laptop to Mac mini: “<source title>”`. With
+ * `privateSource`, that stands in the title's place (sharing mode, docs/sharing-mode.md).
+ */
 export function forkOriginHeadline(
   entry: Pick<ForkOriginTimelineEntry, "sourceTitle" | "origin">,
+  privateSource: string | null = null,
 ): string {
+  const source = privateSource ?? `“${entry.sourceTitle}”`;
   return forkOriginIsMove(entry)
-    ? `${forkOriginLead(entry)}: “${entry.sourceTitle}”`
-    : `${forkOriginLead(entry)} “${entry.sourceTitle}”`;
+    ? `${forkOriginLead(entry)}: ${source}`
+    : `${forkOriginLead(entry)} ${source}`;
 }
 
 /** Where the divider's link goes: the source thread, on its own machine. */
@@ -244,9 +251,12 @@ export function forkOriginCheckoutLine(entry: Pick<ForkOriginTimelineEntry, "che
 }
 
 /** The whole divider as sentences, for screen readers. */
-export function forkOriginAccessibleLabel(entry: ForkOriginTimelineEntry): string {
+export function forkOriginAccessibleLabel(
+  entry: ForkOriginTimelineEntry,
+  privateSource: string | null = null,
+): string {
   return [
-    forkOriginHeadline(entry),
+    forkOriginHeadline(entry, privateSource),
     forkOriginProviderLine(entry),
     forkOriginCheckoutLine(entry),
     ...entry.notices,

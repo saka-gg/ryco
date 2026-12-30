@@ -58,7 +58,7 @@ export interface ThreadNotificationProjectorInput {
    * The title an alert shows for the thread, read when the alert is made; the thread's own title
    * when absent. Sharing mode names a private thread "Private thread" (`threadTitleWhileSharing`).
    */
-  readonly presentTitle?: ((thread: SidebarThreadSummary) => string) | undefined;
+  readonly presentTitle?: ((thread: SidebarThreadOrStub) => string) | undefined;
 }
 
 function describe(

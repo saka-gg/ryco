@@ -87,10 +87,12 @@ export function buildThreadParentLink(input: {
   readonly lineage: ThreadLineage | null | undefined;
   /** The parent's title as this node lists it; null while its row is not loaded. */
   readonly parentTitle: string | null;
+  /** Sharing mode hides the parent now: no link, as for a chat that has none. */
+  readonly parentHidden?: boolean;
   /** This chat's result return, from the parent's Agent Control proposals. */
   readonly completionReturn: AgentControlCompletionReturn | undefined;
 }): ThreadParentLink | null {
-  if (!isDelegatedThreadLineage(input.lineage)) return null;
+  if (input.parentHidden || !isDelegatedThreadLineage(input.lineage)) return null;
   const result =
     input.completionReturn === undefined
       ? null

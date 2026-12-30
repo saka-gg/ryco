@@ -2,6 +2,7 @@ import type {
   SidebarBatchCommand,
   SidebarUndoBatchResult,
 } from "@ryco/client-runtime/state/threads/sidebarUndoBatch";
+import { shownThreadTitle } from "./sharingMode";
 import { confirmAction } from "./confirmAction";
 import type { ScopedThreadRef, ThreadId } from "@ryco/contracts";
 
@@ -217,7 +218,10 @@ export async function attemptThreadArchive(input: {
 export async function requestThreadArchive(
   input: {
     readonly target: ScopedThreadRef;
-    readonly thread: Pick<SidebarThreadSummary, "title" | "latestUserMessageAt" | "lineage">;
+    readonly thread: Pick<
+      SidebarThreadSummary,
+      "title" | "latestUserMessageAt" | "lineage" | "tags" | "temporary"
+    >;
     readonly isDraft: boolean;
     readonly confirmThreadArchive: boolean;
     readonly archiveThread: ArchiveThread;
@@ -231,7 +235,7 @@ export async function requestThreadArchive(
     }) &&
     !(await confirm(
       [
-        `Archive thread "${input.thread.title}"?`,
+        `Archive thread "${shownThreadTitle(input.thread)}"?`,
         "Its session stops and its history is kept indefinitely. Unarchive it from Settings › Archive.",
       ].join("\n"),
     ))

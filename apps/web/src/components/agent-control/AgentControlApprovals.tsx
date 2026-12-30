@@ -6,6 +6,7 @@ import {
   useAgentControlStore,
 } from "@ryco/client-runtime/state/agentControl";
 
+import { useThreadTitleReader } from "../../hooks/useThreadTitle";
 import { useStore } from "../../store";
 import { useAutomationProposalSync } from "../automations/data/useAutomationProposalSync";
 import { useAgentControlSyncEnvironmentIds } from "./agentControlSyncGate";
@@ -38,13 +39,7 @@ export function AgentControlApprovals({ environmentId }: AgentControlApprovalsPr
     () => selectAgentControlExternalActivity(queueState ?? EMPTY_AGENT_CONTROL_QUEUE_STATE),
     [queueState],
   );
-  const threadShells = useStore(
-    (state) => state.environmentStateById[environmentId]?.threadShellById,
-  );
-  const getThreadTitle = useMemo(
-    () => (threadId: ThreadId) => threadShells?.[threadId]?.title,
-    [threadShells],
-  );
+  const getThreadTitle = useThreadTitleReader(environmentId);
   const projects = useStore((state) => state.environmentStateById[environmentId]?.projectById);
   const getProjectTitle = useMemo(
     () => (projectId: ProjectId) => projects?.[projectId]?.name,

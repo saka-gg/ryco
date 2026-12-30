@@ -12,7 +12,11 @@ import {
   type IssueFacet,
 } from "@ryco/client-runtime/state/issues";
 import { selectLocalTasksEnvironment, useLocalTasksStore } from "@ryco/client-runtime/state/tasks";
-import { fullThreadEntry } from "@ryco/client-runtime/state/threads";
+import {
+  fullThreadEntry,
+  isThreadHiddenWhileSharing,
+  threadTitleWhileSharing,
+} from "@ryco/client-runtime/state/threads";
 import {
   WS_METHODS,
   EnvironmentId,
@@ -57,6 +61,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 import type { Project } from "~/types";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { useSharingPrivacy } from "../../sharingMode";
 import { HostedChooseNodePanel } from "../hostedHub/HostedChooseNodePanel";
 import { ProjectCheckoutPicker } from "../ProjectCheckoutPicker";
 import { LabelChip } from "../projectExplorer/LabelChip";
@@ -655,10 +660,15 @@ function IssueDetailPane(props: {
       ),
     ),
   );
+  // The names a new chat's text gets stay real; the list on screen leaves private chats out.
+  const privacy = useSharingPrivacy();
   const chatOptions = (threadIds ?? [])
     .flatMap((threadId) => {
       const summary = fullThreadEntry(summaries[threadId]);
-      return summary && summary.archivedAt === null && !linkedChatIds.has(threadId)
+      return summary &&
+        summary.archivedAt === null &&
+        !linkedChatIds.has(threadId) &&
+        !isThreadHiddenWhileSharing(summary, privacy)
         ? [summary]
         : [];
     })
@@ -668,6 +678,11 @@ function IssueDetailPane(props: {
       ),
     )
     .slice(0, CHAT_OPTION_LIMIT);
+
+  const linkedChatTitle = (threadId: ThreadId) => {
+    const summary = fullThreadEntry(summaries[threadId]);
+    return (summary && threadTitleWhileSharing(summary, privacy).trim()) || "Chat";
+  };
 
   const openChat = (owner: EnvironmentId, threadId: ThreadId) =>
     void router.navigate({
@@ -766,7 +781,7 @@ function IssueDetailPane(props: {
                       >
                         {owner
                           ? `Chat on ${machineLabel ?? "another machine"}`
-                          : fullThreadEntry(summaries[threadId])?.title.trim() || "Chat"}
+                          : linkedChatTitle(threadId)}
                       </button>
                     </li>
                   ))}

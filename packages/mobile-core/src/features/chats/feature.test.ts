@@ -597,6 +597,17 @@ describe("a row's actions", () => {
     await eventually(() => expect(undo.read().state.notice).toBeNull());
   });
 
+  it("does not name a temporary chat in its undo notice while the screen is shared", async () => {
+    const rule = { afterMinutes: 60, onClose: false, onSettle: false };
+    host.sync([thread("a", { temporary: { rule, since: minutesAgo(5) } })]);
+    openList();
+    const undo = host.open("undo", {});
+    await act("a", "archive");
+    expect(undo.read().state.notice?.undoLabel).toBe("Undo. Archived: Chat a");
+    host.core.settings.sharingMode.setCaptured(true);
+    await eventually(() => expect(undo.read().state.notice?.undoLabel).toBe("Undo"));
+  });
+
   it("reports a refused command and a refused undo", async () => {
     openList();
     host.dispatchCommand.mockRejectedValueOnce(new Error("Disk full."));

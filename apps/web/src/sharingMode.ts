@@ -1,6 +1,7 @@
 import {
   createSharingPrivacy,
   isSharingModeActive,
+  threadTitleWhileSharing,
   visibleThreadsWhileSharing,
   type SharingPrivacy,
 } from "@ryco/client-runtime/state/threads";
@@ -114,6 +115,11 @@ export function readSharingPrivacy(): SharingPrivacy {
     active: isSharingModeActive(useSharingModeStore.getState()),
     privateTags: getClientSettingsSnapshot().privateThreadTags,
   });
+}
+
+/** A thread's title as a dialog or toast may show it now. */
+export function shownThreadTitle(thread: Parameters<typeof threadTitleWhileSharing>[0]): string {
+  return threadTitleWhileSharing(thread, readSharingPrivacy());
 }
 
 /** `threads` without the ones sharing mode hides now; the same array when none is hidden. */

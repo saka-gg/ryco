@@ -10,6 +10,7 @@ import {
   type MergedDailyRecapSection,
   type MergedDailyRecapThread,
 } from "@ryco/client-runtime/state/dailyRecap";
+import { isKeptNameHiddenWhileSharing } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import {
   ActivityIcon,
@@ -26,11 +27,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "~/components/ui/button";
 import { useTranslation } from "~/i18n";
 import { formatModelLabel } from "~/lib/statisticsFormat";
 import { cn } from "~/lib/utils";
+import { useSharingPrivacy } from "~/sharingMode";
+import { useStore } from "~/store";
 
 import { Panel, StatCard, StatePanel, StatSkeleton } from "../../settings/statistics/parts";
 import { EnvironmentSelect } from "../EnvironmentSelect";
@@ -299,6 +303,28 @@ function RecapParts({ parts }: { readonly parts: readonly DailyRecapPart[] }) {
   );
 }
 
+/** The recap keeps each chat's title itself, so sharing mode asks the chats this client knows. */
+function useRecapThreadsWhileSharing(
+  threads: readonly MergedDailyRecapThread[],
+): readonly MergedDailyRecapThread[] {
+  const privacy = useSharingPrivacy();
+  return useStore(
+    useShallow((state) =>
+      privacy.active
+        ? threads.filter(
+            (thread) =>
+              !isKeptNameHiddenWhileSharing(
+                state.environmentStateById[thread.environmentId]?.sidebarThreadSummaryById[
+                  thread.threadId
+                ],
+                privacy,
+              ),
+          )
+        : threads,
+    ),
+  );
+}
+
 function RecapThreadList(props: {
   readonly section: MergedDailyRecapSection;
   readonly emptyText: string;
@@ -310,11 +336,12 @@ function RecapThreadList(props: {
   const t = useTranslation(statisticsMessages);
   const format = useStatisticsPageFormat();
   const [expanded, setExpanded] = useState(false);
-  if (section.threads.length === 0) {
+  const threads = useRecapThreadsWhileSharing(section.threads);
+  if (threads.length === 0) {
     return <p className="px-4 py-8 text-center text-xs text-muted-foreground">{props.emptyText}</p>;
   }
-  const shown = expanded ? section.threads : section.threads.slice(0, LISTED_ROWS);
-  const collapsed = section.threads.length - shown.length;
+  const shown = expanded ? threads : threads.slice(0, LISTED_ROWS);
+  const collapsed = threads.length - shown.length;
   const unlisted = section.totalThreads - section.threads.length;
   return (
     <>

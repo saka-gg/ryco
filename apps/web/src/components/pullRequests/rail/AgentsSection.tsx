@@ -11,6 +11,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { useTranslation } from "~/i18n";
 
+import { useThreadsVisibleWhileSharing } from "../../../sharingMode";
 import { cn } from "../../../lib/utils";
 import {
   selectSidebarThreadsForProjectRef,
@@ -58,12 +59,14 @@ function useProjectWorktrees() {
 export function useLinkedAgentThreads(): ReadonlyArray<SidebarThreadSummary> {
   const selection = usePullRequestSelection();
   const projectRef = usePageProjectRef();
-  const threads = useStore(
-    useShallow(
-      useMemo(
-        () => (state: AppState) =>
-          projectRef ? selectSidebarThreadsForProjectRef(state, projectRef) : EMPTY_THREADS,
-        [projectRef],
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow(
+        useMemo(
+          () => (state: AppState) =>
+            projectRef ? selectSidebarThreadsForProjectRef(state, projectRef) : EMPTY_THREADS,
+          [projectRef],
+        ),
       ),
     ),
   );

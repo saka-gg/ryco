@@ -38,6 +38,7 @@ import {
 } from "react";
 
 import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
+import { useSharingPrivacy } from "../../../../sharingMode";
 import { useEvent } from "../../../../hooks/useEvent";
 import { useTranslation } from "../../../../i18n";
 import { useLocaleFormatters } from "../../../../i18n/formatters";
@@ -201,7 +202,11 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     offersHeartbeat ? checkout?.environmentId : null,
     checkout?.projectId,
   );
-  const chats = useMemo(() => heartbeatChatChoices(projectChats, t), [projectChats, t]);
+  const privacy = useSharingPrivacy();
+  const chats = useMemo(
+    () => heartbeatChatChoices(projectChats, t, privacy),
+    [privacy, projectChats, t],
+  );
   const heartbeat = offersHeartbeat
     ? { chats, choosing: choosingChat && draft.target === null }
     : null;
@@ -248,7 +253,9 @@ export function ScheduleEditor(props: ScheduleEditorSlotProps) {
     nowMs,
     t,
     {
-      words: draft.target ? heartbeatChatWords(projectChats, draft.target.threadId, t) : null,
+      words: draft.target
+        ? heartbeatChatWords(projectChats, draft.target.threadId, t, privacy)
+        : null,
       choosingChat: heartbeat?.choosing ?? false,
     },
     time,

@@ -28,7 +28,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@ryco/contracts";
-import { fullThreadEntry } from "@ryco/client-runtime/state/threads";
+import { fullThreadEntry, threadTitleWhileSharing } from "@ryco/client-runtime/state/threads";
 import { buildOpenDiffSearch } from "../../diffRouteSearch";
 import { buildPullRequestLocation } from "../../pullRequestsRoute";
 import { useRouter } from "@tanstack/react-router";
@@ -46,6 +46,7 @@ import { type CSSProperties, memo, type ReactNode, useLayoutEffect, useRef, useS
 import { useShallow } from "zustand/react/shallow";
 
 import { cn } from "../../lib/utils";
+import { useSharingPrivacy } from "../../sharingMode";
 import { useStore } from "../../store";
 import { buildThreadRouteHref, buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
@@ -86,11 +87,15 @@ interface KnownThread {
   readonly lineage?: Parameters<typeof interThreadRelationOf>[0]["threadLineage"];
 }
 
-/** Title and lineage of each thread this client knows, in order; undefined for the rest. */
+/**
+ * Title (as sharing mode lets it show) and lineage of each thread this client knows, in order;
+ * undefined for the rest.
+ */
 function useKnownThreads(
   targets: ReadonlyArray<ScopedThreadRef | null>,
 ): ReadonlyArray<KnownThread | undefined> {
-  return useStore(
+  const privacy = useSharingPrivacy();
+  const threads = useStore(
     useShallow((state) => {
       return targets.map((ref) =>
         ref === null
@@ -98,6 +103,10 @@ function useKnownThreads(
           : state.environmentStateById[ref.environmentId]?.threadShellById[ref.threadId],
       );
     }),
+  );
+  if (!privacy.active) return threads;
+  return threads.map(
+    (thread) => thread && { ...thread, title: threadTitleWhileSharing(thread, privacy) },
   );
 }
 

@@ -11,6 +11,7 @@ import { THREAD_DELETE_UNDO_MS } from "@ryco/shared/workspaceLifecycle";
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useRef } from "react";
 
+import { shownThreadTitle } from "../sharingMode";
 import {
   getFallbackThreadIdAfterDelete,
   shouldConfirmSidebarThreadSelectionDelete,
@@ -294,7 +295,7 @@ export function useThreadActions() {
           threadId: threadRef.threadId,
         })
         .then((): DeletedThread => {
-          const deleted = { threadRef, title: thread.title };
+          const deleted = { threadRef, title: shownThreadTitle(thread) };
           if (opts.notify !== false) presentThreadDeleteToast([deleted]);
           opts.onDeleted?.();
           return deleted;
@@ -406,7 +407,7 @@ export function useThreadActions() {
 
       let options: DeleteThreadOptions = {};
       if (confirmThreadDelete && localApi) {
-        const confirmed = await confirmThreadDeletion(target, thread.title);
+        const confirmed = await confirmThreadDeletion(target, shownThreadTitle(thread));
         if (!confirmed) {
           return;
         }
@@ -433,7 +434,9 @@ export function useThreadActions() {
         shouldConfirmSidebarThreadSelectionDelete({ confirmThreadDelete, threads: summaries })
       ) {
         const confirmed = await localApi.dialogs.confirm(
-          deleteConfirmationMessage(summaries.map((summary) => summary?.title ?? "")),
+          deleteConfirmationMessage(
+            summaries.map((summary) => (summary ? shownThreadTitle(summary) : "")),
+          ),
         );
         if (!confirmed) return false;
       }

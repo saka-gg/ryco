@@ -115,6 +115,7 @@ import {
   defaultThreadForkBaseRef,
   deriveForkableReplyMessageIds,
   isArchivedThreadStub,
+  isThreadHiddenWhileSharing,
   readThreadForkApi,
   resolveThreadWorkspacePullRequestLink,
   CONTINUE_AFTER_FAILURE_PROMPT,
@@ -256,6 +257,7 @@ import {
   selectThreadLiveDetailLoaded,
   useStore,
 } from "../../state/threadsRuntime";
+import { useSharingPrivacy } from "../../state/sharingMode";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useRepositoryStatus } from "../newTask/useNewTaskRepository";
@@ -2820,9 +2822,20 @@ export function ThreadDetailScreen(props: {
       ? null
       : (selectThreadByRef(state, scopeThreadRef(environmentId, parentThreadId))?.title ?? null),
   );
+  // Sharing mode: a private parent is not named, so the link to it goes.
+  const sharingPrivacy = useSharingPrivacy();
+  const parentHidden = useStore((state) => {
+    if (parentThreadId === null || !sharingPrivacy.active) return false;
+    const parent = selectSidebarThreadSummaryByRef(
+      state,
+      scopeThreadRef(environmentId, parentThreadId),
+    );
+    return parent !== undefined && isThreadHiddenWhileSharing(parent, sharingPrivacy);
+  });
   const parentLink = useMemo(
     () =>
       buildThreadParentLink({
+        parentHidden,
         lineage: threadLineage,
         parentTitle,
         completionReturn:
@@ -2833,7 +2846,15 @@ export function ThreadDetailScreen(props: {
               ).get(threadId)
             : undefined,
       }),
-    [agentControlEnabled, agentControlQueue, parentThreadId, parentTitle, threadId, threadLineage],
+    [
+      agentControlEnabled,
+      agentControlQueue,
+      parentHidden,
+      parentThreadId,
+      parentTitle,
+      threadId,
+      threadLineage,
+    ],
   );
   const claudeCacheObservation = useMemo(
     () =>

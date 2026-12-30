@@ -19,6 +19,7 @@ import { dayStart } from "@ryco/shared/automationSchedule";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useThreadsVisibleWhileSharing } from "../../../sharingMode";
 import { isElectron } from "../../../env";
 import { useEvent } from "../../../hooks/useEvent";
 import { retainDesktopWorkspaceInteractiveScope } from "../../../platform/desktopWorkspace";
@@ -147,7 +148,9 @@ function CheckoutSource(props: {
   }, [isPrimary, member.environmentId]);
   const scoped = useMemo(() => scopeSnapshotToMember(snapshot, member), [member, snapshot]);
   const ref = scoped.memberProjectRefs[0]!;
-  const threads = useStore(useShallow((state) => selectSidebarThreadsForProjectRef(state, ref)));
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(useShallow((state) => selectSidebarThreadsForProjectRef(state, ref))),
+  );
   const worktrees = useStore(
     useShallow((state) => selectSidebarWorktreesForProjectRef(state, ref)),
   );

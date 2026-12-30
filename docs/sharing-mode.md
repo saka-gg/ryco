@@ -8,15 +8,33 @@ messages stay as they are, and other devices keep showing them.
 
 ## What is hidden
 
-While sharing mode is on, a thread with a hidden tag is left out of:
+While sharing mode is on, a thread with a hidden tag, or a temporary chat, is hidden outside
+itself in every app, in one of these ways:
 
-- Web and desktop: the sidebar (Inbox and project tree), the command palette's threads,
-  its message search results and its thread actions. Thread alerts
-  (system notifications, in-app toasts, desktop notifications) and the "Checks passed" toast
-  name it "Private thread". The window and tab title never carry a thread title.
+| Where                                                                                                                  | What shows                                                 |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| A list or a choice of threads                                                                                          | Nothing: it is left out, and not counted                   |
+| Something that must still name it: a mention, an agent's message, a chosen thread, a request, a confirmation, an alert | "Private thread"                                           |
+| "Forked from ..."                                                                                                      | "Forked from a private chat", without a link to the source |
+| The notice with **Undo**                                                                                               | The notice without the name                                |
+
+- Web and desktop lists: the sidebar (Inbox and project tree), the thread tabs, the command
+  palette (threads, message search, thread actions), Hub home, the project pages with their map,
+  workspaces and devices, the archived threads in Settings, the delegated threads under a
+  conversation, a pull request's agents, today's recap, and the thread choices of issues and automations. A
+  project is still removed with all its threads, so that question counts them all.
 - iOS app: Home and the Inbox, Search (chats and messages), the keyboard command palette, the
-  Live Activity, and the app icon's recent threads, where it is named "Private thread". Thread
-  alerts the app posts itself name it "Private thread".
+  thread list behind `@`, the delegated threads of the agents sheet and the Live Activity leave
+  it out. The app icon's recent threads and the alerts the app posts itself say "Private
+  thread". A thread that a private one started has no link to it, and a mention says "Thread".
+
+An alert about a thread that a private one started says "From Private thread". **Turn chat into
+project…** is not offered while the chat is covered, because its dialog starts from the name.
+
+The window and tab title never carry a thread title. Text that was already written into a
+conversation (an agent that quotes the title in its reply) and text that you send stay as they
+are, and so do the names of branches and worktrees. A toast or a dialog that is already open when
+sharing mode starts keeps its words until it closes; only the notice with **Undo** changes.
 
 Alerts that the Hub pushes while the app is closed (background alerts) are built by the node and
 still carry the thread's title: sharing mode is a setting of each device and the node does not
@@ -62,7 +80,10 @@ Each window still keeps its own open tabs and split panes.
 
 One rule decides for every app: `@ryco/client-runtime/state/threads` `sharingPrivacy.ts`
 (`createSharingPrivacy`, `visibleThreadsWhileSharing`, `isThreadHiddenWhileSharing`,
-`threadTitleWhileSharing`). Tags compare case-insensitively, as everywhere else. Web keeps the
+`threadTitleWhileSharing`; `isKeptNameHiddenWhileSharing` and `undoNoticesWhileSharing` for names
+that are kept apart from their thread, which are hidden too when the thread is not here any more).
+The native iPhone app's core uses the same functions. A new place that shows a thread outside its
+own conversation has to ask it. Tags compare case-insensitively, as everywhere else. Web keeps the
 switch in `apps/web/src/sharingMode.ts`; the iOS app in `apps/mobile/src/state/sharingMode.ts`,
 with the capture flag from the `RycoAppRuntime` native module.
 

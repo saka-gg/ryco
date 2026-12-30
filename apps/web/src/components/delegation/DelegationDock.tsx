@@ -13,6 +13,7 @@ import {
 } from "@ryco/client-runtime/state/agentControl";
 import {
   isArchivedThreadStub,
+  isThreadHiddenWhileSharing,
   threadForkReplyExcerpt,
   type SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
@@ -27,8 +28,10 @@ import { Fragment, type ReactNode, use, useLayoutEffect, useMemo, useState } fro
 import { useShallow } from "zustand/react/shallow";
 
 import { useEnvironmentServerConfigSelector } from "../../hooks/useChatsAvailability";
+import { useThreadTitleReader } from "../../hooks/useThreadTitle";
 import { cn } from "../../lib/utils";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
+import { useSharingPrivacy, useThreadsVisibleWhileSharing } from "../../sharingMode";
 import { selectDelegatedChildThreadsForThreadRef, useStore, type AppState } from "../../store";
 import { buildThreadRouteHref, buildThreadRouteParams } from "../../threadRoutes";
 import { formatElapsedClockLabel } from "../../timestampFormat";
@@ -194,11 +197,14 @@ export function DelegationDock(props: DelegationDockProps) {
     () => scopeThreadRef(environmentId, threadId),
     [environmentId, threadId],
   );
-  const childRows = useStore(
-    useShallow(
-      useMemo(
-        () => (state: AppState) => selectDelegatedChildThreadsForThreadRef(state, threadRef),
-        [threadRef],
+  // Sharing mode leaves private children out, as it does in the sidebar.
+  const childRows = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow(
+        useMemo(
+          () => (state: AppState) => selectDelegatedChildThreadsForThreadRef(state, threadRef),
+          [threadRef],
+        ),
       ),
     ),
   );
@@ -294,10 +300,7 @@ function DelegationDockContent(props: {
 }) {
   const { environmentId, threadId, childThreads, selection, ownReturn, live } = props;
   const router = useRouter({ warn: false });
-  const threadShells = useStore(
-    (state) => state.environmentStateById[environmentId]?.threadShellById,
-  );
-  const getThreadTitle = useMemo(() => (id: ThreadId) => threadShells?.[id]?.title, [threadShells]);
+  const getThreadTitle = useThreadTitleReader(environmentId);
   const decisions = useAgentControlDecisions(environmentId);
   const clientExecutor = useAgentControlClientExecutor();
   const providers = useEnvironmentServerConfigSelector(environmentId, selectProviders);
@@ -325,10 +328,16 @@ function DelegationDockContent(props: {
     () => (parentThreadId === null ? null : scopeThreadRef(environmentId, parentThreadId)),
     [environmentId, parentThreadId],
   );
+  const privacy = useSharingPrivacy();
   const siblingCount = useStore((state) =>
     parentRef === null
       ? 0
-      : Math.max(0, selectDelegatedChildThreadsForThreadRef(state, parentRef).length - 1),
+      : Math.max(
+          0,
+          selectDelegatedChildThreadsForThreadRef(state, parentRef).filter(
+            (sibling) => sibling.id === threadId || !isThreadHiddenWhileSharing(sibling, privacy),
+          ).length - 1,
+        ),
   );
   const taskText = useStore((state) => {
     if (parentThreadId === null) return null;

@@ -1,7 +1,11 @@
 import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { FORK_ORIGIN_COPY, type ForkOriginTimelineEntry } from "@ryco/client-runtime/state/session";
-import { selectThreadAvailabilityByRef } from "@ryco/client-runtime/state/threads";
+import {
+  isKeptNameHiddenWhileSharing,
+  selectSidebarThreadSummaryByRef,
+  selectThreadAvailabilityByRef,
+} from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import { Pressable, View } from "react-native";
 
@@ -9,6 +13,7 @@ import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { useThemeColor } from "../../lib/useThemeColor";
+import { useSharingPrivacy } from "../../state/sharingMode";
 import { useStore } from "../../state/threadsRuntime";
 import {
   buildForkOriginRowModel,
@@ -36,12 +41,24 @@ export function ForkOriginRow(props: {
       scopeThreadRef(props.environmentId, props.marker.sourceThreadId),
     ),
   );
+  // Sharing mode: a private source is neither named nor linked (docs/sharing-mode.md).
+  const privacy = useSharingPrivacy();
+  const sourceHidden = useStore((state) =>
+    isKeptNameHiddenWhileSharing(
+      selectSidebarThreadSummaryByRef(
+        state,
+        scopeThreadRef(props.environmentId, props.marker.sourceThreadId),
+      ),
+      privacy,
+    ),
+  );
   // A moved thread's Tasks open on the machine it came from, while the phone is connected there.
   const originApi = useEnvironmentApi(props.marker.origin?.sourceEnvironmentId ?? null);
   const model = buildForkOriginRowModel({
     marker: props.marker,
     source,
     originConnected: originApi !== undefined,
+    privateSource: sourceHidden ? FORK_ORIGIN_COPY.privateSource : null,
   });
   const iconColor = String(useThemeColor("--color-icon-subtle"));
   const content = <ForkOriginContent model={model} iconColor={iconColor} />;

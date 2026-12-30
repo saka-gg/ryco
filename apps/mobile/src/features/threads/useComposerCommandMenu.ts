@@ -25,6 +25,7 @@ import { useShallow } from "zustand/react/shallow";
 import { readEnvironmentApi } from "../../connection/environmentApi";
 import type { ComposerEditorSelection } from "../../native/ComposerEditor";
 import { useProjectListEntries, useProjectSearchEntries } from "../../rpc/useProjectFiles";
+import { useThreadsVisibleWhileSharing } from "../../state/sharingMode";
 import {
   selectSidebarThreadsAcrossEnvironments,
   useStore,
@@ -157,9 +158,12 @@ export function useComposerCommandMenu(input: {
   // Threads matter only while `@` is open or the draft mentions one; otherwise
   // the composer does not follow the thread list at all.
   const mentionsThread = text.includes(THREAD_MENTION_MARKER);
-  const allThreads = useStore(
-    useShallow((state) =>
-      wantsPaths || mentionsThread ? selectSidebarThreadsAcrossEnvironments(state) : NO_THREADS,
+  // Sharing mode leaves private ones out of the list, and their chips without a name.
+  const allThreads = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow((state) =>
+        wantsPaths || mentionsThread ? selectSidebarThreadsAcrossEnvironments(state) : NO_THREADS,
+      ),
     ),
   );
   const threads = allThreads.filter((thread) => thread.environmentId === environmentId);

@@ -2,6 +2,7 @@ import { createDesktopQuitGuardResponder } from "./desktopQuitGuard.logic";
 import { readPrimaryEnvironmentDescriptor } from "./environments/primary";
 import { ensureLocalApi } from "./localApi";
 import { applySettingsUpdated, getServerConfig } from "./rpc/serverState";
+import { readSharingPrivacy } from "./sharingMode";
 import {
   selectBootstrapCompleteForEnvironment,
   selectSidebarThreadsAcrossEnvironments,
@@ -22,6 +23,7 @@ export function startDesktopQuitGuardResponder(): () => void {
         const id = readPrimaryEnvironmentDescriptor()?.environmentId ?? null;
         return { id, live: selectBootstrapCompleteForEnvironment(useStore.getState(), id) };
       },
+      readPrivacy: readSharingPrivacy,
       // A desktop's global server config is its own backend's (it never follows the active
       // environment), and `ensureLocalApi().server` writes to that backend.
       readContinueSetting: () => getServerConfig()?.settings.continueThreadsAfterRestart ?? null,

@@ -27,6 +27,7 @@ import { useId } from "react";
 
 import { useTranslation } from "~/i18n";
 
+import { useSharingPrivacy } from "../../../sharingMode";
 import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
 import { runtimeModeConfig } from "../../chat/sessionPolicyPresentation";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../ui/menu";
@@ -144,6 +145,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
     ex.target === undefined ? null : checkout.environmentId,
     checkout.projectId,
   );
+  const privacy = useSharingPrivacy();
   const resumeWhyId = useId();
   const providers = checkout.providers.length ? checkout.providers : undefined;
   const lockedReason = checkout.disabledReason;
@@ -242,7 +244,7 @@ export function ScheduleDetail(props: ScheduleDetailProps) {
         definition={def}
         deviceLabel={checkout.deviceLabel}
         nowMs={nowMs}
-        chat={ex.target ? heartbeatChatWords(chats, ex.target.threadId, t) : null}
+        chat={ex.target ? heartbeatChatWords(chats, ex.target.threadId, t, privacy) : null}
       />
       <ScheduleModelLine definition={def} providers={checkout.providers} />
       {validation.errors.model ? (

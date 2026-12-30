@@ -24,6 +24,7 @@ import {
   __resetEnvironmentApiOverridesForTests,
   __setEnvironmentApiOverrideForTests,
 } from "../../environmentApi";
+import { setSharingMode } from "../../sharingMode";
 import { syncServerShellSnapshot, useStore } from "../../store";
 import {
   AgentControlClientExecutorContext,
@@ -534,6 +535,38 @@ describe("DelegationDock", () => {
         .toHaveAttribute("href", "/delegation-dock-env/coordinator");
       await expect.element(page.getByText(/1 sibling thread/)).toBeVisible();
     } finally {
+      await mounted.unmount();
+    }
+  });
+
+  it("names no temporary chat while sharing: not the parent, a sibling, nor a child", async () => {
+    const child = ThreadId.make("child");
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: "2026-10-01T00:00:00.000Z",
+    };
+    const lineage = delegatedFrom(COORDINATOR);
+    seed([
+      shell("coordinator", "Gift ideas", { temporary }),
+      shell("child", "Clarify size metrics", { lineage }),
+      shell("sibling", "Count lines", { lineage }),
+      shell("secret-sibling", "Secret sibling", { lineage, temporary }),
+      shell("secret-child", "Secret child", { lineage: delegatedFrom(child), temporary }),
+    ]);
+    seedQueue([proposal("create", { completionReturns: [completionReturn("child", "waiting")] })]);
+    const mounted = await render(<DelegationDock environmentId={ENV} threadId={child} />);
+    try {
+      await expect.element(page.getByText("1 delegated")).toBeVisible();
+      await page.getByRole("button", { name: /Delegated from/ }).click();
+      await expect.element(page.getByRole("link", { name: "Open Gift ideas ↗" })).toBeVisible();
+      await expect.element(page.getByText(/2 sibling threads/)).toBeVisible();
+
+      setSharingMode(true);
+      await expect.element(page.getByRole("link", { name: "Open Private thread ↗" })).toBeVisible();
+      await expect.element(page.getByText(/1 sibling thread/)).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/Gift ideas|Secret|1 delegated/);
+    } finally {
+      setSharingMode(false);
       await mounted.unmount();
     }
   });

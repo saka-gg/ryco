@@ -29,16 +29,33 @@ const visible = new Map<
     pending: boolean;
     applying: boolean | undefined;
     count: number | undefined;
+    nameHidden: boolean;
   }
 >();
+type NoticeFilter = (notices: readonly SidebarUndoNotice[]) => readonly SidebarUndoNotice[];
+let current: readonly SidebarUndoNotice[] = [];
+let shownNotices: NoticeFilter = (notices) => notices;
+
+/**
+ * What sharing mode lets the notices say (`sidebarUndoPrivacy.ts`); a notice on screen follows.
+ * Set from outside, so that this module, which the app starts with, does not bring the rule along.
+ */
+export function setSidebarUndoNoticeFilter(filter: NoticeFilter) {
+  shownNotices = filter;
+  presentSidebarUndoNotices(current);
+}
+
 export function presentSidebarUndoNotices(notices: readonly SidebarUndoNotice[]) {
+  current = notices;
+  const shown = shownNotices(notices);
   for (const [id, entry] of visible) {
     if (!notices.some((notice) => notice.id === id)) {
       visible.delete(id);
       toastManager.close(entry.toastId);
     }
   }
-  for (const notice of notices) {
+  for (const [index, notice] of shown.entries()) {
+    const nameHidden = notice !== notices[index];
     const previous = visible.get(notice.id);
     // A bulk notice brings its own copy.
     const options = stackedThreadToast({
@@ -72,16 +89,19 @@ export function presentSidebarUndoNotices(notices: readonly SidebarUndoNotice[])
         pending: notice.pending,
         applying: notice.applying,
         count: notice.count,
+        nameHidden,
       });
     else if (
       previous.pending !== notice.pending ||
       previous.applying !== notice.applying ||
-      previous.count !== notice.count
+      previous.count !== notice.count ||
+      previous.nameHidden !== nameHidden
     ) {
       toastManager.update(previous.toastId, options);
       previous.pending = notice.pending;
       previous.applying = notice.applying;
       previous.count = notice.count;
+      previous.nameHidden = nameHidden;
     }
   }
 }

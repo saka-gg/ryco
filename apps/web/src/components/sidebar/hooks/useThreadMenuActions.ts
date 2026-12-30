@@ -1,3 +1,4 @@
+import { shownThreadTitle } from "../../../sharingMode";
 import { availablePaneSplit, useChatPanesStore } from "../../../chatPanesStore";
 import { confirmAction } from "../../../confirmAction";
 import React, { useCallback, useRef, useState } from "react";
@@ -180,7 +181,7 @@ export function useThreadMenuActions(params: {
           thread,
         })
       ) {
-        confirmed = await confirmThreadDeletion(threadRef, thread.title);
+        confirmed = await confirmThreadDeletion(threadRef, shownThreadTitle(thread));
         if (!confirmed) {
           return;
         }
@@ -350,7 +351,7 @@ export function useThreadMenuActions(params: {
           other.archivedAt === null,
       ).length;
       const confirmation = threadMoveConfirmation({
-        threadTitle: thread.title,
+        threadTitle: shownThreadTitle(thread),
         targetName,
         notices: threadMoveNotices({
           sourceProjectName: source?.name ?? "the old project",
@@ -570,7 +571,7 @@ export function useThreadMenuActions(params: {
       if (actionId === "pin" || actionId === "unpin") {
         await requestThreadPinChange({
           threadKey,
-          threadTitle: thread.title,
+          threadTitle: shownThreadTitle(thread),
           pinned: actionId === "pin",
           confirmUnpin: appSettingsConfirmThreadUnpin,
         });

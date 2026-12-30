@@ -5,6 +5,7 @@ import { ChevronRightIcon, FolderIcon, GitBranchIcon, RefreshCwIcon } from "luci
 import { useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useThreadsVisibleWhileSharing } from "../../../sharingMode";
 import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
 import { useThreadActions } from "../../../hooks/useThreadActions";
 import { useHostedRpcCapability } from "../../../hostedHub/capabilities";
@@ -66,6 +67,8 @@ function WorkspaceSuggestions(props: {
   readonly inspection: WorkspaceInspection;
   readonly threadIds: readonly string[];
   readonly threadWorktreeIds: ReadonlyMap<string, string>;
+  /** Left out by sharing mode; they still protect their workspace. */
+  readonly hiddenThreadIds: ReadonlySet<string>;
   readonly canMutate: boolean;
   readonly onReviewDelete: (worktreeId: string) => void;
   readonly onArchived: () => void;
@@ -88,16 +91,21 @@ function WorkspaceSuggestions(props: {
         return isPinned(threadId) && worktreeId ? [worktreeId] : [];
       }),
     );
-    return excludePinnedSuggestions(
+    const { checkouts, threads } = excludePinnedSuggestions(
       projectSuggestions(inspection.suggestions, member.id),
       isPinned,
       pinnedWorktreeIds,
     );
+    return {
+      checkouts,
+      threads: threads.filter((thread) => !props.hiddenThreadIds.has(thread.threadId)),
+    };
   }, [
     inspection,
     member.environmentId,
     member.id,
     pinnedThreadKeys,
+    props.hiddenThreadIds,
     props.threadIds,
     props.threadWorktreeIds,
   ]);
@@ -428,6 +436,11 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
   const { nav } = useProjectsPage();
   const ref = useMemo(() => scopeProjectRef(member.environmentId, member.id), [member]);
   const threads = useStore(useShallow((state) => selectSidebarThreadsForProjectRef(state, ref)));
+  const shownThreads = useThreadsVisibleWhileSharing(threads);
+  const hiddenThreadIds = useMemo(() => {
+    const shown = new Set(shownThreads);
+    return new Set(threads.flatMap((thread) => (shown.has(thread) ? [] : [thread.id])));
+  }, [shownThreads, threads]);
   const records = useStore(useShallow((state) => selectSidebarWorktreesForProjectRef(state, ref)));
   // A deleted workspace only remains as its kept conversations' provenance.
   const worktrees = useMemo(
@@ -509,6 +522,7 @@ export function ProjectWorkspacesSection({ member, canEdit, canManageNode }: Pro
         inspection={inspection}
         threadIds={threadIds}
         threadWorktreeIds={threadWorktreeIds}
+        hiddenThreadIds={hiddenThreadIds}
         canMutate={canMutate}
         onReviewDelete={(worktreeId) => nav.openWorkspaceReview(worktreeId, "delete-workspace")}
         onArchived={reinspect}

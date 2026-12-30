@@ -17,6 +17,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 
+import { setSharingMode } from "../../../sharingMode";
 import { parseStatisticsSearch } from "../statisticsSearch";
 import { TodayRecapView, type TodayRecapViewProps } from "./TodayRecapView";
 import type { DailyRecapNodeView } from "./useDailyRecap";
@@ -323,6 +324,19 @@ describe("Today recap", () => {
 
     await expect.element(page.getByText("The selected device isn’t connected")).toBeInTheDocument();
     await expect.element(page.getByLabelText("Recap environment")).toBeInTheDocument();
+  });
+
+  it("leaves out chats it can't tell are not private while sharing", async () => {
+    await render(<Harness {...props({})} />);
+    await expect.element(page.getByText("Chat one")).toBeVisible();
+    setSharingMode(true);
+    try {
+      await expect.element(page.getByText("Chat one")).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/Chat (two|three)/);
+    } finally {
+      setSharingMode(false);
+    }
+    await expect.element(page.getByText("Chat one")).toBeVisible();
   });
 
   it("lists eight chats until asked for all, and counts the ones left unlisted", async () => {

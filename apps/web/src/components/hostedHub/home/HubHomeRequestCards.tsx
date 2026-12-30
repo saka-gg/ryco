@@ -1,7 +1,8 @@
-import type { AgentControlProposalView, EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
+import type { AgentControlProposalView, EnvironmentId, ProjectId } from "@ryco/contracts";
 import { buildAgentControlProposalCardModel } from "@ryco/client-runtime/state/agentControl";
 import { useCallback } from "react";
 
+import { useThreadTitleReader } from "../../../hooks/useThreadTitle";
 import { useStore } from "../../../store";
 import { AgentControlProposalCard } from "../../agent-control/AgentControlProposalCard";
 import { useAgentControlDecisions } from "../../agent-control/useAgentControlDecisions";
@@ -17,13 +18,7 @@ export function HubHomeRequestCards({
   readonly deviceLabel: string;
   readonly pending: ReadonlyArray<AgentControlProposalView>;
 }) {
-  const threadShells = useStore(
-    (state) => state.environmentStateById[environmentId]?.threadShellById,
-  );
-  const getThreadTitle = useCallback(
-    (threadId: ThreadId) => threadShells?.[threadId]?.title,
-    [threadShells],
-  );
+  const getThreadTitle = useThreadTitleReader(environmentId);
   const projects = useStore((state) => state.environmentStateById[environmentId]?.projectById);
   const getProjectTitle = useCallback(
     (projectId: ProjectId) => projects?.[projectId]?.name,

@@ -138,7 +138,12 @@ import {
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
 } from "../store";
-import { useSharingModeActive, useThreadsVisibleWhileSharing } from "../sharingMode";
+import {
+  shownThreadTitle,
+  useSharingModeActive,
+  useSharingModeStore,
+  useThreadsVisibleWhileSharing,
+} from "../sharingMode";
 import { toggleSharingModeWithNotice } from "../sharingModeNotice";
 import { requestCustomSnooze } from "../threadLifecycleCommands";
 import { isUnarchivedThreadEntry, type SidebarThreadSummary } from "../types";
@@ -960,6 +965,12 @@ function OpenCommandPaletteDialog() {
     continueElsewhereSourceSupported(readEnvironmentServerConfig(activeThread.environmentId))
       ? scopeThreadRef(activeThread.environmentId, activeThread.id)
       : null;
+  const activeChatKey = activeChatPromotion && scopedThreadKey(activeChatPromotion.threadRef);
+  const activeChatRevealed = useSharingModeStore(
+    (state) => activeChatKey !== null && state.revealedThreadKeys.has(activeChatKey),
+  );
+  const activeChatCovered =
+    activeChatKey !== null && !activeChatRevealed && hiddenThreadIds?.has(activeChatKey) === true;
   const canPromoteActiveChat = useCanPromoteChat(
     activeChatPromotion?.projectRef.environmentId ?? null,
   );
@@ -1519,7 +1530,7 @@ function OpenCommandPaletteDialog() {
       if (!activeThread || !activeThreadKey) return;
       await toggleThreadPin({
         threadKey: activeThreadKey,
-        threadTitle: activeThread.title,
+        threadTitle: shownThreadTitle(activeThread),
         confirmUnpin: settings.confirmThreadUnpin,
       });
     },
@@ -1581,7 +1592,8 @@ function OpenCommandPaletteDialog() {
     });
   }
 
-  if (activeChatPromotion && canPromoteActiveChat) {
+  // Its dialog starts from the chat's title, so a covered chat has to be shown first.
+  if (activeChatPromotion && canPromoteActiveChat && !activeChatCovered) {
     actionItems.push({
       kind: "action",
       value: "action:turn-chat-into-project",

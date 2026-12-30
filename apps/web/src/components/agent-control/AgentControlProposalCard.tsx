@@ -11,9 +11,11 @@ import {
   type AgentControlProposalCardModel,
   type AgentControlStatusTone,
 } from "@ryco/client-runtime/state/agentControl";
+import { threadTitleWhileSharing } from "@ryco/client-runtime/state/threads";
 
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { useWsConnectionStatusForEnvironment } from "../../rpc/wsConnectionState";
+import { useSharingPrivacy } from "../../sharingMode";
 import { useStore } from "../../store";
 import { buildThreadRouteHref } from "../../threadRoutes";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
@@ -55,9 +57,11 @@ function LinkedChildLink({
       requireSnapshot: true,
     },
   );
-  const title = useStore(
-    (state) => state.environmentStateById[node.environmentId]?.threadShellById[threadId]?.title,
-  );
+  const privacy = useSharingPrivacy();
+  const title = useStore((state) => {
+    const child = state.environmentStateById[node.environmentId]?.threadShellById[threadId];
+    return child && threadTitleWhileSharing(child, privacy);
+  });
   if (phase !== "connected" || !access.allowed || title === undefined) return null;
   return (
     <a

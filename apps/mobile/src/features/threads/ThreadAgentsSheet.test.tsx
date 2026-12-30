@@ -40,6 +40,9 @@ vi.mock("../../state/threadsRuntime", () => ({
   selectDelegatedChildThreadsForThreadRef: () => [],
   useStore: () => [],
 }));
+vi.mock("../../state/sharingMode", () => ({
+  useThreadsVisibleWhileSharing: (threads: unknown) => threads,
+}));
 vi.mock("./sessionActions", () => ({ stopThreadSubagent: async () => undefined }));
 
 import { ThreadAgentRowView } from "./ThreadAgentsSheet";
