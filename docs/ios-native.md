@@ -378,6 +378,24 @@ longest that fits. Never let a line of text the core wrote be cut where it happe
 Their words come from the catalog `mobileThreadExtras`. Swift reads the fixed ones from the topic `thread.words`
 as `actions.words`; add one to `features/thread/words.ts`.
 
+### Temporary chats
+
+A chat that deletes itself ([temporary-chats.md](temporary-chats.md)) says so at its top, with the time that is left and
+**Keep**; the header's menu has the same Keep. `features/thread/temporary.ts` decides both. The machine alone deletes, so
+the text says what it will do: nothing while the agent works, and nothing the phone could promise while the machine is
+away. Keep waits for the machine's word: it is not shown as done before, it cannot be pressed twice, and it is off while
+the machine is away. A chat that is deleted while it is open says that it is gone.
+
+Nothing of such a chat is written to the phone, and nothing of it leaves the app. `features/chats/temporaryChats.ts` has
+the rules; use them for every new place that saves or shows chats:
+
+- `isTemporaryChat(key)` is null for a chat the app does not know (yet). Do not save anything of an unknown chat.
+- `createUnsentWorkGate` keeps drafts and waiting messages in memory only. They are written once the chat is kept.
+- `savableHomeChats` and `withoutTemporaryThreads` are for saved lists and saved conversations.
+- `outsideTheApp(source)` is what widgets, the Live Activity, shortcuts and the app icon's menu may read.
+- `namedInNotifications(chats)` leaves out names that a notification must not say.
+- `visibleThreadsWhileSharing` hides private and temporary chats while the screen is shared, also behind `@`.
+
 ### A new task
 
 `App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
@@ -919,13 +937,10 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it. Command-1 to 9 on a hardware keyboard do not
   open the first chats, as in the Expo app.
-- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list marks them inside a group, elsewhere it only tells
-  VoiceOver. The banner with the
-  time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
-  A saved copy of chats must leave them out (`savableHomeChats`), as `environmentSnapshotCodec.ts` in `apps/mobile`
-  does.
-- **Token saving** ([token-saving.md](token-saving.md)): the composer offers the token modes only where it is on; the
-  switch itself belongs to a machine's settings, which are a placeholder.
+- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the app cannot start one, as the Expo app cannot. What is
+  typed or waiting in one is lost when the system ends the app, since none of it is written down.
+- **Token saving** ([token-saving.md](token-saving.md)): the switch itself belongs to a machine's settings, which are a
+  placeholder.
 - **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
   (`share`) and the Home Screen quick actions. The route parses `share`, and nothing reads it. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
