@@ -1,0 +1,116 @@
+# Native iPhone app · Agent 2
+
+Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `513a2b6a59c3`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
+
+## Work in order
+
+1. `65cc17595` and `4da418b87` added English and German catalogs, live tab, route and VoiceOver text, startup defaults, machine details, pairing, access and shared controls. A language change keeps a pending pairing in place without contacting the machine. The generated defaults use the device language before the first core snapshot. The licence title comes through the route title.
+2. `724122577` passes the Hub account, machine, revocation and verification text to Swift. The shared runtime still determines status, access and tone.
+3. `db3b96950` translates Search, Usage and Statistics. Quota and reset results can be shown again in another language without requesting another reset.
+4. `91df10e65` translates project copies, moves between machines and terminal history. `66aeb9feb` fills in German permission and widget strings. The widget and system dialogs need Apple's string catalogs because they run outside the core. Existing Files, remote, Voice and Share catalogs remain in use.
+5. `668cad18e` starts Projects with access, location and agent instructions. Expo now re-exports these three models from mobile-core. `e10144fff` registers the translated phone models for lint and describes the catalogs in `docs/i18n.md`.
+6. `513a2b6a5` keeps the full mobile Usage catalog out of the web chat bundle by sharing only the five quota labels it needs.
+
+No merge conflicts. No changes to the connection or hosted Hub policy directories. No changes to shared test timing, storage, the web phone layout, or the Expo screens. Web and Expo callers that omit a translator keep English. The Expo transfer preflight still resolves to a string or null. Native holds a reader for the same result. The translation registry accepts app and mobile-core source paths only. Shared client-runtime translations are covered by catalog and helper tests.
+
+### Project settings for the Mac
+
+Open the project's settings for its exact machine and project ID. Subscribe to `projects.settings` with both drafts null. Show the machine under the project name and the single `unavailable` reason when present. Put the editable project folder above a multiline agent-instructions field. Use the supplied character limit, counter and tone. Keep the saved value at the start of each edit as `previous` and the current input as `draft`. Keep both in the view while the topic changes. Revert discards only that edit.
+
+Ask the question in `confirmFolder` before `projects.changeRoot`. Send `projects.saveInstructions` only for an intentional save. Each command takes the two IDs and that field's previous value and draft. Keep input on failure or conflict. Show the current value for comparison and allow a fresh edit. The core compares against its latest accepted shell before dispatch. There is no server-side atomic compare-and-set. The folder command changes the project path and leaves the files in place.
+
+### Remaining work and decisions
+
+- No report of the six merges yet. Keep the restricted areas untouched. Reconcile this branch with integration when notified. Search still shows task and pull request subtitles from those features. Thread can pass a translator to the shared move refusal helper after its merge. Server, provider and runtime error details, host freeze notices and some direct connection descriptions can still be in the source language. Standalone design previews retain English defaults.
+- Finish project settings including other checkouts, remotes, scripts, workspaces, disk usage and machine-specific settings. Then proceed to cloning, issues, workflow runs and work items, followed by Files. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
+- Browserless Hub sign-in needs a separate authentication review. Reuse Expo's shared account flow, including challenge handling, cancellation, session installation, secure storage and sign-out. Keep credentials out of topic snapshots, saved lists and logs. A native passkey prompt also needs the associated domain entitlement and a matching Hub association. Keep browser sign-in until reviewed.
+- Should saved project instructions and scripts be cached on the phone? Recommend no additional persistence pending the owner's file protection decision. Should the project page expose scripts? Recommend a link to the existing actions screen. No decision was implemented.
+
+## Verification on Linux
+
+The pinned Bun 1.4.3 installed with `bun install --frozen-lockfile`. `bun run i18n:check` reported German complete. `bun run --cwd packages/mobile-core build` produced a 4,346 KB bundle, 1,338 KB compressed. After the commits, `bun run --cwd packages/mobile-core generate:swift` reported 34 files, 0 written, 0 removed.
+
+Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<feature>`. Counts overlap the package runs.
+
+| Area                                             | Result                                                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Connection including navigation language changes | 107 passed                                                                                                          |
+| Hub                                              | 257 passed and one timeout. The account state test then passed alone.                                               |
+| Search and Usage                                 | 83 passed. After shared selector changes, 59 Usage, 25 client-runtime and 17 Expo statistics tests passed.          |
+| Project transfers and terminal                   | 145 passed. The transfer API regression check brought the focused continue-elsewhere run to 16 passing tests.       |
+| Projects                                         | 20 passed, including read-only machines, disconnection, changed values, clear, length limits and German validation. |
+| Outside the app                                  | Five string catalogs parsed. All 82 entries have German text.                                                       |
+
+### Repository checks and reruns
+
+- `bun run check` passed. All 10,996 files formatted, zero lint errors, 1,140 warnings and all 13 typecheck tasks passed. An early check caught a preflight return type change, since fixed and tested. This installation could not resolve the terminal fixture's `@xterm/headless` types from the iOS directory. I linked the already installed server dependency into ignored `apps/ios/node_modules/@xterm/headless` for the checks. No change to the manifest or lockfile. A fresh isolated install may need the same local link.
+- `RYCO_WEB_SOURCEMAP=hidden bun run --cwd apps/web build` and `bun run perf:bundle-budget` passed after shrinking chat from 809.6 to 807.3 KiB gzip, under the unchanged 808.5 KiB limit. All forbidden-module checks passed.
+- `bun run --cwd scripts test` first reported `expected true to be false` for the grandchild process in `perf/serverLifecycle.test.ts`, also when run alone. This container retained the exited process as a zombie. The unmodified suite ran under a Linux child subreaper with one worker and passed 560 tests, four skipped.
+- `bun run --cwd packages/mobile-core test -- --maxWorkers=2` passed 3,678 tests, one skipped, across all 326 files. The final targeted runs also covered the two additional Projects cases and the Usage defaults.
+- `bun run --cwd packages/client-runtime test -- --maxWorkers=2` first reported missing German reset labels during edits. The six catalog checks passed after the catalogs were complete. The subsequent full run via `check:changed` passed 6,362 tests in 451 files.
+- `bun run --cwd apps/mobile test -- --maxWorkers=2` timed out in the 240,000 ms React Compiler coverage hook, as did a file-only attempt while other suites were active. The full Expo run under `check:changed` then passed 1,805 tests with nine skipped. All 47 compiler checks passed in 223.4 seconds with the original timeout.
+- `bun run check:changed --base a1cd49ac13` compares with the assigned integration tip. The default comparison with main would include the rest of the integration branch. Git signing was disabled for fixture commits through the requested environment variables. The combined run failed in web, with 6,254 passes, one skip and 13 failures. Twelve timed out at five or fifteen seconds. The following Hub-linked pairing assertion reported one unexpected mock call. Repeating each file separately with `bun run --cwd apps/web test -- <file> --maxWorkers=1` passed every case with no changes to the tests.
+  - `src/environments/runtime/service.addSavedEnvironment.test.ts` passed 40.
+  - `src/components/chat/MessagesTimeline.test.tsx` passed 23.
+  - `src/lib/threadDetailPrewarm.test.ts` passed eight.
+  - `src/markdown-blocks.test.tsx` passed 92.
+
+## Unbuilt Swift
+
+`xcodebuild` is unavailable here. A Swift tree-sitter parse found no syntax errors in these 37 files. Static checks matched both generated startup initializers against all 83 connection and 18 navigation fields, plus the 13 design labels. Check startup and language switching first, then the Hub test fixture and shared component defaults. Paths below are relative to `apps/ios`.
+
+- `App/AppModel.swift`
+- `App/Connection/AddDeviceSheet.swift`
+- `App/Connection/AddMachineScreen.swift`
+- `App/Connection/MachineAccessScreen.swift`
+- `App/Connection/MachineEditors.swift`
+- `App/Connection/MachineParts.swift`
+- `App/Connection/MachineScreen.swift`
+- `App/Connection/MachinesScreen.swift`
+- `App/Connection/PairingScanner.swift`
+- `App/Hub/HubMachineScreen.swift`
+- `App/Navigation/AppRoute.swift`
+- `App/Navigation/HardwareKeyboard.swift`
+- `App/Navigation/RootTabs.swift`
+- `App/Navigation/StageView.swift`
+- `App/NodeSecurity/NodeSecurityScreen.swift`
+- `App/NodeSecurity/NodeVerificationScreen.swift`
+- `App/RootView.swift`
+- `App/Support/CoreCommands.swift`
+- `App/Support/CoreNotices.swift`
+- `App/Support/TopicReader.swift`
+- `App/Usage/UsageCharts.swift`
+- `App/Usage/UsageScreen.swift`
+- `Packages/RycoDesign/Sources/RycoDesign/Components/RycoControls.swift`
+- `Packages/RycoDesign/Sources/RycoDesign/Components/RycoListSection.swift`
+- `Packages/RycoDesign/Sources/RycoDesign/Components/RycoMachines.swift`
+- `Packages/RycoDesign/Sources/RycoDesign/Components/RycoPresentations.swift`
+- `Packages/RycoDesign/Sources/RycoDesign/Components/RycoQRCode.swift`
+- `Packages/RycoDesign/Sources/RycoDesign/Components/RycoTrust.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ConnectionContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/HubContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/NavigationContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectsContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/StartupTexts.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/UsageContract.swift`
+- `Tests/HubTypesTests.swift`
+- `Widgets/AgentWidget.swift`
+- `Widgets/UsageWidget.swift`
+
+## Mac verification
+
+Use Xcode 27 with XcodeGen. From the repository root in Bash, with the simulator pool available, run
+
+```sh
+xcodebuild -version
+bun install --frozen-lockfile
+bun run --cwd packages/mobile-core generate:swift
+bash apps/ios/scripts/generate.sh
+source apps/ios/scripts/env.sh
+apps/ios/scripts/test-runtime.sh
+swift test --package-path apps/ios/Packages/RycoDesign
+apps/ios/scripts/run.sh --build-only
+node apps/ios/scripts/e2e.ts
+```
+
+Check live switching between German and English on a pairing confirmation and machine list, the startup failure screen, tab and machine VoiceOver names, search clearing, Hub verification, Usage labels, permissions and widgets. Check both appearances and the largest accessibility text size with seven machines and sixty chats. Use an authorized test setup for Hub checks. No simulator, device, Xcode or Swift package test ran here.
