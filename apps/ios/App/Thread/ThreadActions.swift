@@ -5,7 +5,7 @@ import RycoRuntime
 import SwiftUI
 
 enum ThreadSheet: Identifiable, Hashable {
-  case agents, artifacts
+  case agents, artifacts, context, goal, pullRequestWatch, sideChat
   /// A new chat from the reply with this id.
   case fork(messageId: String)
 
@@ -50,10 +50,24 @@ enum ThreadSheet: Identifiable, Hashable {
   var planFile: PlanFile?
   /// The attachment open over the screen.
   var opened: ThreadOpened?
+  /// The pages in the conversation, last looked at last: a row that scrolls back finds its page
+  /// as it was, and read.
+  @ObservationIgnored private var pages: [(id: String, model: PageModel)] = []
+  /// A page in the conversation that wants to write to the chat.
+  var askingPage: PageModel?
+  /// The machine answers: what could not be read before is tried again then.
+  var isOnline = false
   /// What is open beside the conversation.
   var sheet: ThreadSheet?
   /// Whether the reader is looking for a text in the chat.
   var isFinding = false
+  /// What is being written to agents, by agent: closing their list keeps it.
+  var agentMessages: [String: String] = [:]
+  /// Those a message is on its way to.
+  private(set) var messagedAgents: Set<String> = []
+  /// The goal being written, while it is: closing its sheet keeps it.
+  var goalDraft: String?
+  private(set) var isChangingGoal = false
   /// A plan on its way to the share sheet.
   var sharedFile: URL?
 
@@ -75,6 +89,16 @@ enum ThreadSheet: Identifiable, Hashable {
     self.environmentId = environmentId
     self.threadId = threadId
     files = ThreadFiles()
+  }
+
+  func page(_ attachment: ThreadAttachment) -> PageModel {
+    let id = "\(attachment.messageId) \(attachment.id)"
+    let known = pages.firstIndex { $0.id == id }.map { pages.remove(at: $0).model }
+    let model = known ?? PageModel(isInPlace: true)
+    pages.append((id, model))
+    // More than are ever near the screen; one that was let go is read again.
+    if pages.count > 12 { pages.removeFirst() }
+    return model
   }
 
   /// Runs an answer. One the machine did not take is no failure here: its card says so.
@@ -366,11 +390,77 @@ enum ThreadSheet: Identifiable, Hashable {
       orSay: "Could not delete the chat") != nil
   }
 
+  func openSideChat() {
+    Task {
+      let opened = await core.attempt(
+        ComposerOpenSideChatCommand(environmentId: environmentId, threadId: threadId))
+      if opened?.done == true { sheet = .sideChat }
+    }
+  }
+
+  func stopAgent(_ agentId: String) {
+    // Its row says how that goes.
+    core.send(
+      ThreadStopAgentCommand(environmentId: environmentId, threadId: threadId, agentId: agentId),
+      orSay: words.agentStopFailed)
+  }
+
+  /// Answers with what happens to the message now, or nil once it was said why it did not go.
+  func messageAgent(_ agentId: String) async -> String? {
+    guard let text = agentMessages[agentId], messagedAgents.insert(agentId).inserted else {
+      return nil
+    }
+    defer { messagedAgents.remove(agentId) }
+    let result = await core.attempt(
+      ThreadMessageAgentCommand(
+        environmentId: environmentId, threadId: threadId, agentId: agentId, text: text),
+      orSay: words.agentSendFailed)
+    guard let result else { return nil }
+    agentMessages[agentId] = nil
+    return result.note
+  }
+
+  /// Sets what was written as the chat's goal.
+  func saveGoal() {
+    guard let goalDraft else { return }
+    changeGoal(
+      ThreadSetGoalCommand(
+        environmentId: environmentId, threadId: threadId, objective: goalDraft)
+    ) { self.goalDraft = nil }
+  }
+
+  func changeGoal(_ action: ThreadGoalAction) {
+    changeGoal(
+      ThreadChangeGoalCommand(environmentId: environmentId, threadId: threadId, action: action)
+    ) {}
+  }
+
+  private func changeGoal<Command: BridgeCommand>(
+    _ command: Command, then done: @escaping @MainActor () -> Void
+  ) {
+    guard !isChangingGoal else { return }
+    isChangingGoal = true
+    Task {
+      if await core.attempt(command, orSay: words.goalFailed) != nil { done() }
+      isChangingGoal = false
+    }
+  }
+
+  /// What came of it shows on the sheet; only a change that was not sent answers with an error.
+  func watch(_ action: ThreadWatchAction) {
+    Task {
+      await core.attempt(
+        ThreadSetPullRequestWatchCommand(
+          environmentId: environmentId, threadId: threadId, action: action),
+        orSay: words.watchFailed)
+    }
+  }
+
   func compact() {
     Task {
       await core.attempt(
         ThreadCompactCommand(environmentId: environmentId, threadId: threadId),
-        orSay: "Could not compact the chat")
+        orSay: words.compactFailed)
     }
   }
 

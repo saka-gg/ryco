@@ -1,11 +1,5 @@
 import type { OrchestrationThreadActivity } from "@ryco/contracts";
-
-function hasValidContextWindowPayload(activity: OrchestrationThreadActivity): boolean {
-  if (activity.kind !== "context-window.updated") return false;
-  if (activity.payload === null || typeof activity.payload !== "object") return false;
-  const usedTokens = (activity.payload as Record<string, unknown>).usedTokens;
-  return typeof usedTokens === "number" && Number.isFinite(usedTokens) && usedTokens >= 0;
-}
+import { isUsableContextUsage } from "@ryco/shared/threadActivity";
 
 /**
  * Context-window updates are current-context gauges rather than timeline history.
@@ -19,7 +13,7 @@ export function pruneStaleContextWindowActivities(
   let latestValidIndex = -1;
   for (let index = activities.length - 1; index >= 0; index -= 1) {
     const activity = activities[index];
-    if (activity !== undefined && hasValidContextWindowPayload(activity)) {
+    if (activity !== undefined && isUsableContextUsage(activity)) {
       latestValidIndex = index;
       break;
     }

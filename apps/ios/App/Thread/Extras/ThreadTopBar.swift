@@ -2,8 +2,8 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// What lies under the header: the search, where the chat came from, the agents that work for it,
-/// and the notices about it.
+/// What lies under the header: the search, where the chat came from, its goal, the agents that
+/// work for it, a pull request being fixed, and the notices about it.
 struct ThreadTopBar: View {
   let header: TopicStore<ThreadHeaderTopic>
 
@@ -13,15 +13,21 @@ struct ThreadTopBar: View {
   var body: some View {
     VStack(spacing: .ryco.x1) {
       if actions.isFinding { ThreadFindBar() }
-      if let state = header.state, state.parent != nil || state.agents != nil {
-        chips(parent: state.parent, agents: state.agents)
+      if let state = header.state {
+        let watch = state.watch.flatMap { $0.prominent ? $0 : nil }
+        if state.parent != nil || state.goal != nil || state.agents != nil || watch != nil {
+          chips(parent: state.parent, goal: state.goal, agents: state.agents, watch: watch)
+        }
       }
       ThreadBanners(store: header, placement: .top)
     }
   }
 
-  private func chips(parent: ThreadParent?, agents: ThreadAgentsEntry?) -> some View {
-    HStack(spacing: .ryco.x1_5) {
+  private func chips(
+    parent: ThreadParent?, goal: ThreadGoalEntry?, agents: ThreadAgentsEntry?,
+    watch: ThreadWatchEntry?
+  ) -> some View {
+    RycoFlow(spacing: .ryco.x1_5, lineSpacing: 0) {
       if let parent {
         chip("arrow.turn.up.left", parent.label) {
           router.open(
@@ -32,22 +38,35 @@ struct ThreadTopBar: View {
         .accessibilityLabel(parent.accessibilityLabel)
         .accessibilityIdentifier("thread.parent")
       }
+      if let goal {
+        chip("scope", goal.label, tint: goal.live ? .ryco.accentStrong : nil) { actions.sheet = .goal }
+          .accessibilityLabel(goal.accessibilityLabel)
+          .accessibilityIdentifier("thread.goal")
+      }
       if let agents {
-        chip("person.2", agents.label, isLive: agents.live) { actions.sheet = .agents }
+        chip("person.2", agents.label, tint: agents.live ? .ryco.accentStrong : nil) { actions.sheet = .agents }
           .accessibilityLabel(agents.accessibilityLabel)
           .accessibilityIdentifier("thread.agents")
+      }
+      if let watch {
+        chip(
+          watch.tone == .attention ? "exclamationmark.triangle" : "wrench.and.screwdriver",
+          watch.label, tint: watch.tone == .attention ? .ryco.warning : .ryco.accentStrong
+        ) { actions.sheet = .pullRequestWatch }
+        .accessibilityLabel(watch.accessibilityLabel)
+        .accessibilityIdentifier("thread.watch")
       }
     }
     .padding(.horizontal, .ryco.x4)
   }
 
   private func chip(
-    _ symbol: String, _ label: String, isLive: Bool = false, action: @escaping () -> Void
+    _ symbol: String, _ label: String, tint: Color? = nil, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       HStack(spacing: .ryco.x1_5) {
         RycoSymbol(symbol, size: 12)
-          .foregroundStyle(isLive ? .ryco.accentStrong : .ryco.iconMuted)
+          .foregroundStyle(tint ?? .ryco.iconMuted)
         Text(label).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundSecondary)
           .lineLimit(1)
       }

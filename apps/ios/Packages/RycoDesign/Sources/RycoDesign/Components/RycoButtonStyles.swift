@@ -56,6 +56,48 @@ extension Shape where Self == RoundedRectangle {
   static var rycoButton: RoundedRectangle { .rect(cornerRadius: 27) }
 }
 
+extension View {
+  /// Draws an icon in a small square that a finger reaches like a large one. In a
+  /// ``RycoTouchRow`` the areas of neighbours meet and do not overlap.
+  public func rycoIconArea(_ side: CGFloat = 28) -> some View {
+    frame(width: side, height: side).contentShape(RycoTouchShape(.rect))
+  }
+}
+
+/// Small controls side by side, each with 44 pt for a finger: they stand as far apart as their
+/// ``RycoTouchShape``s need to only meet, and never closer than `spacing`.
+public struct RycoTouchRow: Layout {
+  private let spacing: CGFloat
+
+  public init(spacing: CGFloat = 0) { self.spacing = spacing }
+
+  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ())
+    -> CGSize
+  {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    return CGSize(
+      width: sizes.reduce(0) { $0 + $1.width } + gaps(sizes).reduce(0, +),
+      height: sizes.map(\.height).max() ?? 0)
+  }
+
+  public func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    var x = bounds.minX
+    for (index, gap) in zip(subviews.indices, gaps(sizes) + [0]) {
+      subviews[index].place(
+        at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+      x += sizes[index].width + gap
+    }
+  }
+
+  private func gaps(_ sizes: [CGSize]) -> [CGFloat] {
+    let reach = sizes.map { max(0, (.ryco.touchTarget - $0.width) / 2) }
+    return zip(reach, reach.dropFirst()).map { max(spacing, $0 + $1) }
+  }
+}
+
 /// The filled capsule of a screen's main action.
 /// Red for what takes something away (`role: .destructive`).
 public struct RycoPrimaryButtonStyle: ButtonStyle {

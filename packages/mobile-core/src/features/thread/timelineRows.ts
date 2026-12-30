@@ -55,6 +55,8 @@ import {
   type ActivityRow,
 } from "./model/threadActivityFold.ts";
 import { isVideoFileAttachment, readAttachmentDimensions } from "./model/threadAttachmentModel.ts";
+import { HTML_RENDER_AUTO_LOAD_MAX_BYTES } from "./model/htmlRenderSource.ts";
+import { pageFrames } from "./pageMessages.ts";
 import type { ThreadListRow } from "./model/threadTimelineList.ts";
 
 type WireMessage = NonNullable<WireRow["message"]>;
@@ -65,6 +67,8 @@ export interface RowSurroundings {
   readonly isSending: (messageId: string) => boolean;
   /** Said under a steered message that the running turn has not gone on from yet. */
   readonly pickupLabelOf: (message: ChatMessage) => string | null;
+  /** Said over a message with which an app outside Ryco started the chat. */
+  readonly startedByOf: (message: ChatMessage) => string | null;
   readonly changesOf: (messageId: string) => WireMessage["changes"];
   /** Replies that show a copy button (`copyableReplyIds`). */
   readonly copyableReplies: ReadonlySet<string>;
@@ -99,11 +103,17 @@ function attachmentKind(attachment: ChatAttachment): WireAttachment["kind"] {
   return mimeType.toLowerCase().startsWith("audio/") ? "audio" : "file";
 }
 
-export function wireAttachment(attachment: ChatAttachment): WireAttachment {
+/** `inPlace`: a message of the agent's, whose pages show in the conversation itself. */
+export function wireAttachment(
+  attachment: ChatAttachment,
+  messageId: string,
+  inPlace = false,
+): WireAttachment {
   const kind = attachmentKind(attachment);
   if (!isChatImageAttachment(attachment) && !isChatFileAttachment(attachment)) {
     return {
       id: attachment.id ?? "",
+      messageId,
       kind,
       name: attachment.name ?? "Attachment",
       mimeType: attachment.mimeType ?? "",
@@ -112,20 +122,27 @@ export function wireAttachment(attachment: ChatAttachment): WireAttachment {
       width: null,
       height: null,
       autoLoad: false,
+      frames: null,
     };
   }
   const dimensions = readAttachmentDimensions(attachment);
+  const render = kind === "page" ? readHtmlRenderAttachment(attachment)?.htmlRender : undefined;
   const { id, name, mimeType, sizeBytes } = attachment;
   return {
     id,
+    messageId,
     kind,
-    name: (kind === "page" && readHtmlRenderAttachment(attachment)?.htmlRender.title) || name,
+    name: render?.title ?? name,
     mimeType,
     detail: `${mimeType} · ${formatAttachmentBytes(sizeBytes)}`,
     sizeBytes,
     width: dimensions?.width ?? null,
     height: dimensions?.height ?? null,
-    autoLoad: kind !== "file" && kind !== "page" && sizeBytes <= AUTO_LOAD_MAX_BYTES,
+    autoLoad:
+      kind !== "file" &&
+      sizeBytes <= (kind === "page" ? HTML_RENDER_AUTO_LOAD_MAX_BYTES : AUTO_LOAD_MAX_BYTES),
+    // A page the reader sent along is a file of theirs, as in Ryco's other clients.
+    frames: render !== undefined && inPlace ? pageFrames(render) : null,
   };
 }
 
@@ -167,17 +184,13 @@ export function shownMessageText({ role, text }: Pick<ChatMessage, "role" | "tex
 function messageRow(
   row: Extract<ThreadListRow, { readonly kind: "entry" }>,
   message: ChatMessage,
-  { isSending, pickupLabelOf, changesOf, copyableReplies }: RowSurroundings,
+  { isSending, pickupLabelOf, startedByOf, changesOf, copyableReplies }: RowSurroundings,
 ) {
   const fold = agentMessageFoldOf(message);
   const context = message.role === "user" ? deriveDisplayedUserMessageContext(message.text) : null;
   const text = shownMessageText(message);
-  const pages = row.turnHtmlRenders?.map(({ attachment }) => attachment) ?? [];
-  const own = message.attachments ?? [];
-  const attachments = [
-    ...own,
-    ...pages.filter((page) => !own.some((attachment) => attachment.id === page.id)),
-  ];
+  // One page is right above the reply; several are listed at its foot, to find them again.
+  const pages = row.turnHtmlRenders ?? [];
   return {
     ...PARTS,
     kind: message.role,
@@ -187,10 +200,18 @@ function messageRow(
       messageId: message.id,
       steered: message.dispatchMode === "steer",
       pickupLabel: pickupLabelOf(message),
+      startedBy: startedByOf(message),
       sending: isSending(message.id),
       fold: fold === null ? null : { label: fold.label, summary: fold.summary },
       contexts: context === null ? [] : messageContexts(context),
-      attachments: attachments.map(wireAttachment),
+      attachments: [
+        ...(message.attachments ?? []).map((attachment) =>
+          wireAttachment(attachment, message.id, message.role !== "user"),
+        ),
+        ...(pages.length > 1 ? pages : []).map((page) =>
+          wireAttachment(page.attachment, page.messageId),
+        ),
+      ],
       wholeTextLabel:
         message.textPreview === undefined
           ? null
@@ -423,7 +444,7 @@ export function createRowWire() {
     const { entry } = row;
     if (entry.kind === "message") {
       const { id } = entry.message;
-      return `${around.isSending(id)}:${around.pickupLabelOf(entry.message) ?? ""}:${around.copyableReplies.has(id)}:${around.changesOf(id)?.label ?? ""}`;
+      return `${around.isSending(id)}:${around.pickupLabelOf(entry.message) ?? ""}:${around.startedByOf(entry.message) ?? ""}:${around.copyableReplies.has(id)}:${around.changesOf(id)?.label ?? ""}`;
     }
     if (entry.kind === "model-switch") {
       return describeModelSwitch(entry.marker, around.providers)?.label ?? "";

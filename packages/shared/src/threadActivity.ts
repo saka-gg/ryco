@@ -42,6 +42,7 @@ import {
 } from "./threadActivityPayloads.ts";
 
 export const CONTEXT_COMPACTION_ACTIVITY_KIND = "context-compaction";
+const CONTEXT_USAGE_ACTIVITY_KIND = "context-window.updated";
 
 /** The message a client sends to ask the thread's provider to compact its own context. */
 export const NATIVE_COMPACTION_COMMAND = "/compact";
@@ -166,9 +167,19 @@ export function newestActivitiesFirst<T extends { readonly createdAt: string }>(
   return newest;
 }
 
+/** A report of how full the context window is; the newest one is the thread's current state. */
+export function isUsableContextUsage(
+  activity: Pick<OrchestrationThreadActivity, "kind" | "payload">,
+): boolean {
+  if (!hasActivityKind(activity, CONTEXT_USAGE_ACTIVITY_KIND)) return false;
+  const usedTokens = (activity.payload as { readonly usedTokens?: unknown } | null)?.usedTokens;
+  return typeof usedTokens === "number" && Number.isFinite(usedTokens) && usedTokens >= 0;
+}
+
 /**
  * Input must already be sorted in display order, and the result is too. Keeps the recent activity
- * cap predictable while preserving long-lived timeline milestones and every open request.
+ * cap predictable while preserving long-lived timeline milestones, every open request and the
+ * newest context window report.
  */
 export function capThreadActivitiesPreservingMilestones<
   T extends Pick<OrchestrationThreadActivity, "id" | "kind" | "payload" | "createdAt">,
@@ -195,11 +206,14 @@ export function capThreadActivitiesPreservingMilestones<
   const checkpoint = hasCheckpoint ? undefined : backgroundWorkCheckpoint(droppedWork);
   const lastDroppedWork = droppedWork.at(-1);
   const open = openRequestActivityIds(activities);
+  // The gauge shows the newest report, however much subagent work came after it.
+  const contextUsage = work.findLast(isUsableContextUsage);
 
   const kept: T[] = [];
   for (const activity of activities) {
     if (
       recentIds.has(activity.id) ||
+      activity === contextUsage ||
       open.has(activity.id) ||
       isThreadActivityMilestone(activity)
     ) {

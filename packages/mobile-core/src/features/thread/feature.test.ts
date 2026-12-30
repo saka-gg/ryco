@@ -1241,7 +1241,7 @@ describe("the header", () => {
     });
     const readable = [
       ...["copy-reference", "copy-task-id", "find", "artifacts"],
-      ...["scripts", "notes", "copy-project"],
+      ...["scripts", "notes", "copy-project", "side-chat"],
     ];
     expect(items(header).every(({ id, enabled }) => enabled === readable.includes(id))).toBe(true);
     for (const [command, payload] of [

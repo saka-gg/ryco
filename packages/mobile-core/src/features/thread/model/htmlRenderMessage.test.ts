@@ -1,4 +1,4 @@
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
+import { CommandId, EnvironmentId, MessageId, ProviderInstanceId, ThreadId } from "@ryco/contracts";
 import { normalizeHtmlRenderTitle } from "@ryco/shared/htmlRender";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -7,7 +7,7 @@ import {
   createHtmlRenderMessageDelivery,
   htmlRenderMessageConfirmation,
   type HtmlRenderMessageConfirmRequest,
-} from "./htmlRenderMessage";
+} from "./htmlRenderMessage.ts";
 
 function setup(queue: (text: string) => void = () => undefined) {
   const dialogs: HtmlRenderMessageConfirmRequest[] = [];
@@ -115,13 +115,20 @@ describe("htmlRenderMessageConfirmation", () => {
 });
 
 describe("buildHtmlRenderOutboxMessage", () => {
-  it("queues the text alone, so the outbox sends it with the thread's own settings", () => {
+  it("queues the text alone, with the thread's own settings", () => {
+    const thread = {
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+      runtimeMode: "full-access",
+      interactionMode: "plan",
+      tokenMode: "off",
+    } as const;
     const message = buildHtmlRenderOutboxMessage({
       environmentId: EnvironmentId.make("environment-local"),
       threadId: ThreadId.make("thread-1"),
       messageId: MessageId.make("message-1"),
       commandId: CommandId.make("command-1"),
       text: "Option B",
+      thread,
       createdAt: "2026-10-31T00:00:00.000Z",
     });
     expect(message).toEqual({
@@ -131,9 +138,8 @@ describe("buildHtmlRenderOutboxMessage", () => {
       commandId: "command-1",
       text: "Option B",
       attachments: [],
+      ...thread,
       createdAt: "2026-10-31T00:00:00.000Z",
     });
-    expect(message.modelSelection).toBeUndefined();
-    expect(message.runtimeMode).toBeUndefined();
   });
 });

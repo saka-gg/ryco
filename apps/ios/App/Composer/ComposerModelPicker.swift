@@ -7,11 +7,15 @@ import SwiftUI
 struct ComposerModelPicker: View {
   static let width: CGFloat = 320
 
-  let model: ComposerModel
+  let choice: ComposerModelChoice
+  /// Opens what fills the context, with all about the prompt cache; nil where there is no chat.
+  var onContext: (() -> Void)?
 
   @Environment(\.dismiss) private var dismiss
   @Environment(Router.self) private var router
   @State private var tab: String?
+  /// Opens once the picker is gone: two presentations cannot overlap.
+  @State private var opensContext = false
   @State private var query = ""
   @State private var expandedLegacy: [String] = []
   @State private var store: TopicStore<ComposerModelsTopic>?
@@ -20,8 +24,8 @@ struct ComposerModelPicker: View {
 
   private var topic: ComposerModelsTopic {
     ComposerModelsTopic(
-      environmentId: model.environmentId, threadId: model.threadId, tab: tab, query: query,
-      expandedLegacy: expandedLegacy)
+      environmentId: choice.environmentId, threadId: choice.threadId, place: choice.place,
+      tab: tab, query: query, expandedLegacy: expandedLegacy)
   }
 
   var body: some View {
@@ -50,21 +54,63 @@ struct ComposerModelPicker: View {
           .padding(.horizontal, .ryco.x3)
           .padding(.vertical, .ryco.x2)
       }
-      if let control = model.chat.state?.model, let dial = control.dial {
+      if let cache = list?.state?.cache, let onContext {
         divider
-        ComposerTuningDial(model: model, dial: dial, modelLabel: control.label) { reveal(control.tab) }
+        cacheRow(cache)
+          // The list needs its room.
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+          .onDisappear { if opensContext { onContext() } }
+      }
+      if let control = choice.control(), let dial = control.dial {
+        divider
+        ComposerTuningDial(choice: choice, dial: dial, modelLabel: control.label) {
+          reveal(control.tab)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       }
     }
     .onChange(of: topic, initial: true) {
       guard store?.topic != topic else { return }
       if store?.state != nil { shown = store }
-      store = model.core.subscribe(to: topic)
+      store = choice.core.subscribe(to: topic)
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("composer.models")
   }
 
   private var divider: some View { Rectangle().fill(.ryco.border).frame(height: 1) }
+
+  private func cacheRow(_ cache: ComposerCacheNote) -> some View {
+    let title = Text(cache.title).rycoFont(.label).foregroundStyle(.ryco.foreground)
+    let summary = Text(cache.summary).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+    return Button {
+      opensContext = true
+      dismiss()
+    } label: {
+      HStack(spacing: .ryco.x2) {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: .ryco.x2) {
+            title.fixedSize()
+            Spacer(minLength: 0)
+            summary.fixedSize()
+          }
+          VStack(alignment: .leading, spacing: 0) {
+            title
+            summary
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        RycoSymbol("chevron.right", size: 9).foregroundStyle(.ryco.iconMuted)
+      }
+      .padding(.horizontal, .ryco.x3)
+      .padding(.vertical, .ryco.x1)
+      .frame(minHeight: .ryco.touchTarget)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("composer.models.cache")
+  }
 
   /// Opens the tab the model in use belongs to.
   private func reveal(_ tab: String) {
@@ -75,9 +121,9 @@ struct ComposerModelPicker: View {
   // MARK: Tabs
 
   @ViewBuilder private func tabs(_ state: ComposerModelsTopic.State) -> some View {
-    HStack(spacing: .ryco.x0_5) {
+    HStack(spacing: 0) {
       ScrollView(.horizontal) {
-        HStack(spacing: .ryco.x0_5) {
+        HStack(spacing: 0) {
           ForEach(state.tabs, id: \.id) { candidate in
             TabButton(label: candidate.label, isSelected: state.openTab == candidate.id) {
               query = ""
@@ -91,19 +137,17 @@ struct ComposerModelPicker: View {
             }
           }
         }
-        .padding(.vertical, .ryco.x1)
       }
       .scrollIndicators(.hidden)
       .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-      .padding(.vertical, -.ryco.x1)
       TabButton(label: "Add providers", isSelected: false) {
         dismiss()
-        router.open(SettingsMachineProvidersRoute(environmentId: model.environmentId))
+        router.open(SettingsMachineProvidersRoute(environmentId: choice.environmentId))
       } icon: {
         RycoSymbol("plus", size: 13).foregroundStyle(.ryco.icon)
       }
     }
-    .padding(.ryco.x1_5)
+    .padding(.horizontal, .ryco.x1)
     divider
   }
 
@@ -139,9 +183,9 @@ struct ComposerModelPicker: View {
           switch row.value.kind {
           case .model:
             ModelRow(row: row.value) {
-              model.pickModel(row.value.id)
+              choice.pick(row.value.id)
             } onStar: {
-              model.toggleFavorite(row.value.id)
+              choice.toggleFavorite(row.value.id)
             }
           case .legacy: legacy(row.value)
           }
@@ -176,7 +220,7 @@ struct ComposerModelPicker: View {
         Text(row.detail ?? "").rycoFont(.label).foregroundStyle(.ryco.foregroundTertiary)
         RycoSymbol(row.expanded ? "chevron.down" : "chevron.right", size: 11)
           .foregroundStyle(.ryco.iconSubtle)
-          .frame(width: 28, height: 28)
+          .frame(width: .ryco.touchTarget)
       }
       .modelRow()
     }
@@ -195,16 +239,16 @@ private struct TabButton<Icon: View>: View {
       icon
         .opacity(isSelected ? 1 : 0.7)
         .padding(.horizontal, .ryco.x1_5)
-        .frame(minWidth: 28, minHeight: 28, maxHeight: 28)
+        .frame(minWidth: .ryco.touchTarget)
+        .frame(height: .ryco.touchTarget)
         .overlay(alignment: .bottom) {
           if isSelected {
-            Capsule().fill(.ryco.primary).frame(height: 2).padding(.horizontal, .ryco.x1_5)
-              .offset(y: 4)
+            Capsule().fill(.ryco.primary).frame(width: 18, height: 2).padding(.bottom, .ryco.x1)
           }
         }
-        .contentShape(.interaction, Rectangle().inset(by: -5))
+        .contentShape(.rect)
     }
-    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect(cornerRadius: 8)))
+    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect(cornerRadius: 8).inset(by: 6)))
     .accessibilityLabel(label)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier("composer.models.tab")
@@ -220,7 +264,7 @@ private struct ModelRow: View {
 
   var body: some View {
     let isDisabled = row.disabledReason != nil
-    HStack(spacing: .ryco.x2) {
+    HStack(spacing: 0) {
       Button(action: onPick) {
         HStack(spacing: .ryco.x2) {
           if let provider = row.provider { RycoProviderIcon(driver: provider, size: 16) }
@@ -238,9 +282,10 @@ private struct ModelRow: View {
                 .multilineTextAlignment(.leading)
             }
           }
-          .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
         .opacity(isDisabled ? 0.45 : 1)
+        .modelRow()
         .contentShape(.rect)
       }
       .buttonStyle(.rycoPress)
@@ -250,14 +295,13 @@ private struct ModelRow: View {
       Button(action: onStar) {
         RycoSymbol(row.favorite ? "star.fill" : "star", size: 13)
           .foregroundStyle(row.favorite ? Color.ryco.warning : .ryco.iconSubtle)
-          .frame(width: 28, height: 28)
-          .contentShape(.interaction, Rectangle().inset(by: -6))
+          .frame(width: .ryco.touchTarget, height: .ryco.touchTarget)
+          .contentShape(.rect)
       }
       .buttonStyle(.rycoPress(opacity: 0.6))
       .accessibilityLabel(
         row.favorite ? "Remove \(row.label) from favorites" : "Add \(row.label) to favorites")
     }
-    .modelRow()
     .background(row.active ? Color.ryco.subtleStrong : .clear, in: Self.shape)
   }
 }
@@ -265,8 +309,8 @@ private struct ModelRow: View {
 extension View {
   fileprivate func modelRow() -> some View {
     padding(.leading, .ryco.x2)
-      .padding([.trailing, .vertical], .ryco.x1)
-      .frame(minHeight: 40)
+      .padding(.vertical, .ryco.x1)
+      .frame(minHeight: .ryco.touchTarget)
       .contentShape(.rect)
   }
 }

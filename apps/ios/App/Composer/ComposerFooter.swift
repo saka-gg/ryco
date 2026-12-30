@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The controls inside the card, on one line at its bottom.
 struct ComposerFooter: View {
-  let model: ComposerModel
+  @Bindable var model: ComposerModel
 
   var body: some View {
     if let dictation = model.dictation.store.state, model.dictation.isActive {
@@ -16,31 +16,44 @@ struct ComposerFooter: View {
 
   @ViewBuilder private var controls: some View {
     let state = model.chat.state
-    HStack(alignment: .bottom, spacing: .ryco.x1_5) {
+    HStack(alignment: .bottom, spacing: 0) {
       HStack(spacing: .ryco.x0_5) {
         ComposerAttachButton(model: model)
-        if let control = state?.model { ComposerModelPill(model: model, control: control) }
+        if let control = state?.model {
+          ComposerModelPill(
+            choice: model.modelChoice, control: control, isOpen: $model.showsModels,
+            onContext: model.onContext
+          )
+          .accessibilityIdentifier("composer.model")
+        }
         if state?.access != nil || state?.model?.options.isEmpty == false {
           ComposerMoreControls(model: model)
         }
       }
-      .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-      HStack(spacing: .ryco.x2) {
-        if !model.startsChat, let use = state?.contextUse { ComposerContextRing(use: use) }
+      .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+      RycoTouchRow {
+        if !model.startsChat, let use = state?.contextUse {
+          Button(action: model.onContext) {
+            ComposerContextRing(use: use)
+          }
+          .buttonStyle(.rycoPress)
+          .accessibilityLabel(use.accessibilityLabel)
+          .accessibilityIdentifier("composer.context")
+        }
         ComposerDictateButton(dictation: model.dictation)
-        ComposerRoundButton(model: model)
+        ComposerSendButton(model: model)
       }
-      // Without the ring the touch area of the menu would reach into that of the microphone.
-      .padding(.leading, model.startsChat ? .ryco.x6 : 0)
+      // What the touch areas of the menu and of the ring or the microphone need between them.
+      .padding(.leading, 28)
     }
     .padding([.horizontal, .bottom], .ryco.x2)
   }
 }
 
 extension View {
-  /// A control drawn 24 pt tall that is as easy to hit as a larger one. The controls stand 2 pt
-  /// apart, so between two of them each takes half of that; only the outer ones have more room.
-  func composerHitArea(leading: CGFloat = 1, trailing: CGFloat = 1) -> some View {
+  /// 44 pt for a control drawn 24 pt tall. The clip, the model and the menu stand 2 pt apart to
+  /// leave the model its width; the outer two reach outwards instead.
+  func composerHitArea(leading: CGFloat = 0, trailing: CGFloat = 0) -> some View {
     contentShape(.interaction, HitArea(leading: leading, trailing: trailing))
   }
 }
@@ -73,14 +86,17 @@ extension ComposerEffortTone {
 }
 
 /// What the next message runs on. Opens the model picker.
-private struct ComposerModelPill: View {
-  @Bindable var model: ComposerModel
+struct ComposerModelPill: View {
+  let choice: ComposerModelChoice
   let control: ComposerModelControl
+  @Binding var isOpen: Bool
+  /// Opens what fills the context, with all about the prompt cache; nil where there is no chat.
+  var onContext: (() -> Void)?
 
   var body: some View {
-    let isEnabled = model.chat.state?.controlsEnabled ?? false
+    let isEnabled = choice.isEnabled()
     Button {
-      model.showsModels = true
+      isOpen = true
     } label: {
       // A narrow phone has room for the name and little else; the picker says the rest.
       ViewThatFits(in: .horizontal) {
@@ -97,16 +113,16 @@ private struct ComposerModelPill: View {
     .disabled(!isEnabled)
     .opacity(isEnabled ? 1 : 0.5)
     .accessibilityLabel(control.accessibilityLabel)
-    .accessibilityIdentifier("composer.model")
-    .rycoPopover(isPresented: $model.showsModels, width: ComposerModelPicker.width, arrowEdge: .bottom) {
-      ComposerModelPicker(model: model)
+    .rycoPopover(isPresented: $isOpen, width: ComposerModelPicker.width, arrowEdge: .bottom) {
+      ComposerModelPicker(choice: choice, onContext: onContext)
     }
   }
 
   private func content(showsEffort: Bool, showsWindow: Bool) -> some View {
     HStack(spacing: .ryco.x1_5) {
       RycoProviderIcon(driver: control.provider, size: 16)
-      Shortened(to: 36) {
+      // Room for "Opus 5.5": the name goes before the size of its window.
+      Shortened(to: 56) {
         Text(control.label)
           .rycoFont(.label, .medium)
           .foregroundStyle(.ryco.foregroundMuted)
@@ -184,7 +200,7 @@ private struct ComposerMoreControls: View {
         .foregroundStyle(
           state?.access?.caution == true ? Color.ryco.accessCaution : .ryco.iconMuted)
         .frame(width: 24, height: 24)
-        .composerHitArea(trailing: 19)
+        .composerHitArea(leading: 2, trailing: 18)
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .circle))
     .disabled(!isEnabled)
@@ -303,24 +319,41 @@ private struct ComposerContextRing: View {
           .foregroundStyle(.ryco.foregroundMuted)
       }
     }
-    .frame(width: 24, height: 24)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(use.accessibilityLabel)
-    .accessibilityIdentifier("composer.context")
+    .rycoIconArea(24)
   }
 }
 
 /// Sends, queues or stops, whichever applies.
-private struct ComposerRoundButton: View {
-  private static let size: CGFloat = 32
-
+private struct ComposerSendButton: View {
   let model: ComposerModel
 
   var body: some View {
     let isStop = model.button == .stop
-    Button {
-      model.press()
-    } label: {
+    ComposerRoundButton(isStop: isStop, label: label, action: model.press)
+      .disabled(!model.canPress)
+      .accessibilityIdentifier("composer.\(isStop ? "stop" : "send")")
+  }
+
+  private var label: String {
+    switch model.button {
+    case .stop: "Stop generation"
+    case .queue: "Queue follow-up"
+    case .send, .steer: model.chat.state?.sending == true ? "Sending" : "Send message"
+    }
+  }
+}
+
+/// The round button at the end of a field that asks an agent something.
+struct ComposerRoundButton: View {
+  private static let size: CGFloat = 32
+
+  let isStop: Bool
+  let label: String
+  let action: () -> Void
+  @Environment(\.isEnabled) private var isEnabled
+
+  var body: some View {
+    Button(action: action) {
       Group {
         if isStop {
           RoundedRectangle(cornerRadius: 1.5).fill(.white).frame(width: 8, height: 8)
@@ -333,20 +366,10 @@ private struct ComposerRoundButton: View {
       }
       .frame(width: Self.size, height: Self.size)
       .background(isStop ? Color.ryco.stop : .ryco.primary.opacity(0.9), in: .circle)
-      .contentShape(.interaction, Circle().inset(by: -6))
+      .contentShape(RycoTouchShape(.circle))
     }
     .buttonStyle(.rycoPress)
-    .disabled(!model.canPress)
-    .opacity(model.canPress ? 1 : 0.3)
+    .opacity(isEnabled ? 1 : 0.3)
     .accessibilityLabel(label)
-    .accessibilityIdentifier("composer.\(isStop ? "stop" : "send")")
-  }
-
-  private var label: String {
-    switch model.button {
-    case .stop: "Stop generation"
-    case .queue: "Queue follow-up"
-    case .send, .steer: model.chat.state?.sending == true ? "Sending" : "Send message"
-    }
   }
 }

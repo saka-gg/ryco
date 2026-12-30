@@ -12,7 +12,9 @@ import {
   resolveWorkspaceImageReference,
 } from "@ryco/client-runtime/state/files";
 import {
+  canHtmlRenderSendFromMessage,
   MESSAGE_TEXT_PREVIEW_COPY,
+  readHtmlRenderAttachment,
   revertKeptChangesDiscardedBy,
   selectConversationRevertSupported,
   selectFilesRevertSupported,
@@ -27,6 +29,9 @@ import {
   selectThreadExistsByRef,
   useStore,
   waitForStoreCondition,
+  isChatFileAttachment,
+  type ChatAttachment,
+  type ChatMessage,
   type Thread,
 } from "@ryco/client-runtime/state/threads";
 import {
@@ -43,18 +48,19 @@ import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type { MessageId } from "@ryco/contracts";
 import { ThreadId } from "@ryco/contracts/base-schemas";
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { htmlRenderFrameHeight } from "@ryco/shared/htmlRender";
 import { bytesToBase64 } from "@ryco/shared/voicePcm";
 
 import { CommandFailure, type FeatureHandlers } from "../../bridge/implement.ts";
-import {
-  earlierArtifactMessage,
-  pageLinkOf,
-  readOlderArtifacts,
-  readPageDocument,
-} from "./artifacts.ts";
+import { earlierArtifactMessage, readOlderArtifacts, readPageDocument } from "./artifacts.ts";
+import { messageAgent, stopAgent } from "./agentActions.ts";
+import { createThreadAgents } from "./agents.ts";
 import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
 import { find, findStep } from "./find.ts";
 import { editFork, submitFork } from "./fork.ts";
+import { goalPlan, sendGoalPlan } from "./goal.ts";
+import { changePullRequestWatch } from "./pullRequestWatch.ts";
+import { parseHtmlRenderBridgeMessage } from "./model/htmlRenderDocument.ts";
 import { bannerKey, createThreadHeader, failedTurnSubject } from "./header.ts";
 import {
   acceptAgentControlProposal,
@@ -185,8 +191,14 @@ export function createThreadCommands(services: ThreadServices): Commands {
       sizeBytes,
       currentTransport: () => services.readApi(reader.environmentId)?.attachments,
     };
-    return { attachment, read };
+    return { reader, view, message, attachment, read };
   };
+  const pageTitleOf = (attachment: ChatAttachment) =>
+    readHtmlRenderAttachment(attachment)?.htmlRender.title ??
+    attachment.name ??
+    threadTexts.read()("artifacts.page");
+  const mayPageSend = (message: Pick<ChatMessage, "role">, attachment: ChatAttachment) =>
+    isChatFileAttachment(attachment) && canHtmlRenderSendFromMessage(message, attachment);
   const planOf = (view: ThreadView, planId: string) => {
     const plan = view.thread?.proposedPlans.find(({ id }) => id === planId);
     if (plan === undefined) throw notReady("This plan is no longer in the chat.");
@@ -228,6 +240,25 @@ export function createThreadCommands(services: ThreadServices): Commands {
     const pending = overlays.answers.get(key);
     if (pending?.outcome !== undefined) throw notReady(GONE);
     if (pending && pending.sending !== null) throw notReady(ON_ITS_WAY);
+  };
+
+  /** The agent as its row shows it now: what it no longer offers is refused. */
+  const openAgent = (payload: ThreadParams & { readonly agentId: string }) => {
+    const { reader, view } = open(payload);
+    if (!view.connected) throw notConnected(view);
+    const row = createThreadAgents(
+      services,
+      reader,
+    )(view)
+      .sections.flatMap(({ rows }) => rows)
+      .find(({ key }) => key === payload.agentId);
+    return { reader, row };
+  };
+
+  const changeGoal = (payload: ThreadParams, change: Parameters<typeof goalPlan>[1]) => {
+    const { reader, view } = open(payload);
+    const plan = goalPlan(view, change);
+    return whileBusy(reader, () => sendGoalPlan(services, reader, plan));
   };
 
   // --- Questions -----------------------------------------------------------
@@ -554,6 +585,29 @@ export function createThreadCommands(services: ThreadServices): Commands {
     },
     retryStep: (payload) => {
       retryStep(services, payload);
+      return {};
+    },
+    stopAgent: (payload) => {
+      const { reader, row } = openAgent(payload);
+      // Done since it was tapped, or on its way: nothing to say.
+      if (row?.stop) stopAgent(services, reader, row.stop);
+      return {};
+    },
+    messageAgent: async (payload) => {
+      const { reader, row } = openAgent(payload);
+      const t = threadTexts.read();
+      if (!row?.message) throw notReady(t("agent.gone"));
+      if (payload.text.trim() === "") throw notReady(t("agent.messageHint"));
+      const problem = await messageAgent(services, reader, row.message, payload.text);
+      if (problem !== null) throw failed(problem);
+      return { note: t("agent.messageSent") };
+    },
+
+    setGoal: ({ objective, ...payload }) => changeGoal(payload, { objective }),
+    changeGoal: ({ action, ...payload }) => changeGoal(payload, { action }),
+    setPullRequestWatch: async ({ action, ...payload }) => {
+      const { reader, view } = open(payload);
+      await changePullRequestWatch(services, reader, view, action);
       return {};
     },
 
@@ -883,16 +937,46 @@ export function createThreadCommands(services: ThreadServices): Commands {
       return {};
     },
     readPage: async (payload) => {
-      const { attachment, read } = openAttachment(payload);
+      const { message, attachment, read } = openAttachment(payload);
+      const { dark, inPlace, backgrounds } = payload;
       try {
-        const title = attachment.name ?? threadTexts.read()("artifacts.page");
-        const html = await readPageDocument(payload.environmentId, read, title, payload.dark);
-        return { html };
+        return await readPageDocument(payload.environmentId, read, {
+          title: pageTitleOf(attachment),
+          dark,
+          inPlace,
+          backgrounds,
+          maySend: mayPageSend(message, attachment),
+        });
       } catch (error) {
         throw failed(threadTexts.read()("page.loadFailed"), error);
       }
     },
-    pageLink: (payload) => ({ url: pageLinkOf(payload.message) }),
+    pageSaid: async (payload) => {
+      const nothing = { url: null, frame: null, reply: null, ask: null };
+      const said = parseHtmlRenderBridgeMessage(payload.message);
+      if (said === undefined) return nothing;
+      if (said.kind === "open-link") return { ...nothing, url: payload.tapped ? said.url : null };
+      const { reader, message, attachment } = openAttachment(payload);
+      if (said.kind === "content-height") {
+        const render = readHtmlRenderAttachment(attachment)?.htmlRender;
+        if (render === undefined || payload.width === null) return nothing;
+        const height = htmlRenderFrameHeight(render, Math.round(payload.width), said.height);
+        return { ...nothing, frame: { height, scrolls: said.height > height + 1 } };
+      }
+      const page = {
+        pageId: payload.pageId,
+        title: pageTitleOf(attachment),
+        maySend: () => mayPageSend(message, attachment),
+        queue: (text: string) => services.composer.read()?.queueText(reader.key, text) === true,
+      };
+      return { ...nothing, ...(await services.pages.said(page, said.request, payload.tapped)) };
+    },
+    answerPage: async ({ pageId, askId, send }) => ({
+      reply: null,
+      ask: null,
+      problem: null,
+      ...(await services.pages.answer(pageId, askId, send)),
+    }),
     editFork: (payload) => {
       editFork(services, payload);
       return {};

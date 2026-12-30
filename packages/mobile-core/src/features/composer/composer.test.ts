@@ -282,7 +282,7 @@ describe("sending", () => {
   it("keeps the text and says why when a send is refused", async () => {
     const view = await open();
     expect(await send(view, "/btw what is this?")).toBe("kept");
-    await eventually(() => expect(errorOf(view)).toContain("Side questions"));
+    await eventually(() => expect(errorOf(view)).toContain("side question"));
     expect(view.draft().state.text).toBe("/btw what is this?");
     expect(await send(view, "   ")).toBe("kept");
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
@@ -529,6 +529,7 @@ describe("model and access", () => {
       tab: "codex-1",
       query,
       expandedLegacy: [],
+      place: "chat",
     });
     return () => host.value<Topics["models"]>(id);
   };
@@ -541,7 +542,7 @@ describe("model and access", () => {
     expect(view.chat().model?.tab).toBe("codex-1");
     expect(list().state.tabs.map(({ id }) => id)).toEqual(["favorites", "codex-1", "claude-1"]);
     const other = list().lists.rows.find((row) => !row.active);
-    expect(await run("pickModel", { rowId: other!.id })).toEqual({ done: true });
+    expect(await run("pickModel", { place: "chat", rowId: other!.id })).toEqual({ done: true });
     await eventually(() => expect(view.chat().model?.label).toBe("GPT-B"));
     await send(view, "Go");
     await eventually(() =>
@@ -554,7 +555,9 @@ describe("model and access", () => {
   it("stores a pick on a machine that shares it, and takes over one made elsewhere", async () => {
     chat.allow(["liveThreadModelSelection"]);
     const view = await open();
-    expect(await run("setTuning", { change: "scale", value: "high" })).toEqual({ done: true });
+    expect(await run("setTuning", { place: "chat", change: "scale", value: "high" })).toEqual({
+      done: true,
+    });
     await eventually(() => expect(chat.commands("thread.meta.update")).toHaveLength(1));
     const stored = (value: string) => ({
       modelSelection: {
@@ -574,7 +577,7 @@ describe("model and access", () => {
     const list = await models("gpt-b");
     await eventually(() => expect(list().lists.rows).toHaveLength(1));
     expect(list().state.openTab).toBeNull();
-    await run("toggleFavoriteModel", { rowId: list().lists.rows[0]!.id });
+    await run("toggleFavoriteModel", { place: "chat", rowId: list().lists.rows[0]!.id });
     await eventually(() => expect(list().lists.rows[0]!.favorite).toBe(true));
   });
 
@@ -588,7 +591,7 @@ describe("model and access", () => {
     const before = await stars();
     // One right after the other: each writes the whole record.
     await Promise.all([
-      run("toggleFavoriteModel", { rowId: before().lists.rows[0]!.id }),
+      run("toggleFavoriteModel", { place: "chat", rowId: before().lists.rows[0]!.id }),
       host.run("chats.selectFilter", { filter: "done" }),
     ]);
     const { storage } = host;
@@ -614,10 +617,14 @@ describe("model and access", () => {
   it("turns the effort dial and back", async () => {
     const view = await open();
     expect(view.chat().model?.dial?.scale).toMatchObject({ kind: "effort", index: 1 });
-    expect(await run("setTuning", { change: "scale", value: "high" })).toEqual({ done: true });
+    expect(await run("setTuning", { place: "chat", change: "scale", value: "high" })).toEqual({
+      done: true,
+    });
     await eventually(() => expect(view.chat().model?.dial?.scale?.index).toBe(2));
-    expect(await run("setTuning", { change: "scale", value: "nonsense" })).toEqual({ done: false });
-    await run("setTuning", { change: "reset", value: "" });
+    expect(await run("setTuning", { place: "chat", change: "scale", value: "nonsense" })).toEqual({
+      done: false,
+    });
+    await run("setTuning", { place: "chat", change: "reset", value: "" });
     await eventually(() => expect(view.chat().model?.dial?.isDefault).toBe(true));
   });
 
@@ -662,6 +669,9 @@ describe("model and access", () => {
 });
 
 describe("the context ring", () => {
+  const details = () =>
+    host.value<Topics["context"]>(host.subscribe("composer.context", chat.params)).state;
+
   const UNKNOWN = { percent: null, accessibilityLabel: "Context window use not known yet" };
   const gauge = (payload: Record<string, unknown>, turnId = "turn-1") => ({
     id: "gauge",
@@ -693,6 +703,128 @@ describe("the context ring", () => {
     // A request always takes some: 0 is a provider that has not counted yet.
     chat.update({ activities: [gauge({ usedTokens: 0, maxTokens: 200_000 })] });
     await eventually(() => expect(view.chat().contextUse).toEqual(UNKNOWN));
+  });
+
+  it("says what fills it when the parts add up, and else what the last request was", () => {
+    const report = {
+      usedTokens: 50_000,
+      maxTokens: 200_000,
+      totalProcessedTokens: 90_000,
+      inputTokens: 48_000,
+      cachedInputTokens: 38_000,
+      outputTokens: 2_000,
+      reasoningOutputTokens: 500,
+      compactsAutomatically: true,
+    };
+    chat.update({ activities: [gauge(report)] });
+    expect(details()).toMatchObject({
+      label: "25% used",
+      detail: "50k of 200k tokens",
+      fraction: 0.25,
+      parts: {
+        title: "What fills it",
+        items: [
+          { id: "cached", tokens: "38k", share: 0.76 },
+          { id: "input", label: "New input", tokens: "10k", share: 0.2 },
+          { id: "output", tokens: "2k", share: 0.04 },
+        ],
+      },
+      notes: [
+        "The agent makes room by itself when it gets full.",
+        "90k tokens processed in all of this chat.",
+      ],
+      cache: null,
+    });
+    // An agent that counts what it thought beside its output.
+    chat.update({ activities: [gauge({ ...report, usedTokens: 50_500 })] });
+    expect(details().parts).toMatchObject({
+      fills: true,
+      items: [{}, {}, {}, { id: "reasoning", tokens: "500" }],
+    });
+    chat.update({ activities: [gauge({ ...report, usedTokens: 12_000 })] });
+    expect(details().parts).toMatchObject({ title: "Last reported", fills: false });
+    chat.update({ activities: [] });
+    expect(details()).toMatchObject({
+      label: "Context window use not known yet",
+      fraction: null,
+      parts: null,
+    });
+  });
+
+  it("has the model picker tell Claude's prompt cache, and only what was observed", async () => {
+    const note = () =>
+      host.value<Topics["models"]>(
+        host.subscribe("composer.models", {
+          ...chat.params,
+          place: "chat",
+          tab: null,
+          query: "",
+          expandedLegacy: [],
+        }),
+      ).state.cache;
+    const session = (providerName: string) => ({
+      status: "ready",
+      providerName,
+      runtimeMode: "full-access",
+      activeTurnId: null,
+      lastError: null,
+      updatedAt: "2026-08-19T10:00:00.000Z",
+    });
+    chat.update({ ...claude(), session: session("claudeAgent"), activities: [] });
+    await eventually(() => expect(note()).toBeNull());
+    const claudeCache = {
+      source: "assistant-usage",
+      observedAt: "2026-08-19T10:00:05.000Z",
+      runtimeSessionId: "runtime-1",
+      providerInstanceId: "claude-1",
+      model: "opus",
+      messageId: "request-1",
+      directInputTokens: 100,
+      cacheReadInputTokens: 38_000,
+      cacheWriteInputTokens: 4_000,
+    };
+    chat.update({ activities: [gauge({ usedTokens: 50_000, claudeCache })] });
+    await eventually(() =>
+      expect(note()).toEqual({ title: "Prompt cache", summary: "38k read · 4k written" }),
+    );
+    chat.update({ session: session("codex") });
+    await eventually(() => expect(note()).toBeNull());
+  });
+
+  it("offers to make room where the agent can on request, or says what it waits for", async () => {
+    chat.update({ activities: [gauge({ usedTokens: 50_000, compactsOnRequest: true })] });
+    chat.startTurn();
+    await eventually(() =>
+      expect(details().compact).toMatchObject({
+        enabled: false,
+        detail: "Wait until the current turn finishes and the session is ready.",
+      }),
+    );
+    chat.update({
+      latestTurn: null,
+      session: {
+        threadId: chat.params.threadId,
+        status: "ready",
+        providerName: "codex",
+        providerInstanceId: "codex-1",
+        runtimeSessionId: "runtime-1",
+        runtimeMode: "approval-required",
+        activeTurnId: null,
+        lastError: null,
+        updatedAt: "2026-08-19T10:00:09.000Z",
+      },
+    });
+    await eventually(() => expect(details().compact).toMatchObject({ enabled: true }));
+    chat.disconnect();
+    await eventually(() =>
+      expect(details().compact).toMatchObject({
+        enabled: false,
+        detail: "Reconnect to compact this chat.",
+      }),
+    );
+    // One that compacts only by itself.
+    chat.update({ activities: [gauge({ usedTokens: 50_000, compactsAutomatically: true })] });
+    expect(details().compact).toBeNull();
   });
 
   it("does not know it of a chat that is not loaded", async () => {
@@ -760,6 +892,7 @@ describe("suggestions", () => {
       "/plan",
       "/default",
       "/goal",
+      "/btw",
       "/review",
       "skill:pdf",
     ]);
@@ -767,6 +900,7 @@ describe("suggestions", () => {
       text: "",
       cursor: 0,
       opensModelPicker: true,
+      opensSideChat: false,
     });
     await type("/pl");
     await run("acceptSuggestion", { id: "cmd:plan", text: "/pl", cursor: 3 });

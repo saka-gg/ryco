@@ -154,8 +154,7 @@ struct ReplyReadButton: View {
     } label: {
       RycoSymbol(isReading ? "stop.fill" : "speaker.wave.2", size: isReading ? 11 : 14)
         .foregroundStyle(isReading ? Color.ryco.primary : .ryco.foregroundTertiary)
-        .frame(width: 28, height: 28)
-        .contentShape(Circle().inset(by: -8))
+        .rycoIconArea()
     }
     .buttonStyle(.rycoPress)
     .accessibilityLabel((isReading ? reader.labels?.stop : reader.labels?.start) ?? "")

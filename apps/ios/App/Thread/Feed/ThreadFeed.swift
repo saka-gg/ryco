@@ -131,7 +131,7 @@ struct ThreadFeed: UIViewRepresentable {
       store.lists.rows.rows.flatMap { row in
         guard let message = row.value.message, !message.sending else { return [ThreadOpened]() }
         return message.attachments.filter { $0.kind == .image }
-          .compactMap { ThreadOpened($0, of: message.messageId) }
+          .compactMap { ThreadOpened($0) }
       }
     }
     list.onReachStart = { readerDragged in

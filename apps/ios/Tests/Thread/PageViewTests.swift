@@ -10,6 +10,7 @@ import WebKit
 @MainActor final class PageViewTests {
   private let window: UIWindow
   private var requests: [String] = []
+  private var reports: [String] = []
   private var crashes = 0
 
   init() throws {
@@ -20,10 +21,14 @@ import WebKit
 
   deinit { MainActor.assumeIsolated { window.isHidden = true } }
 
-  private func show(_ html: String) async throws -> WKWebView {
+  private func show(
+    _ html: String, inPlace: Bool = false, theme: PageView.Theme? = nil, outlet: PageOutlet? = nil
+  ) async throws -> WKWebView {
     window.rootViewController = UIHostingController(
       rootView: PageView(
-        html: html, onRequest: { self.requests.append($0) }, onCrash: { self.crashes += 1 }))
+        html: html, isInPlace: inPlace, theme: theme, outlet: outlet,
+        onRequest: { self.requests.append($0) }, onReport: { self.reports.append($0) },
+        onCrash: { self.crashes += 1 }))
     window.layoutIfNeeded()
     func find(_ view: UIView) -> WKWebView? {
       view as? WKWebView ?? view.subviews.lazy.compactMap(find).first
@@ -128,5 +133,72 @@ import WebKit
     coordinator.received(message)
     coordinator.received(message)
     #expect(requests == [message])
+  }
+
+  /// In the conversation it is the same browser with the same locks. Only the row scrolls.
+  @Test func isKeptTheSameWayInPlace() async throws {
+    let script = """
+      document.body.id='still here';window.opened=window.open('https://example.invalid/');
+      try{location.href='ryco-native://machines'}catch{}
+      setTimeout(()=>{try{location.href='https://example.invalid/'}catch{}},50)
+      """
+    let web = try await show(Self.page(script), inPlace: true)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(try await web.evaluateJavaScript("document.body.id") as? String == "still here")
+    #expect(try await web.evaluateJavaScript("window.opened===null") as? Bool == true)
+    #expect(web.url?.absoluteString == "about:blank")
+    #expect(!web.configuration.websiteDataStore.isPersistent)
+    #expect(!web.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+    #expect(try await web.evaluateJavaScript("self.origin") as? String == "null")
+    let handlers =
+      "['rycoPage','ryco','rycoCore','__rycoHost'].filter(n=>webkit.messageHandlers[n]).join()"
+    #expect(try await web.evaluateJavaScript(handlers) as? String == "rycoPage")
+    #expect(!web.scrollView.isScrollEnabled)
+
+    let message = #"{"method":"ui/open-link","params":{"url":"https://example.invalid/"}}"#
+    let coordinator = try #require(web.navigationDelegate as? PageView.Coordinator)
+    coordinator.received(message)
+    #expect(requests.isEmpty && reports.isEmpty)
+    coordinator.tap()
+    coordinator.received(message)
+    coordinator.received(message)
+    #expect(requests == [message])
+  }
+
+  /// A message is a request only after a tap, and what a page says by itself never floods the app.
+  @Test func passesOnWhatThePageSaysByItselfAsNoMoreThanThat() async throws {
+    let web = try await show(Self.page(""))
+    let coordinator = try #require(web.navigationDelegate as? PageView.Coordinator)
+    let ask = #"{"method":"ui/message","params":{}}"#
+    coordinator.received(ask)
+    try await Task.sleep(for: .milliseconds(250))
+    #expect(requests.isEmpty)
+    #expect(reports == [ask])
+    coordinator.tap()
+    coordinator.received(ask)
+    coordinator.received(ask)
+    #expect(requests == [ask])
+
+    reports = []
+    for height in 1...500 {
+      coordinator.received(
+        #"{"method":"ui/notifications/size-changed","params":{"height":\#(height)}}"#)
+    }
+    try await Task.sleep(for: .milliseconds(400))
+    // The second request, which no tap came with, is not lost among the heights.
+    #expect(reports.count == 2)
+    #expect(reports.contains(ask) && reports.contains { $0.contains("500") })
+  }
+
+  @Test func changesItsColoursWithoutStartingOver() async throws {
+    let outlet = PageOutlet()
+    let page = Self.page("window.colours='none';window.held='kept'")
+    let web = try await show(
+      page, theme: .init(made: "colours='light'", now: "colours='light'"), outlet: outlet)
+    #expect(try await web.evaluateJavaScript("colours") as? String == "none")
+    let coordinator = try #require(web.navigationDelegate as? PageView.Coordinator)
+    coordinator.show("colours='dark'", in: web)
+    outlet.run("window.told='yes'")
+    #expect(try await web.evaluateJavaScript("[colours,held,told].join()") as? String == "dark,kept,yes")
   }
 }

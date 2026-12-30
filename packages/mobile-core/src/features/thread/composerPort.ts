@@ -21,6 +21,11 @@ export interface ThreadComposerPort<Attachment = unknown> {
   readonly pendingMessages: (threadKey: string) => ReadonlyArray<OptimisticUserMessage> | undefined;
   /** The message shows before the machine confirmed it. */
   readonly isSending: (threadKey: string, messageId: string) => boolean;
+  /**
+   * Puts a text the reader confirmed in the chat's queue, as their own message with the chat's own
+   * model and modes. False when the chat takes no message.
+   */
+  readonly queueText: (threadKey: string, text: string) => boolean;
   /** A model picked for the next message and not sent yet. */
   readonly stagedModelSelection: (threadKey: string) => ModelSelection | null;
   /**

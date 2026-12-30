@@ -83,6 +83,8 @@ const Dial = Schema.Struct({
       identifier: "DialSpeed",
     }),
   ),
+  /** What `contextWindow` chooses. */
+  contextWindowTitle: Schema.String,
   /** Empty: not a choice for this model. */
   contextWindow: Schema.Array(OptionChoice),
   /** Everything is as the model ships: there is nothing to reset. */
@@ -123,6 +125,9 @@ const ModelControl = Schema.Struct({
     }).annotate({ identifier: "ModelOption" }),
   ),
 }).annotate({ identifier: "ModelControl" });
+
+/** Whose model a picker is about: the chat's next message, or its side chat. */
+const Place = Schema.Literals(["chat", "side-chat"]).annotate({ identifier: "ModelPlace" });
 
 const AccessControl = Schema.Struct({
   /** Full access is on: the control takes the caution colour. */
@@ -328,6 +333,17 @@ const Question = Schema.Struct({
   ),
 }).annotate({ identifier: "Question" });
 
+const SideDraft = Schema.Struct({ text: Schema.String, revision: Schema.Int }).annotate({
+  identifier: "SideDraft",
+});
+
+const SideExchange = Schema.Struct({
+  id: Schema.String,
+  question: Schema.String,
+  /** Markdown; null while the machine answers. */
+  answer: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "SideExchange" });
+
 /**
  * The composer of a chat. The text field lives in the app and never waits for the core: it shows
  * what is typed at once and hands its text over with `setDraft` when typing pauses, and with
@@ -374,6 +390,7 @@ export const composerContract = defineFeature("composer", {
     /** The model picker. Subscribe with other parameters when a tab, the search or a fold changes. */
     models: topic({
       params: inChat({
+        place: Place,
         /** A tab's id; null opens the one the current model belongs to. */
         tab: Schema.NullOr(Schema.String),
         query: Schema.String,
@@ -396,9 +413,93 @@ export const composerContract = defineFeature("composer", {
         lockNotice: Schema.NullOr(Schema.String),
         /** Updates that unlock more models. */
         notices: Schema.Array(Schema.String),
+        /** What Claude reused of the chat, which `context` tells whole. Null: nothing reported. */
+        cache: Schema.NullOr(
+          Schema.Struct({ title: Schema.String, summary: Schema.String }).annotate({
+            identifier: "CacheNote",
+          }),
+        ),
         emptyMessage: Schema.NullOr(Schema.String),
       }),
       lists: { rows: list(ModelRow) },
+    }),
+    /**
+     * Questions about the chat that do not become part of it. Kept in memory while the app runs;
+     * the machine stores nothing of them.
+     */
+    sideChat: topic({
+      params: Chat,
+      state: Schema.Struct({
+        /** The way back to it from the chat; null while there is nothing in it. */
+        pill: Schema.NullOr(
+          Schema.Struct({ label: Schema.String, live: Schema.Boolean }).annotate({
+            identifier: "SidePill",
+          }),
+        ),
+        /** The unsent question, whose revision works as the one of `draft` does. */
+        draft: SideDraft,
+        /** An answer is on its way: `stopSideQuestion` gives it up. */
+        pending: Schema.Boolean,
+        /** Besides, there has to be a question. */
+        canAsk: Schema.Boolean,
+        canClear: Schema.Boolean,
+        /** Why the last question has no answer. */
+        error: Schema.NullOr(Schema.String),
+        /** Why nothing can be asked now. */
+        note: Schema.NullOr(Schema.String),
+        /** A question that failed while another was typed: `settleUnsentQuestion` ends it. */
+        unsent: Schema.NullOr(Schema.String),
+        model: Schema.NullOr(ModelControl),
+      }),
+      lists: { exchanges: list(SideExchange) },
+    }),
+    /** What fills the agent's context window, behind the ring. */
+    context: topic({
+      params: Chat,
+      state: Schema.Struct({
+        label: Schema.String,
+        detail: Schema.NullOr(Schema.String),
+        /** 0 to 1; null while the size or the use is not known. */
+        fraction: Schema.NullOr(Schema.Number),
+        parts: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            /** They add up to what is used; otherwise they are only what was last reported. */
+            fills: Schema.Boolean,
+            items: Schema.Array(
+              Schema.Struct({
+                id: Schema.Literals(["cached", "input", "output", "reasoning"]).annotate({
+                  identifier: "ContextPartKind",
+                }),
+                label: Schema.String,
+                tokens: Schema.String,
+                /** Of all parts, 0 to 1. */
+                share: Schema.Number,
+              }).annotate({ identifier: "ContextPart" }),
+            ),
+          }).annotate({ identifier: "ContextParts" }),
+        ),
+        notes: Schema.Array(Schema.String),
+        /** What Claude said about its prompt cache at its last request. */
+        cache: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            headline: Schema.String,
+            lastRequest: Schema.String,
+            totals: Schema.NullOr(Schema.String),
+            caveat: Schema.String,
+          }).annotate({ identifier: "ContextCache" }),
+        ),
+        /** `thread.compact` does it; null where the agent cannot on request. */
+        compact: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            detail: Schema.String,
+            enabled: Schema.Boolean,
+          }).annotate({ identifier: "ContextCompact" }),
+        ),
+      }),
+      lists: {},
     }),
     /** What `/`, `$` and `@` offer at the caret `suggest` last reported. */
     suggestions: topic({
@@ -444,7 +545,7 @@ export const composerContract = defineFeature("composer", {
       result: Schema.Struct({
         /**
          * `saved`: kept on this iPhone until the machine is back. `show-goal`: open the chat's
-         * goal. `kept`: nothing was sent and the text stays, with the reason in `chat.notices`.
+         * goal. `side-chat`: the question went to the side chat, which opens now. `kept`: nothing was sent and the text stays, with the reason in `chat.notices`.
          */
         outcome: Schema.Literals([
           "sent",
@@ -454,6 +555,7 @@ export const composerContract = defineFeature("composer", {
           "edited",
           "goal-changed",
           "show-goal",
+          "side-chat",
           "kept",
         ]).annotate({ identifier: "SendOutcome" }),
       }),
@@ -479,10 +581,17 @@ export const composerContract = defineFeature("composer", {
     pauseQueue: command({ payload: inChat({ paused: Schema.Boolean }), result: Done }),
     /** Leaves the queued message as it was and empties the field. */
     cancelEdit: command({ payload: Chat, result: Done }),
-    pickModel: command({ payload: inChat({ rowId: Schema.String }), result: Done }),
-    toggleFavoriteModel: command({ payload: inChat({ rowId: Schema.String }), result: Done }),
+    pickModel: command({
+      payload: inChat({ place: Place, rowId: Schema.String }),
+      result: Done,
+    }),
+    toggleFavoriteModel: command({
+      payload: inChat({ place: Place, rowId: Schema.String }),
+      result: Done,
+    }),
     setTuning: command({
       payload: inChat({
+        place: Place,
         change: Schema.Literals(["scale", "speed", "thinking", "context-window", "reset"]).annotate(
           {
             identifier: "TuningChange",
@@ -533,8 +642,24 @@ export const composerContract = defineFeature("composer", {
         text: Schema.String,
         cursor: Schema.Int,
         opensModelPicker: Schema.Boolean,
+        opensSideChat: Schema.Boolean,
       }),
       errors: ["out-of-date"],
+    }),
+    /** Opens the chat's side chat, on the chat's model when it is a new one. */
+    openSideChat: command({ payload: Chat, result: Done }),
+    /** The side chat's field, as `setDraft` does it: answers with the text to show. */
+    setSideDraft: command({ payload: inChat({ ...SideDraft.fields }), result: SideDraft }),
+    /** Asks the field's text. */
+    askSideQuestion: command({ payload: inChat({ ...SideDraft.fields }), result: Done }),
+    /** Gives the running question up; its text goes back into the field. */
+    stopSideQuestion: command({ payload: Chat, result: Empty }),
+    /** Forgets every question and answer. */
+    clearSideChat: command({ payload: Chat, result: Empty }),
+    settleUnsentQuestion: command({
+      /** `restore`: behind what is typed; otherwise it is dropped. */
+      payload: inChat({ restore: Schema.Boolean }),
+      result: Empty,
     }),
     /**
      * Files were picked. Run it before copying them into the app's container: from here on they

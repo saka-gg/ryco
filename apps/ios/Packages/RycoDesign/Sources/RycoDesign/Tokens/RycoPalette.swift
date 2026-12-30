@@ -6,6 +6,8 @@ public struct RycoPalette: Sendable {
   static let shared = RycoPalette()
 
   public let screen = RycoColorToken.screen.color
+  /// The same as `#rrggbb`, for a web page that has to look like a part of the screen.
+  public static let screenHex: (light: String, dark: String) = RycoColorToken.screen.css
   public let sheet = RycoColorToken.sheet.color
   public let popover = RycoColorToken.popover.color
   public let card = RycoColorToken.card.color

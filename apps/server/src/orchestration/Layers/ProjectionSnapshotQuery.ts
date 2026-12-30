@@ -4777,6 +4777,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         stateRows,
         followUpQueues,
         openRequestRows,
+        contextUsageRows,
       ] = yield* sql
         .withTransaction(
           // Issued together: on the read worker every statement is a round trip,
@@ -4879,6 +4880,13 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     toPersistenceSqlError("ProjectionSnapshotQuery.getThreadWindow:openRequests"),
                   ),
                 ),
+              openRequests
+                .readLatestContextUsage(sql, input.threadId)
+                .pipe(
+                  Effect.mapError(
+                    toPersistenceSqlError("ProjectionSnapshotQuery.getThreadWindow:contextUsage"),
+                  ),
+                ),
             ],
             { concurrency: "unbounded" },
           ),
@@ -4950,10 +4958,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         thread,
         projects: project ? [{ id: project.projectId, workspaceRoot: project.workspaceRoot }] : [],
       });
-      // Open requests the window does not hold ride along, however old.
-      const withRequests = openRequests.withOpenThreadRequests(
+      // Open requests and the context report the window does not hold ride along, however old.
+      const withRequests = openRequests.withOlderThreadState(
         thread,
-        openRequestRows,
+        [...openRequestRows, ...contextUsageRows],
         input.activityPayloads,
       );
       return {

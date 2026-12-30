@@ -23,6 +23,7 @@ import {
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
+import { WS_METHODS } from "@ryco/contracts/rpc";
 import { threadFilesArriving } from "@ryco/shared/threadFork";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
@@ -31,6 +32,12 @@ import { retainThreadDetailScopes } from "../../connection/threadDetailScopes.ts
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
 import { wsUiStateForEnvironment } from "../connection/model/connectionRows.ts";
 import type { ThreadParams } from "./contract.ts";
+import {
+  connectionReasonCopy,
+  readConnectionReason,
+  subscribeConnectionReasons,
+} from "./connectionReason.ts";
+import { threadTexts } from "./texts.ts";
 import { deriveThreadCachedView } from "./model/threadCachedViewModel.ts";
 import {
   createThreadChromeSelector,
@@ -72,14 +79,23 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       environments.read().find((candidate) => candidate.environmentId === environmentId) ?? null;
     const hydratedFromCacheAt = selectEnvironmentHydratedFromCacheAt(state, environmentId);
     const staleDetail = environment?.staleDetail ?? null;
-    // Why a Hub machine cannot be connected is not known here yet: its copy says "cached".
-    const cachedInput = { hydratedFromCacheAt, degradedReason: null, staleDetail };
+    const cachedInput = {
+      hydratedFromCacheAt,
+      // Only what is saved needs one: a chat read since stays as it is until it is read anew.
+      degradedReason:
+        hydratedFromCacheAt === null
+          ? null
+          : readConnectionReason(services.core.registry, environmentId),
+      reasonCopy: connectionReasonCopy(threadTexts.read()),
+      staleDetail,
+    };
     const cached = deriveThreadCachedView({ ...cachedInput, hasMessages: true });
     const liveDetailLoaded = selectThreadLiveDetailLoaded(state, ref);
     const connection = services.supervisor.read(environmentId);
     const mayCall = (method: string) => readNodeMethodCapability(connection, environmentId, method);
     const dispatching = mayCall(ORCHESTRATION_WS_METHODS.dispatchCommand);
     const proposals = mayCall(AGENT_CONTROL_WS_METHODS.acceptProposal);
+    const watching = mayCall(WS_METHODS.sourceControlSetPullRequestWatch);
     const online = isConnected(getWsConnectionStatusForEnvironment(environmentId));
     const connected = online && dispatching.allowed;
     const composer = services.composer.read();
@@ -124,6 +140,7 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       refusal: dispatching.reason,
       /** Agent Control has a role of its own. */
       mayDecideProposals: connected && proposals.allowed,
+      maySetPullRequestWatch: online && watching.allowed && !cached.actionsDisabled,
       proposalRefusal: dispatching.reason ?? proposals.reason,
       /** Cards from a saved chat are shown, not answered: the machine's own window confirms them. */
       promptsDisabled: cached.promptsDisabled || !liveDetailLoaded || !connected,
@@ -166,6 +183,8 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
           (changed) => useStore.subscribe(changed),
           subscribeEnvironmentServerConfigs,
           subscribeCheckpointReverts,
+          subscribeConnectionReasons,
+          threadTexts.subscribe,
           services.composer.subscribe,
           services.overlays.implementing.subscribe,
         ],

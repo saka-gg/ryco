@@ -12,26 +12,25 @@ struct ThreadOpened: Identifiable, Equatable {
   }
 
   let place: Place
-  let messageId: String
   let attachment: ThreadAttachment
+
+  var messageId: String { attachment.messageId }
 
   /// An attachment's id is only its own within its message.
   var id: String { "\(messageId) \(attachment.id)" }
 
   /// Nil for what has to be read first and shown as a file.
-  init?(_ attachment: ThreadAttachment, of messageId: String) {
+  init?(_ attachment: ThreadAttachment) {
     switch attachment.kind {
     case .page: place = .page
     case .image: place = .image
     default: return nil
     }
-    self.messageId = messageId
     self.attachment = attachment
   }
 
-  init(file: URL, _ attachment: ThreadAttachment, of messageId: String) {
+  init(file: URL, _ attachment: ThreadAttachment) {
     place = .file(file)
-    self.messageId = messageId
     self.attachment = attachment
   }
 }

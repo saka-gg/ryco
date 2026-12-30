@@ -164,8 +164,12 @@ function createMachine() {
       getActivityPayload: vi.fn(),
       searchThreadMessages: vi.fn(async (): Promise<ReadonlyArray<Fields>> => []),
       getThreadHistoryPage: vi.fn(),
+      stopBackgroundTask: vi.fn(async () => ({})),
+      messageBackgroundTask: vi.fn(async () => ({})),
     },
+    textGeneration: { askSideQuestion: vi.fn(), cancelSideQuestion: vi.fn(async () => ({})) },
     chatAttachments: { readChunk: vi.fn() },
+    sourceControl: { setPullRequestWatch: vi.fn(async (_input: Fields) => ({})) },
     threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn(), fork: vi.fn() },
     vcs: { refreshStatus: vi.fn(), onStatus: vi.fn(() => () => undefined) },
     projects: {
@@ -340,11 +344,17 @@ export function startThreadHost(
     checkpoints: [],
     session: null,
   };
+  let worktrees: ReadonlyArray<Fields> = [];
   /** The machine's thread list, with `others` like this chat, and the chat's window arrive. */
   const sync = (
     fields: Fields = {},
-    { hasMoreBefore = false, others = [] }: { hasMoreBefore?: boolean; others?: Fields[] } = {},
+    {
+      hasMoreBefore = false,
+      others = [],
+      ...lists
+    }: { hasMoreBefore?: boolean; others?: Fields[]; worktrees?: Fields[] } = {},
   ) => {
+    worktrees = lists.worktrees ?? worktrees;
     // An undefined field is one the machine's chat no longer has.
     thread = Object.fromEntries(
       Object.entries({ ...thread, ...fields }).filter(([, value]) => value !== undefined),
@@ -363,6 +373,7 @@ export function startThreadHost(
           updatedAt: at(0),
         },
       ],
+      worktrees,
       threads: [thread, ...others.map((other) => ({ ...thread, ...other }))].map((listed) => ({
         latestUserMessageAt: at(1),
         hasPendingApprovals: false,
@@ -449,6 +460,7 @@ export function startThreadHost(
         sendBusy: () => false,
         pendingMessages: () => undefined,
         isSending: () => false,
+        queueText: () => true,
         stagedModelSelection: () => null,
         returned: {
           heldAttachments: () => [],

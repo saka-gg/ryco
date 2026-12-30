@@ -207,26 +207,13 @@ struct ComposerDictateButton: View {
     Button(action: dictation.start) {
       RycoSymbol("mic", size: 17, weight: .medium)
         .foregroundStyle(.ryco.iconMuted)
-        .frame(width: 32, height: 32)
-        // Toward the send button it ends where that one's area begins.
-        .contentShape(.interaction, Rect(insets: .init(top: 6, leading: 10, bottom: 6, trailing: 2)))
+        .rycoIconArea(32)
     }
     .buttonStyle(.rycoPress)
     .disabled(dictation.store.state == nil)
     .accessibilityLabel(dictation.store.state?.labels.start ?? "")
     .accessibilityHint(dictation.store.state?.labels.startHint ?? "")
     .accessibilityIdentifier("composer.dictate")
-  }
-
-  private struct Rect: Shape {
-    let insets: EdgeInsets
-    func path(in rect: CGRect) -> Path {
-      Path(
-        CGRect(
-          x: rect.minX - insets.leading, y: rect.minY - insets.top,
-          width: rect.width + insets.leading + insets.trailing,
-          height: rect.height + insets.top + insets.bottom))
-    }
   }
 }
 
@@ -292,7 +279,7 @@ struct ComposerDictationBar: View {
         .foregroundStyle(color)
         .frame(width: 32, height: 32)
         .background(fill, in: .circle)
-        .contentShape(.interaction, Circle().inset(by: -6))
+        .contentShape(RycoTouchShape(.circle))
     }
     .buttonStyle(.rycoPress)
     .accessibilityLabel(label)

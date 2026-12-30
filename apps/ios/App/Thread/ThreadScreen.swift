@@ -76,6 +76,7 @@ private struct ThreadConversation: View {
         }
       }
       .threadHeader(header, of: card)
+      .onChange(of: header.online, initial: true) { actions.isOnline = $1 }
     }
     .background {
       Color.clear.ignoresSafeArea()

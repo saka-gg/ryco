@@ -33,6 +33,24 @@ export interface PullRequestWatchView {
   readonly paused: boolean;
 }
 
+/** The words of a watch. A client that speaks more than English passes its own. */
+export interface PullRequestWatchCopy {
+  readonly watching: string;
+  readonly watchingShort: string;
+  /** Beside Auto-fix CI, when the watch also wakes the agent with news. */
+  readonly alsoNews: string;
+  readonly fixing: (attempt: number, maxAttempts: number) => string;
+  readonly fixingShort: (attempt: number, maxAttempts: number) => string;
+  readonly fixStarting: string;
+  readonly fixAwaited: string;
+  readonly paused: (reason: PullRequestAutoFixPauseReason, maxAttempts: number) => string;
+  readonly pausedShort: string;
+  readonly autoFix: string;
+  readonly autoFixShort: string;
+  readonly autoFixDetail: (maxAttempts: number) => string;
+  readonly ended: (reason: PullRequestWatchEndReason) => string;
+}
+
 const WATCHING_NEWS = "wakes the agent on failures, reviews and conflicts";
 
 const PAUSE_LABEL: Record<PullRequestAutoFixPauseReason, (maxAttempts: number) => string> = {
@@ -41,53 +59,6 @@ const PAUSE_LABEL: Record<PullRequestAutoFixPauseReason, (maxAttempts: number) =
   "no-push": () => "Auto-fix paused: the fix turn ended without a push",
   "start-failed": () => "Auto-fix paused: the fix turn did not start",
 };
-
-export function pullRequestWatchView(summary: ThreadPullRequestWatchSummary): PullRequestWatchView {
-  const autoFix = summary.autoFix;
-  if (autoFix === null) {
-    return {
-      label: `Watching · ${WATCHING_NEWS}`,
-      shortLabel: "Watching",
-      tone: "muted",
-      detail: null,
-      autoFixOn: false,
-      paused: false,
-    };
-  }
-  const alsoNews = summary.news ? `Also ${WATCHING_NEWS}` : null;
-  switch (autoFix.status) {
-    case "fixing":
-      return {
-        label: `Fixing CI · attempt ${autoFix.attempts} of ${autoFix.maxAttempts}`,
-        shortLabel: `Fixing ${autoFix.attempts}/${autoFix.maxAttempts}`,
-        tone: "active",
-        detail: summary.delivering ? "Starting the fix turn" : "Waiting for the fix to be pushed",
-        autoFixOn: true,
-        paused: false,
-      };
-    case "paused":
-      return {
-        label: PAUSE_LABEL[autoFix.pauseReason ?? "attempt-limit"](autoFix.maxAttempts),
-        shortLabel: "Auto-fix paused",
-        tone: "warning",
-        detail: alsoNews,
-        autoFixOn: true,
-        paused: true,
-      };
-    case "watching":
-      return {
-        // The switch beside it already says Auto-fix CI is on.
-        label: "Watching the checks",
-        shortLabel: "Auto-fix on",
-        tone: "muted",
-        detail:
-          alsoNews ??
-          `Starts a fix turn when checks fail, up to ${autoFix.maxAttempts} ${autoFix.maxAttempts === 1 ? "attempt" : "attempts"}`,
-        autoFixOn: true,
-        paused: false,
-      };
-  }
-}
 
 const ENDED_REASON: Record<PullRequestWatchEndReason, string> = {
   unwatched: "turned off",
@@ -105,9 +76,77 @@ const ENDED_REASON: Record<PullRequestWatchEndReason, string> = {
   expired: "the chat could not take an update for a day",
 };
 
+const ENGLISH_COPY: PullRequestWatchCopy = {
+  watching: `Watching · ${WATCHING_NEWS}`,
+  watchingShort: "Watching",
+  alsoNews: `Also ${WATCHING_NEWS}`,
+  fixing: (attempt, maxAttempts) => `Fixing CI · attempt ${attempt} of ${maxAttempts}`,
+  fixingShort: (attempt, maxAttempts) => `Fixing ${attempt}/${maxAttempts}`,
+  fixStarting: "Starting the fix turn",
+  fixAwaited: "Waiting for the fix to be pushed",
+  paused: (reason, maxAttempts) => PAUSE_LABEL[reason](maxAttempts),
+  pausedShort: "Auto-fix paused",
+  // The switch beside it already says Auto-fix CI is on.
+  autoFix: "Watching the checks",
+  autoFixShort: "Auto-fix on",
+  autoFixDetail: (maxAttempts) =>
+    `Starts a fix turn when checks fail, up to ${maxAttempts} ${maxAttempts === 1 ? "attempt" : "attempts"}`,
+  ended: (reason) => `Stopped watching: ${ENDED_REASON[reason]}`,
+};
+
+export function pullRequestWatchView(
+  summary: ThreadPullRequestWatchSummary,
+  copy: PullRequestWatchCopy = ENGLISH_COPY,
+): PullRequestWatchView {
+  const autoFix = summary.autoFix;
+  if (autoFix === null) {
+    return {
+      label: copy.watching,
+      shortLabel: copy.watchingShort,
+      tone: "muted",
+      detail: null,
+      autoFixOn: false,
+      paused: false,
+    };
+  }
+  const alsoNews = summary.news ? copy.alsoNews : null;
+  switch (autoFix.status) {
+    case "fixing":
+      return {
+        label: copy.fixing(autoFix.attempts, autoFix.maxAttempts),
+        shortLabel: copy.fixingShort(autoFix.attempts, autoFix.maxAttempts),
+        tone: "active",
+        detail: summary.delivering ? copy.fixStarting : copy.fixAwaited,
+        autoFixOn: true,
+        paused: false,
+      };
+    case "paused":
+      return {
+        label: copy.paused(autoFix.pauseReason ?? "attempt-limit", autoFix.maxAttempts),
+        shortLabel: copy.pausedShort,
+        tone: "warning",
+        detail: alsoNews,
+        autoFixOn: true,
+        paused: true,
+      };
+    case "watching":
+      return {
+        label: copy.autoFix,
+        shortLabel: copy.autoFixShort,
+        tone: "muted",
+        detail: alsoNews ?? copy.autoFixDetail(autoFix.maxAttempts),
+        autoFixOn: true,
+        paused: false,
+      };
+  }
+}
+
 /** "Stopped watching: merged". */
-export function pullRequestWatchEndedLabel(reason: PullRequestWatchEndReason): string {
-  return `Stopped watching: ${ENDED_REASON[reason]}`;
+export function pullRequestWatchEndedLabel(
+  reason: PullRequestWatchEndReason,
+  copy: PullRequestWatchCopy = ENGLISH_COPY,
+): string {
+  return copy.ended(reason);
 }
 
 /** The pull request a watch control is about. */
@@ -291,9 +330,10 @@ export function pullRequestWatchControlState(input: {
   readonly autoFixHere?: boolean;
   readonly key: string;
   readonly request: PullRequestWatchSwitchRequest | null;
+  readonly copy?: PullRequestWatchCopy;
 }): PullRequestWatchControlState {
   const found = input.target ? findPullRequestWatch(input.watches, input.target) : null;
-  const view = found?.kind === "active" ? pullRequestWatchView(found.watch) : null;
+  const view = found?.kind === "active" ? pullRequestWatchView(found.watch, input.copy) : null;
   const autoFixOn = view?.autoFixOn ?? false;
   const { request } = input;
   const requestDone =
@@ -303,7 +343,8 @@ export function pullRequestWatchControlState(input: {
       (request.settled && request.watches !== input.watches));
   return {
     view,
-    endedLabel: found?.kind === "ended" ? pullRequestWatchEndedLabel(found.ended.reason) : null,
+    endedLabel:
+      found?.kind === "ended" ? pullRequestWatchEndedLabel(found.ended.reason, input.copy) : null,
     // A switch that is on always shows, so it can be turned off.
     switchOffered: (view !== null || input.startable) && (input.autoFixHere !== false || autoFixOn),
     autoFixChecked: request === null || requestDone ? autoFixOn : request.autoFix,

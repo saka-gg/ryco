@@ -3,14 +3,20 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// The files a message carries: video and sound across the bubble, the rest in a strip.
+/// The files a message carries: the agent's pages in place, video and sound across the bubble, the
+/// rest in a strip.
 struct MessageAttachments: View {
   let message: ThreadMessage
 
   var body: some View {
     let media = message.attachments.filter { $0.kind == .video || $0.kind == .audio }
-    let strip = message.attachments.filter { $0.kind != .video && $0.kind != .audio }
+    let strip = message.attachments.filter {
+      $0.kind != .video && $0.kind != .audio && $0.frames == nil
+    }
     VStack(alignment: .leading, spacing: .ryco.x2) {
+      ForEach(message.attachments.filter { $0.frames != nil }, id: \.id) {
+        PageInPlace(attachment: $0, frames: $0.frames ?? [])
+      }
       ForEach(media, id: \.id) { FileTile(attachment: $0, message: message, isWide: true) }
       if strip.count == 1 {
         item(strip[0])
@@ -51,7 +57,7 @@ private struct ImageTile: View {
       Task {
         if image == nil { await load(asked: true) }
         // The original, which the tile never reads.
-        if image != nil { actions.opened = ThreadOpened(attachment, of: message.messageId) }
+        if image != nil { actions.opened = ThreadOpened(attachment) }
       }
     } label: {
       ZStack {
@@ -137,7 +143,7 @@ private struct FileTile: View {
 
   var body: some View {
     Button {
-      if let viewer = ThreadOpened(attachment, of: message.messageId) {
+      if let viewer = ThreadOpened(attachment) {
         actions.opened = viewer
         return
       }
@@ -145,8 +151,8 @@ private struct FileTile: View {
       Task {
         defer { isLoading = false }
         do {
-          let file = try await actions.file(attachment, of: message.messageId)
-          actions.opened = ThreadOpened(file: file, attachment, of: message.messageId)
+          let file = try await actions.file(attachment, of: attachment.messageId)
+          actions.opened = ThreadOpened(file: file, attachment)
           error = nil
         } catch let failure as CommandError<ThreadReadAttachmentCommand.Failure> {
           error = failure.message

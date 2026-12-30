@@ -23,6 +23,7 @@ import { modelSelectionsEqual } from "./model/threadOutboxModel.ts";
 import { withUploadedFileTokens } from "./model/threadComposerModel.ts";
 import { createModelActions } from "./modelControl.ts";
 import { createQueueActions } from "./queueActions.ts";
+import { createSideChats } from "./sideChat.ts";
 import { createMessageSender } from "./sendMessage.ts";
 import { createStop } from "./stopTurn.ts";
 import { createSuggestions } from "./suggestions.ts";
@@ -78,6 +79,7 @@ export function createComposer(deps: ComposerDeps) {
 
   const queue = createQueueActions(services, read);
   const models = createModelActions(services, read);
+  const sideChats = createSideChats(services, chat);
   /** Chats on screen, by how many views show them. */
   const watched = new Map<
     string,
@@ -166,6 +168,7 @@ export function createComposer(deps: ComposerDeps) {
     drafts.removeMatching((other) => other === key);
     sessions.remove(key);
     suggestions.remove(key);
+    sideChats.forget(key);
     readers.delete(key);
   }
 
@@ -193,7 +196,8 @@ export function createComposer(deps: ComposerDeps) {
     queue,
     models,
     suggestions,
-    send: createMessageSender(services, read, queue),
+    sideChats,
+    send: createMessageSender(services, read, queue, sideChats),
     stop: createStop(services, read),
     usageLimit: createUsageLimitActions(services, read),
     attachments: createAttachmentActions(services, read),
@@ -263,7 +267,10 @@ export function createComposer(deps: ComposerDeps) {
     /** The machine was removed from this phone: so is everything written to it. */
     forgetEnvironment: (environmentId: EnvironmentId): void => {
       outbox.forgetEnvironment(environmentId);
-      const refs = [...drafts.keys().map(parseScopedThreadKey), ...sessions.refs()];
+      const refs = [
+        ...[...drafts.keys(), ...sideChats.keys()].map(parseScopedThreadKey),
+        ...sessions.refs(),
+      ];
       for (const ref of refs) if (ref?.environmentId === environmentId) forgetChat(ref);
       // And what an earlier run stored of its other chats, once it is read.
       drafts.removeMatching((key) => parseScopedThreadKey(key)?.environmentId === environmentId);
@@ -307,6 +314,7 @@ export function createComposer(deps: ComposerDeps) {
         for (const each of stops) each();
         if (timer !== null) clearTimeout(timer);
         questions.cancelAll();
+        sideChats.dispose();
         uploads.engine.releaseAll();
       };
     },

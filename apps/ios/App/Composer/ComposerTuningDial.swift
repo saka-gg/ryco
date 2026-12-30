@@ -4,7 +4,7 @@ import SwiftUI
 
 /// How the model in use works: its speed, how hard it thinks, and how much it can read.
 struct ComposerTuningDial: View {
-  let model: ComposerModel
+  let choice: ComposerModelChoice
   let dial: ComposerDial
   let modelLabel: String
   let onReveal: () -> Void
@@ -20,28 +20,28 @@ struct ComposerTuningDial: View {
   }
 
   var body: some View {
-    let isEnabled = model.chat.state?.controlsEnabled ?? false
+    let isEnabled = choice.isEnabled()
     VStack(alignment: .leading, spacing: 0) {
-      controls.frame(height: 28)
+      controls
       if let scale = dial.scale, scale.stops.count > 1 {
         let isLocked = !isEnabled || scale.lockedReason != nil
         DialTrack(scale: scale, color: tone.color, isDisabled: isLocked) { stop in
-          await model.tune(.scale, stop.id)
+          await choice.tune(.scale, stop.id)
         }
-        .padding(.top, .ryco.x2)
         if let reason = scale.lockedReason {
-          Text(reason).rycoFont(.micro).foregroundStyle(.ryco.foregroundMuted).padding(.top, .ryco.x1)
+          Text(reason).rycoFont(.micro).foregroundStyle(.ryco.foregroundMuted)
+            .padding(.bottom, .ryco.x1)
         }
       }
+      if !dial.contextWindow.isEmpty { contextWindow }
     }
     .disabled(!isEnabled)
     .padding(.horizontal, .ryco.x3)
-    .padding(.top, .ryco.x2)
-    .padding(.bottom, .ryco.x2_5)
+    .padding(.vertical, .ryco.x0_5)
   }
 
   private var controls: some View {
-    HStack(spacing: .ryco.x1) {
+    HStack(spacing: 0) {
       if let speed = dial.speed {
         DialButton(
           symbol: speed.value.symbol, color: speed.value.color,
@@ -59,14 +59,13 @@ struct ComposerTuningDial: View {
             RycoSymbol("chevron.right", size: 9).foregroundStyle(.ryco.iconMuted)
           }
           .padding(.horizontal, .ryco.x0_5)
-          .contentShape(.interaction, Rectangle().inset(by: -6))
+          .contentShape(RycoTouchShape(.rect))
         }
         .buttonStyle(.rycoPress(opacity: 0.6))
         .accessibilityLabel("Show \(modelLabel) in the list")
       }
-      .padding(.leading, .ryco.x0_5)
+      .padding(.leading, dial.speed == nil ? 0 : .ryco.x1)
       .frame(maxWidth: .infinity, alignment: .leading)
-      if !dial.contextWindow.isEmpty { contextWindow }
       if let thinking = dial.thinking {
         DialButton(
           symbol: "brain", color: thinking ? .ryco.reasoningThinking : .ryco.iconMuted,
@@ -79,9 +78,23 @@ struct ComposerTuningDial: View {
       ) { change(.reset) }
       .disabled(dial.isDefault)
     }
+    .frame(minHeight: .ryco.touchTarget)
+    // The icons, not their touch areas, line up with the rest.
+    .padding(.leading, dial.speed == nil ? 0 : -.ryco.x2_5)
+    .padding(.trailing, -.ryco.x2_5)
   }
 
   private var contextWindow: some View {
+    HStack(spacing: .ryco.x3) {
+      Text(dial.contextWindowTitle).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      windowSizes
+    }
+    .frame(minHeight: .ryco.touchTarget)
+  }
+
+  private var windowSizes: some View {
     HStack(spacing: 0) {
       ForEach(dial.contextWindow, id: \.id) { choice in
         Button {
@@ -91,9 +104,9 @@ struct ComposerTuningDial: View {
             .rycoFont(.label, .medium)
             .foregroundStyle(choice.selected ? Color.ryco.foreground : .ryco.foregroundMuted)
             .padding(.horizontal, .ryco.x2)
-            .frame(height: 24)
+            .frame(minWidth: .ryco.touchTarget, minHeight: 24)
             .background(choice.selected ? Color.ryco.subtleStrong : .clear, in: .capsule)
-            .contentShape(.capsule)
+            .contentShape(RycoTouchShape(.rect))
         }
         .buttonStyle(.rycoPress)
         .accessibilityAddTraits(choice.selected ? .isSelected : [])
@@ -103,11 +116,11 @@ struct ComposerTuningDial: View {
     .background(.ryco.subtleStrong, in: .capsule)
     .fixedSize()
     .accessibilityElement(children: .contain)
-    .accessibilityLabel("Context window")
+    .accessibilityLabel(dial.contextWindowTitle)
   }
 
   private func change(_ change: ComposerTuningChange, _ value: String = "") {
-    Task { await model.tune(change, value) }
+    Task { await choice.tune(change, value) }
   }
 }
 
@@ -142,10 +155,11 @@ private struct DialButton: View {
     Button(action: action) {
       RycoSymbol(symbol, size: size)
         .foregroundStyle(color)
-        .frame(width: 28, height: 28)
-        .contentShape(.interaction, Rectangle().inset(by: -8))
+        .frame(width: .ryco.touchTarget, height: .ryco.touchTarget)
+        .contentShape(.rect)
     }
-    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .rect(cornerRadius: 6)))
+    .buttonStyle(
+      .rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .rect(cornerRadius: 6).inset(by: 8)))
     .opacity(isEnabled ? 1 : 0.3)
     .accessibilityLabel(label)
   }
@@ -201,10 +215,11 @@ private struct DialTrack: View {
         .offset(x: span * position)
     }
     .frame(height: Self.height)
+    .frame(minHeight: .ryco.touchTarget)
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     .animation(drag == nil && !reduceMotion ? Self.snap : nil, value: position)
     .opacity(isDisabled ? 0.55 : 1)
-    .contentShape(.interaction, Rectangle().inset(by: -6))
+    .contentShape(.rect)
     .gesture(
       DragGesture(minimumDistance: 0)
         .onChanged { value in

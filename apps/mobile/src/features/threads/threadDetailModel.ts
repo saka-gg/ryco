@@ -6,7 +6,8 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { ClaudeCacheObservation, EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 
-import { claudeCacheSummaryLabel } from "./claudeCacheSummary";
+import { claudeCacheSummaryLabel } from "@ryco/mobile-core/features/composer/model/claudeCacheSummary";
+import { threadTexts } from "@ryco/mobile-core/features/thread/texts";
 import type { ThreadTitlePillGoal, ThreadTitlePillView } from "./threadContextSheetModel";
 
 export {
@@ -77,7 +78,7 @@ export function claudeCacheSummary(
   return providerDriver !== "claudeAgent"
     ? null
     : observation
-      ? claudeCacheSummaryLabel(observation)
+      ? claudeCacheSummaryLabel(observation, threadTexts.read())
       : "Unknown";
 }
 

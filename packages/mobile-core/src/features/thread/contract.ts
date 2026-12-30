@@ -20,8 +20,14 @@ const inThread = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
 // The conversation
 // ---------------------------------------------------------------------------
 
+const StatusTone = Schema.Literals(["working", "attention", "ready", "muted"]).annotate({
+  identifier: "StatusTone",
+});
+
 const Attachment = Schema.Struct({
   id: Schema.String,
+  /** The message that brought it: a reply also lists the pages of its turn, which came before it. */
+  messageId: Schema.String,
   /** `page` is an HTML page the agent made; `unknown` a kind this build cannot show. */
   kind: Schema.Literals(["image", "video", "audio", "file", "page", "unknown"]).annotate({
     identifier: "AttachmentKind",
@@ -36,7 +42,34 @@ const Attachment = Schema.Struct({
   height: Schema.NullOr(Schema.Number),
   /** Small enough to load without asking. */
   autoLoad: Schema.Boolean,
+  /**
+   * How tall a page's frame in the conversation is, by its width in points: the first step whose
+   * `maxWidth` is not below it. Null for what is not shown in place.
+   */
+  frames: Schema.NullOr(
+    Schema.Array(
+      Schema.Struct({ maxWidth: Schema.Int, height: Schema.Number }).annotate({
+        identifier: "PageFrame",
+      }),
+    ),
+  ),
 }).annotate({ identifier: "Attachment" });
+
+/** A page wants to write to the chat. The reader sees all of the text before they can send it. */
+const PageAsk = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** Which page asks, and that an agent made it. */
+  detail: Schema.String,
+  /** Exactly what is sent. */
+  text: Schema.String,
+  /** "3 lines, 42 characters". */
+  caption: Schema.String,
+  cancelLabel: Schema.String,
+  sendLabel: Schema.String,
+  /** How long after the question appears a yes begins to count. */
+  delayMs: Schema.Int,
+}).annotate({ identifier: "PageAsk" });
 
 const MessageContext = Schema.Struct({
   id: Schema.String,
@@ -55,6 +88,8 @@ const Message = Schema.Struct({
   steered: Schema.Boolean,
   /** What is said under a steered message until the turn it joined goes on; null after that. */
   pickupLabel: Schema.NullOr(Schema.String),
+  /** "Started by Claude", over the message with which an app outside Ryco started the chat. */
+  startedBy: Schema.NullOr(Schema.String),
   /** On its way: the machine has not confirmed it yet. */
   sending: Schema.Boolean,
   /** A message another chat's agent sent folds behind this line. */
@@ -417,6 +452,13 @@ const Agent = Schema.Struct({
   /** A delegated task's own chat, which the row opens; the others unfold `details`. */
   threadId: Text,
   details: Schema.NullOr(AgentDetails),
+  /** What its Stop says to VoiceOver; null while the agent cannot be stopped by itself. */
+  stopLabel: Text,
+  stopping: Schema.Boolean,
+  /** What went wrong with the last Stop. */
+  note: Text,
+  /** It reads messages at its next step. */
+  takesMessages: Schema.Boolean,
 }).annotate({ identifier: "Agent" });
 
 const AgentSection = Schema.Struct({
@@ -496,6 +538,7 @@ const MenuItem = Schema.Struct({
   id: Schema.Literals([
     "find",
     "artifacts",
+    "side-chat",
     "fork",
     "rename",
     "copy-reference",
@@ -567,6 +610,39 @@ const Words = Schema.Struct(
     typeof Schema.String
   >,
 );
+
+const GoalAction = Schema.Literals(["pause", "resume", "retry", "clear"]).annotate({
+  identifier: "GoalAction",
+});
+export type GoalAction = typeof GoalAction.Type;
+
+const WatchAction = Schema.Literals(["auto-fix-on", "auto-fix-off", "resume", "stop"]).annotate({
+  identifier: "WatchAction",
+});
+
+const Goal = Schema.Struct({
+  objective: Schema.String,
+  /** "Pursuing goal". */
+  heading: Schema.String,
+  tone: StatusTone,
+  /** From when a clock counts its whole time; null while it stands still. */
+  runningSince: Text,
+  elapsedLabel: Text,
+  /** "12k tokens", "2 unmet checks". */
+  facts: Schema.Array(Schema.String),
+  /** Why the agent's own check found it unmet the last time. */
+  lastCheck: Text,
+  note: Text,
+  /** The note says what went wrong. */
+  failed: Schema.Boolean,
+  actions: Schema.Array(
+    Schema.Struct({
+      id: GoalAction,
+      label: Schema.String,
+      enabled: Schema.Boolean,
+    }).annotate({ identifier: "GoalButton" }),
+  ),
+}).annotate({ identifier: "Goal" });
 
 export const threadContract = defineFeature("thread", {
   topics: {
@@ -653,12 +729,12 @@ export const threadContract = defineFeature("thread", {
         worktreeLabel: Schema.String,
         branchLabel: Text,
         statusLabel: Schema.String,
-        statusTone: Schema.Literals(["working", "attention", "ready", "muted"]).annotate({
-          identifier: "StatusTone",
-        }),
+        statusTone: StatusTone,
         accessibilityLabel: Schema.String,
         /** The chat is the last saved copy: it can be read, not changed. A banner says why. */
         cached: Schema.Boolean,
+        /** The machine answers: what could not be read before can be tried again. */
+        online: Schema.Boolean,
         /** The pull request or issue the chat works on. */
         badge: Schema.NullOr(
           Schema.Struct({
@@ -697,6 +773,24 @@ export const threadContract = defineFeature("thread", {
             live: Schema.Boolean,
             accessibilityLabel: Schema.String,
           }).annotate({ identifier: "AgentsEntry" }),
+        ),
+        /** The goal the agent pursues; null while it has none. */
+        goal: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            live: Schema.Boolean,
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "GoalEntry" }),
+        ),
+        /** What the machine watches, or can watch, of the chat's pull request; null for nothing. */
+        watch: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            tone: StatusTone,
+            /** It fixes, or waits for the person: worth a place under the header. */
+            prominent: Schema.Boolean,
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "WatchEntry" }),
         ),
         /** The chat this one was started or forked from: the way back. */
         parent: Schema.NullOr(
@@ -746,8 +840,59 @@ export const threadContract = defineFeature("thread", {
     /** Every agent and delegated chat this one set working. */
     agents: topic({
       params: ThreadReference,
-      state: Schema.Struct({ summary: Schema.String, sections: Schema.Array(AgentSection) }),
+      state: Schema.Struct({
+        summary: Schema.String,
+        sections: Schema.Array(AgentSection),
+        stoppingLabel: Schema.String,
+        messageHint: Schema.String,
+      }),
       lists: { agents: list(Agent) },
+    }),
+    /** The goal the agent pursues over its turns (`/goal`), and what can be done with it. */
+    goal: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        goal: Schema.NullOr(Goal),
+        /** Another objective can be sent now. */
+        canSet: Schema.Boolean,
+        maxLength: Schema.Int,
+        /** Why nothing can be changed now. */
+        problem: Text,
+      }),
+      lists: {},
+    }),
+    /** What the machine does about the chat's pull request while nobody looks. */
+    pullRequestWatch: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        watch: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            /** Auto-fix CI; null where it cannot run. */
+            autoFix: Schema.NullOr(
+              Schema.Struct({ label: Schema.String, isOn: Schema.Boolean }).annotate({
+                identifier: "AutoFix",
+              }),
+            ),
+            status: Schema.String,
+            tone: StatusTone,
+            detail: Text,
+            actions: Schema.Array(
+              Schema.Struct({
+                id: WatchAction,
+                label: Schema.String,
+                detail: Schema.String,
+              }).annotate({ identifier: "WatchButton" }),
+            ),
+            /** The switch and the buttons take a tap now. */
+            enabled: Schema.Boolean,
+            /** Why they do not, or why Auto-fix CI is not offered. */
+            note: Text,
+            error: Text,
+          }).annotate({ identifier: "PullRequestWatch" }),
+        ),
+      }),
+      lists: {},
     }),
     /**
      * The pages and files the agent published, newest first. Subscribing also reads the ones
@@ -886,6 +1031,38 @@ export const threadContract = defineFeature("thread", {
     }),
     retryStep: command({ payload: inThread({ stepId: Schema.String }), result: Empty }),
 
+    /** Stops one agent; its chat goes on. The agent's row says how that goes. */
+    stopAgent: command({
+      payload: inThread({ agentId: Schema.String }),
+      result: Empty,
+      errors: ["not-ready"],
+    }),
+    /** Leaves an agent a message for its next step. The note says that, or the error why not. */
+    messageAgent: command({
+      payload: inThread({ agentId: Schema.String, text: Schema.String }),
+      result: Schema.Struct({ note: Schema.String }),
+      errors: ["not-ready", "failed"],
+    }),
+
+    /** Gives the agent this goal, a new one or in place of the one it has, and has it start. */
+    setGoal: command({
+      payload: inThread({ objective: Schema.String }),
+      result: Empty,
+      errors: ["not-ready", "failed"],
+    }),
+    changeGoal: command({
+      payload: inThread({ action: GoalAction }),
+      result: Empty,
+      errors: ["not-ready", "failed"],
+    }),
+
+    /** What came of it shows on the topic, so a failure outlives a closed sheet. */
+    setPullRequestWatch: command({
+      payload: inThread({ action: WatchAction }),
+      result: Empty,
+      errors: ["not-ready"],
+    }),
+
     answerApproval: command({
       payload: inThread({ requestId: Schema.String, allow: Schema.Boolean }),
       result: Delivered,
@@ -997,21 +1174,75 @@ export const threadContract = defineFeature("thread", {
     /**
      * A page an agent made, as the document its web view shows. The page itself runs in a frame
      * with no origin inside it. The web view must have no cookies, no storage and no bridge but
-     * the one `pageLink` reads.
+     * those `pageSaid` reads.
      */
     readPage: command({
       payload: inThread({
         messageId: Schema.String,
         attachmentId: Schema.String,
         dark: Schema.Boolean,
+        /** In the conversation, where it does not zoom, instead of over the screen. */
+        inPlace: Schema.Boolean,
+        /** What the app has behind the page, as `#rrggbb`: the page's own background is the same. */
+        backgrounds: Schema.Struct({ dark: Schema.String, light: Schema.String }).annotate({
+          identifier: "PageBackgrounds",
+        }),
       }),
-      result: Schema.Struct({ html: Schema.String }),
+      result: Schema.Struct({
+        html: Schema.String,
+        /** Scripts for the page's view that change its colours while it runs. */
+        darkTheme: Schema.String,
+        lightTheme: Schema.String,
+      }),
       errors: ["failed"],
     }),
-    /** What a page posted: the web address it asks to open, or null for anything else. */
-    pageLink: command({
-      payload: Schema.Struct({ message: Schema.String }),
-      result: Schema.Struct({ url: Text }),
+    /**
+     * What a page posted, and all that comes of it: an address to open, the frame's height, a
+     * question for the reader, an answer for the page. Anything else it says is nothing.
+     */
+    pageSaid: command({
+      payload: inThread({
+        messageId: Schema.String,
+        attachmentId: Schema.String,
+        /** The view that shows the page, by a name no other view has. */
+        pageId: Schema.String,
+        message: Schema.String,
+        /** It came right after the reader's own tap in the page, and this is the tap's only use. */
+        tapped: Schema.Boolean,
+        /** How wide its frame in the conversation is; null over the screen. */
+        width: Schema.NullOr(Schema.Number),
+      }),
+      result: Schema.Struct({
+        url: Text,
+        frame: Schema.NullOr(
+          Schema.Struct({
+            height: Schema.Number,
+            /** The page is taller than its frame. */
+            scrolls: Schema.Boolean,
+          }).annotate({ identifier: "PageSize" }),
+        ),
+        /** A script for the page's view. */
+        reply: Text,
+        ask: Schema.NullOr(PageAsk),
+      }),
+      errors: ["failed"],
+    }),
+    /**
+     * The reader's answer to a page's question. Only `send` puts the text in the chat, as the
+     * reader's own message. A yes that comes before `delayMs` asks again.
+     */
+    answerPage: command({
+      payload: Schema.Struct({
+        pageId: Schema.String,
+        askId: Schema.String,
+        send: Schema.Boolean,
+      }),
+      result: Schema.Struct({
+        reply: Text,
+        ask: Schema.NullOr(PageAsk),
+        /** Why a text the reader said yes to did not go. */
+        problem: Text,
+      }),
     }),
     /** Changes the open fork form; null leaves a field as it is. */
     editFork: command({
@@ -1071,6 +1302,7 @@ export type WireStep = Topics["timeline"]["lists"]["steps"]["item"]["Type"];
 export type WireBanner = Topics["header"]["lists"]["banners"]["item"]["Type"];
 export type WireMenuSection = Topics["header"]["state"]["Type"]["menu"][number];
 export type WireAttachment = NonNullable<WireRow["message"]>["attachments"][number];
+export type WirePageAsk = typeof PageAsk.Type;
 export type WireAgent = Topics["agents"]["lists"]["agents"]["item"]["Type"];
 export type WireArtifact = Topics["artifacts"]["lists"]["artifacts"]["item"]["Type"];
 export type WireForkOption = Topics["fork"]["state"]["Type"]["destinations"][number];

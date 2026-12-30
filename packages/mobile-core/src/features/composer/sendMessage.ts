@@ -23,6 +23,7 @@ import {
 import type { ModelSelection, ScopedThreadRef } from "@ryco/contracts";
 
 import { threadGoalBlock } from "../thread/model/threadGoalChange.ts";
+import { threadTexts } from "../thread/texts.ts";
 import type { ChatFacts, ComposerServices, OpenChat } from "./chatFacts.ts";
 import { withoutSentText } from "./drafts.ts";
 import { executeSendTurn } from "./delivery/executeSendTurn.ts";
@@ -43,6 +44,7 @@ import {
 import { resolveThreadSendAction, sendThreadTurn } from "./model/sendThreadTurn.ts";
 import type { QueuedThreadMessage } from "./model/threadOutboxModel.ts";
 import type { QueueActions } from "./queueActions.ts";
+import type { SideChats } from "./sideChat.ts";
 import type { UnstartedChat } from "./unstartedChats.ts";
 
 /**
@@ -57,6 +59,7 @@ export type SendOutcome =
   | "edited"
   | "goal-changed"
   | "show-goal"
+  | "side-chat"
   | "kept";
 
 type Attachments = ReadonlyArray<DraftComposerAttachment>;
@@ -66,6 +69,7 @@ export function createMessageSender(
   services: ComposerServices,
   read: (ref: ScopedThreadRef) => ChatFacts,
   queueActions: QueueActions,
+  sideChats: SideChats,
 ) {
   const { sessions, drafts, outbox, followUps, drain, apis, actions, files, uploads } = services;
   const { newCommandId, newMessageId } = services;
@@ -118,12 +122,7 @@ export function createMessageSender(
     return sessions.busy(ref, "sending", async () => {
       try {
         const api = apis.ensure(ref.environmentId);
-        if (plan.kind === "clear") await actions.clearThreadGoal(api, ref.threadId);
-        else {
-          await actions.setThreadGoal(api, ref.threadId, plan.update, {
-            startTurn: plan.startTurn,
-          });
-        }
+        await actions.sendThreadGoalPlan(api, ref.threadId, plan);
       } catch (error) {
         return fail(ref, errorMessage(error));
       }
@@ -486,8 +485,15 @@ export function createMessageSender(
     if (unstarted) return startChat(chat, unstarted);
     const open: OpenChat = { ...chat, thread };
     if (goal !== null) return changeGoal(open, text, goal);
-    if (parseSideQuestionCommand(text) !== null) {
-      return fail(ref, "Side questions are not available in this app yet.");
+    const question = parseSideQuestionCommand(text);
+    if (question !== null) {
+      if (attachments.length + arriving.length > 0) {
+        return fail(ref, threadTexts.read()("side.textOnly"));
+      }
+      const refused = sideChats.begin(open, question);
+      if (refused !== null) return fail(ref, refused);
+      take(key, text, []);
+      return "side-chat";
     }
     if (selectedModel === null) return fail(ref, "No model is configured for this project.");
     if (chat.edit.active !== null) return saveQueueEdit(open, chat.edit.active, selectedModel);

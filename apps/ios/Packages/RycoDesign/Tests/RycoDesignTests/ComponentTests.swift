@@ -217,6 +217,23 @@ import Testing
     #expect(size(Button("Go") {}.buttonStyle(.rycoQuiet), typeSize).height >= 54)
   }
 
+  /// Each has its 44 pt, and no more room than that is spent.
+  @Test func standsSmallControlsApart() {
+    // What a row is wider than its controls.
+    let gaps = { (sides: [CGFloat], spacing: CGFloat) -> CGFloat in
+      let row = RycoTouchRow(spacing: spacing) {
+        ForEach(sides, id: \.self) { Color.clear.frame(width: $0, height: 28) }
+      }
+      return self.size(row, .large).width - sides.reduce(0, +)
+    }
+    #expect(gaps([28], 0) == 0)
+    // 8 pt of the one and 6 pt of the other.
+    #expect(gaps([28, 32], 0) == 14)
+    // A wide one needs nothing beyond its own edge.
+    #expect(gaps([28, 32, 100], 0) == 20)
+    #expect(gaps([28, 32], 20) == 20)
+  }
+
   /// Too narrow for both buttons, the notice puts one under the other.
   @Test(arguments: sizes) func keepsANoticesButtonsApart(typeSize: DynamicTypeSize) {
     let button = Button("Go") {}.buttonStyle(.rycoNotice())

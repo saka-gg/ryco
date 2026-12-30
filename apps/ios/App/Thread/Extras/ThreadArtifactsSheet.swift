@@ -50,12 +50,12 @@ struct ThreadArtifactsSheet: View {
 
   private func open(_ artifact: ThreadArtifact) {
     let (attachment, messageId) = (artifact.attachment, artifact.messageId)
-    if let viewer = ThreadOpened(attachment, of: messageId) {
+    if let viewer = ThreadOpened(attachment) {
       opened = viewer
     } else {
       Task {
         if let file = await actions.readable(attachment, of: messageId) {
-          opened = ThreadOpened(file: file, attachment, of: messageId)
+          opened = ThreadOpened(file: file, attachment)
         }
       }
     }

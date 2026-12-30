@@ -22,6 +22,8 @@ import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import { latestReply } from "../voice/model/latestReply.ts";
 import { createThreadAgents, parentOf } from "./agents.ts";
+import { goalEntry } from "./goal.ts";
+import { watchEntry } from "./pullRequestWatch.ts";
 import { createForkableReplies } from "./forkOffer.ts";
 import { projectToolsText } from "../../i18n/projectTools.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
@@ -44,6 +46,7 @@ import { buildThreadHeaderModel, type ThreadHeaderModel } from "./model/threadHe
 import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
 import type { PendingBannerAction, ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 import { TEMPORARY_SUBJECT, temporaryBanner, temporaryTexts } from "./temporary.ts";
 
 type HeaderTopic = (typeof threadContract)["topics"]["header"];
@@ -83,6 +86,8 @@ const EMPTY_HEADER = {
   terminalLabel: null,
   menu: [],
   agents: null,
+  goal: null,
+  watch: null,
   parent: null,
   forkMessageId: null,
   copyReference: "",
@@ -97,6 +102,7 @@ function menuItemId(
   switch (action.id) {
     case "find":
     case "artifacts":
+    case "side-chat":
     case "fork":
     case "rename":
     case "copy-reference":
@@ -133,7 +139,7 @@ function menuItems(
       : [
           {
             id,
-            title: action.title,
+            title: action.id === "side-chat" ? threadTexts.read()("side.title") : action.title,
             subtitle: action.subtitle ?? null,
             icon: action.icon,
             destructive: action.destructive === true,
@@ -418,7 +424,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             sourceControlAvailable: false,
             deviceAvailable: (devices?.attachedDeviceUdid ?? null) !== null,
             tools,
-            sideChatAvailable: false,
+            sideChatAvailable: view.detailLoaded,
             forkAvailable: forkMessageId !== null,
             findAvailable: view.detailLoaded,
             addTaskAvailable: false,
@@ -519,6 +525,7 @@ export function headerTopic(
       const common = {
         machineLabel,
         cached: view.cached.headerForcedOffline,
+        online: view.online && !view.cached.headerForcedOffline,
         taskId: reader.threadId,
       };
       return {
@@ -560,6 +567,8 @@ export function headerTopic(
                   : null,
                 menu,
                 agents: buildThreadAgentsEntry(readAgents(view)),
+                goal: goalEntry(view, threadTexts.read()),
+                watch: watchEntry(view, services.overlays.watches, threadTexts.read()),
                 parent: parentOf(services, reader, view),
                 forkMessageId,
                 copyReference: model.copyReference.value,
@@ -581,7 +590,7 @@ export function headerTopic(
         const delay = Math.min(MAX_TIMER_DELAY_MS, Math.max(1, atMs - Date.now() + 1));
         timer = setTimeout(onChange, delay);
       };
-      const { banners, busy, dismissedTurns, renames } = services.overlays;
+      const { banners, busy, dismissedTurns, renames, watches } = services.overlays;
       const stop = subscribeAll(
         [
           reader.subscribe,
@@ -589,7 +598,7 @@ export function headerTopic(
           i18n.subscribe,
           (changed) => useDeviceStateStore.subscribe(changed),
           services.core.settings.sharingMode.subscribe,
-          ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
+          ...[banners, busy, dismissedTurns, renames, watches].map(({ subscribe }) => subscribe),
         ],
         onChange,
       );

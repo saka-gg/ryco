@@ -296,7 +296,7 @@ import {
 } from "@ryco/mobile-core/features/thread/model/optimisticThreadActionsModel";
 import { runUndoFileChanges } from "./undoFileChanges";
 import {
-  clearThreadGoal,
+  sendThreadGoalPlan,
   compactThreadNow,
   stopThreadSession,
   interruptThreadTurn,
@@ -326,6 +326,7 @@ import { resolveSessionPolicySelection } from "@ryco/mobile-core/features/compos
 import { useThreadAgents } from "./ThreadAgentsSheet";
 import { ThreadContextSheet } from "./ThreadContextSheet";
 import { buildThreadParentLink, threadTitlePillGoal } from "./threadContextSheetModel";
+import { retryThreadGoalPlan } from "@ryco/mobile-core/features/thread/model/threadGoalChange";
 import type { ThreadGoalActions } from "./ThreadGoalSection";
 import {
   buildThreadHeaderMenu,
@@ -388,7 +389,6 @@ import {
   promptThreadRename,
   retryThreadNewTaskLaunch,
   saveProposedPlan,
-  sendGoalPlan,
   waitForThreadInStore,
 } from "./threadDetailActions";
 import { changeThreadGoal } from "./threadGoalChange";
@@ -2026,7 +2026,7 @@ export function ThreadDetailScreen(props: {
     }
     return runWhileBusy(setSendBusy, () =>
       changeThreadGoal(environmentId, connectionUiState === "connected", (api) =>
-        sendGoalPlan(api, threadId, plan),
+        sendThreadGoalPlan(api, threadId, plan),
       ).then(
         () => true,
         (error: unknown) => {
@@ -3111,7 +3111,9 @@ export function ThreadDetailScreen(props: {
       "Could not update the goal",
     );
   const clearGoal = () =>
-    confirmClearThreadGoal(() => runGoalAction((api) => clearThreadGoal(api, threadId)));
+    confirmClearThreadGoal(() =>
+      runGoalAction((api) => sendThreadGoalPlan(api, threadId, { kind: "clear" })),
+    );
   const goalSheetActions = (goal: ThreadGoal): ThreadGoalActions => ({
     edit: () => {
       setContextSheetVisible(false);
@@ -3124,18 +3126,10 @@ export function ThreadDetailScreen(props: {
         setThreadGoal(api, threadId, { status: "active" }, { startTurn: !goalRunning }),
       ),
     clear: clearGoal,
-    // The last change again: a clear is cleared again, anything else is sent as it stands.
     retry: () =>
-      goal.synchronization?.action === "clear"
-        ? runGoalAction((api) => clearThreadGoal(api, threadId))
-        : runGoalAction((api) =>
-            setThreadGoal(
-              api,
-              threadId,
-              {},
-              { startTurn: goal.status === "active" && !goalRunning },
-            ),
-          ),
+      runGoalAction((api) =>
+        sendThreadGoalPlan(api, threadId, retryThreadGoalPlan(goal, goalRunning)),
+      ),
   });
   const pillTitle = headerTitle;
   const pillStatus = stopping ? "Stopping" : (headerModel?.statusLabel ?? null);

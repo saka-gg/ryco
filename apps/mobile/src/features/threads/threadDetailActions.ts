@@ -1,9 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@ryco/client-runtime/scoped";
-import {
-  waitForStoreCondition,
-  type ThreadGoalCommandPlan,
-} from "@ryco/client-runtime/state/threads";
-import type { EnvironmentApi } from "@ryco/contracts";
+import { waitForStoreCondition } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { Alert, Platform } from "react-native";
 
@@ -26,7 +22,7 @@ import {
   planMarkdownExport,
   resolvePlanSavePath,
 } from "@ryco/mobile-core/features/thread/model/proposedPlanActions";
-import { clearThreadGoal, interruptThreadTurn, setThreadGoal, trashThread } from "./sessionActions";
+import { interruptThreadTurn, trashThread } from "./sessionActions";
 import {
   chatFolderForThreadDelete,
   scheduleChatFolderDelete,
@@ -58,16 +54,6 @@ export async function waitForThreadInStore(environmentId: EnvironmentId, threadI
     ready: (state) => selectThreadExistsByRef(state, scopeThreadRef(environmentId, threadId)),
     timeoutMs: 12_000,
   });
-}
-
-/** Sends what a `/goal` message asked for (a plan that changes something). */
-export async function sendGoalPlan(
-  api: EnvironmentApi,
-  threadId: ThreadId,
-  plan: Extract<ThreadGoalCommandPlan, { kind: "set" | "clear" }>,
-): Promise<void> {
-  if (plan.kind === "clear") await clearThreadGoal(api, threadId);
-  else await setThreadGoal(api, threadId, plan.update, { startTurn: plan.startTurn });
 }
 
 /** A New Task launch's Retry: start it again, or wait in the outbox while the machine is away. */

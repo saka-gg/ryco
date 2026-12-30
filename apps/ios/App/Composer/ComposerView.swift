@@ -11,6 +11,12 @@ struct ComposerView: View {
   let shrink: ComposerShrink
   /// The first message of a chat that does not exist yet, which has no context to fill.
   var startsChat = false
+  /// The side chat opened, or the reader wants back to it.
+  var onSideChat: () -> Void = {}
+  /// `/goal` alone asks to see the goal.
+  var onGoal: () -> Void = {}
+  /// The reader asks what fills the context window.
+  var onContext: () -> Void = {}
   /// The reader sent something, or wants to be at the end to write.
   let onJumpToLatest: () -> Void
 
@@ -76,7 +82,12 @@ struct ComposerView: View {
       // Not for a permission question, which also covers the app.
       if scenePhase == .background { model.dictation.keep() }
     }
-    .onAppear { model.onSend = onJumpToLatest }
+    .onAppear {
+      model.onSend = onJumpToLatest
+      model.onSideChat = onSideChat
+      model.onGoal = onGoal
+      model.onContext = onContext
+    }
     .onDisappear {
       model.dictation.keep()
       model.handOver()
@@ -95,6 +106,9 @@ private struct ComposerStack: View {
       VStack(alignment: .leading, spacing: 0) {
         ComposerNotices(model: model)
         ComposerDictationNotice(dictation: model.dictation)
+        if let pill = model.sideChat?.state?.pill {
+          ComposerSideChatPill(pill: pill, open: model.onSideChat)
+        }
         if let handoff = model.chat.state?.handoff { ComposerHandoffChip(handoff: handoff) }
         ComposerCard(model: model)
           .overlay(alignment: .top) { suggestions }

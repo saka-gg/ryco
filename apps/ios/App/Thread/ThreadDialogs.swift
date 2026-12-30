@@ -48,10 +48,15 @@ private struct ThreadDialogs: ViewModifier {
       }
       .threadViewer($actions.opened)
       .threadShare($actions.sharedFile)
+      .pageQuestion(of: actions.askingPage)
       .sheet(item: $actions.sheet) { sheet in
         switch sheet {
         case .agents: ThreadAgentsSheet()
         case .artifacts: ThreadArtifactsSheet()
+        case .context: ThreadContextSheet()
+        case .goal: ThreadGoalSheet()
+        case .pullRequestWatch: ThreadWatchSheet()
+        case .sideChat: ThreadSideChatSheet()
         case .fork(let messageId): ThreadForkSheet(messageId: messageId)
         }
       }
