@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { terminalRunningSubprocessFromEvent } from "@ryco/client-runtime/state/terminal";
+import { selectEnvironmentShellLive, useStore } from "@ryco/client-runtime/state/threads";
 import type {
   EnvironmentApi,
   EnvironmentId,
@@ -368,6 +369,10 @@ function createScriptRuns(core: PhoneCore) {
       disarm();
       detach();
       runs.delete(id);
+      if (runs.size === 0) {
+        stopWatching?.();
+        stopWatching = null;
+      }
       changed();
     }
   }
@@ -391,13 +396,27 @@ function createScriptRuns(core: PhoneCore) {
   /** Follows the connections for as long as there is a run. */
   const watch = () => {
     stopWatching ??= subscribeAll(
-      [environments.subscribe, supervisor.subscribe, () => terminals.subscribe(forgetClosed)],
+      [
+        environments.subscribe,
+        supervisor.subscribe,
+        // A socket can reopen before its first live shell. Recheck only when a running
+        // script's machine switches between a saved list and a live one.
+        (changed) =>
+          useStore.subscribe((state, previous) => {
+            for (const run of runs.values()) {
+              const { environmentId } = run.read();
+              if (
+                selectEnvironmentShellLive(state, environmentId) !==
+                selectEnvironmentShellLive(previous, environmentId)
+              ) {
+                changed();
+                return;
+              }
+            }
+          }),
+        () => terminals.subscribe(forgetClosed),
+      ],
       () => {
-        if (runs.size === 0) {
-          stopWatching?.();
-          stopWatching = null;
-          return;
-        }
         const ready = new Set(
           environments
             .read()

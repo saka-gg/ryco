@@ -55,7 +55,12 @@ async function start(role: "owner" | "client" = "owner") {
     api: { terminal: shell.terminal },
   });
   started.addMachine(STUDIO, "Mac Studio", role);
-  started.sync([thread("chat", { worktreePath: "/work/trees/login" })], {
+  acceptShell(started);
+  return started;
+}
+
+function acceptShell(machine: Awaited<ReturnType<typeof start>>) {
+  machine.sync([thread("chat", { worktreePath: "/work/trees/login" })], {
     projects: [
       project("ryco", "ryco", {
         scripts: [
@@ -65,7 +70,6 @@ async function start(role: "owner" | "client" = "owner") {
       }),
     ],
   });
-  return started;
 }
 
 beforeEach(async () => {
@@ -182,7 +186,13 @@ describe("a project's scripts", () => {
       cursor: cursor(5),
       inputEpoch: "epoch-1",
     });
+    shell.terminal.open.mockClear();
     host.setConnected(STUDIO, true);
+    await settle();
+    expect(shell.terminal.open).not.toHaveBeenCalled();
+    acceptShell(host);
+    // Do not wait for an unrelated launch timer to notice the live snapshot.
+    expect(shell.terminal.open).toHaveBeenCalledOnce();
     await eventually(() => expect(lines()).toEqual(["one", "two"]));
     expect(shell.terminal.open).toHaveBeenLastCalledWith(
       expect.objectContaining({ sinceCursor: cursor(2), attachOutput: true }),
@@ -195,11 +205,17 @@ describe("a project's scripts", () => {
     host.goOffline(STUDIO);
     await settle();
     shell.terminal.open.mockClear();
+    host.setConnected(STUDIO, true);
+    await settle();
+    expect(shell.terminal.open).not.toHaveBeenCalled();
+    expect(output.read().state.canStop).toBe(false);
     host.setConnected(STUDIO, true, "client");
+    acceptShell(host);
     await settle();
     expect(shell.terminal.open).not.toHaveBeenCalled();
     expect(output.read().state.canStop).toBe(false);
     host.setConnected(STUDIO, true);
+    acceptShell(host);
     await eventually(() => expect(shell.terminal.open).toHaveBeenCalledOnce());
   });
 
@@ -214,6 +230,7 @@ describe("a project's scripts", () => {
       inputEpoch: "epoch-2",
     });
     host.setConnected(STUDIO, true);
+    acceptShell(host);
     await eventually(() => expect(output.read().state.status).toBe("Ended"));
     expect(lines()).toEqual(["one"]);
     expect(shell.terminal.close).toHaveBeenCalledWith(
