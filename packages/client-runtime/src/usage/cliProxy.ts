@@ -13,6 +13,8 @@ import type {
 import { HUB_LOOPBACK_HOST } from "@ryco/shared/cliProxyHubUrl";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
 
+import { mobileUsageMessages, type UsageTranslator } from "../i18n/catalogs/en/mobileUsage.ts";
+import { sourceTranslator } from "../i18n/runtime.ts";
 import {
   clampUsedPercent,
   limitWindowLabel,
@@ -21,6 +23,7 @@ import {
   type PooledLimitWindow,
 } from "./limits.ts";
 
+const english: UsageTranslator = sourceTranslator(mobileUsageMessages);
 const PROVIDER_ORDER = ["claude", "codex", "antigravity", "opencode"];
 const RECENT_USE_WINDOW_MS = 10 * 60_000;
 const PROVIDER_LABELS: Readonly<Record<string, string>> = {
@@ -162,23 +165,30 @@ export function cliProxyAccountDisplayName(account: CliProxyAccount): {
  * `Account N`, N being its 1-based position in the list shown. Any `@` counts as email-like, so
  * a partial address (`alice@work`) is never shown either.
  */
-export function cliProxyAccountPublicName(account: CliProxyAccount, position: number): string {
+export function cliProxyAccountPublicName(
+  account: CliProxyAccount,
+  position: number,
+  t: UsageTranslator = english,
+): string {
   const name = cliProxyAccountDisplayName(account);
-  return name.sensitive || name.value.includes("@") ? `Account ${position}` : name.value;
+  return name.sensitive || name.value.includes("@") ? t("hub.account", { position }) : name.value;
 }
 
 /** Why a hub account shows no usage windows, or null when it shows them. */
-export function cliProxyQuotaNote(account: CliProxyAccount): string | null {
+export function cliProxyQuotaNote(
+  account: CliProxyAccount,
+  t: UsageTranslator = english,
+): string | null {
   const { quota } = account;
   switch (quota.status) {
     case "ok":
-      return quota.windows.length === 0 ? "No usage windows reported." : null;
+      return quota.windows.length === 0 ? t("hub.noWindows") : null;
     case "unsupported":
-      return `${cliProxyProviderLabel(account.provider)} has no quota API Ryco reads; request counts only.`;
+      return t("hub.unsupported", { provider: cliProxyProviderLabel(account.provider) });
     case "skipped":
-      return "Disabled on the hub, so its quota is not read.";
+      return t("hub.skipped");
     case "failed":
-      return quota.message ?? "The quota could not be read.";
+      return quota.message ?? t("hub.quotaFailed");
   }
 }
 

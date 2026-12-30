@@ -9,6 +9,7 @@ import { createCell } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { ResetCreditsPlace } from "./model/limitsPresentation.ts";
 import { createResetCreditApi, type ResetCreditAction } from "./model/resetCreditsPresentation.ts";
+import { usageText } from "./texts.ts";
 
 export interface ShownResetCredits {
   readonly allowed: boolean;
@@ -53,7 +54,11 @@ export function createResetCredits(
     const entry = {
       allowed: false,
       controller,
-      api: createResetCreditApi(() => core.settings.clientOf(environmentId), options.onRefreshed),
+      api: createResetCreditApi(
+        () => core.settings.clientOf(environmentId),
+        options.onRefreshed,
+        usageText,
+      ),
       stop: controller.subscribe(publish),
     };
     open.set(key, entry);

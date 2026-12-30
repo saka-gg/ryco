@@ -21,6 +21,7 @@ import {
 } from "../pullRequests/model/crossRepositorySearchModel.ts";
 import { pullRequestSearchGroup } from "./model/pullRequestSearchSource.ts";
 import type { SearchGroup } from "./model/searchModel.ts";
+import { searchText } from "./texts.ts";
 
 /**
  * Pull requests the person wrote or was asked to review, on every connected machine. The nodes
@@ -137,9 +138,14 @@ export function openAllRepositoriesSearch(
       const { plan, keys } = planNow();
       const index = indexOf({ plan, reads: keys.map((key) => open.get(key)?.read()) });
       const answer = answerOf({ text, index });
+      const t = searchText();
+      const notice = crossRepositorySearchNotice(answer, plan.targets.length > 0);
       return {
-        group: pullRequestSearchGroup(answer),
-        notice: crossRepositorySearchNotice(answer, plan.targets.length > 0),
+        group: pullRequestSearchGroup(answer, t),
+        notice: {
+          message: [answer.unavailable ?? t("pullRequests.all"), ...answer.notices].join(" "),
+          actionLabel: notice.actionLabel === null ? null : t("pullRequests.refresh"),
+        },
         partial: answer.partial,
       };
     },

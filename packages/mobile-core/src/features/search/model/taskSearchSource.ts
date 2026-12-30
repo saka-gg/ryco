@@ -1,5 +1,6 @@
 import type { TaskSearchResult } from "../../tasks/model/taskSearchModel.ts";
 import type { SearchGroup, SearchResult } from "./searchModel.ts";
+import { englishSearchText, type SearchText } from "../texts.ts";
 
 // The Tasks scope's adapter: the Tasks feature's answer as Search's group.
 
@@ -10,7 +11,10 @@ export interface TaskSearchAnswer {
   readonly loading: boolean;
 }
 
-export function taskSearchGroup(answer: TaskSearchAnswer): SearchGroup {
+export function taskSearchGroup(
+  answer: TaskSearchAnswer,
+  t: SearchText = englishSearchText,
+): SearchGroup {
   const results = answer.results.map((result): SearchResult => ({
     key: `task:${result.key}`,
     scope: "tasks",
@@ -18,7 +22,10 @@ export function taskSearchGroup(answer: TaskSearchAnswer): SearchGroup {
     title: result.title,
     detail: result.subtitle,
     ...(result.trailing ? { trailing: result.trailing } : {}),
-    accessibilityLabel: `Task, ${result.title}${result.done ? ", done" : ""}, ${result.subtitle}`,
+    accessibilityLabel: t(result.done ? "result.done" : "result.task", {
+      title: result.title,
+      subtitle: result.subtitle,
+    }),
     route: result.route,
   }));
   return { scope: "tasks", results, loading: answer.loading };

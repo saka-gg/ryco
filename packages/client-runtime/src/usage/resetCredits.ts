@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 import { CodexResetCreditInput as ResetInputSchema } from "@ryco/contracts/codex-reset-credits";
+import { mobileUsageMessages, type UsageTranslator } from "../i18n/catalogs/en/mobileUsage.ts";
+import { sourceTranslator } from "../i18n/runtime.ts";
 import type { KVService } from "../platform/index.ts";
 import type {
   CodexResetCreditAccount,
@@ -7,6 +9,8 @@ import type {
   CodexResetCreditOutcome,
   ProviderInstanceId,
 } from "@ryco/contracts";
+
+const english: UsageTranslator = sourceTranslator(mobileUsageMessages);
 
 export interface ResetCreditApi {
   readCodexResetCredits(input: {
@@ -17,6 +21,25 @@ export interface ResetCreditApi {
   ): Promise<{ outcome: CodexResetCreditOutcome }>;
   refreshProviders(input: { instanceId: ProviderInstanceId }): Promise<unknown>;
 }
+/** Keep the result independent of the language in which it was received. */
+type ResetCreditNotice =
+  | "reconnect"
+  | "previous"
+  | "loadFailed"
+  | "changed"
+  | "saveFailed"
+  | "uncertain"
+  | {
+      readonly outcome: CodexResetCreditOutcome;
+      readonly status: "refreshing" | "refreshed" | "refreshFailed";
+    };
+
+export function resetCreditNotice(notice: ResetCreditNotice, t: UsageTranslator = english): string {
+  return typeof notice === "string"
+    ? t(`reset.notice.${notice}`)
+    : t(`reset.notice.${notice.status}`, { outcome: t(`reset.outcome.${notice.outcome}`) });
+}
+
 export interface ResetCreditState {
   readonly phase:
     | "idle"
@@ -29,14 +52,16 @@ export interface ResetCreditState {
     | "settled"
     | "error";
   readonly account?: CodexResetCreditAccount;
+  readonly notice?: ResetCreditNotice | undefined;
+  /** English compatibility for clients that do not yet render the notice in their language. */
   readonly message?: string | undefined;
   readonly attempt?: CodexResetCreditInput;
 }
 export const resetOutcomeMessage: Record<CodexResetCreditOutcome, string> = {
-  reset: "Reset redeemed.",
-  alreadyRedeemed: "This reset was already redeemed.",
-  noCredit: "No reset credits are available. No credit was consumed.",
-  nothingToReset: "There is no eligible limit to reset. No credit was consumed.",
+  reset: english("reset.outcome.reset"),
+  alreadyRedeemed: english("reset.outcome.alreadyRedeemed"),
+  noCredit: english("reset.outcome.noCredit"),
+  nothingToReset: english("reset.outcome.nothingToReset"),
 };
 
 /** Platform-neutral state retained independently of UI lifetime/transport sessions.
@@ -52,8 +77,8 @@ export function createResetCreditController(
   const listeners = new Set<() => void>();
   let generation = 0;
   let busy = false;
-  const publish = (next: ResetCreditState) => {
-    state = next;
+  const publish = (next: Omit<ResetCreditState, "message">) => {
+    state = { ...next, message: next.notice ? resetCreditNotice(next.notice) : undefined };
     for (const listener of listeners) listener();
   };
   let hydration: Promise<void> | undefined;
@@ -91,7 +116,7 @@ export function createResetCreditController(
       publish({
         ...state,
         phase: state.attempt ? "uncertain" : "idle",
-        message: "Reconnect before using reset credits.",
+        notice: "reconnect",
       });
     },
     async load(api: ResetCreditApi, allowed: () => boolean) {
@@ -109,18 +134,16 @@ export function createResetCreditController(
           phase: state.attempt ? "uncertain" : "ready",
           ...(state.attempt
             ? {
-                message:
-                  "An earlier result is uncertain. Retry the same attempt for its confirmed account.",
+                notice: "previous",
               }
-            : { message: undefined }),
+            : { notice: undefined }),
         });
       } catch {
         if (current !== generation) return;
         publish({
           ...state,
           phase: state.attempt ? "uncertain" : "error",
-          message:
-            "Could not load reset credits or the saved attempt. Retry when storage and the provider are available.",
+          notice: "loadFailed",
         });
       }
     },
@@ -134,7 +157,7 @@ export function createResetCreditController(
         !(state.account.credits && state.account.credits.availableCount > 0)
       )
         return;
-      publish({ ...state, phase: "confirming", message: undefined });
+      publish({ ...state, phase: "confirming", notice: undefined });
     },
     cancel() {
       if (state.phase === "confirming") publish({ ...state, phase: "ready" });
@@ -152,7 +175,7 @@ export function createResetCreditController(
       };
       generation++;
       busy = true;
-      publish({ ...state, attempt, phase: "submitting", message: undefined });
+      publish({ ...state, attempt, phase: "submitting", notice: undefined });
       try {
         if (persistence)
           await persistence.kv.setItem(
@@ -165,8 +188,7 @@ export function createResetCreditController(
             ...state,
             account,
             phase: "uncertain",
-            message:
-              "Account or connection changed. Return to the confirmed account before retrying this attempt.",
+            notice: "changed",
           });
           return;
         }
@@ -177,15 +199,14 @@ export function createResetCreditController(
           publish({
             account,
             phase: "refreshing",
-            message: `${resetOutcomeMessage[result.outcome]} Refreshing account limits…`,
+            notice: { outcome: result.outcome, status: "refreshing" },
           });
         } catch {
           publish({
             account,
             attempt,
             phase: "uncertain",
-            message:
-              "Reset outcome confirmed, but its completion could not be saved. Retry the same attempt to reconcile it.",
+            notice: "saveFailed",
           });
         }
         try {
@@ -195,15 +216,13 @@ export function createResetCreditController(
             ...state,
             phase: state.attempt ? "uncertain" : "settled",
             ...(allowed() ? { account: refreshed } : {}),
-            message: state.attempt
-              ? state.message
-              : `${resetOutcomeMessage[result.outcome]} Account limits refreshed.`,
+            notice: state.attempt ? state.notice : { outcome: result.outcome, status: "refreshed" },
           });
         } catch {
           publish({
             ...state,
             phase: state.attempt ? "uncertain" : "settled",
-            message: `${resetOutcomeMessage[result.outcome]} Limits could not be refreshed; refresh usage.`,
+            notice: { outcome: result.outcome, status: "refreshFailed" },
           });
         }
       } catch {
@@ -211,7 +230,7 @@ export function createResetCreditController(
           ...state,
           attempt,
           phase: "uncertain",
-          message: "The reset result is uncertain. Retry the same attempt; its key will be reused.",
+          notice: "uncertain",
         });
       } finally {
         busy = false;
@@ -248,19 +267,28 @@ export function getResetCreditController(
   return controller;
 }
 
-export function resetCreditDetailLines(account: CodexResetCreditAccount): readonly string[] {
+export function resetCreditDetailLines(
+  account: CodexResetCreditAccount,
+  t: UsageTranslator = english,
+  instant: (date: Date) => string = (date) => date.toLocaleString(),
+): readonly string[] {
   const summary = account.credits;
-  if (!summary) return [account.unavailableReason ?? "Reset credits unavailable."];
-  if (summary.credits === undefined)
-    return ["Credit details are not available; only the count is known."];
-  if (summary.credits.length === 0) return ["No available credit details were returned."];
+  if (!summary) return [account.unavailableReason ?? t("reset.unavailable")];
+  if (summary.credits === undefined) return [t("reset.unknown")];
+  if (summary.credits.length === 0) return [t("reset.empty")];
   return summary.credits.map((credit) => {
     const expiry =
       credit.expiresAt === null
-        ? "Does not expire"
+        ? t("reset.noExpiry")
         : credit.expiresAt === undefined
-          ? "Expiry unknown"
-          : `Expires ${new Date(credit.expiresAt * 1000).toLocaleString()}`;
-    return `${credit.title || "Earned reset"} · ${credit.status} · Granted ${new Date(credit.grantedAt * 1000).toLocaleString()} · ${expiry}${credit.description ? ` · ${credit.description}` : ""}`;
+          ? t("reset.expiryUnknown")
+          : t("reset.expires", { time: instant(new Date(credit.expiresAt * 1000)) });
+    const detail = t("reset.detail", {
+      title: credit.title || t("reset.earned"),
+      status: t(`reset.status.${credit.status}`),
+      time: instant(new Date(credit.grantedAt * 1000)),
+      expiry,
+    });
+    return credit.description ? `${detail} · ${credit.description}` : detail;
   });
 }

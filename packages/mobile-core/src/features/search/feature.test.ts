@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import { useLocalTasksStore } from "@ryco/client-runtime/state/tasks";
 import type { EnvironmentId } from "@ryco/contracts";
 import * as Option from "effect/Option";
@@ -336,4 +337,60 @@ it("lets go of the machines when the screen closes", async () => {
   await ask("logout");
   await settle();
   expect(searchThreadMessages.mock.calls.length).toBe(calls);
+});
+
+it("switches the open search and its spoken results without another request", async () => {
+  const screen = open();
+  searchThreadMessages.mockResolvedValue([
+    {
+      threadId: "b",
+      messageId: "m1",
+      snippet: "the login must work first",
+      timestamp: minutesAgo(9),
+    },
+  ]);
+  await ask("login");
+  await screen.settled();
+  await host.until(() => expect(screen.titles().messages).toEqual(["Plan the release"]));
+  const reads = searchThreadMessages.mock.calls.length;
+  try {
+    await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+    await host.until(() => expect(screen.state().placeholder).toBe("Suchen"));
+    expect(screen.state().scopes.map(({ label }) => label)).toEqual([
+      "Alles",
+      "Chats",
+      "Nachrichten",
+      "PRs",
+      "Aufgaben",
+    ]);
+    expect(screen.state().sections).toMatchObject([
+      { title: "Chats", results: [{ detail: "ryco · Inaktiv" }] },
+      {
+        title: "In Nachrichten",
+        results: [
+          {
+            snippet: "„the login must work first“",
+            accessibilityLabel: expect.stringContaining("Nachricht: the login must work first"),
+            target: { messageId: "m1", threadId: "b" },
+          },
+        ],
+      },
+      { title: "Pull Requests" },
+      {
+        title: "Aufgaben",
+        results: [
+          { accessibilityLabel: expect.stringContaining("Aufgabe, Write the login guide") },
+        ],
+      },
+    ]);
+    expect(searchThreadMessages).toHaveBeenCalledTimes(reads);
+    await ask("nichts", { filter: "tasks" });
+    await host.until(() =>
+      expect(screen.state().empty).toMatchObject({
+        copy: { title: "Keine Treffer", detail: "Keine Treffer für „nichts“ in „Aufgaben“." },
+      }),
+    );
+  } finally {
+    await i18n.select(resolveLocaleSelection("en", []));
+  }
 });

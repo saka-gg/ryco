@@ -22,6 +22,8 @@ import {
 } from "@ryco/client-runtime/usage";
 
 import type { NodeStatistics } from "../statisticsLoader.ts";
+import { statisticsFormat } from "./statisticsFormat.ts";
+import { englishUsage, type UsageText } from "../texts.ts";
 
 /**
  * One device's providers and hubs, as the Limits tab read them: the same shape every shared
@@ -109,26 +111,15 @@ export interface ProviderLimitsView {
   readonly notices: readonly ProviderLimitsNotice[];
 }
 
-function healthLabel(health: CliProxyAccountHealth): string | null {
-  switch (health.kind) {
-    case "ready":
-      return null;
-    case "limited":
-      return "Limit reached";
-    case "cooling":
-      return "Cooling down";
-    case "error":
-      return "Error";
-    case "disabled":
-      return "Disabled";
-  }
-}
-
-function healthNote(health: CliProxyAccountHealth): string | null {
-  if (health.kind === "error" && health.message) return `The hub reports: ${health.message}`;
+function healthNote(health: CliProxyAccountHealth, text: UsageText): string | null {
+  if (health.kind === "error" && health.message)
+    return text.stats("limits.hubCard.reports", { message: health.message });
   if (health.kind === "cooling" && health.until) {
     const until = new Date(health.until);
-    if (Number.isFinite(until.getTime())) return `The hub retries it ${until.toLocaleString()}.`;
+    if (Number.isFinite(until.getTime()))
+      return text.t("hub.retry", {
+        time: statisticsFormat(text).instant(until),
+      });
   }
   return null;
 }
@@ -138,14 +129,19 @@ function hubAccountRow(
   position: number,
   hub: { readonly label: string; readonly checkedAt: string },
   nowMs: number,
+  text: UsageText,
 ): HubAccountRow {
   const { account } = entry;
   const health = cliProxyAccountHealth(account, nowMs);
   return {
     key: `${entry.hubKey}\n${account.authIndex}`,
-    name: cliProxyAccountPublicName(account, position),
+    name: cliProxyAccountPublicName(account, position, text.t),
     driver: subscriptionDriverForProvider(account.provider),
-    detail: [formatCliProxyPlan(account.quota.planType), `via ${hub.label}`, healthLabel(health)]
+    detail: [
+      formatCliProxyPlan(account.quota.planType),
+      text.t("hub.via", { hub: hub.label }),
+      health.kind === "ready" ? null : text.stats(`limits.health.${health.kind}`),
+    ]
       .filter(Boolean)
       .join(" · "),
     windows:
@@ -158,15 +154,21 @@ function hubAccountRow(
         : [],
     checkedAt: account.quota.checkedAt ?? hub.checkedAt,
     available: !account.disabled,
-    notes: [healthNote(health), cliProxyQuotaNote(account)].filter(
+    notes: [healthNote(health, text), cliProxyQuotaNote(account, text.t)].filter(
       (note): note is string => note !== null,
     ),
   };
 }
 
-function routedNote(instance: RoutedProviderInstance, severalNodes: boolean): string {
-  const where = severalNodes ? ` on ${instance.environmentLabel}` : "";
-  return `${instance.displayName}${where} is routed through ${instance.hubLabel}, so it uses the hub's accounts and its own limits are not shown.`;
+function routedNote(
+  instance: RoutedProviderInstance,
+  severalNodes: boolean,
+  { t }: UsageText,
+): string {
+  const props = { name: instance.displayName, hub: instance.hubLabel };
+  return severalNodes
+    ? t("hub.routedOn", { ...props, machine: instance.environmentLabel })
+    : t("hub.routed", props);
 }
 
 /**
@@ -177,7 +179,9 @@ function routedNote(instance: RoutedProviderInstance, severalNodes: boolean): st
 export function deriveProviderLimitsView(
   nodes: readonly ProviderLimitsNode[],
   nowMs: number,
+  text: UsageText = englishUsage,
 ): ProviderLimitsView {
+  const { t } = text;
   const severalNodes = nodes.length > 1;
   const hubs: CliProxyEnvironmentHub[] = nodes.flatMap((node) =>
     node.hubs.map((hub) => ({ environmentId: node.environmentId, hub })),
@@ -218,15 +222,16 @@ export function deriveProviderLimitsView(
           checkedAt: new Date(nowMs).toISOString(),
         },
         nowMs,
+        text,
       ),
     ),
     pooled: group.pooled.filter((window) => window.accountCount > 1),
-    routed: group.routed.map((instance) => routedNote(instance, severalNodes)),
+    routed: group.routed.map((instance) => routedNote(instance, severalNodes, text)),
   }));
   const grouped = new Set(groups.map((group) => group.provider));
   const strayRouted = routed
     .filter((instance) => !grouped.has(instance.provider))
-    .map((instance) => routedNote(instance, severalNodes));
+    .map((instance) => routedNote(instance, severalNodes, text));
   // Every other instance without limits is named on one line.
   const limitless = [
     ...new Set(
@@ -234,7 +239,7 @@ export function deriveProviderLimitsView(
         .filter((instance) => instance.driver !== "codex")
         .map((instance) =>
           severalNodes
-            ? `${instance.displayName} on ${instance.environmentLabel}`
+            ? t("limits.where", { name: instance.displayName, machine: instance.environmentLabel })
             : instance.displayName,
         ),
     ),
@@ -254,7 +259,7 @@ export function deriveProviderLimitsView(
       notices.push({
         key: `hub\n${node.environmentId}\n${hub.hubId}`,
         title: severalNodes ? `${hub.label} · ${node.label}` : hub.label,
-        message: hub.error ?? "This hub could not be read.",
+        message: hub.error ?? t("hub.error"),
       });
     }
   }
@@ -274,7 +279,11 @@ export function deriveProviderLimitsView(
     alsoInHubs: new Map(
       [...hubKeysByDirectAccount(accounts, hubs)].map(([accountKey, hubKeys]) => [
         accountKey,
-        `Also in ${[...new Set(hubKeys.flatMap((hubKey) => hubsByKey.get(hubKey)?.label ?? []))].join(", ")}`,
+        t("hub.also", {
+          hubs: [...new Set(hubKeys.flatMap((hubKey) => hubsByKey.get(hubKey)?.label ?? []))].join(
+            ", ",
+          ),
+        }),
       ]),
     ),
     notices,

@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
 import { pinnedThreadKeyList } from "@ryco/client-runtime/state/threads/threadPins";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
@@ -7,6 +9,7 @@ import { queuedThreadsSource, workspaceSource } from "../chats/sources.ts";
 import type { SearchScope } from "./model/searchModel.ts";
 import { messageSearchMachines, threadSearchGroups } from "./model/threadSearchModel.ts";
 import type { SearchRequest, SearchSource } from "./source.ts";
+import { searchText } from "./texts.ts";
 
 /** Chats and Messages (`threadSearchGroups`) over the threads the Chats tab lists. */
 export function openThreadSearch(core: PhoneCore, onChange: () => void): SearchSource {
@@ -76,6 +79,8 @@ export function openThreadSearch(core: PhoneCore, onChange: () => void): SearchS
     },
     read: () =>
       groupsOf({
+        t: searchText(),
+        format: localeFormatters(i18n.getSnapshot().selection),
         ...request,
         inbox: inboxOf({
           workspace: workspace.read(),

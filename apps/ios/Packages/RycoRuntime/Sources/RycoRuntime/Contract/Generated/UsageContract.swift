@@ -7,6 +7,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
   public static let name = "usage.screen"
 
   public struct State: Codable, Hashable, Sendable {
+    public var title: String
     public var machines: [UsageMachine]
     public var selectedMachineId: String?
     public var allowsAllMachines: Bool
@@ -23,7 +24,8 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
     public var notices: [UsageNotice]
     public var content: UsageContent
 
-    public init(machines: [UsageMachine], selectedMachineId: String?, allowsAllMachines: Bool, machinesTitle: String, machinesStatus: String, machinesDetail: String, view: UsageView, views: [UsageViewChoice], range: UsageRange, rangesLabel: String, ranges: [UsageRangeChoice], isRefreshing: Bool, updating: String?, notices: [UsageNotice], content: UsageContent) {
+    public init(title: String, machines: [UsageMachine], selectedMachineId: String?, allowsAllMachines: Bool, machinesTitle: String, machinesStatus: String, machinesDetail: String, view: UsageView, views: [UsageViewChoice], range: UsageRange, rangesLabel: String, ranges: [UsageRangeChoice], isRefreshing: Bool, updating: String?, notices: [UsageNotice], content: UsageContent) {
+      self.title = title
       self.machines = machines
       self.selectedMachineId = selectedMachineId
       self.allowsAllMachines = allowsAllMachines
@@ -42,6 +44,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
+      case title
       case machines
       case selectedMachineId
       case allowsAllMachines
@@ -61,6 +64,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.title, forKey: .title)
       try container.encode(self.machines, forKey: .machines)
       try container.encode(self.selectedMachineId, forKey: .selectedMachineId)
       try container.encode(self.allowsAllMachines, forKey: .allowsAllMachines)
@@ -79,6 +83,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
     }
 
     public static func == (left: State, right: State) -> Bool {
+      guard ExactText.equal(left.title, right.title) else { return false }
       guard left.machines == right.machines else { return false }
       guard ExactText.equal(left.selectedMachineId, right.selectedMachineId) else { return false }
       guard left.allowsAllMachines == right.allowsAllMachines else { return false }
@@ -401,8 +406,10 @@ public struct UsageWorkDay: Codable, Hashable, Sendable {
   public var deletions: Double
   public var added: String
   public var removed: String
+  public var activityLabel: String
+  public var changesLabel: String
 
-  public init(id: String, label: String, level: Int, amount: String, additions: Double, deletions: Double, added: String, removed: String) {
+  public init(id: String, label: String, level: Int, amount: String, additions: Double, deletions: Double, added: String, removed: String, activityLabel: String, changesLabel: String) {
     self.id = id
     self.label = label
     self.level = level
@@ -411,6 +418,8 @@ public struct UsageWorkDay: Codable, Hashable, Sendable {
     self.deletions = deletions
     self.added = added
     self.removed = removed
+    self.activityLabel = activityLabel
+    self.changesLabel = changesLabel
   }
 
   public static func == (left: UsageWorkDay, right: UsageWorkDay) -> Bool {
@@ -422,6 +431,8 @@ public struct UsageWorkDay: Codable, Hashable, Sendable {
     guard left.deletions == right.deletions else { return false }
     guard ExactText.equal(left.added, right.added) else { return false }
     guard ExactText.equal(left.removed, right.removed) else { return false }
+    guard ExactText.equal(left.activityLabel, right.activityLabel) else { return false }
+    guard ExactText.equal(left.changesLabel, right.changesLabel) else { return false }
     return true
   }
 }
@@ -1306,6 +1317,9 @@ public struct UsageChartSeries: Codable, Hashable, Sendable {
 }
 
 public struct UsageChart: Codable, Hashable, Sendable {
+  public var dayLabel: String
+  public var amountLabel: String
+  public var providerLabel: String
   public var title: String
   public var detail: String
   public var metric: UsageChartMetric
@@ -1317,7 +1331,10 @@ public struct UsageChart: Codable, Hashable, Sendable {
   public var series: [UsageChartSeries]
   public var prompt: String
 
-  public init(title: String, detail: String, metric: UsageChartMetric, metricsLabel: String, metrics: [UsageChartMetricChoice], maximum: Double, ticks: [UsageChartTick], dates: [UsageChartDate], series: [UsageChartSeries], prompt: String) {
+  public init(dayLabel: String, amountLabel: String, providerLabel: String, title: String, detail: String, metric: UsageChartMetric, metricsLabel: String, metrics: [UsageChartMetricChoice], maximum: Double, ticks: [UsageChartTick], dates: [UsageChartDate], series: [UsageChartSeries], prompt: String) {
+    self.dayLabel = dayLabel
+    self.amountLabel = amountLabel
+    self.providerLabel = providerLabel
     self.title = title
     self.detail = detail
     self.metric = metric
@@ -1331,6 +1348,9 @@ public struct UsageChart: Codable, Hashable, Sendable {
   }
 
   public static func == (left: UsageChart, right: UsageChart) -> Bool {
+    guard ExactText.equal(left.dayLabel, right.dayLabel) else { return false }
+    guard ExactText.equal(left.amountLabel, right.amountLabel) else { return false }
+    guard ExactText.equal(left.providerLabel, right.providerLabel) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.detail, right.detail) else { return false }
     guard left.metric == right.metric else { return false }
@@ -1677,6 +1697,8 @@ public struct UsageProjectBars: Codable, Hashable, Sendable {
 }
 
 public struct UsageChanges: Codable, Hashable, Sendable {
+  public var dayLabel: String
+  public var linesLabel: String
   public var title: String
   public var facts: [UsageFact]
   public var addedLabel: String
@@ -1687,7 +1709,9 @@ public struct UsageChanges: Codable, Hashable, Sendable {
   public var dates: [UsageChartDate]
   public var prompt: String
 
-  public init(title: String, facts: [UsageFact], addedLabel: String, removedLabel: String, minimum: Double, maximum: Double, ticks: [UsageChartTick], dates: [UsageChartDate], prompt: String) {
+  public init(dayLabel: String, linesLabel: String, title: String, facts: [UsageFact], addedLabel: String, removedLabel: String, minimum: Double, maximum: Double, ticks: [UsageChartTick], dates: [UsageChartDate], prompt: String) {
+    self.dayLabel = dayLabel
+    self.linesLabel = linesLabel
     self.title = title
     self.facts = facts
     self.addedLabel = addedLabel
@@ -1700,6 +1724,8 @@ public struct UsageChanges: Codable, Hashable, Sendable {
   }
 
   public static func == (left: UsageChanges, right: UsageChanges) -> Bool {
+    guard ExactText.equal(left.dayLabel, right.dayLabel) else { return false }
+    guard ExactText.equal(left.linesLabel, right.linesLabel) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard left.facts == right.facts else { return false }
     guard ExactText.equal(left.addedLabel, right.addedLabel) else { return false }
@@ -1858,5 +1884,5 @@ public enum UsageContent: Codable, Hashable, Sendable {
 }
 
 public enum UsageContract {
-  public static let fingerprint = "877e92662dfda4bb"
+  public static let fingerprint = "2cc9297a4261e4a3"
 }

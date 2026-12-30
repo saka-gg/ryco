@@ -1,4 +1,5 @@
 import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
+import { englishUsage, type UsageText } from "../texts.ts";
 
 /** What decides whether a device is asked for its statistics and provider limits. */
 export type StatisticsAccessEnvironment = Pick<InboxEnvironment, "connectionState" | "role">;
@@ -9,12 +10,18 @@ export type StatisticsAccessEnvironment = Pick<InboxEnvironment, "connectionStat
  * session shows someone else's subscriptions. The Limits tab and the subscription usage widget
  * both follow this one rule.
  */
+export function statisticsUnavailableKey(environment: StatisticsAccessEnvironment) {
+  if (environment.connectionState !== "connected" && environment.connectionState !== "read-only")
+    return "error.connect" as const;
+  if (environment.role === "viewer" || environment.role === "operator")
+    return "error.owner" as const;
+  return null;
+}
+
 export function statisticsUnavailableReason(
   environment: StatisticsAccessEnvironment,
+  { t }: UsageText = englishUsage,
 ): string | null {
-  if (environment.connectionState !== "connected" && environment.connectionState !== "read-only")
-    return "Connect this device to load current data.";
-  if (environment.role === "viewer" || environment.role === "operator")
-    return "Statistics and provider limits require owner access on this device.";
-  return null;
+  const key = statisticsUnavailableKey(environment);
+  return key ? t(key) : null;
 }

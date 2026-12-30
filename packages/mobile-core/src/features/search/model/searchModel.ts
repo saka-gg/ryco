@@ -1,4 +1,5 @@
 import type { EnvironmentId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
+import { englishSearchText, type SearchText } from "../texts.ts";
 
 // Global search: one field across chats, message text, pull requests and
 // tasks. Each kind of thing is a scope, served by a search source
@@ -12,20 +13,12 @@ export type SearchScope = (typeof SEARCH_SCOPES)[number];
 /** The chip that searches every scope at once. */
 export type SearchScopeFilter = "everything" | SearchScope;
 
-export const SEARCH_SCOPE_CHIP_LABELS: Readonly<Record<SearchScopeFilter, string>> = {
-  everything: "Everything",
-  chats: "Chats",
-  messages: "Messages",
-  pullRequests: "PRs",
-  tasks: "Tasks",
-};
-
-/** The heading over a scope's results. */
-export const SEARCH_SCOPE_TITLES: Readonly<Record<SearchScope, string>> = {
-  chats: "Chats",
-  messages: "In messages",
-  pullRequests: "Pull requests",
-  tasks: "Tasks",
+export const SEARCH_SCOPE_CHIP_LABELS = {
+  everything: englishSearchText("scope.everything"),
+  chats: englishSearchText("scope.chats"),
+  messages: englishSearchText("scope.messages"),
+  pullRequests: englishSearchText("scope.pullRequests"),
+  tasks: englishSearchText("scope.tasks"),
 };
 
 /** The scopes some source serves. Search shows a chip for each. */
@@ -138,6 +131,7 @@ export function searchQueryOf(text: string): string | null {
 export function buildSearchSections(
   groups: ReadonlyArray<SearchGroup>,
   filter: SearchScopeFilter,
+  t: SearchText = englishSearchText,
 ): ReadonlyArray<SearchSection> {
   const byScope = new Map(groups.map((group) => [group.scope, group] as const));
   const sections: SearchSection[] = [];
@@ -150,7 +144,7 @@ export function buildSearchSections(
       filter === "everything" ? SEARCH_EVERYTHING_RESULTS_PER_SCOPE : group.results.length;
     sections.push({
       scope,
-      title: SEARCH_SCOPE_TITLES[scope],
+      title: t(`heading.${scope}`),
       results: group.results.slice(0, limit),
       hiddenCount: Math.max(0, group.results.length - limit),
       loading: group.loading,
@@ -180,61 +174,73 @@ export function searchEmptyState(input: {
   return input.sections.some((section) => section.loading) ? "searching" : "no-results";
 }
 
-export const SEARCH_COPY = {
-  placeholder: "Search",
-  fieldLabel: "Search chats, messages, pull requests and tasks",
-  scopesLabel: "Search in",
-  repositoriesLabel: "PR repositories",
-  searching: "Searching",
-  retry: "Retry",
-  prompt: {
-    title: "Search Ryco",
-    detail: "Find chats, words inside their messages, pull requests and tasks.",
-  },
-} as const;
+export const searchCopy = (t: SearchText) => ({
+  placeholder: t("field.placeholder"),
+  fieldLabel: t("field.label"),
+  scopesLabel: t("field.scopes"),
+  repositoriesLabel: t("field.repositories"),
+  searching: t("results.searching"),
+  retry: t("results.retry"),
+  prompt: { title: t("prompt.title"), detail: t("prompt.detail") },
+});
+export const SEARCH_COPY = searchCopy(englishSearchText);
 
 /** Which repositories the PRs scope searches once it is chosen. */
-export const SEARCH_REPOSITORY_CHIPS = [
-  { key: "selected", label: "Selected repository" },
-  { key: "all", label: "All repositories" },
-] as const;
+export const searchRepositoryChips = (t: SearchText) =>
+  [
+    { key: "selected", label: t("repositories.selected") },
+    { key: "all", label: t("repositories.all") },
+  ] as const;
+export const SEARCH_REPOSITORY_CHIPS = searchRepositoryChips(englishSearchText);
 
 /** The button under a section Everything trimmed; null when it lists all it has. */
-export function searchShowAllLabel(section: SearchSection): string | null {
+export function showAllLabel(section: SearchSection, t: SearchText): string | null {
   return section.hiddenCount > 0
-    ? `Show all ${section.results.length + section.hiddenCount}`
+    ? t("results.all", { count: section.results.length + section.hiddenCount })
     : null;
 }
 
+export const searchShowAllLabel = (section: SearchSection) =>
+  showAllLabel(section, englishSearchText);
+
 /** A matched message as a result shows it. */
-export const searchSnippetText = (snippet: string) => `\u201c${snippet}\u201d`;
+export const searchSnippetText = (snippet: string, t: SearchText = englishSearchText) =>
+  t("result.snippet", { snippet });
 
 /** The words for "no-results". `partial`: some repositories may not have been searched. */
-export function searchNoResultsCopy(input: {
-  readonly query: string | null;
-  readonly filter: SearchScopeFilter;
-  readonly partial: boolean;
-}): { readonly title: string; readonly detail: string } {
+export function searchNoResultsCopy(
+  input: {
+    readonly query: string | null;
+    readonly filter: SearchScopeFilter;
+    readonly partial: boolean;
+  },
+  t: SearchText = englishSearchText,
+): { readonly title: string; readonly detail: string } {
   if (input.partial) {
-    return {
-      title: "No matches in available results",
-      detail: "Some repositories may still have matching pull requests.",
-    };
+    return { title: t("results.partial"), detail: t("results.partialDetail") };
   }
-  const scope =
-    input.filter === "everything" ? "" : ` in ${SEARCH_SCOPE_CHIP_LABELS[input.filter]}`;
-  return { title: "No results", detail: `Nothing matches \u201c${input.query}\u201d${scope}.` };
+  const query = input.query ?? "";
+  return {
+    title: t("results.none"),
+    detail:
+      input.filter === "everything"
+        ? t("results.everything", { query })
+        : t("results.filtered", { query, scope: t(`scope.${input.filter}`) }),
+  };
 }
 
 /**
  * What the PRs scope says of its answer, over the results: under Everything only
  * beside pull requests that were found, and naming the scope.
  */
-export function searchNotice(input: {
-  readonly query: string | null;
-  readonly filter: SearchScopeFilter;
-  readonly groups: ReadonlyArray<SearchGroup>;
-}): SearchGroup["notice"] {
+export function searchNotice(
+  input: {
+    readonly query: string | null;
+    readonly filter: SearchScopeFilter;
+    readonly groups: ReadonlyArray<SearchGroup>;
+  },
+  t: SearchText = englishSearchText,
+): SearchGroup["notice"] {
   const { query, filter, groups } = input;
   if (query === null) return undefined;
   const notice = groups.find(
@@ -242,6 +248,6 @@ export function searchNotice(input: {
       group.scope === "pullRequests" && (filter === "pullRequests" || group.results.length > 0),
   )?.notice;
   return notice && filter === "everything"
-    ? { ...notice, message: `Pull requests · ${notice.message}` }
+    ? { ...notice, message: t("pullRequests.notice", { message: notice.message }) }
     : notice;
 }

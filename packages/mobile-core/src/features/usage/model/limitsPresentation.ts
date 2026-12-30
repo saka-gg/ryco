@@ -1,10 +1,9 @@
 import {
   availablePercent,
-  describeRateLimitPace,
+  describeRateLimitWindow,
   nextLimitResetAtMs,
   rateLimitPace,
   rateLimitsObservedAt,
-  staleRateLimitsReason,
   type DirectAccountLocation,
 } from "@ryco/client-runtime/usage";
 import type {
@@ -20,6 +19,8 @@ import type {
   ProviderLimitsNotice,
   ProviderLimitsView,
 } from "./providerLimitsModel.ts";
+import { statisticsFormat } from "./statisticsFormat.ts";
+import { englishUsage, type UsageText } from "../texts.ts";
 
 /** One allowance: how much of it is left, how fast it goes and when it comes back. */
 export interface LimitWindowPresentation {
@@ -78,19 +79,49 @@ export interface LimitsPresentation {
   readonly notes: ReadonlyArray<string>;
 }
 
-export const LIMITS_INTRO =
-  "Account limits reported by each provider and CLIProxyAPI hub. These allowances may be shared with other apps and devices.";
-export const POOLED_LIMITS_TITLE = "Pooled";
-export const POOLED_LIMITS_NOTE = "Plans of different sizes count equally in the average.";
-export const LIMIT_CREDITS_LABEL = "Credits";
+export const LIMITS_INTRO = englishUsage.t("limits.intro");
+export const POOLED_LIMITS_TITLE = englishUsage.t("limits.pooled");
+export const POOLED_LIMITS_NOTE = englishUsage.stats("limits.pool.title");
+export const LIMIT_CREDITS_LABEL = englishUsage.t("limits.credits");
 
 const present = (lines: ReadonlyArray<string | null | undefined>) =>
   lines.filter((line): line is string => Boolean(line));
 
-function resetNote(prefix: string, resetsAt: number | null | undefined): string | null {
+function resetNote(
+  text: UsageText,
+  key: "limits.reset" | "limits.next",
+  resetsAt: number | null | undefined,
+): string | null {
   if (!resetsAt) return null;
   const reset = new Date(resetsAt * 1000);
-  return Number.isFinite(reset.getTime()) ? `${prefix} ${reset.toLocaleString()}` : null;
+  return Number.isFinite(reset.getTime())
+    ? text.t(key, {
+        time: statisticsFormat(text).instant(reset),
+      })
+    : null;
+}
+
+/** Preserve the provider's scope and the original row id when translating a shared cadence. */
+function windowLabel(
+  label: string,
+  window: { readonly usedPercent: number; readonly windowDurationMins?: number | undefined },
+  { t }: UsageText,
+): string {
+  if (window.windowDurationMins === undefined || window.windowDurationMins <= 0) {
+    // Older servers only sent the slot. Keep any name a provider supplied instead.
+    if ("scope" in window && window.scope) return label;
+    for (const key of ["limits.window", "limits.short", "limits.week", "limits.month"] as const) {
+      if (label === englishUsage.t(key)) return t(key);
+    }
+    return label;
+  }
+  const { bucket, label: cadence } = describeRateLimitWindow({
+    usedPercent: window.usedPercent,
+    windowDurationMins: window.windowDurationMins,
+  });
+  if ((bucket === "week" || bucket === "month") && label.startsWith(cadence))
+    return t(`limits.${bucket}`) + label.slice(cadence.length);
+  return label;
 }
 
 function describeWindow(
@@ -100,56 +131,78 @@ function describeWindow(
   checkedAt: string,
   available: boolean,
   now: number,
+  text: UsageText,
 ): LimitWindowPresentation {
+  const { t, stats, format } = text;
+  const pace = rateLimitPace(window, checkedAt, now, available);
   const remaining = availablePercent(window.usedPercent);
   return {
     id,
-    label,
-    value: remaining === null ? "Unavailable" : `${Math.round(remaining)}% left`,
+    label: windowLabel(label, window, text),
+    value:
+      remaining === null
+        ? stats("format.unavailable")
+        : stats("limits.pool.left", { percent: format.percent(remaining / 100) }),
     remaining,
     level: remaining === null || remaining > 25 ? "high" : remaining > 10 ? "medium" : "low",
     notes: present([
-      describeRateLimitPace(rateLimitPace(window, checkedAt, now, available)),
-      resetNote("Resets", window.resetsAt),
+      pace.status === "quiet"
+        ? null
+        : pace.status === "unavailable"
+          ? t("limits.pace")
+          : t(`limits.${pace.status}`, { points: pace.points }),
+      resetNote(text, "limits.reset", window.resetsAt),
     ]),
   };
 }
 
-function creditsValue(snapshot: ServerProvider): string | null {
+function creditsValue(snapshot: ServerProvider, { t }: UsageText): string | null {
   const credits = snapshot.rateLimits?.credits;
   if (!credits) return null;
-  if (credits.unlimited) return "Unlimited";
-  return credits.balance ?? (credits.hasCredits ? "Available" : "None");
+  if (credits.unlimited) return t("limits.unlimited");
+  return credits.balance ?? (credits.hasCredits ? t("limits.available") : t("limits.none"));
 }
 
 function snapshotPanel(
   snapshot: ServerProvider,
   plan: string | null | undefined,
   where: string | null,
+  text: UsageText,
 ) {
+  const { t } = text;
   const limits = snapshot.rateLimits;
-  const staleReason = staleRateLimitsReason(limits);
+  const { instant } = statisticsFormat(text);
   return {
     driver: snapshot.driver,
-    detail: present([plan ?? snapshot.status, where]).join(" · "),
-    checked: staleReason
-      ? `Usage from ${new Date(rateLimitsObservedAt(snapshot)).toLocaleString()}; ${staleReason}.`
-      : `Checked ${new Date(snapshot.checkedAt).toLocaleString()}`,
-    credits: creditsValue(snapshot),
-    reached: limits?.rateLimitReachedType ? `Limit reached · ${limits.rateLimitReachedType}` : null,
+    detail: present([plan ?? t(`status.${snapshot.status}`), where]).join(" · "),
+    checked: limits?.stale
+      ? t(limits.staleReason === "rateLimited" ? "limits.staleLimited" : "limits.staleFailed", {
+          time: instant(rateLimitsObservedAt(snapshot)),
+        })
+      : t("limits.checked", { time: instant(snapshot.checkedAt) }),
+    credits: creditsValue(snapshot, text),
+    reached: limits?.rateLimitReachedType
+      ? t("limits.reached", { type: limits.rateLimitReachedType })
+      : null,
   };
 }
 
-function hubAccountPanel(row: HubAccountRow, now: number): LimitsPanelPresentation {
+function hubAccountPanel(
+  row: HubAccountRow,
+  now: number,
+  text: UsageText,
+): LimitsPanelPresentation {
   return {
     id: row.key,
     title: row.name,
     driver: row.driver,
     detail: row.detail,
-    checked: `Checked ${new Date(row.checkedAt).toLocaleString()}`,
+    checked: text.t("limits.checked", {
+      time: statisticsFormat(text).instant(row.checkedAt),
+    }),
     resetCredits: [],
     windows: row.windows.map(({ id, label, window }) =>
-      describeWindow(id, label, window, row.checkedAt, row.available, now),
+      describeWindow(id, label, window, row.checkedAt, row.available, now, text),
     ),
     notes: row.notes,
     credits: null,
@@ -162,11 +215,17 @@ export function describeProviderLimits(
   view: ProviderLimitsView,
   nodeCount: number,
   now: number,
+  text: UsageText = englishUsage,
 ): LimitsPresentation {
+  const { t, stats, format } = text;
   // With several devices in view, every account names the devices it was seen on.
   const where = (locations: ReadonlyArray<DirectAccountLocation>) =>
     nodeCount > 1
-      ? `on ${[...new Set(locations.map((location) => location.environmentLabel))].join(" · ")}`
+      ? t("limits.on", {
+          machines: [...new Set(locations.map((location) => location.environmentLabel))].join(
+            " · ",
+          ),
+        })
       : null;
   const resetCredits = (locations: ReadonlyArray<DirectAccountLocation>) =>
     locations.flatMap((location): ResetCreditsPlace[] => {
@@ -177,27 +236,35 @@ export function describeProviderLimits(
           environmentId,
           instanceId: location.instanceId,
           heading:
-            locations.length > 1 ? `${location.displayName} on ${location.environmentLabel}` : null,
+            locations.length > 1
+              ? t("limits.where", {
+                  name: location.displayName,
+                  machine: location.environmentLabel,
+                })
+              : null,
           isAuthenticated: location.authenticated,
         },
       ];
     });
 
   const describeGroup = (group: ProviderLimitsGroup): LimitsGroupPresentation => {
-    const accounts = group.directAccounts.length > 0 ? "hub accounts" : "accounts";
+    const average =
+      group.directAccounts.length > 0 ? "limits.pool.averageHub" : "limits.pool.average";
     return {
       id: group.provider,
       label: group.label,
       pooled: group.pooled.map((window) => ({
         id: window.id,
         // Direct accounts share the group; the pool averages hub accounts only, so it says so.
-        label: `${window.label} · avg of ${window.accountCount} ${accounts}`,
-        value: `${Math.round(100 - window.usedPercent)}% left`,
-        reset: resetNote("Next reset", window.nextResetsAt),
+        label: `${windowLabel(window.label, window, text)} · ${stats(average, { count: window.accountCount })}`,
+        value: stats("limits.pool.left", {
+          percent: format.percent((100 - window.usedPercent) / 100),
+        }),
+        reset: resetNote(text, "limits.next", window.nextResetsAt),
       })),
       panels: [
         ...group.directAccounts.map((account): LimitsPanelPresentation => ({
-          ...snapshotPanel(account.snapshot, account.plan, where(account.locations)),
+          ...snapshotPanel(account.snapshot, account.plan, where(account.locations), text),
           id: account.key,
           title: [...new Set(account.locations.map((location) => location.displayName))].join(", "),
           resetCredits: resetCredits(account.locations),
@@ -209,18 +276,19 @@ export function describeProviderLimits(
               rateLimitsObservedAt(account.snapshot),
               account.available,
               now,
+              text,
             ),
           ),
           notes: present([view.alsoInHubs.get(account.key)]),
         })),
-        ...group.hubAccounts.map((row) => hubAccountPanel(row, now)),
+        ...group.hubAccounts.map((row) => hubAccountPanel(row, now, text)),
         ...group.withoutLimits.map((instance): LimitsPanelPresentation => ({
-          ...snapshotPanel(instance.snapshot, instance.plan, where([instance])),
+          ...snapshotPanel(instance.snapshot, instance.plan, where([instance]), text),
           id: `${instance.environmentId}\n${instance.instanceId}`,
           title: instance.displayName,
           resetCredits: resetCredits([instance]),
           windows: [],
-          notes: [instance.reason ?? "This provider has not reported usage limits."],
+          notes: [instance.reason ?? t("limits.missing")],
         })),
       ],
       notes: group.routed,
@@ -228,15 +296,15 @@ export function describeProviderLimits(
   };
 
   return {
-    intro: LIMITS_INTRO,
+    intro: t("limits.intro"),
     notices: view.notices,
-    empty: view.empty
-      ? `No enabled providers on ${nodeCount === 1 ? "this device" : "these devices"}.`
-      : null,
+    empty: view.empty ? t("limits.empty", { count: nodeCount }) : null,
     groups: view.groups.map(describeGroup),
     notes: present([
       ...view.routed,
-      view.limitless.length > 0 ? `No limits reported: ${view.limitless.join(", ")}` : null,
+      view.limitless.length > 0
+        ? t("limits.unreported", { providers: view.limitless.join(", ") })
+        : null,
     ]),
   };
 }

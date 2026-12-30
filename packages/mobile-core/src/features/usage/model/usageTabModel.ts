@@ -7,33 +7,33 @@ import type { EnvironmentId } from "@ryco/contracts";
 
 import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
 import { statisticsTabParam, type StatisticsTab } from "./statisticsRoute.ts";
+import { englishUsage, type UsageText } from "../texts.ts";
 
 /** What the Usage tab shows: subscription limits, recorded usage, or work activity. */
 export type UsageView = StatisticsTab;
 
 /** The view switch, in order. Limits come first: they are what a glance is for. */
-export const USAGE_VIEW_OPTIONS: ReadonlyArray<{
-  readonly value: UsageView;
-  readonly label: string;
-}> = [
-  { value: "limits", label: "Limits" },
-  { value: "usage", label: "Usage" },
-  { value: "activity", label: "Activity" },
-];
+export const usageViews = ({ t }: UsageText) =>
+  [
+    { value: "limits", label: t("view.limits") },
+    { value: "usage", label: t("view.usage") },
+    { value: "activity", label: t("view.activity") },
+  ] as const;
+export const USAGE_VIEW_OPTIONS = usageViews(englishUsage);
 
 export const DEFAULT_USAGE_VIEW: UsageView = "limits";
 
 /** The window switch of Usage and Activity. Limits are current, so they have none. */
-export const USAGE_RANGE_OPTIONS: ReadonlyArray<{
-  readonly value: StatRange;
-  readonly label: string;
-  readonly accessibilityLabel: string;
-}> = [
-  { value: "7d", label: "7d", accessibilityLabel: "Past 7 days" },
-  { value: "30d", label: "30d", accessibilityLabel: "Past 30 days" },
-  { value: "90d", label: "90d", accessibilityLabel: "Past 90 days" },
-  { value: "all", label: "All", accessibilityLabel: "All time" },
-];
+export const usageRanges = ({ t }: UsageText) =>
+  [
+    ...([7, 30, 90] as const).map((count) => ({
+      value: `${count}d` as const,
+      label: t("range.days", { count }),
+      accessibilityLabel: t("range.speakDays", { count }),
+    })),
+    { value: "all", label: t("range.all"), accessibilityLabel: t("range.speakAll") },
+  ] as const;
+export const USAGE_RANGE_OPTIONS = usageRanges(englishUsage);
 
 export const DEFAULT_USAGE_RANGE: StatRange = "30d";
 
@@ -140,50 +140,35 @@ export type UsageContentState =
   | { readonly kind: "empty"; readonly title: string; readonly detail: string }
   | { readonly kind: "ready"; readonly notices: readonly UsageDeviceNotice[] };
 
-const LOADING_LABEL: Record<UsageView, string> = {
-  limits: "Checking provider limits…",
-  usage: "Scanning provider transcripts…",
-  activity: "Reading activity…",
-};
-
-const EMPTY: Record<UsageView, { readonly title: string; readonly detail: string }> = {
-  limits: { title: "No limits yet", detail: "These devices have not reported provider limits." },
-  usage: { title: "No usage yet", detail: "No provider-recorded usage on these devices." },
-  activity: { title: "No activity yet", detail: "This device has not recorded any work." },
-};
-
-const NO_DEVICES_DETAIL: Record<UsageView, string> = {
-  limits: "Connect a device to see its subscription limits.",
-  usage: "Connect a device to see the usage its providers recorded.",
-  activity: "Connect a device to see its work activity.",
-};
-
 /**
  * What the view shows: an empty state without devices, a loading line until
  * the first answer, every device's error when none could answer, an empty
  * state when they answered with nothing, else the content with a notice for
  * each device that failed.
  */
-export function usageContentState(input: {
-  readonly view: UsageView;
-  /** Devices the app knows at all. */
-  readonly environmentCount: number;
-  /** Devices this view asks. */
-  readonly scopedCount: number;
-  readonly loading: boolean;
-  /** Whether anything readable is on screen for this view. */
-  readonly hasContent: boolean;
-  readonly nodes: ReadonlyArray<{
-    readonly environmentId: string;
-    readonly label: string;
-    readonly error?: string | undefined;
-  }>;
-}): UsageContentState {
+export function usageContentState(
+  input: {
+    readonly view: UsageView;
+    /** Devices the app knows at all. */
+    readonly environmentCount: number;
+    /** Devices this view asks. */
+    readonly scopedCount: number;
+    readonly loading: boolean;
+    /** Whether anything readable is on screen for this view. */
+    readonly hasContent: boolean;
+    readonly nodes: ReadonlyArray<{
+      readonly environmentId: string;
+      readonly label: string;
+      readonly error?: string | undefined;
+    }>;
+  },
+  { t }: UsageText = englishUsage,
+): UsageContentState {
   if (input.scopedCount === 0) {
     return {
       kind: "no-devices",
-      title: input.environmentCount === 0 ? "No devices yet" : "No device connected",
-      detail: NO_DEVICES_DETAIL[input.view],
+      title: t(input.environmentCount === 0 ? "empty.noDevices" : "empty.noneConnected"),
+      detail: t(`connect.${input.view}`),
     };
   }
   const notices = input.nodes.flatMap((node) =>
@@ -192,27 +177,30 @@ export function usageContentState(input: {
       : [{ key: node.environmentId, label: node.label, message: node.error }],
   );
   if (input.hasContent) return { kind: "ready", notices };
-  if (input.loading) return { kind: "loading", label: LOADING_LABEL[input.view] };
+  if (input.loading) return { kind: "loading", label: t(`loading.${input.view}`) };
   if (notices.length > 0) return { kind: "failed", notices };
-  return { kind: "empty", ...EMPTY[input.view] };
+  return { kind: "empty", title: t(`empty.${input.view}`), detail: t(`detail.${input.view}`) };
 }
 
-export const USAGE_MACHINES_TITLE = "Show usage from";
-export const UPDATING_USAGE_LABEL = "Updating…";
-export const RETRY_USAGE_LABEL = "Try again";
+export const USAGE_MACHINES_TITLE = englishUsage.t("tab.machines");
+export const UPDATING_USAGE_LABEL = englishUsage.t("tab.updating");
+export const RETRY_USAGE_LABEL = englishUsage.stats("common.tryAgain");
 
 /** The empty state in place of a view no device could answer. */
 export function failedUsageState(
   view: UsageView,
   notices: readonly UsageDeviceNotice[],
+  { t }: UsageText = englishUsage,
 ): { readonly title: string; readonly detail: string } {
   const [only] = notices;
   return {
-    title: view === "limits" ? "Limits unavailable" : "Usage unavailable",
+    title: t(view === "limits" ? "error.limits" : "error.usage"),
     detail:
       notices.length === 1 && only !== undefined
         ? only.message
-        : notices.map((notice) => `${notice.label}: ${notice.message}`).join("\n"),
+        : notices
+            .map((notice) => t("error.machine", { machine: notice.label, message: notice.message }))
+            .join("\n"),
   };
 }
 

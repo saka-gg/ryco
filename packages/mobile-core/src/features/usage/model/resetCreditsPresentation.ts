@@ -1,9 +1,12 @@
 import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import {
   resetCreditDetailLines,
+  resetCreditNotice,
   type ResetCreditApi,
   type ResetCreditState,
 } from "@ryco/client-runtime/usage";
+import { statisticsFormat } from "./statisticsFormat.ts";
+import { englishUsage, type UsageText } from "../texts.ts";
 
 /** What a button on a Codex account's banked resets does. */
 export type ResetCreditAction = "request" | "confirm" | "cancel" | "load";
@@ -24,43 +27,45 @@ export interface ResetCreditsPresentation {
 export function describeResetCredits(
   state: ResetCreditState,
   allowed: boolean,
+  text: UsageText = englishUsage,
 ): ResetCreditsPresentation {
+  const { t } = text;
   const { account, attempt, phase } = state;
   const credits = account?.credits;
   const busy = phase === "loading" || phase === "submitting" || phase === "refreshing";
   const mismatched = attempt !== undefined && account?.accountBinding !== attempt.accountBinding;
   const notes = [
-    allowed ? null : "Reconnect with account-change permission to use reset credits.",
-    phase === "refreshing"
-      ? "Refreshing account limits…"
+    allowed ? null : t("reset.permission"),
+    phase === "refreshing" && !state.notice
+      ? t("reset.refreshing")
       : phase === "submitting"
-        ? "Checking account and redeeming…"
+        ? t("reset.submitting")
         : phase === "loading"
-          ? "Loading reset credits…"
+          ? t("reset.loading")
           : null,
-    ...(account ? resetCreditDetailLines(account) : []),
+    ...(account ? resetCreditDetailLines(account, t, statisticsFormat(text).instant) : []),
     credits ? account?.unavailableReason : null,
-    account?.accountLabel ? `Account: ${account.accountLabel}` : null,
-    state.message,
+    account?.accountLabel ? t("reset.account", { name: account.accountLabel }) : null,
+    state.notice ? resetCreditNotice(state.notice, t) : state.message,
   ];
   const act: ResetCreditsPresentation["buttons"] =
     phase === "confirming"
       ? [
-          { action: "confirm", label: "Confirm redemption", isEnabled: allowed },
-          { action: "cancel", label: "Cancel", isEnabled: true },
+          { action: "confirm", label: t("reset.confirm"), isEnabled: allowed },
+          { action: "cancel", label: t("reset.cancel"), isEnabled: true },
         ]
       : attempt
         ? [
             {
               action: "confirm",
-              label: "Retry same reset attempt",
+              label: t("reset.retry"),
               isEnabled: allowed && !busy && !mismatched,
             },
           ]
         : [
             {
               action: "request",
-              label: "Use one reset…",
+              label: t("reset.use"),
               isEnabled:
                 allowed &&
                 !busy &&
@@ -69,13 +74,13 @@ export function describeResetCredits(
             },
           ];
   return {
-    title: `Banked resets${credits ? ` · ${credits.availableCount}` : ""}`,
+    title: credits ? t("reset.count", { count: credits.availableCount }) : t("reset.title"),
     notes: notes.filter((note): note is string => Boolean(note)),
     confirmation:
       phase === "confirming"
-        ? `Use one banked reset for ${account?.accountLabel ?? "this Codex account"}? A credit is spent only if Codex accepts the reset. This cannot be undone.`
+        ? t("reset.question", { account: account?.accountLabel ?? t("reset.defaultAccount") })
         : null,
-    buttons: [...act, { action: "load", label: "Refresh resets", isEnabled: allowed && !busy }],
+    buttons: [...act, { action: "load", label: t("reset.refresh"), isEnabled: allowed && !busy }],
   };
 }
 
@@ -83,10 +88,11 @@ export function describeResetCredits(
 export function createResetCreditApi(
   readClient: () => Pick<WsRpcClient, "server"> | null,
   onRefresh?: () => void,
+  text: () => UsageText = () => englishUsage,
 ): ResetCreditApi {
   const server = () => {
     const client = readClient();
-    if (!client) throw new Error("Device disconnected.");
+    if (!client) throw new Error(text().t("error.disconnected"));
     return client.server;
   };
   return {

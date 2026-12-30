@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import type { AppLifecycleService } from "@ryco/client-runtime/platform";
 import { usageSummaryCache } from "@ryco/client-runtime/usage";
 import {
@@ -384,7 +385,7 @@ describe("the Usage tab", () => {
     expect(work.rhythm.facts).toMatchObject([
       { value: "2" },
       { label: "Current streak", value: "2d" },
-      { value: "08-10 · 4" },
+      { value: "Aug 10 · 4" },
     ]);
     expect(work.sourceControl.pullRequests).toMatchObject([{ title: "Add usage", isMerged: true }]);
     const { workDays } = screen.read().lists;
@@ -449,6 +450,19 @@ describe("the Usage tab", () => {
     await vi.waitFor(async () =>
       expect((await credits()).notes).toContain("Reset redeemed. Account limits refreshed."),
     );
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      await vi.waitFor(async () =>
+        expect((await credits()).notes).toEqual([
+          "Keine Angaben zum verfügbaren Guthaben erhalten.",
+          "Konto: me@example.test",
+          "Limit zurückgesetzt. Kontolimits aktualisiert.",
+        ]),
+      );
+      expect(server.consumeCodexResetCredit).toHaveBeenCalledTimes(1);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
   });
 
   it("shows a picked machine's last limits while it is away, and offers no reset", async () => {
@@ -478,4 +492,49 @@ describe("the Usage tab", () => {
       retryLabel: null,
     });
   });
+});
+
+it("relabels open views and chart days without changing numbers or asking again", async () => {
+  const { host, screen, content } = await start("studio");
+  await content("limits");
+  try {
+    await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+    await host.until(() => expect(screen.read().state.title).toBe("Nutzung"));
+    expect(screen.read().state.views.map(({ label }) => label)).toEqual([
+      "Limits",
+      "Nutzung",
+      "Aktivität",
+    ]);
+    expect((await content("limits")).groups[0]!.panels[0]!.windows).toMatchObject([
+      { remaining: 8, value: expect.stringMatching(/^8\s*% übrig$/u) },
+      { remaining: 60, notes: ["Verbrauchstempo nicht verfügbar"] },
+    ]);
+    expect(server.refreshProviders).toHaveBeenCalledTimes(1);
+    await host.run("selectView", { view: "usage" });
+    const report = (await content("usage")).report!;
+    expect(report.cost.value).toMatch(/^3,00\s*\$/u);
+    expect(report.cost.facts[2]?.value).toBe("9.000");
+    expect(report.chart.dayLabel).toBe("Tag");
+    expect(screen.read().lists.usageDays[1]).toMatchObject({
+      id: "2026-08-10",
+      label: expect.stringMatching(/^10\. Aug/u),
+      values: [1.5, 0],
+    });
+    expect(screen.read().state.ranges[1]?.accessibilityLabel).toBe("Letzte 30 Tage");
+    await i18n.select(resolveLocaleSelection("en", []));
+    await host.until(() =>
+      expect(screen.read().state.content).toMatchObject({ report: { cost: { value: "$3.00" } } }),
+    );
+    expect(server.getUsageSummary).toHaveBeenCalledTimes(1);
+    await host.run("selectView", { view: "activity" });
+    await content("activity");
+    await i18n.select(resolveLocaleSelection("de", []));
+    await host.until(() =>
+      expect(screen.read().lists.workDays.at(-1)?.changesLabel).toContain("hinzugefügt"),
+    );
+    expect((await content("activity")).projectLabel).toBe("Projekt");
+    expect(server.getStatistics).toHaveBeenCalledTimes(1);
+  } finally {
+    await i18n.select(resolveLocaleSelection("en", []));
+  }
 });

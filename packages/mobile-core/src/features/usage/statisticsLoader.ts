@@ -2,7 +2,6 @@ import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import {
   mergeUsageEnvironmentResults,
   SupersedingLoads,
-  USAGE_UPDATE_MESSAGE,
   usageSummaryCache,
   type CliProxyHubRead,
   type CliProxyHubReads,
@@ -19,8 +18,9 @@ import {
   savedStatisticsScope,
   saveNodeStatistics,
 } from "./model/savedStatistics.ts";
-import { statisticsUnavailableReason } from "./model/statisticsAccess.ts";
+import { statisticsUnavailableKey, statisticsUnavailableReason } from "./model/statisticsAccess.ts";
 import type { StatisticsTab } from "./model/statisticsRoute.ts";
+import { englishUsage } from "./texts.ts";
 
 export interface NodeStatistics {
   readonly environment: InboxEnvironment;
@@ -30,6 +30,12 @@ export interface NodeStatistics {
   /** The node's CLIProxyAPI hubs, read with its providers for the Limits tab. */
   readonly hubs?: CliProxyHubRead;
   readonly error?: string;
+  readonly errorKey?:
+    | "error.owner"
+    | "error.connect"
+    | "error.reconnecting"
+    | "error.update"
+    | "error.unavailable";
 }
 
 export interface NodeStatisticsLoadOptions {
@@ -52,11 +58,14 @@ export function createNodeStatisticsLoader(deps: {
     range: StatRange,
     options: NodeStatisticsLoadOptions = {},
   ): Promise<NodeStatistics> => {
+    let errorKey: NodeStatistics["errorKey"] = statisticsUnavailableKey(environment) ?? undefined;
     try {
-      const unavailable = statisticsUnavailableReason(environment);
-      if (unavailable !== null) throw new Error(unavailable);
+      if (errorKey) throw new Error(englishUsage.t(errorKey));
       const api = deps.readClient(environment.environmentId);
-      if (!api) throw new Error("This device is reconnecting. Try again when it is connected.");
+      if (!api) {
+        errorKey = "error.reconnecting";
+        throw new Error(englishUsage.t(errorKey));
+      }
       if (tab === "activity") return { environment, activity: await api.server.getStatistics() };
       if (tab === "limits") {
         // A hub read never rejects: a failed one is reported beside the providers it came with.
@@ -81,19 +90,23 @@ export function createNodeStatisticsLoader(deps: {
         { signal: options.signal, fresh: options.fresh },
       );
       if (usage.status === "complete" || usage.status === "partial") return { environment, usage };
+      errorKey =
+        usage.status === "stale-contract"
+          ? "error.update"
+          : usage.message == null
+            ? "error.unavailable"
+            : undefined;
       return {
         environment,
         usage,
-        error:
-          usage.status === "stale-contract"
-            ? USAGE_UPDATE_MESSAGE
-            : (usage.message ?? "Usage could not be loaded from this device."),
+        ...(errorKey ? { errorKey, error: englishUsage.t(errorKey) } : { error: usage.message! }),
       };
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
       return {
         environment,
         error,
+        ...(errorKey ? { errorKey } : {}),
         ...(tab === "usage"
           ? {
               usage: {
@@ -202,7 +215,11 @@ export function deriveStatisticsView(
       live === undefined
         ? savedNode
         : savedNode !== undefined && live.error !== undefined && savedStatisticsOf(live) === null
-          ? { ...savedNode, error: live.error }
+          ? {
+              ...savedNode,
+              error: live.error,
+              ...(live.errorKey ? { errorKey: live.errorKey } : {}),
+            }
           : live;
     const answered = answer?.requestKey === nodeRequestKey(scope, revision);
     if (!answered) pending++;

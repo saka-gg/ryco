@@ -8,6 +8,7 @@ import { CliProxyHubReads, cliProxyHubsSupported } from "@ryco/client-runtime/us
 import type { EnvironmentId } from "@ryco/contracts";
 
 import type { PhoneCore } from "../../runtime.ts";
+import { englishUsage, usageText, type UsageText } from "./texts.ts";
 
 /**
  * An app's CLIProxyAPI hub reads, by the policy every client shares
@@ -17,13 +18,14 @@ import type { PhoneCore } from "../../runtime.ts";
  */
 export function createCliProxyHubReads(
   readClient: (environmentId: EnvironmentId) => Pick<WsRpcClient, "server"> | null,
+  text: () => UsageText = () => englishUsage,
 ): CliProxyHubReads {
   const reads = new CliProxyHubReads({
     readHubs: (environmentId, input) => {
       const client = readClient(environmentId);
       return client
         ? client.server.readCliProxyHubs(input)
-        : Promise.reject(new Error("This device is reconnecting. Try again when it is connected."));
+        : Promise.reject(new Error(text().t("error.reconnecting")));
     },
     supportsHubs: (environmentId) =>
       cliProxyHubsSupported(readEnvironmentServerConfig(environmentId)),
@@ -49,7 +51,7 @@ export function cliProxyHubReads(core: Pick<PhoneCore, "settings">): CliProxyHub
   const { settings } = core;
   let reads = readsOf.get(settings);
   if (reads === undefined) {
-    reads = createCliProxyHubReads(settings.clientOf);
+    reads = createCliProxyHubReads(settings.clientOf, usageText);
     readsOf.set(settings, reads);
   }
   return reads;

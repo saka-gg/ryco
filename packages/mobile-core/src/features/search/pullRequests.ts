@@ -19,6 +19,7 @@ import { pullRequestListFreshness } from "../pullRequests/pullRequestAnswers.ts"
 import { followSourceControlProvider } from "../pullRequests/sourceControlProvider.ts";
 import { pullRequestSearchGroup } from "./model/pullRequestSearchSource.ts";
 import type { SearchSource } from "./source.ts";
+import { searchText } from "./texts.ts";
 
 type Read = Parameters<typeof derivePullRequestListScreen>[0]["reads"]["state"];
 
@@ -146,15 +147,21 @@ export function openPullRequestSearch(
         provider: provider.read(),
         query,
       });
-      return [
-        pullRequestSearchGroup(
-          pullRequestSearchOf({
-            query,
-            choice: choice(),
-            list: { screen, ...pullRequestListFreshness(answers, screen.error), refresh },
-          }),
-        ),
-      ];
+      const chosen = choice();
+      const t = searchText();
+      const answer = pullRequestSearchOf({
+        query,
+        choice: chosen,
+        list: { screen, ...pullRequestListFreshness(answers, screen.error), refresh },
+      });
+      const unavailable = !chosen
+        ? t("pullRequests.noRepository")
+        : chosen.connected || !query
+          ? answer.unavailable
+          : t("pullRequests.offline", {
+              machine: chosen.environmentLabel ?? t("pullRequests.machine"),
+            });
+      return [pullRequestSearchGroup({ ...answer, unavailable }, t)];
     },
     onFocus: () => {
       for (const reader of [provider, ...Object.values(readers)]) reader.onFocus();

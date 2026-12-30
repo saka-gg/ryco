@@ -16,14 +16,14 @@ struct UsageDaysChart: View {
       Chart {
         ForEach(runs, id: \.id) { run in
           if run.points.count == 1, let point = run.points.first {
-            PointMark(x: .value("Day", point.day), y: .value("Amount", point.value))
+            PointMark(x: .value(chart.dayLabel, point.day), y: .value(chart.amountLabel, point.value))
               .foregroundStyle(run.color)
               .symbolSize(28)
           } else {
             ForEach(run.points, id: \.day) { point in
               LineMark(
-                x: .value("Day", point.day), y: .value("Amount", point.value),
-                series: .value("Provider", run.id)
+                x: .value(chart.dayLabel, point.day), y: .value(chart.amountLabel, point.value),
+                series: .value(chart.providerLabel, run.id)
               )
               .foregroundStyle(run.color)
               .interpolationMethod(.monotone)
@@ -31,7 +31,7 @@ struct UsageDaysChart: View {
             }
           }
         }
-        if day != nil, let selected { UsageSelectionRule(day: selected) }
+        if day != nil, let selected { UsageSelectionRule(day: selected, label: chart.dayLabel) }
       }
       .modifier(
         UsageChartFrame(
@@ -96,17 +96,17 @@ struct UsageChangesChart: View {
       Chart {
         ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
           BarMark(
-            x: .value("Day", index), y: .value("Lines", day.additions), width: .ratio(0.7)
+            x: .value(changes.dayLabel, index), y: .value(changes.linesLabel, day.additions), width: .ratio(0.7)
           )
           .foregroundStyle(.ryco.diffAdd)
           .cornerRadius(2)
           BarMark(
-            x: .value("Day", index), y: .value("Lines", -day.deletions), width: .ratio(0.7)
+            x: .value(changes.dayLabel, index), y: .value(changes.linesLabel, -day.deletions), width: .ratio(0.7)
           )
           .foregroundStyle(.ryco.diffDel)
           .cornerRadius(2)
         }
-        if day != nil, let selected { UsageSelectionRule(day: selected) }
+        if day != nil, let selected { UsageSelectionRule(day: selected, label: changes.dayLabel) }
       }
       .modifier(
         UsageChartFrame(
@@ -115,7 +115,7 @@ struct UsageChangesChart: View {
       )
       .modifier(
         UsageChartAccessibility(
-          label: day.map { "\($0.label), \($0.added), \($0.removed)" } ?? changes.prompt,
+          label: day?.changesLabel ?? changes.prompt,
           dayCount: days.count, selected: $selected)
       )
       RycoFlow(spacing: .ryco.x3) {
@@ -148,9 +148,10 @@ private struct UsageLegend: View {
 
 private struct UsageSelectionRule: ChartContent {
   let day: Int
+  let label: String
 
   var body: some ChartContent {
-    RuleMark(x: .value("Day", day))
+    RuleMark(x: .value(label, day))
       .foregroundStyle(.ryco.foregroundMuted)
       .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
   }
@@ -267,7 +268,7 @@ struct UsageHeatmap: View {
       }
       .scrollIndicators(.hidden)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(day.map { "\($0.label): \($0.amount)" } ?? rhythm.prompt)
+      .accessibilityLabel(day?.activityLabel ?? rhythm.prompt)
       .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
       .accessibilityIdentifier("usage.heatmap")
       HStack(spacing: .ryco.x1_5) {

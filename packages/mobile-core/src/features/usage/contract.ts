@@ -200,6 +200,9 @@ const Recorded = Schema.Struct({
         ),
       }).annotate({ identifier: "Cost" }),
       chart: Schema.Struct({
+        dayLabel: Schema.String,
+        amountLabel: Schema.String,
+        providerLabel: Schema.String,
         title: Schema.String,
         detail: Schema.String,
         metric: ChartMetric,
@@ -308,6 +311,8 @@ const Work = Schema.Struct({
     ),
   }).annotate({ identifier: "ProjectBars" }),
   changes: Schema.Struct({
+    dayLabel: Schema.String,
+    linesLabel: Schema.String,
     title: Schema.String,
     /** Files, lines added and lines removed. */
     facts: Schema.Array(Fact),
@@ -341,6 +346,7 @@ export const usageContract = defineFeature("usage", {
     screen: topic({
       params: Empty,
       state: Schema.Struct({
+        title: Schema.String,
         machines: Schema.Array(Machine),
         /** Null for every connected one. */
         selectedMachineId: Schema.NullOr(Schema.String),
@@ -407,6 +413,8 @@ export const usageContract = defineFeature("usage", {
             deletions: Schema.Number,
             added: Schema.String,
             removed: Schema.String,
+            activityLabel: Schema.String,
+            changesLabel: Schema.String,
           }).annotate({ identifier: "WorkDay" }),
         ),
       },

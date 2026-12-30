@@ -35,6 +35,7 @@ import {
   type NodeStatistics,
   type StatisticsData,
 } from "./statisticsLoader.ts";
+import { usageText, type UsageText } from "./texts.ts";
 
 interface UsageChoice {
   readonly view: UsageView;
@@ -93,11 +94,15 @@ export function createUsageSession(core: PhoneCore) {
     providerLimitsNodes(input.nodes),
   );
   const limitsOf = derived(
-    (input: { readonly nodes: ReadonlyArray<ProviderLimitsNode>; readonly now: number }) => {
-      const view = deriveProviderLimitsView(input.nodes, input.now);
+    (input: {
+      readonly nodes: ReadonlyArray<ProviderLimitsNode>;
+      readonly now: number;
+      readonly text: UsageText;
+    }) => {
+      const view = deriveProviderLimitsView(input.nodes, input.now, input.text);
       return {
         windows: view.windows,
-        ...describeProviderLimits(view, input.nodes.length, input.now),
+        ...describeProviderLimits(view, input.nodes.length, input.now, input.text),
       };
     },
   );
@@ -117,7 +122,7 @@ export function createUsageSession(core: PhoneCore) {
       limitNodes,
       limits:
         view === "limits" && limitNodes.length > 0
-          ? limitsOf({ nodes: limitNodes, now: clock.read() })
+          ? limitsOf({ nodes: limitNodes, now: clock.read(), text: usageText() })
           : null,
       isPulled: pulled.read(),
     };

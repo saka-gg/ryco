@@ -6,6 +6,7 @@ import type { PhoneCore } from "../../runtime.ts";
 import { searchTasks } from "../tasks/model/taskSearchModel.ts";
 import { taskSearchGroup } from "./model/taskSearchSource.ts";
 import type { SearchSource } from "./source.ts";
+import { searchText, type SearchText } from "./texts.ts";
 
 /**
  * Tasks: those of every machine the phone may show tasks of, kept live while they are searched.
@@ -16,8 +17,8 @@ export function openTaskSearch(core: Pick<PhoneCore, "tasks">, onChange: () => v
   const surface = core.tasks.openSurface();
   const nowMs = Date.now();
   const answerOf = derived(
-    (input: Omit<Parameters<typeof searchTasks>[0], "nowMs"> & Record<string, unknown>) =>
-      taskSearchGroup(searchTasks({ ...input, nowMs })),
+    (input: Omit<Parameters<typeof searchTasks>[0], "nowMs"> & { readonly t: SearchText }) =>
+      taskSearchGroup(searchTasks({ ...input, nowMs }), input.t),
   );
   let query: string | null = null;
   const stop = machines.subscribe(onChange);
@@ -39,6 +40,7 @@ export function openTaskSearch(core: Pick<PhoneCore, "tasks">, onChange: () => v
         ? []
         : [
             answerOf({
+              t: searchText(),
               query,
               machines: machines.read(),
               byEnvironment: useLocalTasksStore.getState().byEnvironment,

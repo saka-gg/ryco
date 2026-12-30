@@ -1,5 +1,6 @@
 import type { EnvironmentId, MessageId } from "@ryco/contracts";
 
+import type { LocaleFormatters } from "@ryco/client-runtime/i18n/format";
 import { relativeTime } from "../../../model/relativeTime.ts";
 import {
   buildInboxSections,
@@ -10,6 +11,7 @@ import {
 } from "../../chats/model/inboxModel.ts";
 import type { InboxMessageSearch } from "../../chats/inboxMessageSearch.ts";
 import type { SearchGroup, SearchResult, SearchScope } from "./searchModel.ts";
+import { englishSearchText, type SearchText } from "../texts.ts";
 
 /** Most thread results a scope lists; the nodes' message search asks for twenty too. */
 export const THREAD_SEARCH_RESULT_LIMIT = 20;
@@ -20,8 +22,12 @@ export function inboxRowsOf(sections: ReadonlyArray<InboxSection>): ReadonlyArra
 }
 
 /** Where a thread lives, and the chat that delegated it when it is a delegated task. */
-function placeOf(row: InboxThreadRow, extra?: string): string {
-  return [row.projectLabel, row.parentTitle ? `from ${row.parentTitle}` : null, extra]
+function placeOf(row: InboxThreadRow, t: SearchText, extra?: string): string {
+  return [
+    row.isChat ? t("chat.noProject") : row.projectLabel,
+    row.parentTitle ? t("chat.from", { parent: row.parentTitle }) : null,
+    extra,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -44,12 +50,23 @@ function leadsTo(
 }
 
 /** A thread whose title, project or branch matched: a Chats result. */
-export function chatSearchResult(input: {
-  readonly row: InboxThreadRow;
-  readonly age: string;
-}): SearchResult {
+export function chatSearchResult(
+  input: {
+    readonly row: InboxThreadRow;
+    readonly age: string;
+  },
+  t: SearchText = englishSearchText,
+): SearchResult {
   const { row } = input;
-  const detail = placeOf(row, row.statusLabel);
+  const detail = placeOf(
+    row,
+    t,
+    t.locale === "en"
+      ? row.statusLabel
+      : row.filed && row.state === "working"
+        ? t("chat.filed")
+        : t(`chat.${row.state}`),
+  );
   return {
     key: row.key,
     scope: "chats",
@@ -57,28 +74,35 @@ export function chatSearchResult(input: {
     title: row.title,
     detail,
     trailing: input.age,
-    accessibilityLabel: `${row.title}, ${detail}, ${input.age}`,
+    accessibilityLabel: t("result.chat", { title: row.title, detail, age: input.age }),
     ...leadsTo(row),
   };
 }
 
 /** A thread with a message that matched: a Messages result, opened at that message. */
-export function messageSearchResult(input: {
-  readonly row: InboxThreadRow;
-  readonly snippet: string;
-  readonly age: string;
-  readonly messageId: MessageId;
-}): SearchResult {
+export function messageSearchResult(
+  input: {
+    readonly row: InboxThreadRow;
+    readonly snippet: string;
+    readonly age: string;
+    readonly messageId: MessageId;
+  },
+  t: SearchText = englishSearchText,
+): SearchResult {
   const { row } = input;
   return {
     key: row.key,
     scope: "messages",
     icon: "text.bubble",
     title: row.title,
-    detail: placeOf(row),
+    detail: placeOf(row, t),
     snippet: input.snippet,
     trailing: input.age,
-    accessibilityLabel: `${row.title}, message: ${input.snippet}, ${input.age}`,
+    accessibilityLabel: t("result.message", {
+      title: row.title,
+      snippet: input.snippet,
+      age: input.age,
+    }),
     ...leadsTo(row, input.messageId),
   };
 }
@@ -104,8 +128,12 @@ export function threadSearchGroups(input: {
   readonly scopes: ReadonlySet<SearchScope>;
   readonly inbox: Omit<BuildInboxInput, "query" | "messageMatches">;
   readonly messages: InboxMessageSearch;
+  readonly t?: SearchText;
+  readonly format?: LocaleFormatters;
 }): ReadonlyArray<SearchGroup> {
-  const { query, scopes, inbox, messages } = input;
+  const { query, scopes, inbox, messages, t } = input;
+  const ageOf = (date: string) =>
+    input.format?.relativeTime(date, Date.now()) ?? relativeTime(date);
   if (query === null) return [];
   const groups: SearchGroup[] = [];
   if (scopes.has("chats")) {
@@ -114,7 +142,7 @@ export function threadSearchGroups(input: {
       loading: false,
       results: inboxRowsOf(buildInboxSections({ ...inbox, query }))
         .slice(0, THREAD_SEARCH_RESULT_LIMIT)
-        .map((row) => chatSearchResult({ row, age: relativeTime(row.updatedAt) })),
+        .map((row) => chatSearchResult({ row, age: ageOf(row.updatedAt) }, t)),
     });
   }
   if (scopes.has("messages")) {
@@ -126,12 +154,15 @@ export function threadSearchGroups(input: {
       const match = row.messageMatch;
       if (!match) continue;
       results.push(
-        messageSearchResult({
-          row,
-          snippet: match.snippet,
-          age: relativeTime(match.timestamp),
-          messageId: match.messageId,
-        }),
+        messageSearchResult(
+          {
+            row,
+            snippet: match.snippet,
+            age: ageOf(match.timestamp),
+            messageId: match.messageId,
+          },
+          t,
+        ),
       );
     }
     // Still loading while a machine has not answered: Search says so instead of "No results".

@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import { describe, expect, it } from "vite-plus/test";
 import type {
   CliProxyAccount,
@@ -11,6 +12,8 @@ import {
   providerLimitsNodes,
   type ProviderLimitsNode,
 } from "./providerLimitsModel.ts";
+import { describeProviderLimits } from "./limitsPresentation.ts";
+import { usageText } from "../texts.ts";
 import type { NodeStatistics } from "../statisticsLoader.ts";
 
 const NOW = Date.parse("2026-10-31T10:00:00Z");
@@ -137,6 +140,55 @@ describe("deriveProviderLimitsView", () => {
     expect(view.groups[0]!.pooled).toMatchObject([{ label: "5h", accountCount: 3 }]);
     expect(view.windows).toHaveLength(3);
     expect(view.empty).toBe(false);
+  });
+
+  it("translates anonymous hub names and quota notices without exposing the account", async () => {
+    const source = hub("Home", "https://hub.example.test", [
+      account("a", { email: "private@example.test", quota: { status: "skipped", windows: [] } }),
+      account("b", { label: "Team", quota: { status: "ok", windows: [] } }),
+    ]);
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      const view = deriveProviderLimitsView([node("Mac", [source])], NOW, usageText());
+      const rows = view.groups[0]!.hubAccounts;
+      expect(rows).toMatchObject([
+        { name: "Konto 1", notes: ["Auf dem Hub deaktiviert. Die Limits werden nicht abgerufen."] },
+        { name: "Team", notes: ["Keine Nutzungszeiträume gemeldet."] },
+      ]);
+      expect(JSON.stringify(rows)).not.toContain("@");
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
+  });
+
+  it("translates legacy limit slots while keeping their stable keys", async () => {
+    const source = node(
+      "Mac",
+      [],
+      [
+        {
+          ...direct,
+          rateLimits: {
+            primary: { usedPercent: 10 },
+            secondary: { usedPercent: 30 },
+            tertiary: { usedPercent: 50 },
+          },
+        },
+      ],
+    );
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      const text = usageText();
+      const view = deriveProviderLimitsView([source], NOW, text);
+      const limits = describeProviderLimits(view, 1, NOW, text);
+      expect(limits.groups[0]!.panels[0]!.windows).toMatchObject([
+        { id: "Short window", label: "Kurzer Zeitraum" },
+        { id: "Weekly", label: "Wöchentlich" },
+        { id: "Monthly", label: "Monatlich" },
+      ]);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
   });
 
   it("counts a hub several devices share once, and names a loopback hub by its device", () => {

@@ -9,7 +9,8 @@ import {
 import type { StatisticsSnapshot } from "@ryco/contracts";
 
 import { chartDateIndices, chartDomain, chartTicks } from "./chartGeometry.ts";
-import { compact, dayLabel, duration, integer } from "./statisticsFormat.ts";
+import { statisticsFormat } from "./statisticsFormat.ts";
+import { englishUsage, type UsageText } from "../texts.ts";
 
 export type WorkActivityMetric = "turns" | "activeMs" | "files";
 
@@ -29,11 +30,13 @@ export const DEFAULT_WORK_ACTIVITY_CHOICES: WorkActivityChoices = {
   metric: "turns",
 };
 
-export const WORK_ACTIVITY_METRIC_OPTIONS = [
-  { value: "turns", label: "Turns" },
-  { value: "activeMs", label: "Time" },
-  { value: "files", label: "Files" },
-] as const satisfies ReadonlyArray<{ value: WorkActivityMetric; label: string }>;
+export const workMetrics = ({ stats }: UsageText) =>
+  [
+    { value: "turns", label: stats("activity.metric.turns") },
+    { value: "activeMs", label: stats("activity.metric.activeMs") },
+    { value: "files", label: stats("activity.metric.files") },
+  ] as const;
+export const WORK_ACTIVITY_METRIC_OPTIONS = workMetrics(englishUsage);
 
 /** How strongly a day is drawn, from none to the busiest. */
 export const HEATMAP_OPACITIES = [0, 0.28, 0.5, 0.74, 1] as const;
@@ -62,7 +65,10 @@ export function describeWorkActivity(
   snapshot: StatisticsSnapshot,
   range: StatRange,
   choices: WorkActivityChoices,
+  text: UsageText = englishUsage,
 ) {
+  const { t, stats } = text;
+  const { compact, dayLabel, duration, integer, busiestDay, calendar } = statisticsFormat(text);
   const { projectId, modelKey, metric } = choices;
   const models = modelsOf(snapshot);
   const model = models.get(modelKey);
@@ -96,53 +102,56 @@ export function describeWorkActivity(
     .slice(0, PROJECT_COLORS.length);
   const largest = Math.max(1, ...projects.map(amountOf));
 
+  const metricLabel = stats(`activity.metric.${metric}`);
   return {
     projectChoices: [
-      { value: ALL_WORK, label: "All projects" },
+      { value: ALL_WORK, label: t("work.allProjects") },
       ...snapshot.projects.map((project) => ({
         value: project.id as string,
         label: project.title as string,
       })),
     ],
     modelChoices: [
-      { value: ALL_WORK, label: "All models" },
+      { value: ALL_WORK, label: t("work.allModels") },
       ...[...models].map(([value, entry]) => ({
         value,
         label: `${entry.model}${entry.provider ? ` · ${entry.provider}` : ""}`,
       })),
     ],
-    intro:
-      "Work observed by Ryco on this device. Activity uses UTC days; external CLI sessions appear in Usage.",
+    intro: t("work.intro"),
     facts: [
       {
         id: "time" as const,
-        label: "Active time",
+        label: stats("activity.card.activeTime"),
         value: duration(totals.activeMs),
-        detail: `${compact(totals.totalTokens)} observed tokens`,
+        detail: stats("activity.card.activeTimeSub", { tokens: compact(totals.totalTokens) }),
       },
       {
         id: "turns" as const,
-        label: "Turns",
+        label: stats("activity.card.turns"),
         value: integer(totals.turns),
-        detail: "Completed agent turns",
+        detail: stats("activity.card.turnsSub"),
       },
       {
         id: "chats" as const,
-        label: "Chats",
+        label: stats("activity.card.chats"),
         value: integer(totals.threadsCreated),
-        detail: "Conversations started",
+        detail: stats("activity.card.chatsSub"),
       },
       {
         id: "tools" as const,
-        label: "Tool uses",
+        label: stats("activity.card.toolUses"),
         value: integer(totals.toolUses),
-        detail: "Observed invocations",
+        detail: stats("activity.card.toolUsesSub"),
       },
       {
         id: "files" as const,
-        label: "Files changed",
+        label: stats("activity.card.filesChanged"),
         value: integer(totals.filesChanged),
-        detail: `+${integer(totals.additions)} / −${integer(totals.deletions)} lines`,
+        detail: stats("activity.card.filesChangedSub", {
+          added: integer(totals.additions),
+          removed: integer(totals.deletions),
+        }),
       },
     ] satisfies ReadonlyArray<{
       id: WorkActivityFact;
@@ -152,15 +161,18 @@ export function describeWorkActivity(
     }>,
     rhythm: {
       leadingDays: heatmapLeadingDays(series[0]?.date),
-      prompt: "Tap a day to inspect activity · UTC",
+      prompt: t("work.rhythm"),
       facts: [
-        { label: "Active days", value: integer(activeDays) },
-        { label: "Current streak", value: `${streak === -1 ? series.length : streak}d` },
+        { label: stats("activity.activeDays"), value: integer(activeDays) },
         {
-          label: "Busiest UTC day",
+          label: stats("activity.currentStreak"),
+          value: stats("activity.streakDays", { days: streak === -1 ? series.length : streak }),
+        },
+        {
+          label: stats("activity.busiestDay"),
           value:
             busiest !== undefined && busiestAmount > 0
-              ? `${busiest.date.slice(5)} · ${format(busiestAmount)}`
+              ? `${busiestDay(busiest.date)} · ${format(busiestAmount)}`
               : "—",
         },
       ],
@@ -173,12 +185,12 @@ export function describeWorkActivity(
       share: amountOf(project) / largest,
       color: PROJECT_COLORS[index]!,
     })),
-    noProjects: "No project activity yet.",
+    noProjects: stats("charts.noProjectActivity"),
     changes: {
       facts: [
-        { label: "Files", value: integer(totals.filesChanged) },
-        { label: "Added", value: `+${integer(totals.additions)}` },
-        { label: "Removed", value: `−${integer(totals.deletions)}` },
+        { label: stats("activity.files"), value: integer(totals.filesChanged) },
+        { label: stats("activity.added"), value: `+${integer(totals.additions)}` },
+        { label: stats("activity.removed"), value: `−${integer(totals.deletions)}` },
       ],
       minimum: changes.min,
       maximum: changes.max,
@@ -187,37 +199,56 @@ export function describeWorkActivity(
         index,
         label: dayLabel(series[index]!.date),
       })),
-      prompt: "Daily chart. Touch or drag to inspect values.",
+      prompt: t("work.prompt"),
     },
     days: series.map((day) => {
       const amount = amountOf(day);
+      const label = dayLabel(day.date);
+      const added = integer(day.additions);
+      const removed = integer(day.deletions);
+      const value = format(amount);
       return {
         date: day.date,
-        label: dayLabel(day.date),
+        label,
         /** An index into `HEATMAP_OPACITIES`. */
         level: amount > 0 ? Math.min(4, Math.ceil((amount / highest) * 4)) : 0,
-        amount: format(amount),
+        amount: value,
         additions: day.additions,
         deletions: day.deletions,
-        added: integer(day.additions),
-        removed: integer(day.deletions),
+        added,
+        removed,
+        changesLabel: t("work.changes", { day: label, added, removed }),
+        activityLabel: t("work.amount", {
+          day: label,
+          metric: metricLabel,
+          value,
+        }),
       };
     }),
     sourceControl: {
       facts: [
-        { label: "Active", value: integer(snapshot.worktrees.active) },
-        { label: "Created", value: integer(snapshot.worktrees.created) },
-        { label: "Archived", value: integer(snapshot.worktrees.archived) },
-        { label: "Open PRs", value: integer(snapshot.worktrees.openPrs) },
+        { label: stats("activity.worktrees.active"), value: integer(snapshot.worktrees.active) },
+        { label: stats("activity.worktrees.created"), value: integer(snapshot.worktrees.created) },
+        {
+          label: stats("activity.worktrees.archived"),
+          value: integer(snapshot.worktrees.archived),
+        },
+        { label: stats("activity.worktrees.openPrs"), value: integer(snapshot.worktrees.openPrs) },
       ],
       pullRequests: snapshot.recentPullRequests.slice(0, PULL_REQUEST_ROWS).map((pr) => ({
         id: `${pr.worktreeId}:${pr.prNumber}`,
         title: pr.prTitle || pr.worktreeTitle || pr.branch,
-        detail: `${pr.projectTitle} · #${pr.prNumber} · ${new Date(pr.updatedAt).toLocaleDateString()}`,
-        state: pr.prIsDraft ? "Draft" : (pr.prState ?? (pr.active ? "Open" : "Archived")),
+        detail: stats("activity.pullRequestMeta", {
+          project: pr.projectTitle,
+          number: String(pr.prNumber),
+          time: calendar(pr.updatedAt),
+        }),
+        state: stats(
+          `activity.pullRequestState.${pr.prIsDraft ? "draft" : (pr.prState ?? (pr.active ? "active" : "archived"))}`,
+        ),
         isMerged: pr.prState === "merged",
       })),
-      empty: "No projected pull requests yet.",
+      empty: stats("activity.noPullRequests"),
     },
   };
 }

@@ -70,7 +70,7 @@ private struct UsagePage: View {
   var body: some View {
     ScrollView {
       VStack(spacing: 0) {
-        RycoLargeTitle("Usage")
+        RycoLargeTitle(state.title)
         updating
         VStack(spacing: .ryco.x5) {
           RycoSegmentedControl(
@@ -99,7 +99,7 @@ private struct UsagePage: View {
     } action: { _, isCollapsed in
       isTitleCollapsed = isCollapsed
     }
-    .navigationTitle(isTitleCollapsed ? "Usage" : "")
+    .navigationTitle(isTitleCollapsed ? state.title : "")
     .refreshable { await core.attempt(UsageRefreshCommand()) }
     .onChange(of: stage.scrollsToTop) {
       withAnimation(RycoMotion.resize.animation(reduceMotion: reduceMotion)) {
