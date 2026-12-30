@@ -40,6 +40,12 @@ import { DEFAULT_AGENT_TOKEN_MODE, ORCHESTRATION_WS_METHODS } from "@ryco/contra
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
+import {
+  connectionReasonCopy,
+  isPassingReason,
+  readConnectionReason,
+  subscribeConnectionReasons,
+} from "../thread/connectionReason.ts";
 import { threadStopping } from "../thread/model/optimisticThreadActionsModel.ts";
 import { deriveThreadCachedView } from "../thread/model/threadCachedViewModel.ts";
 import { threadTexts } from "../thread/texts.ts";
@@ -124,9 +130,13 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       commands.kind === "role" ||
       machine?.connectionState === "read-only" ||
       machine?.role === "viewer";
+    const reason =
+      cachedAt === null ? null : readConnectionReason(services.registry, environmentId);
     const cachedView = deriveThreadCachedView({
       hydratedFromCacheAt: cachedAt,
-      degradedReason: null,
+      // What passes by itself leaves the field open, as for any machine that is away.
+      degradedReason: isPassingReason(reason) ? null : reason,
+      reasonCopy: connectionReasonCopy(threadTexts.read()),
       staleDetail: machine?.staleDetail ?? null,
       hasMessages: (thread?.messages.length ?? 0) > 0,
     });
@@ -349,6 +359,8 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
           environments.subscribe,
           subscribeEnvironmentServerConfigs,
           subscribeCheckpointReverts,
+          subscribeConnectionReasons,
+          threadTexts.subscribe,
           unstartedChats.subscribe,
           // An unstarted chat's seat listens to its machine, which can change.
           ...(isUnstartedRef(ref)

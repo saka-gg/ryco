@@ -241,6 +241,13 @@ export const mobileThreadExtrasMessages = defineMessages("mobileThreadExtras", {
   "watch.ended.scope-changed": "Stopped watching: the chat's permissions or checkout changed",
   "watch.ended.rejected": "Stopped watching: the chat kept refusing its updates",
   "watch.ended.expired": "Stopped watching: the chat could not take an update for a day",
+  "cached.revoked": "Your access to this machine was taken back. This is the saved copy.",
+  "cached.missing": "This machine is no longer in your Hub. This is the saved copy.",
+  "cached.directory":
+    "The Hub's list of machines cannot be read right now. This is the saved copy.",
+  "cached.signedOut": "You are signed out of the Hub. Sign in to connect. This is the saved copy.",
+  "cached.unreachable": "Your Hub does not answer right now. This is the saved copy.",
+  "cached.unavailable": "This iPhone cannot connect through a Hub. This is the saved copy.",
   "parent.untitled": "Untitled task",
   "parent.delegated": "Started by {title}. Go back to it.",
   "parent.forked": "Forked from {title}. Go back to it.",

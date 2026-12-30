@@ -44,6 +44,8 @@ export interface ThreadCachedViewInput {
    * second staleness vocabulary.
    */
   readonly staleDetail: string | null;
+  /** What each reason reads; English unless a client brings its own. */
+  readonly reasonCopy?: Readonly<Record<ThreadConnectionDegradedReason, string>> | undefined;
   /** Whether the cached snapshot carries any timeline content at all. */
   readonly hasMessages: boolean;
 }
@@ -142,7 +144,7 @@ export function deriveThreadCachedView(input: ThreadCachedViewInput): ThreadCach
   // Degraded: the retarget decided, before dispatching anything, that this node
   // cannot become the selection. Nothing is coming, so queueing a send would be
   // a promise the app cannot keep — the composer closes too.
-  const reasonCopy = THREAD_CACHED_REASON_COPY[degradedReason];
+  const reasonCopy = (input.reasonCopy ?? THREAD_CACHED_REASON_COPY)[degradedReason];
   return {
     banner: {
       text: staleDetail === null ? reasonCopy : `${reasonCopy} ${staleDetail}`,

@@ -32,6 +32,12 @@ import { retainThreadDetailScopes } from "../../connection/threadDetailScopes.ts
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
 import { wsUiStateForEnvironment } from "../connection/model/connectionRows.ts";
 import type { ThreadParams } from "./contract.ts";
+import {
+  connectionReasonCopy,
+  readConnectionReason,
+  subscribeConnectionReasons,
+} from "./connectionReason.ts";
+import { threadTexts } from "./texts.ts";
 import { deriveThreadCachedView } from "./model/threadCachedViewModel.ts";
 import {
   createThreadChromeSelector,
@@ -73,8 +79,16 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       environments.read().find((candidate) => candidate.environmentId === environmentId) ?? null;
     const hydratedFromCacheAt = selectEnvironmentHydratedFromCacheAt(state, environmentId);
     const staleDetail = environment?.staleDetail ?? null;
-    // Why a Hub machine cannot be connected is not known here yet: its copy says "cached".
-    const cachedInput = { hydratedFromCacheAt, degradedReason: null, staleDetail };
+    const cachedInput = {
+      hydratedFromCacheAt,
+      // Only what is saved needs one: a chat read since stays as it is until it is read anew.
+      degradedReason:
+        hydratedFromCacheAt === null
+          ? null
+          : readConnectionReason(services.core.registry, environmentId),
+      reasonCopy: connectionReasonCopy(threadTexts.read()),
+      staleDetail,
+    };
     const cached = deriveThreadCachedView({ ...cachedInput, hasMessages: true });
     const liveDetailLoaded = selectThreadLiveDetailLoaded(state, ref);
     const connection = services.supervisor.read(environmentId);
@@ -169,6 +183,8 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
           (changed) => useStore.subscribe(changed),
           subscribeEnvironmentServerConfigs,
           subscribeCheckpointReverts,
+          subscribeConnectionReasons,
+          threadTexts.subscribe,
           services.composer.subscribe,
           services.overlays.implementing.subscribe,
         ],

@@ -264,10 +264,7 @@ export function composerFeature(core: PhoneCore): Feature {
               ? () => {}
               : supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId);
             const leave = composer.watch(ref);
-            const stop = subscribeAll(
-              [source.subscribe, threadTexts.subscribe, every(USAGE_LIMIT_REFRESH_MS)],
-              onChange,
-            );
+            const stop = subscribeAll([source.subscribe, every(USAGE_LIMIT_REFRESH_MS)], onChange);
             return () => {
               stop();
               leave();

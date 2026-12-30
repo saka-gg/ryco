@@ -90,6 +90,7 @@ export function createComposerContext({
     confirmStopBackgroundWork,
     isClaudeResumeReviewEnabled,
     apis,
+    registry,
     queueStore,
     outbox,
     followUps,

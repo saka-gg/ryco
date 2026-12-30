@@ -253,6 +253,17 @@ export default {
     "Nicht mehr beobachtet: Der Chat hat die Meldungen immer wieder abgelehnt",
   "watch.ended.expired":
     "Nicht mehr beobachtet: Der Chat konnte einen Tag lang keine Meldung annehmen",
+  "cached.revoked":
+    "Dein Zugriff auf das Gerät dieses Chats wurde entzogen. Das ist die gespeicherte Kopie.",
+  "cached.missing":
+    "Das Gerät dieses Chats ist nicht mehr in deinem Hub. Das ist die gespeicherte Kopie.",
+  "cached.directory":
+    "Die Geräteliste des Hubs ist gerade nicht lesbar. Das ist die gespeicherte Kopie.",
+  "cached.signedOut":
+    "Du bist vom Hub abgemeldet. Melde dich an, um dich zu verbinden. Das ist die gespeicherte Kopie.",
+  "cached.unreachable": "Dein Hub antwortet gerade nicht. Das ist die gespeicherte Kopie.",
+  "cached.unavailable":
+    "Dieses iPhone kann sich nicht über einen Hub verbinden. Das ist die gespeicherte Kopie.",
   "parent.untitled": "Unbenannte Aufgabe",
   "parent.delegated": "Gestartet von {title}. Dorthin zurück.",
   "parent.forked": "Abgezweigt von {title}. Dorthin zurück.",
