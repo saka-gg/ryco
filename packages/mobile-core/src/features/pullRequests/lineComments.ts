@@ -10,7 +10,9 @@ import type { ChangeRequestReviewEvent, ChangeRequestReviewThread } from "@ryco/
 import type { TopicValue } from "../../bridge/implement.ts";
 import { derived } from "../../bridge/source.ts";
 import {
+  MAX_DIFF_LINES,
   MAX_DIFF_PATCH_CHARS,
+  buildDiffDocument,
   diffExcerpt,
   showsLine,
   type DiffAnchor,
@@ -61,12 +63,18 @@ export const createStrayDrafts = () =>
     (input: {
       readonly drafts: ReviewDraft["comments"];
       readonly files: ReadonlyArray<PullRequestPatchFile> | null;
+      readonly hidesWhitespace: boolean;
       readonly canEdit: boolean;
       readonly language: unknown;
     }) => {
-      const { drafts, files, canEdit } = input;
+      const { drafts, files, hidesWhitespace, canEdit } = input;
       if (files === null || drafts.length === 0) return [];
-      const readable = new Set(files.filter(hasLines).map((file) => file.path));
+      const written = new Set(drafts.map((comment) => comment.path));
+      const readable = new Set(
+        files
+          .filter((file) => written.has(file.path) && showsLines(file, hidesWhitespace))
+          .map((file) => file.path),
+      );
       const stray = drafts.filter((comment) => !readable.has(comment.path));
       if (stray.length === 0) return [];
       return [
@@ -113,6 +121,13 @@ const threadAnchors = (thread: ChangeRequestReviewThread) =>
 /** The file is one whose lines can be read here. */
 export const hasLines = (file: Pick<PullRequestPatchFile, "patch" | "binary">) =>
   !file.binary && file.patch.length <= MAX_DIFF_PATCH_CHARS;
+
+/** Its screen has lines to put a comment under, and no message instead. */
+function showsLines(file: PullRequestPatchFile, hidesWhitespace: boolean): boolean {
+  if (!hasLines(file)) return false;
+  const { lineCount } = buildDiffDocument(file.patch, { hidesWhitespace });
+  return lineCount > 0 && lineCount <= MAX_DIFF_LINES;
+}
 
 /** The text of a comment written before, with the lines it is about where they still show. */
 export function draftTarget(

@@ -49,6 +49,7 @@ export function catalogReviewAccess(
       if (!record) return null;
       const runtime = catalog.runtimeStore.getState().byId[id];
       // A machine that rejected this phone's pairing has taken the role back.
+      if (runtime?.role) remembered.set(id, runtime.role);
       const role =
         runtime?.role ?? (runtime?.authState === "requires-auth" ? null : rememberedRole(id));
       return { createdAt: record.createdAt, role };

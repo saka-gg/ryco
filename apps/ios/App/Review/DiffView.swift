@@ -139,7 +139,17 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     let write: (ClosedRange<Int>) -> Void
   }
 
-  var comments: Comments?
+  var comments: Comments? {
+    didSet {
+      guard comments?.label != oldValue?.label || comments?.hint != oldValue?.hint else { return }
+      for case let cell as DiffCell in table.visibleCells {
+        guard let row = table.indexPath(for: cell)?.row, case .line(let line) = layout[row] else {
+          continue
+        }
+        offerActions(in: cell, line: line)
+      }
+    }
+  }
   var card: (DiffCard.ID) -> (AnyView, EnvironmentValues) = { _ in
     (AnyView(EmptyView()), EnvironmentValues())
   }
@@ -459,12 +469,22 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
         style: style, expandHint: labels.expandHint)
       cell.isMarked = isMarked(indexPath.row)
       showMatches(in: cell, line: index)
-      if canComment(on: index) { cell.accessibilityHint = comments?.hint }
-      cell.accessibilityCustomActions =
-        rows.rows[index].kind == .separator ? nil : actions(on: index, labels: labels)
+      offerActions(in: cell, line: index)
       pin(cell)
       return cell
     }
+  }
+
+  /// Comments may be known only after the lines are on screen.
+  private func offerActions(in cell: DiffCell, line: Int) {
+    guard let labels else { return }
+    // A separator says itself what a tap does.
+    guard rows.rows[line].kind != .separator else {
+      cell.accessibilityCustomActions = nil
+      return
+    }
+    cell.accessibilityHint = canComment(on: line) ? comments?.hint : nil
+    cell.accessibilityCustomActions = actions(on: line, labels: labels)
   }
 
   private func canComment(on line: Int) -> Bool {

@@ -20,6 +20,7 @@ import { reviewContract } from "./contract.ts";
 import {
   diffLabels,
   diffProblem,
+  type ShownLines,
   diffWords as words,
   documentOptions,
   wireDiff,
@@ -216,14 +217,14 @@ export function reviewFeature(core: PhoneCore): Feature {
         readonly open: Expansion | undefined;
         readonly hidesWhitespace: boolean;
       }) => {
-        const { lineCount, value } = wireDiff(
+        const { value, ...shown } = wireDiff(
           input.t,
           input.file,
           { text: input.patch, revision: input.revision },
           input.open,
           input.hidesWhitespace,
         );
-        return { lineCount, rows: [{ id: "diff", value }] };
+        return { shown, rows: [{ id: "diff", value }] };
       },
     );
 
@@ -232,7 +233,7 @@ export function reviewFeature(core: PhoneCore): Feature {
       reading: ReviewReading,
       file: ReviewFile | undefined,
       patch: PatchReading,
-      lineCount: number | null,
+      shown: ShownLines | null,
     ): WireMessage | null => {
       if (reading.phase === "missing") return missing(t, params);
       if (file === undefined) {
@@ -240,7 +241,7 @@ export function reviewFeature(core: PhoneCore): Feature {
         if (reading.phase === "failed") return emptyList(t, params, { ...reading, files: [] });
         return { title: t("file.goneTitle"), detail: t("file.goneDetail"), retryLabel: null };
       }
-      const problem = diffProblem(t, file, lineCount, patch.patch);
+      const problem = diffProblem(t, file, shown);
       if (problem !== null) return { ...problem, retryLabel: null };
       if (patch.patch === null) {
         if (!reading.connected) {
@@ -287,7 +288,7 @@ export function reviewFeature(core: PhoneCore): Feature {
                 open: expansions.get(patch.revision),
                 hidesWhitespace: hidesWhitespace(),
               });
-        const message = messageOf(t, reading, file, patch, built?.lineCount ?? null);
+        const message = messageOf(t, reading, file, patch, built?.shown ?? null);
         return {
           state: {
             name: params.file.slice(params.file.lastIndexOf("/") + 1),

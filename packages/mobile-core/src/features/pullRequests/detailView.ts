@@ -57,12 +57,7 @@ import {
   type PickerAnswer,
   type SheetKind,
 } from "./detailSheet.ts";
-import {
-  fileValue,
-  showsAnchor,
-  type createFileDocument,
-  type FileValue,
-} from "./filePresentation.ts";
+import { fileValue, type FileMemo, type FileValue } from "./filePresentation.ts";
 import type { DiffAnchor } from "../review/model/diffDocument.ts";
 import { linesLabel } from "../review/lineWords.ts";
 import { diffExcerpt, onSideOf } from "../review/model/diffDocument.ts";
@@ -71,7 +66,6 @@ import {
   createStrayDrafts,
   draftTarget as targetOfDraft,
   reviewConfirmation,
-  type createFileComments,
 } from "./lineComments.ts";
 import {
   canMarkPullRequestFilesViewed,
@@ -159,12 +153,6 @@ interface Asked {
   readonly confirm: string;
   readonly destructive: boolean;
   readonly run: () => void;
-}
-
-/** What one file's topic keeps between its readings. */
-export interface FileMemo {
-  readonly documentOf: ReturnType<typeof createFileDocument>;
-  readonly commentsOf: ReturnType<typeof createFileComments>;
 }
 
 export interface PullRequestDetailView extends ScreenView {
@@ -264,9 +252,16 @@ export function openPullRequestDetail(
   /** Whose review was last being written here, as the host said it. */
   let draftOwner: DraftOwner | null = null;
 
-  const sync = createSync(follow, () => {
-    for (const listener of [...listeners]) listener();
-  });
+  let closed = false;
+  const sync = createSync(
+    // A copy still being read or written answers after the screen is gone.
+    () => {
+      if (!closed) follow();
+    },
+    () => {
+      for (const listener of [...listeners]) listener();
+    },
+  );
   const deps = { supervisor, isFocused: () => onScreen, onChange: () => sync() };
   const provider = followSourceControlProvider({
     ...deps,
@@ -532,6 +527,19 @@ export function openPullRequestDetail(
   function writableDraft(now: Snapshot) {
     const owner = ownerOf(now);
     if (owner === null || !now.capabilities.lineComments) return null;
+    const { access, draft } = selectPullRequestReviewDraft(drafts.getState(), owner);
+    return access === "ready" ? { ...owner, draft } : null;
+  }
+  /**
+   * The same for a comment whose form is open: what was typed still goes into the review on this
+   * phone while the machine is away or another revision is read. It keeps the head it was written
+   * on, so it is never sent about other lines.
+   */
+  function formDraft(now: Snapshot, commentId: string | null) {
+    // What is being sent is not changed under it.
+    if (commentId !== null && now.control.pending === "review") return null;
+    const owner = ownerOf(now) ?? draftOwner;
+    if (owner === null) return null;
     const { access, draft } = selectPullRequestReviewDraft(drafts.getState(), owner);
     return access === "ready" ? { ...owner, draft } : null;
   }
@@ -1139,9 +1147,7 @@ export function openPullRequestDetail(
                 draft,
                 rechecking: now.rechecking,
                 canReply: mayWith(now, form.threadId).reply,
-                canWrite: form.target?.commentId
-                  ? canEditComments(now)
-                  : writableDraft(now) !== null,
+                canWrite: formDraft(now, form.target?.commentId ?? null) !== null,
                 picker,
                 rows: picked.length,
               }),
@@ -1181,6 +1187,7 @@ export function openPullRequestDetail(
                   ? strayDrafts({
                       drafts: draftComments(now),
                       files: diff.files,
+                      hidesWhitespace: hidesWhitespace(),
                       canEdit: canEditComments(now),
                       language: i18n.getSnapshot(),
                     })
@@ -1192,7 +1199,7 @@ export function openPullRequestDetail(
     };
   }
 
-  function readFile(path: string, { documentOf, commentsOf }: FileMemo): FileValue {
+  function readFile(path: string, { documentOf, commentsOf, showsAnchor }: FileMemo): FileValue {
     const now = snapshot();
     const { detail, capabilities, copy } = now;
     const diff = shownDiff(now);
@@ -1209,7 +1216,7 @@ export function openPullRequestDetail(
       current: diff.current || opensCopy(copy),
       status: diff.status,
       hasFile: file !== undefined,
-      missingAnchor: anchor !== null && (file === undefined || !showsAnchor(file, anchor)),
+      missingAnchor: anchor !== null && (file === undefined || !showsAnchor({ file, ...anchor })),
     });
     const url = detail.data?.url.trim().replace(/\/+$/u, "");
     return fileValue({
@@ -1311,7 +1318,7 @@ export function openPullRequestDetail(
   }
 
   function askToDelete(now: Snapshot, commentId: string | null) {
-    const review = writableDraft(now);
+    const review = formDraft(now, commentId);
     if (review === null || commentId === null) return;
     const t = pullRequestText();
     askFirst({
@@ -1328,10 +1335,9 @@ export function openPullRequestDetail(
 
   /** Keeps the comment on this phone, for the lines and the head it was written on. */
   function saveLineComment(form: OpenSheet, body: string) {
-    const review = writableDraft(snapshot());
+    const review = formDraft(snapshot(), form.target?.commentId ?? null);
     const { target } = form;
     if (review === null || target === null || body === "") return;
-    if (target.commentId !== null && !canEditComments(snapshot())) return;
     const store = drafts.getState();
     if (target.commentId !== null) {
       store.updateComment(review.draftKey, target.commentId, { body }, review.draftTarget);
@@ -1530,9 +1536,9 @@ export function openPullRequestDetail(
       const headSha = now.detail.data?.headSha;
       const file = diff.files?.find((entry) => entry.path === path);
       if (!file || !headSha || !now.detail.data || !canComment(now, diff)) return;
-      const quote = diffExcerpt(file.patch, picked, to, hidesWhitespace());
-      if (quote === null) return;
+      if (diffExcerpt(file.patch, picked, to, hidesWhitespace()) === null) return;
       const from = onSideOf(file.patch, picked, to, hidesWhitespace());
+      const quote = diffExcerpt(file.patch, from, to, hidesWhitespace());
       sheet.write({
         ...openSheetFor(nextId(), "line-comment", null, now.detail.data),
         target: {
@@ -1697,6 +1703,7 @@ export function openPullRequestDetail(
     },
     complete,
     close: () => {
+      closed = true;
       stop();
       stopLifecycle();
       stopClock?.();

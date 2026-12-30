@@ -34,6 +34,13 @@ export const documentOptions = (
   hidesWhitespace,
 });
 
+/** How much there is to show of a patch, counted once with its lines. */
+export interface ShownLines {
+  readonly lineCount: number;
+  /** Nothing, because all that changed is whitespace, which is hidden. */
+  readonly onlyWhitespace: boolean;
+}
+
 export function wireDiff(
   t: DiffWords,
   file: { readonly path: string; readonly status: GitPatchFileStatus },
@@ -41,13 +48,14 @@ export function wireDiff(
   /** Null where the file cannot be read for what the patch leaves out. */
   open: Expansion | null | undefined,
   hidesWhitespace: boolean,
-): { readonly lineCount: number; readonly value: (typeof Diff)["Type"] } {
+): ShownLines & { readonly value: (typeof Diff)["Type"] } {
   const { lineCount, sections, ...rest } = buildDiffDocument(patch.text, {
     ...documentOptions(file, open, hidesWhitespace),
     noNewline: t("file.noNewline"),
   });
   return {
     lineCount,
+    onlyWhitespace: lineCount === 0 && isOnlyWhitespace(patch.text),
     value: {
       ...rest,
       revision: JSON.stringify([patch.revision, open ? [...open.gaps] : [], hidesWhitespace]),
@@ -70,19 +78,19 @@ export function wireDiff(
 export function diffProblem(
   t: DiffWords,
   file: { readonly binary: boolean; readonly patchChars: number },
-  lineCount: number | null,
-  /** What the lines were counted in. */
-  patch: string | null,
+  shown: ShownLines | null,
 ): { readonly title: string; readonly detail: string } | null {
   if (file.binary) return { title: t("file.binaryTitle"), detail: t("file.binaryDetail") };
   if (file.patchChars > MAX_DIFF_PATCH_CHARS) {
     return { title: t("file.largeTitle"), detail: t("file.largeUnread") };
   }
-  if (lineCount === 0 && patch !== null && isOnlyWhitespace(patch)) {
+  if (shown === null) return null;
+  const { lineCount } = shown;
+  if (shown.onlyWhitespace) {
     return { title: t("file.onlyWhitespaceTitle"), detail: t("file.onlyWhitespaceDetail") };
   }
   if (lineCount === 0) return { title: t("file.emptyTitle"), detail: t("file.emptyDetail") };
-  if (lineCount !== null && lineCount > MAX_DIFF_LINES) {
+  if (lineCount > MAX_DIFF_LINES) {
     return { title: t("file.largeTitle"), detail: t("file.largeDetail", { count: lineCount }) };
   }
   return null;

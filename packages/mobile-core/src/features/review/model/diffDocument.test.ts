@@ -194,11 +194,12 @@ describe("the lines a comment is about", () => {
   });
 });
 
-it("names a line by its old number for a range that ends on the old side", () => {
+it("starts a range on the side it ends on", () => {
   const old = (line: number) => ({ line, side: "left" as const });
   const now = (line: number) => ({ line, side: "right" as const });
   expect(onSideOf(PATCH, now(3), old(4))).toEqual(old(3));
-  expect(onSideOf(PATCH, now(13), old(12))).toEqual(now(13));
+  expect(onSideOf(PATCH, now(4), now(4))).toEqual(now(4));
   expect(onSideOf(PATCH, now(3), now(5))).toEqual(now(3));
-  expect(onSideOf(PATCH, old(4), now(5))).toEqual(old(4));
+  expect(onSideOf(PATCH, old(4), now(5))).toEqual(now(4));
+  expect(onSideOf(PATCH, old(3), now(5))).toEqual(now(3));
 });

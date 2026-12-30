@@ -3,11 +3,17 @@ import { splitFilePath, adjacentFilePath } from "@ryco/client-runtime/state/pull
 import type { TopicValue } from "../../bridge/implement.ts";
 import { derived } from "../../bridge/source.ts";
 import { diffRanges, showsLine } from "../review/model/diffDocument.ts";
-import { diffLabels, diffProblem, diffWords, wireDiff } from "../review/diffWire.ts";
+import {
+  diffLabels,
+  diffProblem,
+  diffWords,
+  wireDiff,
+  type ShownLines,
+} from "../review/diffWire.ts";
 import { lineWords } from "../review/lineWords.ts";
 import type { pullRequestsContract } from "./contract.ts";
 import { viewedMark, type FileRules } from "./detailPresentation.ts";
-import { hasLines } from "./lineComments.ts";
+import { createFileComments, hasLines } from "./lineComments.ts";
 import type { PullRequestPatchFile } from "./model/pullRequestDiffModel.ts";
 import {
   nextUnviewedPath,
@@ -22,13 +28,22 @@ export type FileValue = TopicValue<(typeof pullRequestsContract)["topics"]["file
 type FileState = FileValue["state"];
 
 /** A comment, or a link, finds its place in the lines on screen. */
-export const showsAnchor = (
-  file: Pick<PullRequestPatchFile, "patch" | "binary">,
-  anchor: PullRequestDiffAnchor,
-): boolean => hasLines(file) && diffRanges(file.patch).some((range) => showsLine(range, anchor));
+const createAnchorCheck = () =>
+  derived(
+    ({
+      file,
+      line,
+      side,
+    }: {
+      readonly file: PullRequestPatchFile;
+      readonly line: PullRequestDiffAnchor["line"];
+      readonly side: PullRequestDiffAnchor["side"];
+    }) =>
+      hasLines(file) && diffRanges(file.patch).some((range) => showsLine(range, { line, side })),
+  );
 
 /** One screen's lines, built again only for another patch. */
-export const createFileDocument = () =>
+const createFileDocument = () =>
   derived(
     (input: {
       readonly t: ReturnType<typeof diffWords>;
@@ -37,7 +52,7 @@ export const createFileDocument = () =>
       readonly hidesWhitespace: boolean;
     }) => {
       // Only the patch is here: what it leaves out cannot be opened.
-      const { lineCount, value } = wireDiff(
+      const { value, ...shown } = wireDiff(
         input.t,
         input.file,
         { text: input.file.patch, revision: input.revision },
@@ -45,17 +60,25 @@ export const createFileDocument = () =>
         input.hidesWhitespace,
       );
       return {
-        lineCount,
+        shown,
         ranges: diffRanges(input.file.patch, input.hidesWhitespace),
         rows: [{ id: "diff", value }],
       };
     },
   );
 
+/** What one file's topic keeps between its readings. */
+export const createFileMemo = () => ({
+  documentOf: createFileDocument(),
+  commentsOf: createFileComments(),
+  showsAnchor: createAnchorCheck(),
+});
+export type FileMemo = ReturnType<typeof createFileMemo>;
+
 function messageOf(input: {
   readonly diff: PullRequestDiffReading;
   readonly file: PullRequestPatchFile | undefined;
-  readonly lineCount: number | null;
+  readonly shown: ShownLines | null;
   readonly supported: boolean;
   readonly loadError: string | null;
   readonly commit: string | undefined;
@@ -112,8 +135,7 @@ function messageOf(input: {
       const problem = diffProblem(
         diffWords(),
         { binary: file.binary, patchChars: file.patch.length },
-        input.lineCount,
-        file.patch,
+        input.shown,
       );
       return problem && { ...problem, retryLabel: null, open };
     }
@@ -140,7 +162,7 @@ function advanceOf(
 }
 
 export function fileValue(input: {
-  readonly documentOf: ReturnType<typeof createFileDocument>;
+  readonly documentOf: FileMemo["documentOf"];
   readonly title: string;
   readonly path: string;
   readonly diff: PullRequestDiffReading;
@@ -178,7 +200,7 @@ export function fileValue(input: {
       })
     : null;
   const comments = built === null ? [] : input.commentsOf(built.ranges);
-  const message = messageOf({ ...input, file, lineCount: built?.lineCount ?? null });
+  const message = messageOf({ ...input, file, shown: built?.shown ?? null });
   return {
     state: {
       title: input.title,

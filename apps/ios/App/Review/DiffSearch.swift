@@ -115,6 +115,7 @@ import UIKit
         guard isWord(range, in: text, word) else { continue }
         place = place ?? Drawn(row)
         matches.append(Match(line: line, range: place!.range(range)))
+        if matches.count.isMultiple(of: 512), Task.isCancelled { return nil }
         if matches.count == mostMatches { return matches }
       }
     }
@@ -158,7 +159,15 @@ import UIKit
 
     func range(_ range: NSRange) -> NSRange {
       if isSame { return range }
-      func at(_ place: Int) -> Int { place + 3 * (tabs.firstIndex { $0 >= place } ?? tabs.count) }
+      /// A line may hold thousands of tabs, and as many matches.
+      func at(_ place: Int) -> Int {
+        var (low, high) = (0, tabs.count)
+        while low < high {
+          let middle = (low + high) / 2
+          if tabs[middle] < place { low = middle + 1 } else { high = middle }
+        }
+        return place + 3 * low
+      }
       let (start, end) = (at(range.location), at(range.upperBound))
       let last = isCut ? length - 1 : length
       if end <= last { return NSRange(location: start, length: end - start) }

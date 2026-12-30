@@ -1063,9 +1063,10 @@ describe("comments on lines", () => {
         canSubmit: false,
         discardLabel: null,
         quote: {
-          label: "list.ts · Old line 11 – Line 12",
-          kinds: "-++",
-          text: "  return rows;\n  const shown = rows.filter(isShown);\n  return shown;",
+          // Hosts count a comment's lines on one side.
+          label: "list.ts · Lines 11–12",
+          kinds: "++",
+          text: "  const shown = rows.filter(isShown);\n  return shown;",
         },
       }),
     );
@@ -1087,7 +1088,7 @@ describe("comments on lines", () => {
       expect(screen.read().state.sheet).toMatchObject({
         title: "Edit comment",
         bodyText: "Why twice?",
-        quote: { kinds: "-++" },
+        quote: { kinds: "++" },
       }),
     );
     await act("submitSheet", { title: null, body: "Once is enough." });
@@ -1222,6 +1223,67 @@ describe("comments on lines", () => {
     } finally {
       host.getChangeRequestDiff.mockImplementation(async () => PATCH);
     }
+  });
+
+  it("lists the comments of a file whose lines are all hidden", async () => {
+    const start = PATCH.indexOf("@@");
+    const spaces = `${PATCH.slice(0, start)}@@ -11 +11 @@\n-return rows;\n+  return rows;\n`;
+    host.getChangeRequestDiff.mockImplementation(async () => spaces);
+    try {
+      const { topic } = await both();
+      await write(topic, "Only spaces?", right(11), right(11));
+      const screen = openDetail({ viewId: "list", tab: "files" });
+      const stray = () =>
+        screen.read().lists.rows.filter(({ content }) => content.kind === "draft").length;
+      await ready(screen);
+      expect(stray()).toBe(0);
+      await machines.core.preferences.updatePreferences({ diffHidesWhitespace: true });
+      await eventually(() => expect(topic.read().state.message?.title).toBeTruthy());
+      await eventually(() => expect(stray()).toBe(1));
+    } finally {
+      host.getChangeRequestDiff.mockImplementation(async () => PATCH);
+    }
+  });
+
+  it("still takes a comment that was being written when somebody pushed", async () => {
+    const { topic, screen } = await both();
+    await act("commentOnLines", { path: LIST, from: right(12), to: right(12) });
+    await act("editSheet", { title: null, body: "Half a thought" });
+    const next = "b".repeat(40);
+    detail = detailOf({ headSha: next } as Partial<SourceControlChangeRequestDetail>);
+    activity = activityOf({ headSha: next } as Partial<ChangeRequestActivity>);
+    await act("refresh");
+    await eventually(() => expect(screen.read().state.notice?.action?.kind).toBe("use-latest"));
+    expect(screen.read().state.sheet).toMatchObject({
+      bodyText: "Half a thought",
+      canSubmit: true,
+    });
+    await act("submitSheet", { title: null, body: "Half a thought, finished" });
+    await eventually(() => expect(screen.read().state.sheet).toBeNull());
+    await act("answerNotice");
+    await eventually(() =>
+      expect(drafts(topic)).toMatchObject([{ body: "Half a thought, finished" }]),
+    );
+  });
+
+  it("still changes a comment that was being edited when the machine went away", async () => {
+    const { topic, screen } = await both();
+    await write(topic, "Before.");
+    await act("editComment", { commentId: drafts(topic)[0]!.commentId });
+    await eventually(() => expect(screen.read().state.sheet?.title).toBe("Edit comment"));
+    machines.goOffline(STUDIO);
+    await eventually(() =>
+      expect(useStore.getState().environmentStateById[STUDIO]?.bootstrapComplete).toBe(false),
+    );
+    await act("editSheet", { title: null, body: "After." });
+    await eventually(() => expect(screen.read().state.sheet?.canSubmit).toBe(true));
+    await act("submitSheet", { title: null, body: "After." });
+    await eventually(() => expect(screen.read().state.sheet).toBeNull());
+    await eventually(() => {
+      const kept = [...machines.storage.values()].join();
+      expect(kept).toContain("After.");
+      expect(kept).not.toContain("Before.");
+    });
   });
 
   it("brings the comments back after the app was closed", async () => {

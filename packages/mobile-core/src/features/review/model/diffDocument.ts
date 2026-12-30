@@ -179,8 +179,8 @@ export function diffExcerpt(
 }
 
 /**
- * The place on the side a range ends on, where the line is on both: hosts take a range across the
- * sides only from an old line to a new one. An added line has no old number and stays.
+ * Where a range starts once it is all on the side it ends on: hosts count its lines on one side,
+ * and refuse or shorten one that runs across both. Lines before that are not part of it.
  */
 export function onSideOf(
   patch: string,
@@ -188,17 +188,25 @@ export function onSideOf(
   to: DiffAnchor,
   hidesWhitespace = false,
 ): DiffAnchor {
-  if (from.side !== "right" || to.side !== "left") return from;
-  const hunk = shownHunks(patch, hidesWhitespace).find((entry) => showsLine(entry, from));
+  if (from.side === to.side) return from;
+  const hunk = shownHunks(patch, hidesWhitespace).find(
+    (entry) => showsLine(entry, from) && showsLine(entry, to),
+  );
+  const other = to.side === "left" ? "+" : "-";
   let [left, right] = [hunk?.oldStart ?? 0, hunk?.newStart ?? 0];
+  let started = false;
   for (const { kind } of hunk?.lines ?? []) {
     if (kind === "!") continue;
-    if (kind !== "-" && right === from.line)
-      return kind === " " ? { line: left, side: "left" } : from;
+    started ||=
+      from.side === "left"
+        ? kind !== "+" && left === from.line
+        : kind !== "-" && right === from.line;
+    if (started && kind !== other)
+      return { line: to.side === "left" ? left : right, side: to.side };
     if (kind !== "+") left += 1;
     if (kind !== "-") right += 1;
   }
-  return from;
+  return to;
 }
 
 const END = "end";

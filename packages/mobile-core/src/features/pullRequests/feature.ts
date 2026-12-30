@@ -4,8 +4,7 @@ import { failureOf, implementFeature, type Feature } from "../../bridge/implemen
 import type { PhoneCore } from "../../runtime.ts";
 import { machineFactsSource, workspaceSource } from "../chats/sources.ts";
 import { pullRequestsContract } from "./contract.ts";
-import { createFileDocument } from "./filePresentation.ts";
-import { createFileComments } from "./lineComments.ts";
+import { createFileMemo } from "./filePresentation.ts";
 import { openPullRequestDetail, type PullRequestDetailView } from "./detailView.ts";
 import {
   openPullRequestList,
@@ -77,7 +76,7 @@ export function pullRequestsFeature(core: PhoneCore): Feature {
         subscribe: holdDetail(params),
       }),
       file: ({ path, ...params }) => {
-        const memo = { documentOf: createFileDocument(), commentsOf: createFileComments() };
+        const memo = createFileMemo();
         return {
           read: () => openDetail(params.viewId).readFile(path, memo),
           subscribe: holdDetail(params),
