@@ -1,6 +1,10 @@
 import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileFilesMessages } from "@ryco/client-runtime/i18n/messages/mobileFiles";
-import { buildProjectDeleteCommand } from "@ryco/client-runtime/projectSettings/commands";
+import {
+  buildProjectDeleteCommand,
+  buildProjectMetaUpdateCommand,
+  type ProjectMetaPatch,
+} from "@ryco/client-runtime/projectSettings/commands";
 import {
   readEnvironmentServerConfig,
   subscribeEnvironmentServerConfigs,
@@ -41,12 +45,16 @@ import {
 } from "../newTask/model/projectActions.ts";
 import { projectsContract } from "./contract.ts";
 import { chatTone, sortProjectChats } from "./model.ts";
+import { checkProjectRoot, instructionsDraftView, projectSettingsAccess } from "./settingsModel.ts";
 
+type SettingsParams = (typeof projectsContract)["topics"]["settings"]["params"]["Type"];
 type PageParams = (typeof projectsContract)["topics"]["page"]["params"]["Type"];
 
 /** The rows say how long ago; nothing else changes with time alone. */
 const CLOCK_MS = 60_000;
 
+const folderFailure = failureOf(projectsContract.commands.changeRoot);
+const instructionsFailure = failureOf(projectsContract.commands.saveInstructions);
 const renameFailure = failureOf(projectsContract.commands.rename);
 const removeFailure = failureOf(projectsContract.commands.remove);
 const browseFailure = failureOf(projectsContract.commands.browse);
@@ -91,6 +99,95 @@ export function projectsFeature(core: PhoneCore): Feature {
     } catch (error) {
       throw fail(t("projects.failed"), error);
     }
+  }
+
+  // Compute availability and the proposed writes together. Re-read both at dispatch so a
+  // stale view, another checkout or a concurrent change cannot authorize the write.
+  function settings({ environmentId, projectId, folder, instructions }: SettingsParams) {
+    const t = translator();
+    const snapshot = workspace.read();
+    const machine = machineOf(snapshot, environmentId);
+    const project = snapshot.projects.find(
+      (p) => p.environmentId === environmentId && p.id === projectId && !isChatProject(p),
+    );
+    const access = projectSettingsAccess(machine, t);
+    const live =
+      access.canEdit &&
+      machine?.shellCurrent === true &&
+      machine.mutationReady === true &&
+      !machine.stale &&
+      takesChanges(machine);
+    const unavailable =
+      access.reason ??
+      (!live
+        ? t("projects.notReady", { machine: machine?.label ?? "Ryco" })
+        : project === undefined
+          ? t("projects.gone")
+          : null);
+    const currentFolder = project?.cwd ?? "";
+    const savedInstructions = project?.customSystemPrompt ?? null;
+    const move = checkProjectRoot(currentFolder, folder?.draft ?? "");
+    const folderError =
+      folder !== null && folder.previous !== currentFolder
+        ? t("projects.changed")
+        : move.kind === "invalid"
+          ? t("projects.addInvalidPath")
+          : null;
+    const proposedFolder =
+      move.kind === "move" && folderError === null && unavailable === null ? move.next : null;
+    const view = instructionsDraftView(savedInstructions, instructions?.draft ?? null, t);
+    const instructionsError =
+      instructions !== null && instructions.previous !== savedInstructions
+        ? t("projects.changed")
+        : view.value.length > view.max
+          ? t("projects.tooLong", { max: view.max })
+          : null;
+    return {
+      proposedFolder,
+      nextInstructions: view.next,
+      state: {
+        name: project?.name ?? "",
+        machine: machine?.label ?? "",
+        unavailable,
+        currentFolder,
+        savedInstructions,
+        folderError,
+        confirmFolder:
+          proposedFolder === null
+            ? null
+            : t("projects.confirmFolder", { current: currentFolder, next: proposedFolder }),
+        canChangeFolder: proposedFolder !== null,
+        instructionsError,
+        canSaveInstructions: unavailable === null && instructionsError === null && view.dirty,
+        counter: view.counter,
+        counterTone: view.counterTone,
+        maxCharacters: view.max,
+        texts: {
+          title: t("projects.settings"),
+          root: t("projects.root"),
+          changeRoot: t("projects.changeRoot"),
+          instructions: t("projects.instructions"),
+          instructionsHint: t("projects.instructionsHint"),
+          save: t("projects.renameSave"),
+          revert: t("projects.revert"),
+          cancel: t("projects.cancel"),
+        },
+      },
+    };
+  }
+
+  async function saveSetting(
+    { environmentId, projectId }: PageParams,
+    patch: ProjectMetaPatch,
+    fail: (message: string, cause?: unknown) => Error,
+  ) {
+    const command = buildProjectMetaUpdateCommand({
+      commandId: CommandId.make(newId()),
+      projectId: ProjectId.make(projectId),
+      patch,
+    });
+    await change(environmentId, command, fail);
+    return {};
   }
 
   const page = ({ environmentId, projectId }: PageParams) => {
@@ -282,6 +379,10 @@ export function projectsFeature(core: PhoneCore): Feature {
   return implementFeature(projectsContract, {
     topics: {
       page,
+      settings: (params) => ({
+        read: () => ({ state: settings(params).state, lists: {} }),
+        subscribe: (onChange) => subscribeAll([workspace.subscribe, i18n.subscribe], onChange),
+      }),
       add: () => ({
         read: () => {
           const t = translator();
@@ -332,6 +433,36 @@ export function projectsFeature(core: PhoneCore): Feature {
       }),
     },
     commands: {
+      changeRoot: async (payload) => {
+        const { state, proposedFolder } = settings({
+          ...payload,
+          folder: payload,
+          instructions: null,
+        });
+        if (proposedFolder === null)
+          throw folderFailure(
+            "failed",
+            state.unavailable ?? state.folderError ?? translator()("projects.unchanged"),
+          );
+        return saveSetting(payload, { workspaceRoot: proposedFolder }, (message, cause) =>
+          folderFailure("failed", message, cause),
+        );
+      },
+      saveInstructions: async (payload) => {
+        const { state, nextInstructions } = settings({
+          ...payload,
+          folder: null,
+          instructions: payload,
+        });
+        if (!state.canSaveInstructions)
+          throw instructionsFailure(
+            "failed",
+            state.unavailable ?? state.instructionsError ?? translator()("projects.unchanged"),
+          );
+        return saveSetting(payload, { customSystemPrompt: nextInstructions }, (message, cause) =>
+          instructionsFailure("failed", message, cause),
+        );
+      },
       rename: async ({ environmentId, projectId, title }) => {
         if (title.trim() === "") {
           throw renameFailure("failed", translator()("projects.nameRequired"));

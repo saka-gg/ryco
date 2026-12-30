@@ -27,103 +27,21 @@ import type {
   WorkspaceLifecycleSummary,
   WorktreeId,
 } from "@ryco/contracts";
-import {
-  ORCHESTRATION_WS_METHODS,
-  PROJECT_CUSTOM_SYSTEM_PROMPT_MAX_CHARS,
-} from "@ryco/contracts/orchestration";
-import { WS_METHODS } from "@ryco/contracts/rpc";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import type { SFSymbol } from "expo-symbols";
 
-import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import {
-  validateNodeWorkspacePath,
-  workspaceActionErrorMessage,
-} from "@ryco/mobile-core/features/newTask/model/projectActions";
 import { deriveLogicalProjectKey } from "@ryco/client-runtime/state/workspace";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import { canChangeNodeSettings } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 
-// ---------------------------------------------------------------------------
-// Access
-
-type AccessEnvironment = Pick<
-  InboxEnvironment,
-  "label" | "connectionState" | "role" | "mutationReady" | "stale"
->;
-
-export interface ProjectSettingsAccess {
-  /** Project writes (`project.*` commands, scripts, workspaces) can run now. */
-  readonly canEdit: boolean;
-  /** Why not, stated once under the header. */
-  readonly reason: string | null;
-  /** The machine's own settings for this project (new-task defaults, Atlassian link). */
-  readonly canManageNode: boolean;
-  /** Why only the machine's own settings are out of reach, when project writes are fine. */
-  readonly nodeReason: string | null;
-  /** The reader may inspect workspaces (Git state, disk usage) on the machine. */
-  readonly canInspectWorkspaces: boolean;
-  /** The reader may change workspaces (archive, restore, delete) right now. */
-  readonly canChangeWorkspaces: boolean;
-}
-
-/** An unknown role is not refused here: the node enforces it, as for every other write. */
-const roleAllows = (role: AccessEnvironment["role"], method: string) =>
-  role === undefined || nodeRoleAllows(role, method);
-
-/**
- * Whether this phone can change a project on its machine right now, and why not. One answer per
- * checkout, so the screen says the reason once instead of on every dimmed control: the role on
- * the machine (a viewer can look, not change), then whether the machine is live and synced.
- */
-export function projectSettingsAccess(
-  environment: AccessEnvironment | null | undefined,
-): ProjectSettingsAccess {
-  const readOnly = (reason: string, canInspectWorkspaces = false): ProjectSettingsAccess => ({
-    canEdit: false,
-    reason,
-    canManageNode: false,
-    nodeReason: null,
-    canInspectWorkspaces,
-    canChangeWorkspaces: false,
-  });
-  if (!environment) return readOnly("This machine is not connected to this phone.");
-  const { label } = environment;
-  const canInspect =
-    (environment.connectionState === "connected" || environment.connectionState === "read-only") &&
-    roleAllows(environment.role, WS_METHODS.lifecyclePreviewWorkspace);
-  if (
-    environment.connectionState === "read-only" ||
-    !roleAllows(environment.role, ORCHESTRATION_WS_METHODS.dispatchCommand)
-  ) {
-    return readOnly(`Your access to ${label} is view-only.`, canInspect);
-  }
-  switch (environment.connectionState) {
-    case "reconnecting":
-      return readOnly(`Connecting to ${label}…`);
-    case "offline":
-      return readOnly(
-        environment.stale
-          ? `${label} is offline. This is a cached copy; changes need a live connection.`
-          : `${label} is offline. Reconnect it to make changes.`,
-      );
-    case "connected":
-      break;
-  }
-  if (environment.mutationReady === false) return readOnly(`Connecting to ${label}…`, canInspect);
-  const canManageNode = canChangeNodeSettings(environment);
-  return {
-    canEdit: true,
-    reason: null,
-    canManageNode,
-    nodeReason: canManageNode
-      ? null
-      : `Only the owner of ${label} can change new-task defaults and the Jira & Bitbucket link.`,
-    canInspectWorkspaces: canInspect,
-    canChangeWorkspaces:
-      canInspect && roleAllows(environment.role, WS_METHODS.lifecycleApplyWorkspace),
-  };
-}
+export {
+  checkProjectRoot,
+  instructionsDraftView,
+  INSTRUCTIONS_MAX_CHARS,
+  projectSettingsAccess,
+  type ProjectSettingsAccess,
+  type ProjectRootChange,
+  type InstructionsDraftView,
+} from "@ryco/mobile-core/features/projects/settingsModel";
 
 // ---------------------------------------------------------------------------
 // Sections
@@ -281,69 +199,6 @@ export function copyProjectRouteParams(
     projectId: source.projectId,
     targetEnvironmentId: target.environmentId,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Location
-
-export type ProjectRootChange =
-  | { readonly kind: "unchanged" }
-  | { readonly kind: "invalid"; readonly message: string }
-  | { readonly kind: "move"; readonly next: string };
-
-/**
- * What a typed project root would do: nothing (empty or the same folder), a refusal (not a path
- * the machine can take), or a move. The machine owns the filesystem; the phone only checks the
- * path is absolute.
- */
-export function checkProjectRoot(current: string, draft: string): ProjectRootChange {
-  const trimmed = draft.trim();
-  if (trimmed.length === 0 || trimmed === current) return { kind: "unchanged" };
-  try {
-    return { kind: "move", next: validateNodeWorkspacePath(trimmed) };
-  } catch (error) {
-    return { kind: "invalid", message: workspaceActionErrorMessage("add-project", error) };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Agent instructions
-
-export const INSTRUCTIONS_MAX_CHARS = PROJECT_CUSTOM_SYSTEM_PROMPT_MAX_CHARS;
-
-export interface InstructionsDraftView {
-  readonly value: string;
-  /** Save and Revert show only while the draft differs from the saved text. */
-  readonly dirty: boolean;
-  readonly counter: string;
-  readonly counterTone: "muted" | "warning" | "danger";
-  /** The longest instructions the machine accepts. */
-  readonly max: number;
-  /** What Save writes: the trimmed text, or null to clear the instructions. */
-  readonly next: string | null;
-}
-
-export function instructionsDraftView(
-  saved: string | null | undefined,
-  draft: string | null,
-): InstructionsDraftView {
-  const savedText = saved ?? "";
-  const value = draft ?? savedText;
-  const trimmed = value.trim();
-  const length = value.length;
-  return {
-    value,
-    dirty: draft !== null && trimmed !== savedText.trim(),
-    counter: `${length.toLocaleString("en-US")} / ${INSTRUCTIONS_MAX_CHARS.toLocaleString("en-US")}`,
-    counterTone:
-      length >= INSTRUCTIONS_MAX_CHARS
-        ? "danger"
-        : length >= Math.floor(INSTRUCTIONS_MAX_CHARS * 0.9)
-          ? "warning"
-          : "muted",
-    max: INSTRUCTIONS_MAX_CHARS,
-    next: trimmed.length > 0 ? trimmed : null,
-  } satisfies InstructionsDraftView;
 }
 
 // ---------------------------------------------------------------------------

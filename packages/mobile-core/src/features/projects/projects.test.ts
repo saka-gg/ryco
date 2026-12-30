@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -137,6 +138,136 @@ describe("adding a project", () => {
       path: "/work/ryco",
     });
     expect(answer.value).toEqual({ projectId: "ryco" });
+    expect(host.commands()).toEqual([]);
+  });
+});
+
+describe("project settings", () => {
+  const folder = { previous: "/work/ryco", draft: "  /work/new  " };
+  const instructions = { previous: null, draft: "  Run tests.  " };
+  const editing = { ...RYCO, folder, instructions };
+
+  it("keeps checkouts separate and refuses changes for a read-only role", async () => {
+    host.addMachine(LAPTOP, "Laptop", "client");
+    host.sync([], { environmentId: LAPTOP, projects: [project("ryco", "elsewhere")] });
+    const page = host.open("settings", { ...editing, environmentId: LAPTOP });
+    expect(page.read().state).toMatchObject({
+      name: "elsewhere",
+      currentFolder: "/work/elsewhere",
+      canChangeFolder: false,
+      canSaveInstructions: false,
+      unavailable: expect.stringContaining("view-only"),
+    });
+    const answer = await host.runCommand("projects.saveInstructions", {
+      ...RYCO,
+      environmentId: LAPTOP,
+      ...instructions,
+    });
+    expect(answer.error?.code).toBe("failed");
+    expect(host.commands()).toEqual([]);
+  });
+
+  it("accepts exactly the character limit but does not resave unchanged text", async () => {
+    const page = host.open("settings", { ...RYCO, folder: null, instructions: null });
+    const max = page.read().state.maxCharacters;
+    await host.runCommand("projects.saveInstructions", { ...RYCO, previous: null, draft: "  " });
+    expect(host.commands()).toEqual([]);
+    const exact = "x".repeat(max);
+    const result = await host.runCommand("projects.saveInstructions", {
+      ...RYCO,
+      previous: null,
+      draft: exact,
+    });
+    expect(result.error).toBeUndefined();
+    expect(host.commands()).toMatchObject([{ customSystemPrompt: exact }]);
+  });
+
+  it("uses the reviewed folder and only changes the field being saved", async () => {
+    const page = host.open("settings", editing);
+    expect(page.read().state).toMatchObject({
+      name: "ryco",
+      currentFolder: folder.previous,
+      unavailable: null,
+      canChangeFolder: true,
+      canSaveInstructions: true,
+      confirmFolder: expect.stringContaining("/work/new"),
+    });
+    expect(host.commands()).toEqual([]);
+    await host.runCommand("projects.changeRoot", { ...RYCO, ...folder });
+    await host.runCommand("projects.saveInstructions", { ...RYCO, ...instructions });
+    expect(host.commands()).toMatchObject([
+      { type: "project.meta.update", projectId: "ryco", workspaceRoot: "/work/new" },
+      { type: "project.meta.update", projectId: "ryco", customSystemPrompt: "Run tests." },
+    ]);
+    expect(host.commands()[0]).not.toHaveProperty("customSystemPrompt");
+    expect(host.commands()[1]).not.toHaveProperty("workspaceRoot");
+  });
+
+  it("rejects stale drafts after either setting changed and allows an explicit clear", async () => {
+    const page = host.open("settings", editing);
+    host.sync([], {
+      projects: [
+        project("ryco", "ryco", { workspaceRoot: "/work/moved", customSystemPrompt: "Keep this." }),
+      ],
+    });
+    await eventually(() =>
+      expect(page.read().state).toMatchObject({
+        canChangeFolder: false,
+        canSaveInstructions: false,
+        savedInstructions: "Keep this.",
+        currentFolder: "/work/moved",
+      }),
+    );
+    expect((await host.runCommand("projects.changeRoot", { ...RYCO, ...folder })).error?.code).toBe(
+      "failed",
+    );
+    expect(
+      (await host.runCommand("projects.saveInstructions", { ...RYCO, ...instructions })).error
+        ?.code,
+    ).toBe("failed");
+    expect(host.commands()).toEqual([]);
+    await host.runCommand("projects.saveInstructions", {
+      ...RYCO,
+      previous: "Keep this.",
+      draft: "  ",
+    });
+    expect(host.commands()).toMatchObject([{ customSystemPrompt: null }]);
+  });
+
+  it("localizes validation, refuses invalid drafts and leaves the input alone", async () => {
+    const max = host.open("settings", editing).read().state.maxCharacters;
+    const badFolder = { ...folder, draft: "relative" };
+    const tooLong = { ...instructions, draft: "x".repeat(max + 1) };
+    const page = host.open("settings", { ...RYCO, folder: badFolder, instructions: tooLong });
+    const previous = i18n.getSnapshot().selection;
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      await eventually(() =>
+        expect(page.read().state).toMatchObject({
+          texts: { title: "Projekteinstellungen" },
+          canChangeFolder: false,
+          canSaveInstructions: false,
+          instructionsError: expect.stringContaining("Kürze"),
+          counterTone: "danger",
+          folderError: expect.stringContaining("Pfad"),
+        }),
+      );
+      await host.runCommand("projects.changeRoot", { ...RYCO, ...badFolder });
+      await host.runCommand("projects.saveInstructions", { ...RYCO, ...tooLong });
+      expect(host.commands()).toEqual([]);
+    } finally {
+      await i18n.select(previous);
+    }
+  });
+
+  it("cannot use an old confirmation after disconnect or on a missing project", async () => {
+    const page = host.open("settings", editing);
+    expect(page.read().state.canChangeFolder).toBe(true);
+    await host.runCommand("projects.changeRoot", { ...RYCO, ...folder, projectId: "gone" });
+    host.setSocketOpen(STUDIO, false);
+    await eventually(() => expect(page.read().state.canChangeFolder).toBe(false));
+    await host.runCommand("projects.changeRoot", { ...RYCO, ...folder });
+    await host.runCommand("projects.saveInstructions", { ...RYCO, ...instructions });
     expect(host.commands()).toEqual([]);
   });
 });

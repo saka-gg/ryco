@@ -71,6 +71,29 @@ export default {
   "files.openDocument": "Dokument öffnen",
   "files.documentDetail": "Das Dokument öffnet sich in der Systemvorschau.",
 
+  "projects.settings": "Projekteinstellungen",
+  "projects.disconnected": "Dieser Rechner ist nicht mit diesem iPhone verbunden.",
+  "projects.readOnly": "Auf {machine} hast du nur Lesezugriff.",
+  "projects.connecting": "Verbindung zu {machine} wird hergestellt …",
+  "projects.cached":
+    "{machine} ist offline. Du siehst eine gespeicherte Kopie. Zum Bearbeiten brauchst du eine Verbindung.",
+  "projects.reconnect": "{machine} ist offline. Verbinde den Rechner zum Bearbeiten erneut.",
+  "projects.ownerOnly":
+    "Nur der Eigentümer von {machine} kann die Vorgaben für neue Aufgaben und die Verknüpfung mit Jira und Bitbucket ändern.",
+  "projects.counter": "{length} / {max}",
+  "projects.root": "Projektordner",
+  "projects.instructions": "Anweisungen für den Agenten",
+  "projects.instructionsHint":
+    "Auf diesem Rechner werden die Anweisungen an jede Eingabe für den Agenten in diesem Projekt angehängt.",
+  "projects.changeRoot": "Ordner ändern",
+  "projects.confirmFolder":
+    "{next} statt {current} verwenden? Die Dateien bleiben an ihrem bisherigen Ort.",
+  "projects.changed":
+    "Diese Einstellung wurde auf dem Rechner geändert. Prüfe vor dem Speichern den aktuellen Wert.",
+  "projects.tooLong": "Kürze die Anweisungen auf höchstens {max} Zeichen.",
+  "projects.revert": "Zurücksetzen",
+  "projects.unchanged": "Es gibt keine Änderungen zum Speichern.",
+
   "projects.title": "Projekt",
   "projects.newChat": "Neuer Chat hier",
   "projects.browseFiles": "Dateien ansehen",

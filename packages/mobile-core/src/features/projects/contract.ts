@@ -69,6 +69,50 @@ const Listing = Schema.Struct({
 
 export const projectsContract = defineFeature("projects", {
   topics: {
+    /** Each draft retains the value that was showing when editing began. */
+    settings: topic({
+      params: Schema.Struct({
+        ...Project,
+        folder: Schema.NullOr(
+          Schema.Struct({ previous: Schema.String, draft: Schema.String }).annotate({
+            identifier: "FolderDraft",
+          }),
+        ),
+        instructions: Schema.NullOr(
+          Schema.Struct({ previous: Schema.NullOr(Schema.String), draft: Schema.String }).annotate({
+            identifier: "InstructionsDraft",
+          }),
+        ),
+      }),
+      state: Schema.Struct({
+        name: Schema.String,
+        machine: Schema.String,
+        unavailable: Schema.NullOr(Schema.String),
+        currentFolder: Schema.String,
+        savedInstructions: Schema.NullOr(Schema.String),
+        folderError: Schema.NullOr(Schema.String),
+        confirmFolder: Schema.NullOr(Schema.String),
+        canChangeFolder: Schema.Boolean,
+        instructionsError: Schema.NullOr(Schema.String),
+        canSaveInstructions: Schema.Boolean,
+        counter: Schema.String,
+        counterTone: Schema.Literals(["muted", "warning", "danger"]).annotate({
+          identifier: "CounterTone",
+        }),
+        maxCharacters: Schema.Number.check(Schema.isInt()),
+        texts: Schema.Struct({
+          title: Schema.String,
+          root: Schema.String,
+          changeRoot: Schema.String,
+          instructions: Schema.String,
+          instructionsHint: Schema.String,
+          save: Schema.String,
+          revert: Schema.String,
+          cancel: Schema.String,
+        }).annotate({ identifier: "SettingsTexts" }),
+      }),
+      lists: {},
+    }),
     page: topic({
       params: Schema.Struct(Project),
       state: Schema.Struct({
@@ -145,6 +189,21 @@ export const projectsContract = defineFeature("projects", {
     }),
   },
   commands: {
+    /** Send only after the person agreed to the visible change of folder. */
+    changeRoot: command({
+      payload: Schema.Struct({ ...Project, previous: Schema.String, draft: Schema.String }),
+      result: Empty,
+      errors: ["failed"],
+    }),
+    saveInstructions: command({
+      payload: Schema.Struct({
+        ...Project,
+        previous: Schema.NullOr(Schema.String),
+        draft: Schema.String,
+      }),
+      result: Empty,
+      errors: ["failed"],
+    }),
     rename: command({
       payload: Schema.Struct({ ...Project, title: Schema.String }),
       result: Empty,

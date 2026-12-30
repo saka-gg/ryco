@@ -63,6 +63,26 @@ export const mobileFilesMessages = defineMessages("mobileFiles", {
   "files.openDocument": "Open document",
   "files.documentDetail": "The document opens in the system preview.",
 
+  "projects.settings": "Project settings",
+  "projects.disconnected": "This machine is not connected to this phone.",
+  "projects.readOnly": "Your access to {machine} is view-only.",
+  "projects.connecting": "Connecting to {machine}…",
+  "projects.cached": "{machine} is offline. This is a cached copy; changes need a live connection.",
+  "projects.reconnect": "{machine} is offline. Reconnect it to make changes.",
+  "projects.ownerOnly":
+    "Only the owner of {machine} can change new-task defaults and the Jira & Bitbucket link.",
+  "projects.counter": "{length} / {max}",
+  "projects.root": "Project folder",
+  "projects.instructions": "Agent instructions",
+  "projects.instructionsHint": "Added to every agent prompt in this project on this machine.",
+  "projects.changeRoot": "Change folder",
+  "projects.confirmFolder": "Use {next} instead of {current}? Files on disk stay where they are.",
+  "projects.changed":
+    "This setting changed on the machine. Review the current value before saving.",
+  "projects.tooLong": "Shorten the instructions to {max} characters or fewer.",
+  "projects.revert": "Revert",
+  "projects.unchanged": "There are no changes to save.",
+
   "projects.title": "Project",
   "projects.newChat": "New chat here",
   "projects.browseFiles": "Browse files",
