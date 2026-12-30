@@ -747,6 +747,22 @@
       "types": "./src/i18n/catalogs/en/mobileFiles.ts",
       "import": "./src/i18n/catalogs/en/mobileFiles.ts"
     },
+    "./i18n/messages/mobileProjectIssues": {
+      "types": "./src/i18n/catalogs/en/mobileProjectIssues.ts",
+      "import": "./src/i18n/catalogs/en/mobileProjectIssues.ts"
+    },
+    "./i18n/messages/mobileProjectWorkflows": {
+      "types": "./src/i18n/catalogs/en/mobileProjectWorkflows.ts",
+      "import": "./src/i18n/catalogs/en/mobileProjectWorkflows.ts"
+    },
+    "./i18n/messages/mobileProjectWorkItems": {
+      "types": "./src/i18n/catalogs/en/mobileProjectWorkItems.ts",
+      "import": "./src/i18n/catalogs/en/mobileProjectWorkItems.ts"
+    },
+    "./i18n/messages/mobileProjectExplorer": {
+      "types": "./src/i18n/catalogs/en/mobileProjectExplorer.ts",
+      "import": "./src/i18n/catalogs/en/mobileProjectExplorer.ts"
+    },
     "./i18n/messages/mobileProjectClone": {
       "types": "./src/i18n/catalogs/en/mobileProjectClone.ts",
       "import": "./src/i18n/catalogs/en/mobileProjectClone.ts"
