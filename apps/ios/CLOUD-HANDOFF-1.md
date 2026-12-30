@@ -1,6 +1,6 @@
 # Native iPhone merge train
 
-Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `82e185f743`.
+Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `dea56b0a20`.
 This report follows it. Remove this file before merging into main.
 
 Git confirmed all six remote tips. The Linux checkout has Bun 1.4.3 and no Xcode, so no Swift
@@ -20,6 +20,7 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 | saved-lists                  | dddadd3d0 | 3729 + 4 on rerun, 1 skipped | 6362    | 1784, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 | hide-temporary-while-sharing | 686481fb8 | 3735, 1 skipped              | 6366    | 1785, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 | pr-diff                      | 3a3e6efac | 3802, 1 skipped              | 6366    | 1762, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| thread-more                  | f35fed54b | 3864, 1 skipped              | 6366    | 1740, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 
 ## Integration decisions
 
@@ -95,6 +96,21 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 - Expo imports offline review and viewed-file helpers from the core and gets translated
   offline hints. Shared catalogs and review-guide export changed. No web behaviour change.
 
+### Thread controls
+
+- Retained the shared sharing filters for parents, delegated chats and saved names.
+  The header keeps project tools and Keep alongside side chat, goals and watches.
+  Kept the options argument for the shared test host and the separate scratch Codex
+  fixture alongside the worker hook.
+- Reverted the two Swift changes from `828168b274` in `dea56b0a2`. Both files match
+  the WIP commit's parent. A core test cannot observe which inline page owns Swift's
+  prompt or text still local to the Swift field when a failed send arrives.
+- A page sending to Expo now passes the current chat's composer settings and requires
+  a loaded chat. Web and native use the same pull request watch logic. The server and
+  shared activity model carry context window usage.
+  The shared and server test scripts also passed 35 cases in `src/threadActivity.test.ts`
+  and 6 in `src/orchestration/Layers/ProjectionSnapshotQuery.boundedReads.test.ts` respectively.
+
 ## Unbuilt Swift
 
 Start with the composer height at the largest text size, Keep from the banner and menu,
@@ -103,12 +119,21 @@ For saved lists, check that the tabs appear independently of list loading and th
 rows show up without a second subscription. Verify the offline and deleted-chat messages.
 For diffs, share a patch, cancel, then share again. Check the file is removed after
 dismissal, including a relaunch after interruption. Check a line comment remains a draft.
+For threads, check the project buttons alongside Goal and Watch, small touch targets,
+and the two races below. The fixes for those races are absent from this revision.
 
-These 57 files include imported changes, manually resolved files and generated contracts.
+These 96 files include imported changes, manually resolved files and generated contracts.
 
 ```text
 apps/ios/App/Chats/ChatsList.swift
+apps/ios/App/Composer/ComposerAttachButton.swift
+apps/ios/App/Composer/ComposerDictation.swift
+apps/ios/App/Composer/ComposerFooter.swift
 apps/ios/App/Composer/ComposerModel.swift
+apps/ios/App/Composer/ComposerModelChoice.swift
+apps/ios/App/Composer/ComposerModelPicker.swift
+apps/ios/App/Composer/ComposerSideChatPill.swift
+apps/ios/App/Composer/ComposerTuningDial.swift
 apps/ios/App/Composer/ComposerView.swift
 apps/ios/App/Composer/Editor/ComposerEditor.swift
 apps/ios/App/Connection/MachineAccessScreen.swift
@@ -135,13 +160,39 @@ apps/ios/App/Review/DiffView.swift
 apps/ios/App/RycoApp.swift
 apps/ios/App/Schedules/ScheduleEditorScreen.swift
 apps/ios/App/Search/SearchScreen.swift
+apps/ios/App/Support/AppLook.swift
 apps/ios/App/Support/LaunchMark.swift
 apps/ios/App/Support/ShareSheet.swift
+apps/ios/App/Thread/Extras/PageModel.swift
+apps/ios/App/Thread/Extras/PageQuestion.swift
+apps/ios/App/Thread/Extras/PageView.swift
+apps/ios/App/Thread/Extras/ThreadAgentsSheet.swift
+apps/ios/App/Thread/Extras/ThreadArtifactsSheet.swift
+apps/ios/App/Thread/Extras/ThreadContextSheet.swift
+apps/ios/App/Thread/Extras/ThreadGoalSheet.swift
+apps/ios/App/Thread/Extras/ThreadPageScreen.swift
+apps/ios/App/Thread/Extras/ThreadSideChatSheet.swift
+apps/ios/App/Thread/Extras/ThreadTopBar.swift
 apps/ios/App/Thread/Extras/ThreadViewer.swift
+apps/ios/App/Thread/Extras/ThreadWatchSheet.swift
+apps/ios/App/Thread/Feed/ThreadFeed.swift
 apps/ios/App/Thread/Header/ThreadBanners.swift
+apps/ios/App/Thread/Header/ThreadDetailsCard.swift
 apps/ios/App/Thread/Header/ThreadHeader.swift
+apps/ios/App/Thread/Rows/MessageAttachments.swift
 apps/ios/App/Thread/Rows/MessageRow.swift
+apps/ios/App/Thread/Rows/PageInPlace.swift
+apps/ios/App/Thread/Rows/PlanRow.swift
+apps/ios/App/Thread/ThreadActions.swift
+apps/ios/App/Thread/ThreadComposerSlot.swift
+apps/ios/App/Thread/ThreadDialogs.swift
 apps/ios/App/Thread/ThreadScreen.swift
+apps/ios/App/Voice/ReplyReaderBar.swift
+apps/ios/Packages/RycoDesign/Sources/RycoDesign/Components/RycoButtonStyles.swift
+apps/ios/Packages/RycoDesign/Sources/RycoDesign/Components/RycoControls.swift
+apps/ios/Packages/RycoDesign/Sources/RycoDesign/Gallery/GalleryComponents.swift
+apps/ios/Packages/RycoDesign/Sources/RycoDesign/Tokens/RycoPalette.swift
+apps/ios/Packages/RycoDesign/Tests/RycoDesignTests/ComponentTests.swift
 apps/ios/Packages/RycoPlatform/Sources/RycoPlatform/Storage/AppDatabases.swift
 apps/ios/Packages/RycoPlatform/Sources/RycoPlatform/Storage/SQLiteDatabase.swift
 apps/ios/Packages/RycoPlatform/Tests/RycoPlatformTests/StorageTests.swift
@@ -154,6 +205,8 @@ apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/SettingsCon
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ThreadContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Core/RycoCore.swift
 apps/ios/Tests/DiffViewTests.swift
+apps/ios/Tests/Thread/PageViewTests.swift
+apps/ios/UITests/AccessTests.swift
 apps/ios/UITests/AutomationsTests.swift
 apps/ios/UITests/ForgeTestCase.swift
 apps/ios/UITests/HomeTestCase.swift
@@ -162,7 +215,11 @@ apps/ios/UITests/PullRequestsTests.swift
 apps/ios/UITests/ReviewTests.swift
 apps/ios/UITests/SavedListsTests.swift
 apps/ios/UITests/ScratchNode.swift
+apps/ios/UITests/SettingsTests.swift
 apps/ios/UITests/Thread/TemporaryChatTests.swift
+apps/ios/UITests/Thread/ThreadExtrasTests.swift
+apps/ios/UITests/Thread/ThreadMoreTests.swift
+apps/ios/UITests/UITestCase.swift
 apps/ios/UITests/WorkGroupsTests.swift
 ```
 
@@ -176,16 +233,10 @@ bun install --frozen-lockfile
 bash apps/ios/scripts/generate.sh
 bash apps/ios/scripts/test-runtime.sh
 node apps/ios/scripts/e2e.ts --only RycoUITests/TemporaryChatTests --only RycoUITests/ShellTests
+swift test --package-path apps/ios/Packages/RycoDesign
+swift test --package-path apps/ios/Packages/RycoPlatform
 node apps/ios/scripts/e2e.ts
 ```
-
-## Owner decisions still open
-
-- Keep creation of temporary chats out of New Task for Expo parity.
-- Default to hiding chat titles on the Lock Screen and exclude temporary chats from Hub counts.
-- Keep device protection until first unlock for now. Review stronger protection alongside
-  background writes. Prefer removing prompts, scripts and goals from the saved list once
-  offline consumers have a separate way to read them.
 
 ### Cold launch
 
@@ -195,7 +246,6 @@ the sent message is visible in the conversation but absent from the saved list, 
 temporary title, draft or message is on disk. Do not expect the saved list to hold messages.
 
 ```bash
-swift test --package-path apps/ios/Packages/RycoPlatform
 node apps/ios/scripts/e2e.ts --only RycoUITests/SavedListsTests --only RycoUITests/TemporaryChatTests/testWritesNothingOfItDown
 node apps/ios/scripts/simulator.ts bash
 source apps/ios/scripts/env.sh
@@ -217,4 +267,19 @@ node apps/ios/scripts/e2e.ts --only RycoUITests/PullRequestDiffTests --only Ryco
 node apps/ios/scripts/e2e.ts --only RycoUITests/PullRequestsTests --only RycoUITests/ReviewTests --only RycoUITests/SourceControlTests
 ```
 
-Keep unsent reviews when clearing cache. They are user-authored drafts.
+### Two deferred Swift races
+
+1. Give inline pages A and B one `ThreadActions`. Hold A's prompt open, then let B ask.
+   Check only B receives a cancellation, A still owns the prompt and the queue stays
+   empty. Confirm A and assert exactly one message.
+2. Send “First?” in a side chat. Observe its empty draft at revision N. Delay delivery
+   of the failed send at N+1, type “Second” locally at N and release N+1. Assert that
+   the field and the draft published back to the core both contain `Second\n\nFirst?`
+   exactly once. Revisit the fixes only with tests that fail before them.
+
+```bash
+node apps/ios/scripts/e2e.ts --only RycoTests/PageViewTests --only RycoUITests/ThreadMoreTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/ThreadCardTests --only RycoUITests/ThreadHeaderTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/ThreadExtrasTests --only RycoUITests/ThreadFeedTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/ComposerTests --only RycoUITests/VoiceTests
+```
