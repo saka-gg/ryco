@@ -22,12 +22,12 @@ import XCTest
   }
 
   func testChoosesTheThemeAndKeepsIt() async throws {
-    XCUIDevice.shared.appearance = .light
+    setAppearance(.light)
     try await launch()
     try openPage("appearance", titled: "Appearance")
     screenshotInBothAppearances("settings appearance")
 
-    XCUIDevice.shared.appearance = .light
+    setAppearance(.light)
     let dark = control("theme.dark")
     let page = app.scrollViews["settings.page.appearance"]
     XCTAssertFalse(try isDark(page), "The app is not as light as the phone.")

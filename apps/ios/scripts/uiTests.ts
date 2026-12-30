@@ -97,6 +97,14 @@ async function startControl(
       execFileSync("xcrun", ["simctl", "push", simulator, APP, "-"], { input: body });
       return "";
     }
+    // What `XCUIDevice` sets does not always reach the app: `AppLook.swift` listens for the second.
+    if (request.url === "/appearance") {
+      if (body !== "dark" && body !== "light") throw new Error(`No such appearance: ${body}`);
+      execFileSync("xcrun", ["simctl", "ui", simulator, "appearance", body]);
+      const signal = ["notifyutil", "-p", `dev.ryco.look.${body}`];
+      execFileSync("xcrun", ["simctl", "spawn", simulator, ...signal], { stdio: "ignore" });
+      return "";
+    }
     if (request.url === "/pending-approval") {
       return node.pendingApproval((JSON.parse(body) as { threadId: string }).threadId);
     }

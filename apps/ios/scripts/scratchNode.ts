@@ -18,6 +18,7 @@ import {
   type ForgeTrouble,
   writeScratchForge,
 } from "./scratchForge.ts";
+import { codexScript } from "./scratchCodex.ts";
 import { createRepository } from "./scratchRepository.ts";
 import { startUsageHub, writeTranscripts } from "./scratchUsage.ts";
 
@@ -63,6 +64,8 @@ export interface ScratchNode {
       readonly asksFirst?: boolean;
       /** One that `addProject` added, by its title, or the folder `addRepository` gave back. */
       readonly project?: string;
+      /** The provider that works in it, which `scratchProviders.ts` set up; else the test agent. */
+      readonly provider?: string;
       /** Not to be waited for, such as a turn that ends only once somebody answers. */
       readonly detached?: boolean;
     },
@@ -129,46 +132,6 @@ if [ "$1" = about ]; then
   exit 0
 fi
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "scratchAgent.ts"))}
-`;
-}
-
-/** As much of Codex' app server as it takes to say who is signed in and what is left. */
-function codexScript(resetsAt: Date): string {
-  const answers = {
-    initialize: {
-      userAgent: "codex/9.9.9",
-      codexHome: "/tmp",
-      platformFamily: "unix",
-      platformOs: "macos",
-    },
-    "account/read": {
-      account: { type: "chatgpt", email: "test@example.com", planType: "pro" },
-      requiresOpenaiAuth: true,
-    },
-    "account/rateLimits/read": {
-      rateLimits: {
-        limitId: "codex",
-        primary: {
-          usedPercent: 100,
-          windowDurationMins: 300,
-          resetsAt: Math.floor(resetsAt.getTime() / 1000),
-        },
-        rateLimitReachedType: "rate_limit_reached",
-      },
-    },
-    "model/list": { data: [], nextCursor: null },
-    "skills/list": { data: [] },
-  };
-  return `#!${process.execPath}
-const answers = ${JSON.stringify(answers)};
-if (process.argv.includes("--version")) {
-  console.log("codex-cli 9.9.9");
-  process.exit(0);
-}
-require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
-  const { id, method } = JSON.parse(line);
-  if (id !== undefined) console.log(JSON.stringify({ id, result: answers[method] ?? {} }));
-});
 `;
 }
 
@@ -298,7 +261,7 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   }
   const codex = codexLimitResetsAt === undefined ? null : path.join(tools, "codex");
   if (codexLimitResetsAt !== undefined) {
-    fs.writeFileSync(codex!, codexScript(codexLimitResetsAt), { mode: 0o755 });
+    fs.writeFileSync(codex!, codexScript({ limitResetsAt: codexLimitResetsAt }), { mode: 0o755 });
   }
   const usageHub = await startUsageHub();
   fs.writeFileSync(
@@ -460,7 +423,7 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
       const started = await command(
         ...["thread", "start", prompt, "--project", folderOf(options.project ?? DEMO_PROJECT)],
         ...["--title", title],
-        ...["--model", "cursor/default", "--json"],
+        ...["--model", `${options.provider ?? "cursor"}/default`, "--json"],
         ...(options.asksFirst === true ? ["--runtime-mode", "approval-required"] : []),
         ...(options.detached === true ? [] : ["--wait", "--timeout", "60s"]),
       );

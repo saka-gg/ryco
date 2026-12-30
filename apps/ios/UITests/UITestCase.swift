@@ -342,11 +342,32 @@ import XCTest
 
   /// The same screen in both appearances; leaves the simulator light.
   func screenshotInBothAppearances(_ name: String) {
-    for (appearance, suffix) in [(XCUIDevice.Appearance.dark, "dark"), (.light, "light")] {
-      XCUIDevice.shared.appearance = appearance
-      // The change fades in.
-      Thread.sleep(forTimeInterval: 1)
-      screenshot("\(name) \(suffix)")
+    for appearance in [Appearance.dark, .light] {
+      setAppearance(appearance)
+      screenshot("\(name) \(appearance)")
     }
+  }
+
+  enum Appearance: String { case dark, light }
+
+  /// Asked of the runner: what `XCUIDevice` sets does not always reach the app.
+  func setAppearance(_ appearance: Appearance) {
+    guard
+      let control = ProcessInfo.processInfo.environment["RYCO_E2E_CONTROL_URL"]
+        .flatMap(URL.init(string:))
+    else {
+      XCUIDevice.shared.appearance = appearance == .dark ? .dark : .light
+      return
+    }
+    var request = URLRequest(url: control.appending(path: "appearance"))
+    request.httpMethod = "POST"
+    request.httpBody = Data(appearance.rawValue.utf8)
+    let answered = expectation(description: "The simulator is \(appearance).")
+    URLSession.shared.dataTask(with: request) { _, response, _ in
+      if (response as? HTTPURLResponse)?.statusCode == 200 { answered.fulfill() }
+    }.resume()
+    wait(for: [answered], timeout: 30)
+    // The change fades in.
+    Thread.sleep(forTimeInterval: 1)
   }
 }

@@ -161,11 +161,10 @@ import XCTest
     try require(alert, "Forgetting did not ask.")
     screenshotInBothAppearances("forget")
     XCTAssertFalse(try showsBlue(alert.buttons["Cancel"]), "The alert has the accent.")
-    XCUIDevice.shared.appearance = .dark
-    try await Task.sleep(for: .seconds(1))
+    setAppearance(.dark)
     XCTAssertTrue(
       try showsWhite(alert.buttons["Cancel"]), "The open alert did not follow the appearance.")
-    XCUIDevice.shared.appearance = .light
+    setAppearance(.light)
     alert.buttons["Cancel"].tap()
     XCTAssertTrue(app.buttons["machine.forget"].waitForExistence(timeout: 5))
     app.buttons["machine.forget"].tap()

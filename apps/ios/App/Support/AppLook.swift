@@ -3,6 +3,10 @@ import RycoMarkdown
 import RycoRuntime
 import SwiftUI
 
+#if DEBUG
+  import notify
+#endif
+
 /// The theme and the text sizes. The core keeps the choice; a copy from the last run lets the app
 /// open with it, before the core has said anything.
 @MainActor @Observable final class AppLook {
@@ -85,12 +89,34 @@ private struct WindowTheme: UIViewRepresentable {
   final class Marker: UIView {
     var style = UIUserInterfaceStyle.unspecified { didSet { apply() } }
 
+    #if DEBUG
+      /// What a UI test's runner asks for (`notifyutil -p dev.ryco.look.dark`): with a test
+      /// attached, the simulator's own change does not always reach the app.
+      private static var asked: UIUserInterfaceStyle?
+
+      override init(frame: CGRect) {
+        super.init(frame: frame)
+        for (name, style) in [("dark", UIUserInterfaceStyle.dark), ("light", .light)] {
+          var token: Int32 = 0
+          notify_register_dispatch("dev.ryco.look.\(name)", &token, .main) { [weak self] _ in
+            Self.asked = style
+            self?.apply()
+          }
+        }
+      }
+
+      @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    #endif
+
     override func didMoveToWindow() {
       super.didMoveToWindow()
       apply()
     }
 
     private func apply() {
+      #if DEBUG
+        let style = style == .unspecified ? Self.asked ?? style : style
+      #endif
       if window?.overrideUserInterfaceStyle != style { window?.overrideUserInterfaceStyle = style }
     }
   }

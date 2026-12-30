@@ -46,18 +46,20 @@ struct ScratchNode {
   ///   - asksFirst: the agent asks before it runs anything.
   ///   - detached: does not wait for the turn, which may end only once the test answers.
   ///   - repository: the project to work in instead of the node's first.
+  ///   - provider: who works in it, once `setProvider` added it, instead of the test agent.
   func startChat(
     _ title: String, _ text: String, asksFirst: Bool = false, detached: Bool = false,
-    in repository: Repository? = nil
+    in repository: Repository? = nil, with provider: Provider? = nil
   ) async throws -> String {
     struct Chat: Encodable {
-      var title: String, text: String, asksFirst: Bool, detached: Bool, project: String?
+      var title: String, text: String, asksFirst: Bool, detached: Bool, project: String?,
+        provider: String?
     }
     return try await post(
       "start",
       Chat(
         title: title, text: text, asksFirst: asksFirst, detached: detached,
-        project: repository?.folder))
+        project: repository?.folder, provider: provider?.rawValue))
   }
 
   struct Repository: Decodable {
@@ -210,6 +212,17 @@ struct ScratchNode {
   /// Turns the machine's token saving on or off. The node starts again for it.
   func setTokenSaving(_ isOn: Bool) async throws {
     _ = try await post("token-saving", ["isOn": isOn])
+  }
+
+  /// Codex or Claude beside the test agent, or gone again; the node starts again for it.
+  /// `scripts/scratchProviders.ts` says where to read what each can do.
+  func setProvider(_ provider: Provider, isOn: Bool) async throws {
+    _ = try await post(provider == .codex ? "codex" : "claude", ["isOn": isOn])
+  }
+
+  enum Provider: String {
+    case codex
+    case claude = "claudeAgent"
   }
 
   /// Changes an automation behind the phone's back: the machine refuses the next change of it.

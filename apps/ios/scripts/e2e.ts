@@ -13,6 +13,7 @@
 import { parseArgs } from "node:util";
 
 import { automationRequests } from "./scratchAutomations.ts";
+import { providerRequests } from "./scratchProviders.ts";
 import { startScratchNode } from "./scratchNode.ts";
 import { temporaryRequests } from "./scratchTemporary.ts";
 import { runUITests } from "./uiTests.ts";
@@ -28,6 +29,10 @@ await runUITests({
   startNode: startScratchNode,
   prepare: async (node, simulator) => ({
     environment: {},
-    requests: { ...automationRequests(node), ...temporaryRequests(node, simulator) },
+    requests: {
+      ...automationRequests(node),
+      ...temporaryRequests(node, simulator),
+      ...providerRequests(node),
+    },
   }),
 });
