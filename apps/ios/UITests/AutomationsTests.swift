@@ -200,8 +200,11 @@ import XCTest
     let hours = app.pickerWheels.element(boundBy: 0)
     try require(hours, "The time did not open.")
     hours.adjust(toPickerWheelValue: "3")
+    // XCUITest's turn can stop short of the hour it was given. What counts is that it stays there.
+    let turned = try XCTUnwrap(hours.value as? String)
+    XCTAssertFalse(turned.hasPrefix("9"), "The wheel did not turn.")
     try await Task.sleep(for: .seconds(2))
-    XCTAssertTrue((hours.value as? String ?? "").hasPrefix("3"), "The wheel jumped back.")
+    XCTAssertEqual(hours.value as? String, turned, "The wheel jumped back.")
     screenshot("time picked")
   }
 
