@@ -7,8 +7,6 @@ import { TRANSLATED_UI_FILES } from "./translatedFiles.ts";
 
 /** Files of the phone core that read a catalog for some of their text while the rest is still English. */
 const PARTLY_TRANSLATED = [
-  "packages/mobile-core/src/features/hub/hubSession.ts",
-  "packages/mobile-core/src/features/hub/machineRevoke.ts",
   "packages/mobile-core/src/features/newTask/feature.ts",
   "packages/mobile-core/src/features/newTask/form.ts",
   "packages/mobile-core/src/features/thread/header.ts",
