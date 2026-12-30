@@ -187,10 +187,19 @@ private struct AttachedDeviceCard: View {
   let act: (DevicesAction) -> Void
   let open: () -> Void
 
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  /// The largest text needs the card's width for the name alone.
+  private var heading: AnyLayout {
+    typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: .ryco.x2))
+      : AnyLayout(HStackLayout(spacing: .ryco.x3))
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x3) {
       Button { act(.choose) } label: {
-        HStack(spacing: .ryco.x3) {
+        heading {
           RycoSymbol(device.symbol.rawValue, size: 22).foregroundStyle(.ryco.iconMuted)
             .frame(width: 28)
           VStack(alignment: .leading, spacing: .ryco.x0_5) {

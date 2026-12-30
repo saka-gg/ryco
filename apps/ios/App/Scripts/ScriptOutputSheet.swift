@@ -11,6 +11,7 @@ struct ScriptOutputSheet: View {
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var runner = CommandRunner()
   @State private var position = ScrollPosition(edge: .bottom)
   @State private var followsNewest = true
@@ -60,7 +61,8 @@ struct ScriptOutputSheet: View {
         Text(state.command)
           .rycoMono(.caption)
           .foregroundStyle(.ryco.foregroundMuted)
-          .lineLimit(3)
+          // The sheet belongs to the output.
+          .lineLimit(typeSize.isAccessibilitySize ? 1 : 3)
       }
       HStack(spacing: .ryco.x2) {
         ScriptRunMark(tone: state.tone)
