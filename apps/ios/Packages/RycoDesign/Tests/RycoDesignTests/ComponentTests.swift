@@ -129,7 +129,7 @@ import Testing
     let names =
       RycoGlyph.allCases.map { "Glyph/\($0.rawValue)" }
       + RycoLineGlyph.allCases.map { "Line/\($0.rawValue)" }
-      + RycoProviderIcon.Provider.allCases.map { "Provider/\($0.rawValue)" }
+      + RycoProviderIcon.Provider.allCases.map { "Provider/\($0.mark)" }
       + RycoSourceControlIcon.Forge.allCases.map { "SourceControl/\($0.rawValue)" }
       + ["Provider/unknown"]
     for name in names {
