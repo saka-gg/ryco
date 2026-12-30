@@ -642,6 +642,25 @@ import XCTest
   // MARK: Helpers
 
   /// The automations over the list: what waits, the next few, and the way to all of them.
+  /// Rows of several heights that come in above must not throw the list back down.
+  func testScrollsBackUpALongList() async throws {
+    let node = try ScratchNode()
+    let link = ScratchNode.NewTask.Link(url: "https://github.com/demo/demo/issues/7")
+    for (index, due) in [day(-1), day(0), day(1), day(3), nil].enumerated() {
+      let tall = "A long title that takes two lines of the list, however wide it is \(index)"
+      try await node.addTask(
+        .init(title: unique(tall), priority: "high", dueAt: due, links: [link], inProject: true))
+      try await node.addTask(.init(title: unique("Short \(index)"), dueAt: due, count: 4))
+    }
+    try await openTasks(of: node)
+    try require(app.buttons["tasks.scheduled.all"], "The tasks are not listed.", within: 40)
+    let last = app.staticTexts["No date"].firstMatch
+    for _ in 0..<10 where !(last.exists && last.isHittable) { app.swipeUp(velocity: .fast) }
+    app.swipeUp(velocity: .fast)
+    scrollToTop()
+    XCTAssertTrue(app.buttons["tasks.scheduled.all"].isHittable, "The list does not go back up.")
+  }
+
   func testShowsTheSchedulesOverTheTasks() async throws {
     let node = try ScratchNode()
     try await node.resetAutomations(only: ["nightly", "packages"])
