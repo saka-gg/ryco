@@ -16,12 +16,13 @@ struct ComposerFooter: View {
 
   @ViewBuilder private var controls: some View {
     let state = model.chat.state
-    HStack(alignment: .bottom, spacing: .ryco.x1_5) {
+    HStack(alignment: .bottom, spacing: 0) {
       HStack(spacing: .ryco.x0_5) {
         ComposerAttachButton(model: model)
         if let control = state?.model {
           ComposerModelPill(
-            choice: model.modelChoice, control: control, isOpen: $model.showsModels
+            choice: model.modelChoice, control: control, isOpen: $model.showsModels,
+            onContext: model.onContext
           )
           .accessibilityIdentifier("composer.model")
         }
@@ -29,11 +30,11 @@ struct ComposerFooter: View {
           ComposerMoreControls(model: model)
         }
       }
-      .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
-      HStack(spacing: .ryco.x2) {
+      .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+      RycoTouchRow {
         if !model.startsChat, let use = state?.contextUse {
           Button(action: model.onContext) {
-            ComposerContextRing(use: use).composerHitArea(leading: 14, trailing: 4)
+            ComposerContextRing(use: use)
           }
           .buttonStyle(.rycoPress)
           .accessibilityLabel(use.accessibilityLabel)
@@ -42,17 +43,17 @@ struct ComposerFooter: View {
         ComposerDictateButton(dictation: model.dictation)
         ComposerSendButton(model: model)
       }
-      // Without the ring the touch area of the menu would reach into that of the microphone.
-      .padding(.leading, model.startsChat ? .ryco.x6 : 0)
+      // What the touch areas of the menu and of the ring or the microphone need between them.
+      .padding(.leading, 28)
     }
     .padding([.horizontal, .bottom], .ryco.x2)
   }
 }
 
 extension View {
-  /// A control drawn 24 pt tall that is as easy to hit as a larger one. The controls stand 2 pt
-  /// apart, so between two of them each takes half of that; only the outer ones have more room.
-  func composerHitArea(leading: CGFloat = 1, trailing: CGFloat = 1) -> some View {
+  /// 44 pt for a control drawn 24 pt tall. The clip, the model and the menu stand 2 pt apart to
+  /// leave the model its width; the outer two reach outwards instead.
+  func composerHitArea(leading: CGFloat = 0, trailing: CGFloat = 0) -> some View {
     contentShape(.interaction, HitArea(leading: leading, trailing: trailing))
   }
 }
@@ -89,6 +90,8 @@ struct ComposerModelPill: View {
   let choice: ComposerModelChoice
   let control: ComposerModelControl
   @Binding var isOpen: Bool
+  /// Opens what fills the context, with all about the prompt cache; nil where there is no chat.
+  var onContext: (() -> Void)?
 
   var body: some View {
     let isEnabled = choice.isEnabled()
@@ -111,14 +114,15 @@ struct ComposerModelPill: View {
     .opacity(isEnabled ? 1 : 0.5)
     .accessibilityLabel(control.accessibilityLabel)
     .rycoPopover(isPresented: $isOpen, width: ComposerModelPicker.width, arrowEdge: .bottom) {
-      ComposerModelPicker(choice: choice)
+      ComposerModelPicker(choice: choice, onContext: onContext)
     }
   }
 
   private func content(showsEffort: Bool, showsWindow: Bool) -> some View {
     HStack(spacing: .ryco.x1_5) {
       RycoProviderIcon(driver: control.provider, size: 16)
-      Shortened(to: 36) {
+      // Room for "Opus 5.5": the name goes before the size of its window.
+      Shortened(to: 56) {
         Text(control.label)
           .rycoFont(.label, .medium)
           .foregroundStyle(.ryco.foregroundMuted)
@@ -196,7 +200,7 @@ private struct ComposerMoreControls: View {
         .foregroundStyle(
           state?.access?.caution == true ? Color.ryco.accessCaution : .ryco.iconMuted)
         .frame(width: 24, height: 24)
-        .composerHitArea(trailing: 19)
+        .composerHitArea(leading: 2, trailing: 18)
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .circle))
     .disabled(!isEnabled)
@@ -315,7 +319,7 @@ private struct ComposerContextRing: View {
           .foregroundStyle(.ryco.foregroundMuted)
       }
     }
-    .frame(width: 24, height: 24)
+    .rycoIconArea(24)
   }
 }
 
@@ -362,7 +366,7 @@ struct ComposerRoundButton: View {
       }
       .frame(width: Self.size, height: Self.size)
       .background(isStop ? Color.ryco.stop : .ryco.primary.opacity(0.9), in: .circle)
-      .contentShape(.interaction, Circle().inset(by: -6))
+      .contentShape(RycoTouchShape(.circle))
     }
     .buttonStyle(.rycoPress)
     .opacity(isEnabled ? 1 : 0.3)

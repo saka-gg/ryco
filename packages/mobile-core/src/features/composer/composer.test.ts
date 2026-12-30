@@ -751,6 +751,46 @@ describe("the context ring", () => {
     });
   });
 
+  it("has the model picker tell Claude's prompt cache, and only what was observed", async () => {
+    const note = () =>
+      host.value<Topics["models"]>(
+        host.subscribe("composer.models", {
+          ...chat.params,
+          place: "chat",
+          tab: null,
+          query: "",
+          expandedLegacy: [],
+        }),
+      ).state.cache;
+    const session = (providerName: string) => ({
+      status: "ready",
+      providerName,
+      runtimeMode: "full-access",
+      activeTurnId: null,
+      lastError: null,
+      updatedAt: "2026-08-19T10:00:00.000Z",
+    });
+    chat.update({ ...claude(), session: session("claudeAgent"), activities: [] });
+    await eventually(() => expect(note()).toBeNull());
+    const claudeCache = {
+      source: "assistant-usage",
+      observedAt: "2026-08-19T10:00:05.000Z",
+      runtimeSessionId: "runtime-1",
+      providerInstanceId: "claude-1",
+      model: "opus",
+      messageId: "request-1",
+      directInputTokens: 100,
+      cacheReadInputTokens: 38_000,
+      cacheWriteInputTokens: 4_000,
+    };
+    chat.update({ activities: [gauge({ usedTokens: 50_000, claudeCache })] });
+    await eventually(() =>
+      expect(note()).toEqual({ title: "Prompt cache", summary: "38k read · 4k written" }),
+    );
+    chat.update({ session: session("codex") });
+    await eventually(() => expect(note()).toBeNull());
+  });
+
   it("offers to make room where the agent can on request, or says what it waits for", async () => {
     chat.update({ activities: [gauge({ usedTokens: 50_000, compactsOnRequest: true })] });
     chat.startTurn();

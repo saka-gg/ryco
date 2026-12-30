@@ -323,14 +323,16 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
     public var openTab: String?
     public var lockNotice: String?
     public var notices: [String]
+    public var cache: ComposerCacheNote?
     public var emptyMessage: String?
 
-    public init(loading: Bool, tabs: [ComposerModelTab], openTab: String?, lockNotice: String?, notices: [String], emptyMessage: String?) {
+    public init(loading: Bool, tabs: [ComposerModelTab], openTab: String?, lockNotice: String?, notices: [String], cache: ComposerCacheNote?, emptyMessage: String?) {
       self.loading = loading
       self.tabs = tabs
       self.openTab = openTab
       self.lockNotice = lockNotice
       self.notices = notices
+      self.cache = cache
       self.emptyMessage = emptyMessage
     }
 
@@ -340,6 +342,7 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
       case openTab
       case lockNotice
       case notices
+      case cache
       case emptyMessage
     }
 
@@ -350,6 +353,7 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.openTab, forKey: .openTab)
       try container.encode(self.lockNotice, forKey: .lockNotice)
       try container.encode(self.notices, forKey: .notices)
+      try container.encode(self.cache, forKey: .cache)
       try container.encode(self.emptyMessage, forKey: .emptyMessage)
     }
 
@@ -359,6 +363,7 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.openTab, right.openTab) else { return false }
       guard ExactText.equal(left.lockNotice, right.lockNotice) else { return false }
       guard ExactText.equal(left.notices, right.notices) else { return false }
+      guard left.cache == right.cache else { return false }
       guard ExactText.equal(left.emptyMessage, right.emptyMessage) else { return false }
       return true
     }
@@ -1968,13 +1973,15 @@ public struct ComposerDial: Codable, Hashable, Sendable {
   public var scale: ComposerScale?
   public var thinking: Bool?
   public var speed: ComposerDialSpeed?
+  public var contextWindowTitle: String
   public var contextWindow: [ComposerOptionChoice]
   public var isDefault: Bool
 
-  public init(scale: ComposerScale?, thinking: Bool?, speed: ComposerDialSpeed?, contextWindow: [ComposerOptionChoice], isDefault: Bool) {
+  public init(scale: ComposerScale?, thinking: Bool?, speed: ComposerDialSpeed?, contextWindowTitle: String, contextWindow: [ComposerOptionChoice], isDefault: Bool) {
     self.scale = scale
     self.thinking = thinking
     self.speed = speed
+    self.contextWindowTitle = contextWindowTitle
     self.contextWindow = contextWindow
     self.isDefault = isDefault
   }
@@ -1983,6 +1990,7 @@ public struct ComposerDial: Codable, Hashable, Sendable {
     case scale
     case thinking
     case speed
+    case contextWindowTitle
     case contextWindow
     case isDefault
   }
@@ -1992,8 +2000,19 @@ public struct ComposerDial: Codable, Hashable, Sendable {
     try container.encode(self.scale, forKey: .scale)
     try container.encode(self.thinking, forKey: .thinking)
     try container.encode(self.speed, forKey: .speed)
+    try container.encode(self.contextWindowTitle, forKey: .contextWindowTitle)
     try container.encode(self.contextWindow, forKey: .contextWindow)
     try container.encode(self.isDefault, forKey: .isDefault)
+  }
+
+  public static func == (left: ComposerDial, right: ComposerDial) -> Bool {
+    guard left.scale == right.scale else { return false }
+    guard left.thinking == right.thinking else { return false }
+    guard left.speed == right.speed else { return false }
+    guard ExactText.equal(left.contextWindowTitle, right.contextWindowTitle) else { return false }
+    guard left.contextWindow == right.contextWindow else { return false }
+    guard left.isDefault == right.isDefault else { return false }
+    return true
   }
 }
 
@@ -2468,6 +2487,22 @@ public struct ComposerModelTab: Codable, Hashable, Sendable {
   }
 }
 
+public struct ComposerCacheNote: Codable, Hashable, Sendable {
+  public var title: String
+  public var summary: String
+
+  public init(title: String, summary: String) {
+    self.title = title
+    self.summary = summary
+  }
+
+  public static func == (left: ComposerCacheNote, right: ComposerCacheNote) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.summary, right.summary) else { return false }
+    return true
+  }
+}
+
 public enum ComposerModelPlace: String, Codable, Hashable, Sendable, CaseIterable {
   case chat
   case sideChat = "side-chat"
@@ -2885,5 +2920,5 @@ public enum ComposerCopyOutcome: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "41568b24f19695f6"
+  public static let fingerprint = "b0d741bf509512e4"
 }

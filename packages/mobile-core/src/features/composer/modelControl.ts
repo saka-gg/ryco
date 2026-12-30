@@ -1,3 +1,4 @@
+import { threadTexts } from "../thread/texts.ts";
 import { deriveClaudeFastModeNotice } from "@ryco/client-runtime/state/session";
 import {
   normalizeInteractionModeForProviderTarget,
@@ -111,6 +112,7 @@ function dialOf(chat: ChatFacts) {
       tuning.speedTiers.length > 1
         ? { value: tuning.speed, label: SPEED_TIER_LABELS[tuning.speed], next }
         : null,
+    contextWindowTitle: threadTexts.read()("context.title"),
     contextWindow: (tuning.contextWindow?.options ?? []).map(({ id, label }) => ({
       id,
       label,

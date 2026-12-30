@@ -162,6 +162,7 @@ export default {
   "goal.resume": "Fortsetzen",
   "goal.retry": "Erneut versuchen",
   "goal.clear": "Entfernen",
+  "context.title": "Kontextfenster",
   "context.unknown": "Belegung des Kontextfensters noch unbekannt",
   "context.unknownDetail": "Der Agent nennt sie mit seiner nächsten Antwort.",
   "context.label": "Kontextfenster {use}",

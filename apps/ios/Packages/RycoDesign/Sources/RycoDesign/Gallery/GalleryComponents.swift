@@ -69,6 +69,14 @@ struct GalleryControls: View {
           RycoCopyButton("Copy key", text: "Hello", appearance: .bordered).label(isCopied: true)
         }
       }
+      GalleryItem("RycoTouchRow with .rycoIconArea(): small icons, 44 pt each for a finger") {
+        RycoTouchRow {
+          RycoSymbol("doc.on.doc", size: 12).rycoIconArea()
+          RycoSymbol("speaker.wave.2", size: 14).rycoIconArea()
+          RycoSymbol("arrow.triangle.branch", size: 12).rycoIconArea()
+        }
+        .foregroundStyle(.ryco.foregroundTertiary)
+      }
       GalleryItem(".buttonStyle(.rycoPrimary)") {
         HStack {
           Button("Connect") {}.buttonStyle(.rycoPrimary)

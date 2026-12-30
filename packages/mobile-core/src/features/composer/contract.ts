@@ -83,6 +83,8 @@ const Dial = Schema.Struct({
       identifier: "DialSpeed",
     }),
   ),
+  /** What `contextWindow` chooses. */
+  contextWindowTitle: Schema.String,
   /** Empty: not a choice for this model. */
   contextWindow: Schema.Array(OptionChoice),
   /** Everything is as the model ships: there is nothing to reset. */
@@ -411,6 +413,12 @@ export const composerContract = defineFeature("composer", {
         lockNotice: Schema.NullOr(Schema.String),
         /** Updates that unlock more models. */
         notices: Schema.Array(Schema.String),
+        /** What Claude reused of the chat, which `context` tells whole. Null: nothing reported. */
+        cache: Schema.NullOr(
+          Schema.Struct({ title: Schema.String, summary: Schema.String }).annotate({
+            identifier: "CacheNote",
+          }),
+        ),
         emptyMessage: Schema.NullOr(Schema.String),
       }),
       lists: { rows: list(ModelRow) },

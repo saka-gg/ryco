@@ -180,9 +180,11 @@ private struct UserFooter: View {
         let label = date.formatted(date: .abbreviated, time: .shortened)
         time(label).accessibilityLabel("Sent \(label)")
       }
-      if message.canCopy { MessageCopyButton(messageId: message.messageId) }
-      if message.canEdit {
-        EditButton { await actions.askRevert(.edit, messageId: message.messageId) }
+      RycoTouchRow {
+        if message.canCopy { MessageCopyButton(messageId: message.messageId) }
+        if message.canEdit {
+          EditButton { await actions.askRevert(.edit, messageId: message.messageId) }
+        }
       }
     }
     .padding(.top, .ryco.x1)
@@ -208,8 +210,7 @@ private struct EditButton: View {
     } label: {
       RycoSymbol("arrow.uturn.backward", size: 12)
         .foregroundStyle(.ryco.foregroundTertiary)
-        .frame(width: 28, height: 28)
-        .contentShape(Circle().inset(by: -8))
+        .rycoIconArea()
     }
     .buttonStyle(.rycoPress)
     .disabled(isAsking)
@@ -226,22 +227,21 @@ private struct ReplyFooter: View {
     // Side by side as far as they fit; the words go under the icons before they break.
     ViewThatFits(in: .horizontal) {
       HStack(spacing: .ryco.x4) {
-        icons
+        RycoTouchRow { icons }
         labels
       }
-      VStack(alignment: .leading, spacing: .ryco.x2) {
-        HStack(spacing: .ryco.x4) { icons }
+      VStack(alignment: .leading, spacing: .ryco.x4) {
+        RycoTouchRow { icons }
         HStack(spacing: .ryco.x4) { labels }
       }
-      VStack(alignment: .leading, spacing: .ryco.x2) {
-        HStack(spacing: .ryco.x4) { icons }
+      VStack(alignment: .leading, spacing: .ryco.x4) {
+        RycoTouchRow { icons }
         labels
       }
     }
     .padding(.top, .ryco.x1)
   }
 
-  /// The touch areas reach 8 pt beyond the icons and meet halfway.
   @ViewBuilder private var icons: some View {
     if message.canCopy {
       MessageCopyButton(messageId: message.messageId)
@@ -253,8 +253,7 @@ private struct ReplyFooter: View {
       } label: {
         RycoSymbol("arrow.triangle.branch", size: 12)
           .foregroundStyle(.ryco.foregroundTertiary)
-          .frame(width: 28, height: 28)
-          .contentShape(Circle().inset(by: -8))
+          .rycoIconArea()
       }
       .buttonStyle(.rycoPress)
       .accessibilityLabel(actions.words.forkFromHere)

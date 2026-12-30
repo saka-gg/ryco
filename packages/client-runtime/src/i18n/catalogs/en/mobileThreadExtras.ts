@@ -160,6 +160,7 @@ export const mobileThreadExtrasMessages = defineMessages("mobileThreadExtras", {
   "goal.resume": "Resume",
   "goal.retry": "Try again",
   "goal.clear": "Clear",
+  "context.title": "Context window",
   "context.unknown": "Context window use not known yet",
   "context.unknownDetail": "The agent says it with its next reply.",
   "context.label": "Context window {use}",

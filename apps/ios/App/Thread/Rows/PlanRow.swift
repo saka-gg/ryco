@@ -77,8 +77,7 @@ struct PlanRow: View {
         }
       } label: {
         RycoSymbol("ellipsis", size: 15).foregroundStyle(.ryco.icon)
-          .frame(width: 28, height: 28)
-          .contentShape(Circle().inset(by: -8))
+          .rycoIconArea()
       }
       // Else its icons are blue.
       .tint(.ryco.icon)

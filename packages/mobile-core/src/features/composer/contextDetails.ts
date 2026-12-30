@@ -13,7 +13,7 @@ import { formatTokenCount } from "@ryco/shared/tokenCount";
 import type { ThreadTexts } from "../thread/texts.ts";
 import type { ChatFacts } from "./chatFacts.ts";
 import type { composerContract } from "./contract.ts";
-import { buildClaudeCacheDetail } from "./model/claudeCacheSummary.ts";
+import { buildClaudeCacheDetail, claudeCacheSummaryLabel } from "./model/claudeCacheSummary.ts";
 import { contextWindowModelLimitOf, summarizeContextWindow } from "./model/contextWindowSummary.ts";
 import { contextWindowSizeOf } from "./modelControl.ts";
 
@@ -95,12 +95,25 @@ function compactOf(chat: ChatFacts, t: ThreadTexts): State["compact"] {
   };
 }
 
+const cacheObservationOf = (chat: ChatFacts) =>
+  chat.thread?.session?.provider === "claudeAgent"
+    ? latestClaudeCacheObservation(chat.activities)
+    : undefined;
+
+/** The model picker's line about the prompt cache; what stands behind the ring says the rest. */
+export function cacheNoteOf(chat: ChatFacts, t: ThreadTexts) {
+  const observation = cacheObservationOf(chat);
+  return observation
+    ? { title: t("cache.title"), summary: claudeCacheSummaryLabel(observation, t) }
+    : null;
+}
+
 /** What stands behind the ring: how full the window is, with what, and how to make room. */
 export function contextState(chat: ChatFacts, t: ThreadTexts): State {
   const used = usageOf(chat);
   const usage = used?.usage;
   const isClaude = chat.thread?.session?.provider === "claudeAgent";
-  const observation = isClaude ? latestClaudeCacheObservation(chat.activities) : undefined;
+  const observation = cacheObservationOf(chat);
   const cache = observation && buildClaudeCacheDetail(observation, t);
   // Claude counts anew with each message, which is no total of the chat.
   const total = isClaude ? null : (usage?.totalProcessedTokens ?? null);

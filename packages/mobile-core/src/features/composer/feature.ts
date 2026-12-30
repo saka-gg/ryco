@@ -24,7 +24,7 @@ import {
 import { threadTexts } from "../thread/texts.ts";
 import { attachmentRowsOf, KEPT_ATTACHMENT_PREFIX } from "./attachments.ts";
 import type { ChatFacts } from "./chatFacts.ts";
-import { contextState, contextUseOf } from "./contextDetails.ts";
+import { cacheNoteOf, contextState, contextUseOf } from "./contextDetails.ts";
 import { composerContract } from "./contract.ts";
 import type { ComposerCommandItem } from "./model/composerCommandMenuModel.ts";
 import { composerPlaceholder, type ComposerTuningChange } from "./model/composerFooterModel.ts";
@@ -301,6 +301,8 @@ export function composerFeature(core: PhoneCore): Feature {
               openTab: shown?.openTab ?? null,
               lockNotice: modelPicker?.lockNotice ?? null,
               notices: shown?.notices ?? [],
+              // A side question goes to a session of its own.
+              cache: isSide ? null : cacheNoteOf(chat, threadTexts.read()),
               emptyMessage: shown?.emptyMessage ?? null,
             },
             lists: { rows: (shown?.rows ?? []).map(modelRowOf) },

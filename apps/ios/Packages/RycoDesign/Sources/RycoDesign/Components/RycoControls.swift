@@ -624,7 +624,7 @@ public struct RycoCopyButton: View {
       .overlay {
         if let border = appearance.border { shape.strokeBorder(border, lineWidth: 1) }
       }
-      .contentShape(Rectangle().inset(by: -8))
+      .contentShape(RycoTouchShape(.rect))
   }
 
   @MainActor public static func writeToPasteboard(_ text: String) {

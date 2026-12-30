@@ -187,6 +187,36 @@ import XCTest
       }
       settle(1)
       screenshotInBothAppearances("context parts")
+      app.buttons["Close"].firstMatch.tap()
+
+      // The model picker has its short form, and leads here.
+      app.buttons["composer.model"].firstMatch.tap()
+      let note = app.buttons["composer.models.cache"].firstMatch
+      try waitUntil(note, "does not tell the cache") {
+        $0.exists && $0.label.contains("38k read")
+      }
+      settle(1)
+      screenshotInBothAppearances("picker cache")
+      note.tap()
+      try require(any("context.cache"), "The note did not open the details.")
+      app.buttons["Close"].firstMatch.tap()
+
+      // A model with everything to tune, whose name the composer has to fit.
+      app.buttons["composer.model"].firstMatch.tap()
+      let opus = app.buttons.matching(identifier: "composer.models.row")
+        .matching(NSPredicate(format: "label BEGINSWITH 'Opus 5.5'")).firstMatch
+      try require(opus, "The picker does not list the model.")
+      opus.tap()
+      let dial = any("composer.dial")
+      if !dial.waitForExistence(timeout: 5) { app.buttons["composer.model"].firstMatch.tap() }
+      try require(dial, "The model has no dial.")
+      settle(1)
+      screenshotInBothAppearances("picker dial")
+      XCTAssertGreaterThanOrEqual(dial.frame.height, 44)
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+      XCTAssertTrue(dial.waitForNonExistence(timeout: 10), "The picker stayed open.")
+      settle(1)
+      screenshotInBothAppearances("composer tuned")
       app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + Self.largestText
       relaunch()
       try open(chat: cached)
@@ -201,6 +231,81 @@ import XCTest
       throw error
     }
     try await node.setProvider(.claude, isOn: false)
+  }
+
+  // MARK: Small controls
+
+  /// Taps where a finger still counts: `x` and `y` points from the middle, out of 22.
+  private func tap(_ button: XCUIElement, x: CGFloat = 0, y: CGFloat = 0) throws {
+    try require(button, "The button is missing.")
+    button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .withOffset(CGVector(dx: x, dy: y)).tap()
+  }
+
+  /// 44 pt each, also between neighbours, however small they are drawn.
+  func testReachesSmallControlsAtTheirEdges() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Small controls", "[usage 35] Say hello")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    let ring = app.buttons["composer.context"].firstMatch
+    try waitUntil(ring, "does not show the use") { $0.exists && $0.label.contains("35") }
+    settle(1)
+    screenshotInBothAppearances("small controls")
+
+    for (x, y) in [(-20, 0), (20, 0), (0, -20), (0, 20)] {
+      try tap(ring, x: CGFloat(x), y: CGFloat(y))
+      try require(any("context.use"), "The ring does not answer at \(x), \(y).")
+      app.buttons["Close"].firstMatch.tap()
+      XCTAssertTrue(any("context.use").waitForNonExistence(timeout: 10), "It stayed open.")
+      settle(1)
+    }
+
+    let mode = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Build'")).firstMatch
+    try tap(app.buttons["composer.controls"].firstMatch, x: 28)
+    try require(mode, "The menu does not answer beside its icon.")
+    dismissPopover(showing: mode)
+
+    let copies = app.buttons.matching(identifier: "thread.copy")
+    let copy = copies.element(boundBy: 0)
+    let edit = app.buttons["Edit from here"].firstMatch
+    try tap(copy, x: 20)
+    try waitUntil(copy, "did not copy at its right edge") { $0.label == "Copied" }
+    XCTAssertFalse(app.alerts.firstMatch.exists, "The edit button took the tap.")
+    for (x, y) in [(-20, 0), (0, 20)] {
+      try tap(edit, x: CGFloat(x), y: CGFloat(y))
+      try require(app.alerts["Edit from here?"], "Edit does not answer at \(x), \(y).")
+      app.alerts.buttons.firstMatch.tap()
+      XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 10), "It stayed open.")
+      let notice = app.buttons["core.notice"]
+      if notice.waitForExistence(timeout: 5) { notice.tap() }
+      settle(1)
+    }
+
+    app.buttons["composer.model"].firstMatch.tap()
+    let star = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'to favorites'"))
+      .firstMatch
+    try require(star, "The picker has no stars.")
+    let name = star.label.replacing("Add ", with: "").replacing(" to favorites", with: "")
+    settle(1)
+    screenshotInBothAppearances("picker controls")
+    for tab in app.buttons.matching(identifier: "composer.models.tab").allElementsBoundByIndex {
+      XCTAssertGreaterThanOrEqual(tab.frame.width, 44)
+      XCTAssertGreaterThanOrEqual(tab.frame.height, 44)
+    }
+    let row = app.buttons.matching(identifier: "composer.models.row").firstMatch
+    XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+    try tap(star, x: -20)
+    let starred = app.buttons["Remove \(name) from favorites"].firstMatch
+    try require(starred, "The star does not answer at its left edge.")
+    try tap(starred, x: 20)
+    try require(app.buttons["Add \(name) to favorites"].firstMatch, "The star stayed.")
+  }
+
+  private func dismissPopover(showing content: XCUIElement) {
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    XCTAssertTrue(content.waitForNonExistence(timeout: 10), "The menu stayed open.")
+    settle(1)
   }
 
   // MARK: The pull request
