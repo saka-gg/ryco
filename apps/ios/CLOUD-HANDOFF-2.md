@@ -1,6 +1,6 @@
 # Native iPhone app · Agent 2
 
-Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `513a2b6a59c3`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
+Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `e6bff2ae4d76`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
 
 ## Work in order
 
@@ -11,22 +11,34 @@ Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No
 5. `668cad18e` starts Projects with access, location and agent instructions. Expo now re-exports these three models from mobile-core. `e10144fff` registers the translated phone models for lint and describes the catalogs in `docs/i18n.md`.
 6. `513a2b6a5` keeps the full mobile Usage catalog out of the web chat bundle by sharing only the five quota labels it needs.
 
-No merge conflicts. No changes to the connection or hosted Hub policy directories. No changes to shared test timing, storage, the web phone layout, or the Expo screens. Web and Expo callers that omit a translator keep English. The Expo transfer preflight still resolves to a string or null. Native holds a reader for the same result. The translation registry accepts app and mobile-core source paths only. Shared client-runtime translations are covered by catalog and helper tests.
+7. `134354848` moved the remaining section and checkout models. `ff71c6842` added workspace usage, archive, restore and deletion review. `439efd908` added Git and project actions. `e6bff2ae4` added machine defaults and account links. Expo imports the moved logic and keeps its existing first-account suggestions. Native preserves explicit unlinks. The shared runtime gained catalogs and optional translated workspace facts. Its web and desktop defaults are unchanged.
+
+No merge conflicts. No changes to the connection or hosted Hub policy directories. No changes to shared test timing, storage, the web phone layout, or the Expo screen flow. Web and Expo callers that omit a translator keep English. The Expo transfer preflight still resolves to a string or null. Native holds a reader for the same result. The translation registry accepts app and mobile-core source paths only. Shared client-runtime translations are covered by catalog and helper tests.
 
 ### Project settings for the Mac
 
 Open the project's settings for its exact machine and project ID. Subscribe to `projects.settings` with both drafts null. Show the machine under the project name and the single `unavailable` reason when present. Put the editable project folder above a multiline agent-instructions field. Use the supplied character limit, counter and tone. Keep the saved value at the start of each edit as `previous` and the current input as `draft`. Keep both in the view while the topic changes. Revert discards only that edit.
 
-Ask the question in `confirmFolder` before `projects.changeRoot`. Send `projects.saveInstructions` only for an intentional save. Each command takes the two IDs and that field's previous value and draft. Keep input on failure or conflict. Show the current value for comparison and allow a fresh edit. The core compares against its latest accepted shell before dispatch. There is no server-side atomic compare-and-set. The folder command changes the project path and leaves the files in place.
+Ask the question in `confirmFolder` before `projects.changeRoot`. Send `projects.saveInstructions` only for an intentional save. Each command takes the two IDs and that field's previous value and draft. Keep input on failure or conflict. Show the current value for comparison and allow a fresh edit. The core compares against its latest accepted shell before dispatch. Metadata writes include the shell’s update timestamp for the server to check when available. The folder command changes the project path and leaves the files in place.
+
+Follow `groups` in order. Select a checkout by both IDs. Each eligible copy target carries the parameters to open Copy Project. Rename in place. Ask before removing a custom image and echo its revision. For project removal echo the whole `removal.chats` value from the alert. The opaque revision covers the precise chat set. The machine also checks the actual IDs before deleting.
+
+- Hold `projectWorkspaces.section` throughout review. Show the total, partial measurements, Measure again and the actions each row offers. `reviewDelete` opens the sheet from `review`. Show the effect, branch, loss details, summary, blockers and chat count. Toggling conversation deletion refreshes the preview. Offer confirmation only when present. If there is a second question, send `confirmedLoss` only after that alert. Echo the preview token. Keep failures in the sheet and use `retryReview` for a new preview.
+- Read `projectToolsSettings.page` for Repository and Actions. Show Git initialization only where offered. Show remote choices when automatic selection is available. Pass the previous preference, with null for automatic. Keep the browser link separate. For actions, display icon, command and setup badge. Capture the checkout path and previous action when opening `editor`. Keep drafts on failure. Ask the removal question before deleting. Native labels and links omit credentials, query and fragment.
+- Open `projectNodeSettings.defaults` and `link` in the owner sections only. Increment `attempt` to retry. Use the panel revision for edits and model search. Confirm Jira unlinking. Keep drafts on failure. The core rereads account links before writing. Atlassian has no atomic comparison here, so a concurrent write can still land between calls. Recommend a server revision check.
 
 ### Remaining work and decisions
 
 - No report of the six merges yet. Keep the restricted areas untouched. Reconcile this branch with integration when notified. Search still shows task and pull request subtitles from those features. Thread can pass a translator to the shared move refusal helper after its merge. Server, provider and runtime error details, host freeze notices and some direct connection descriptions can still be in the source language. Standalone design previews retain English defaults.
-- Finish project settings including other checkouts, remotes, scripts, workspaces, disk usage and machine-specific settings. Then proceed to cloning, issues, workflow runs and work items, followed by Files. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
+- Proceed to cloning, issues, workflow runs and work items, followed by Files. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
 - Browserless Hub sign-in needs a separate authentication review. Reuse Expo's shared account flow, including challenge handling, cancellation, session installation, secure storage and sign-out. Keep credentials out of topic snapshots, saved lists and logs. A native passkey prompt also needs the associated domain entitlement and a matching Hub association. Keep browser sign-in until reviewed.
 - Should saved project instructions and scripts be cached on the phone? Recommend no additional persistence pending the owner's file protection decision. Should the project page expose scripts? Recommend a link to the existing actions screen. No decision was implemented.
 
-## Verification on Linux
+## Part B checks on Linux
+
+- Settings passed `bun run --cwd packages/mobile-core test -- src/features/projects src/features/projectToolsSettings src/features/projectNodeSettings src/features/projectWorkspaces test/swiftContract.test.ts --maxWorkers=2` with 79 passed and one skipped. `bun run --cwd packages/client-runtime test -- src/projectSettings` passed 56, `bun run --cwd apps/mobile test -- src/features/projects` passed eight, and `bun run --cwd scripts test -- oxlint-plugin/translatedFiles.test.ts` passed three. Both mobile typechecks passed. Swift generation after commit reported 37 files and no changes. Verify the generated removal scope in ProjectScreen on Mac.
+
+## Earlier verification on Linux
 
 The pinned Bun 1.4.3 installed with `bun install --frozen-lockfile`. `bun run i18n:check` reported German complete. `bun run --cwd packages/mobile-core build` produced a 4,346 KB bundle, 1,338 KB compressed. After the commits, `bun run --cwd packages/mobile-core generate:swift` reported 34 files, 0 written, 0 removed.
 
@@ -59,7 +71,7 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 
 ## Unbuilt Swift
 
-`xcodebuild` is unavailable here. A Swift tree-sitter parse found no syntax errors in these 37 files. Static checks matched both generated startup initializers against all 83 connection and 18 navigation fields, plus the 13 design labels. Check startup and language switching first, then the Hub test fixture and shared component defaults. Paths below are relative to `apps/ios`.
+`xcodebuild` is unavailable here. A Swift tree-sitter parse found no syntax errors in the first 37 files. Static checks matched both generated startup initializers against all 83 connection and 18 navigation fields, plus the 13 design labels. Check startup and language switching first, then the Hub test fixture and shared component defaults. Paths below are relative to `apps/ios`.
 
 - `App/AppModel.swift`
 - `App/Connection/AddDeviceSheet.swift`
@@ -89,9 +101,13 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 - `Packages/RycoDesign/Sources/RycoDesign/Components/RycoPresentations.swift`
 - `Packages/RycoDesign/Sources/RycoDesign/Components/RycoQRCode.swift`
 - `Packages/RycoDesign/Sources/RycoDesign/Components/RycoTrust.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/BridgeContracts.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ConnectionContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/HubContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/NavigationContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectNodeSettingsContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectToolsSettingsContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectWorkspacesContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectsContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/StartupTexts.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/UsageContract.swift`
