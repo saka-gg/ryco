@@ -58,6 +58,39 @@ function agent(agentId, options) {
           },
         });
       }
+      if (message.text === "tools") {
+        await onDelta({
+          update: {
+            type: "tool-call-completed",
+            callId: "mcp",
+            toolCall: {
+              type: "mcp",
+              args: { toolName: "list" },
+              result: {
+                status: "success",
+                value: {
+                  isError: false,
+                  content: [
+                    { text: { text: "MCP reply" } },
+                    { image: { data: "AQID", mimeType: "image/png" } },
+                  ],
+                },
+              },
+            },
+          },
+        });
+        await onDelta({
+          update: {
+            type: "tool-call-completed",
+            callId: "read",
+            toolCall: {
+              type: "read",
+              args: { path: "missing" },
+              result: { status: "error", error: { message: "File not found" } },
+            },
+          },
+        });
+      }
       if (message.text === "wait") {
         const { promise, resolve } = Promise.withResolvers();
         await onDelta({ update: { type: "text-delta", text: "waiting" } });

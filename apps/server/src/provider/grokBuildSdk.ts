@@ -92,6 +92,31 @@ function toolFailed(call: ToolCall): boolean {
   return call.type === "mcp" && call.result.value.isError;
 }
 
+// ACP consumers read stdout, stderr, exitCode and MCP content directly from rawOutput.
+function toolOutput(call: ToolCall): unknown {
+  if (!call.result) return undefined;
+  if (call.result.status === "error") {
+    const error: unknown = call.result.error;
+    if (typeof error === "string") return { message: error };
+    if (
+      error &&
+      typeof error === "object" &&
+      "message" in error &&
+      typeof error.message === "string"
+    ) {
+      return { message: error.message };
+    }
+    return { message: "Grok Build could not complete this tool call." };
+  }
+  if (call.type !== "mcp") return call.result.value;
+  const content = [];
+  for (const { text, image } of call.result.value.content) {
+    if (text) content.push({ type: "text", text: text.text });
+    if (image) content.push({ type: "image", data: image.data, mimeType: image.mimeType });
+  }
+  return { isError: call.result.value.isError, content };
+}
+
 function emitDelta(client: AcpAgentShape["client"], sessionId: string, update: InteractionUpdate) {
   switch (update.type) {
     case "text-delta":
@@ -129,7 +154,7 @@ function emitDelta(client: AcpAgentShape["client"], sessionId: string, update: I
           ? {
               ...details,
               sessionUpdate: "tool_call_update",
-              rawOutput: call.result,
+              rawOutput: toolOutput(call),
               status: toolFailed(call) ? "failed" : "completed",
             }
           : { ...details, sessionUpdate: "tool_call", status: "in_progress" },

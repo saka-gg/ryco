@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Deferred, Fiber, Schema, FileSystem } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+import { extractToolResultText } from "@ryco/shared/toolOutput";
 import { CursorSettings } from "@ryco/contracts";
 import { makeCursorAcpRuntime, applyCursorAcpModelSelection } from "./acp/CursorAcpSupport.ts";
 import { grokBuildCommand, grokBuildEnvironment, grokBuildWorker } from "./grokBuildCommand.ts";
@@ -81,9 +82,11 @@ it.live(
       const worker = yield* runtime("restricted");
       const chunks: string[] = [];
       const tools: string[] = [];
+      let shellOutput: unknown;
       yield* worker.handleSessionUpdate(({ update }) =>
         Effect.sync(() => {
           if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+            if (update.sessionUpdate === "tool_call_update") shellOutput = update.rawOutput;
             tools.push([update.toolCallId, update.kind, update.title, update.status].join(" "));
           }
           if (
@@ -118,7 +121,34 @@ it.live(
         "cmd execute git status in_progress",
         "cmd execute git status failed",
       ]);
+      assert.deepEqual(shellOutput, { exitCode: 1, stderr: "failed" });
+      assert.equal(extractToolResultText(shellOutput), "failed");
       assert.deepEqual(chunks, ["considering", "streamed"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  30000,
+);
+
+it.live(
+  "exposes MCP content and tool errors to Ryco's tool output renderer",
+  () =>
+    Effect.gen(function* () {
+      const worker = yield* runtime("restricted");
+      const outputs: unknown[] = [];
+      yield* worker.handleSessionUpdate(({ update }) =>
+        Effect.sync(() => {
+          if (update.sessionUpdate === "tool_call_update") outputs.push(update.rawOutput);
+        }),
+      );
+      yield* worker.start();
+      yield* worker.prompt({ prompt: [{ type: "text", text: "tools" }] });
+      assert.deepEqual(outputs.map(extractToolResultText), ["MCP reply", "File not found"]);
+      assert.deepEqual(outputs[0], {
+        isError: false,
+        content: [
+          { type: "text", text: "MCP reply" },
+          { type: "image", data: "AQID", mimeType: "image/png" },
+        ],
+      });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   30000,
 );
