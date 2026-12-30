@@ -1,6 +1,6 @@
 # Native iPhone app · Agent 2
 
-Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `e6bff2ae4d76`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
+Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `3ccb8eadebce`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
 
 ## Work in order
 
@@ -27,16 +27,24 @@ Follow `groups` in order. Select a checkout by both IDs. Each eligible copy targ
 - Read `projectToolsSettings.page` for Repository and Actions. Show Git initialization only where offered. Show remote choices when automatic selection is available. Pass the previous preference, with null for automatic. Keep the browser link separate. For actions, display icon, command and setup badge. Capture the checkout path and previous action when opening `editor`. Keep drafts on failure. Ask the removal question before deleting. Native labels and links omit credentials, query and fragment.
 - Open `projectNodeSettings.defaults` and `link` in the owner sections only. Increment `attempt` to retry. Use the panel revision for edits and model search. Confirm Jira unlinking. Keep drafts on failure. The core rereads account links before writing. Atlassian has no atomic comparison here, so a concurrent write can still land between calls. Recommend a server revision check.
 
+### Cloning for the Mac
+
+Open `projectClone.form` from Add Project for the selected machine, with an empty URL and null parent. The machine’s preferred folder takes priority over an inferred home. Reuse `projects.browse` for Change. Show the final path, any unavailable or validation message, and the supplied action. Keep the URL in the input only. Never log the draft or persist it. Submit `start` with that machine, URL and the exact parent and destination displayed. Mark a tracking failure as already started. Do not retry a clone automatically.
+
+Replace the sheet with Copy Project using the returned environment, project and copy IDs and null target and resume IDs. Progress continues in the existing copy manager. Done dismisses cancellation. Resume follows the accepted import. Expo uses the moved directory, draft, button and input models. A draft cannot name a parent directory as its repository folder.
+
 ### Remaining work and decisions
 
 - No report of the six merges yet. Keep the restricted areas untouched. Reconcile this branch with integration when notified. Search still shows task and pull request subtitles from those features. Thread can pass a translator to the shared move refusal helper after its merge. Server, provider and runtime error details, host freeze notices and some direct connection descriptions can still be in the source language. Standalone design previews retain English defaults.
-- Proceed to cloning, issues, workflow runs and work items, followed by Files. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
+- Proceed to issues, workflow runs and work items, followed by Files. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
 - Browserless Hub sign-in needs a separate authentication review. Reuse Expo's shared account flow, including challenge handling, cancellation, session installation, secure storage and sign-out. Keep credentials out of topic snapshots, saved lists and logs. A native passkey prompt also needs the associated domain entitlement and a matching Hub association. Keep browser sign-in until reviewed.
 - Should saved project instructions and scripts be cached on the phone? Recommend no additional persistence pending the owner's file protection decision. Should the project page expose scripts? Recommend a link to the existing actions screen. No decision was implemented.
 
 ## Part B checks on Linux
 
 - Settings passed `bun run --cwd packages/mobile-core test -- src/features/projects src/features/projectToolsSettings src/features/projectNodeSettings src/features/projectWorkspaces test/swiftContract.test.ts --maxWorkers=2` with 79 passed and one skipped. `bun run --cwd packages/client-runtime test -- src/projectSettings` passed 56, `bun run --cwd apps/mobile test -- src/features/projects` passed eight, and `bun run --cwd scripts test -- oxlint-plugin/translatedFiles.test.ts` passed three. Both mobile typechecks passed. Swift generation after commit reported 37 files and no changes. Verify the generated removal scope in ProjectScreen on Mac.
+
+- Cloning passed `bun run --cwd packages/mobile-core test -- src/features/projectCopy src/features/projectClone test/swiftContract.test.ts --maxWorkers=2` with 51 passed and one skipped, including 15 clone tests and 17 copy tests. The Expo add-project model passed four tests. Both mobile typechecks and `bun run i18n:check` passed. Swift generation produced 38 files.
 
 ## Earlier verification on Linux
 
@@ -105,6 +113,7 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ConnectionContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/HubContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/NavigationContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectCloneContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectNodeSettingsContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectToolsSettingsContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectWorkspacesContract.swift`
