@@ -149,12 +149,12 @@ export const DEVIN_DEFAULT_MODEL = "default";
  */
 export const PI_DEFAULT_MODEL = "default";
 
-export const DEFAULT_MODEL = "gpt-5.6-terra";
-export const DEFAULT_GIT_TEXT_GENERATION_MODEL = "gpt-5.6-luna";
+export const DEFAULT_MODEL = "gpt-6.1-terra";
+export const DEFAULT_GIT_TEXT_GENERATION_MODEL = DEFAULT_MODEL;
 
 export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
   [CODEX_DRIVER_KIND]: DEFAULT_MODEL,
-  [CLAUDE_DRIVER_KIND]: "claude-opus-5",
+  [CLAUDE_DRIVER_KIND]: "claude-opus-5-6",
   [COPILOT_DRIVER_KIND]: "gpt-5",
   [CURSOR_DRIVER_KIND]: "auto",
   [GROK_DRIVER_KIND]: "grok-build",
@@ -180,7 +180,7 @@ export const DEFAULT_GIT_TEXT_GENERATION_MODEL_BY_PROVIDER: Partial<
   Record<ProviderDriverKind, string>
 > = {
   [CODEX_DRIVER_KIND]: DEFAULT_GIT_TEXT_GENERATION_MODEL,
-  [CLAUDE_DRIVER_KIND]: "claude-haiku-4-5",
+  [CLAUDE_DRIVER_KIND]: "claude-haiku-5-5",
   [COPILOT_DRIVER_KIND]: "gpt-5-mini",
   [CURSOR_DRIVER_KIND]: "auto",
   [GROK_DRIVER_KIND]: "grok-build",
@@ -196,10 +196,14 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
   [CODEX_DRIVER_KIND]: {
     "5.6": "gpt-5.6-sol",
     "gpt-5.6": "gpt-5.6-sol",
-    sol: "gpt-5.6-sol",
+    astra: "gpt-6.3-astra",
+    "6.3-astra": "gpt-6.3-astra",
+    "6.2-astra": "gpt-6.2-astra",
+    sol: "gpt-6.2-sol",
+    "6.2-sol": "gpt-6.2-sol",
     "5.6-sol": "gpt-5.6-sol",
-    terra: "gpt-5.6-terra",
-    "5.6-terra": "gpt-5.6-terra",
+    terra: DEFAULT_MODEL,
+    "6.1-terra": DEFAULT_MODEL,
     luna: "gpt-5.6-luna",
     "5.6-luna": "gpt-5.6-luna",
     "gpt-5-codex": "gpt-5.4",
@@ -218,7 +222,9 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
     "fable-5.1": "claude-fable-5-1",
     "claude-fable-5.1": "claude-fable-5-1",
     "fable-5": "claude-fable-5",
-    opus: "claude-opus-4-8",
+    opus: "claude-opus-5-6",
+    "opus-5.6": "claude-opus-5-6",
+    "claude-opus-5.6": "claude-opus-5-6",
     "opus-4.8": "claude-opus-4-8",
     "claude-opus-4.8": "claude-opus-4-8",
     "opus-4.7": "claude-opus-4-7",
@@ -226,13 +232,15 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
     "opus-4.6": "claude-opus-4-6",
     "claude-opus-4.6": "claude-opus-4-6",
     "claude-opus-4-6-20251117": "claude-opus-4-6",
-    sonnet: "claude-sonnet-5",
+    sonnet: "claude-sonnet-5-6",
+    "sonnet-5.6": "claude-sonnet-5-6",
+    "claude-sonnet-5.6": "claude-sonnet-5-6",
     "sonnet-5": "claude-sonnet-5",
     "claude-sonnet-5": "claude-sonnet-5",
     "sonnet-4.6": "claude-sonnet-4-6",
     "claude-sonnet-4.6": "claude-sonnet-4-6",
     "claude-sonnet-4-6-20251117": "claude-sonnet-4-6",
-    haiku: "claude-haiku-4-5",
+    haiku: "claude-haiku-5-5",
     "haiku-5.5": "claude-haiku-5-5",
     "claude-haiku-5.5": "claude-haiku-5-5",
     "haiku-4.5": "claude-haiku-4-5",

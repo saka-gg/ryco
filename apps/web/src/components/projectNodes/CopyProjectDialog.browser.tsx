@@ -1018,7 +1018,7 @@ describe("CopyProjectDialog", () => {
           status: "ready",
           auth: { status: "authenticated" },
           checkedAt: "2026-10-22T10:00:00.000Z",
-          models: [{ slug: "gpt-5.6-terra", name: "GPT-5.6 Terra" }],
+          models: [{ slug: "gpt-6.1-terra", name: "GPT-6.1 Terra" }],
           slashCommands: [],
         },
       ],
@@ -1042,7 +1042,7 @@ describe("CopyProjectDialog", () => {
       expect(fake.runs[0]!.input.plan?.followUpThread).toMatchObject({
         title: "Finish setting up ryco",
         prompt: "Install the tools and run the tests.",
-        modelSelection: { instanceId: "codex", model: "gpt-5.6-terra" },
+        modelSelection: { instanceId: "codex", model: "gpt-6.1-terra" },
       });
     } finally {
       await screen.unmount();

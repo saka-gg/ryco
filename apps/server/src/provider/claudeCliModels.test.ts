@@ -175,7 +175,7 @@ describe("applyClaudeCliModelInfo", () => {
 
   it("matches a row naming one of the model's aliases", () => {
     const models = apply([{ value: "Sonnet", supportsAutoMode: true }]);
-    assert.strictEqual(modelBySlug(models, "claude-sonnet-5").supportsAutoMode, true);
+    assert.strictEqual(modelBySlug(models, "claude-sonnet-5-6").supportsAutoMode, true);
   });
 
   it("strips the context-window suffix from row identifiers", () => {

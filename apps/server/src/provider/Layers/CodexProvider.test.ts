@@ -112,6 +112,22 @@ describe("parseCodexRateLimits", () => {
 });
 
 describe("parseCodexModelListResponse", () => {
+  it("omits retired Terra even when the CLI advertises it as the default", () => {
+    const models = parseCodexModelListResponse({
+      data: ["gpt-5.6-terra", "gpt-6.1-terra"].map((model) => ({
+        model,
+        id: model,
+        displayName: model,
+        description: model,
+        hidden: false,
+        isDefault: model === "gpt-5.6-terra",
+        defaultReasoningEffort: "low",
+        supportedReasoningEfforts: [],
+      })),
+    });
+    expect(models.map(({ slug }) => slug)).toEqual(["gpt-6.1-terra"]);
+  });
+
   it("maps GPT-5.6 max and ultra reasoning efforts into selectable model capabilities", () => {
     const models = parseCodexModelListResponse({
       data: [

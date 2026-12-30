@@ -931,7 +931,7 @@ describe("setup and follow-up defaults (A18, A19)", () => {
         status,
         auth: { status: "authenticated" },
         checkedAt: "2026-10-22T10:00:00.000Z",
-        models: [{ slug: "gpt-5.6-terra", name: "GPT" }],
+        models: [{ slug: "gpt-6.1-terra", name: "GPT" }],
         slashCommands: [],
       }) as unknown as ServerProvider;
     const config = (
@@ -946,7 +946,7 @@ describe("setup and follow-up defaults (A18, A19)", () => {
     expect(resolveFollowUpModelSelection(config([provider("codex", "error")]))).toBeNull();
     expect(resolveFollowUpModelSelection(config([provider("codex", "ready")]))).toEqual({
       instanceId: "codex",
-      model: "gpt-5.6-terra",
+      model: "gpt-6.1-terra",
     });
     const preferred = { instanceId: "codex", model: "gpt-custom" } as never;
     expect(resolveFollowUpModelSelection(config([provider("codex", "ready")], preferred))).toEqual(
