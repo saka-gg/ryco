@@ -9,26 +9,34 @@ struct LatestTopicReader<Topic: BridgeTopic, Content: View>: View {
   @ViewBuilder let content: (TopicStore<Topic>?) -> Content
 
   @Environment(RycoCore.self) private var core
-  @State private var shown: TopicStore<Topic>?
-  @State private var next: TopicStore<Topic>?
+  @State private var latest = LatestTopic<Topic>()
 
   var body: some View {
-    // One view, not a `Group`, which would give the changes below to each branch.
-    ZStack { content(shown) }
-      .onChange(of: topic, initial: true) {
-        // Coming back to this screen asks nothing new.
-        if (next ?? shown)?.topic != $1 { next = core.subscribe(to: $1) }
-      }
-      .onChange(of: hasAnswer) {
-        guard hasAnswer, let next else { return }
-        shown = next
-        self.next = nil
-      }
+    // Not in an `onChange`: SwiftUI drops its action when the value changes several times within
+    // one frame, and the results of an earlier letter would stay. `LatestTopicReaderTests` types
+    // that fast.
+    content(latest.store(for: topic, in: core))
+  }
+}
+
+/// The subscription to the last topic, and the one last answered for as long as that has no answer.
+@MainActor private final class LatestTopic<Topic: BridgeTopic> {
+  private var current: TopicStore<Topic>?
+  private var last: TopicStore<Topic>?
+
+  /// What to show. The same topic asks nothing new, however often the view is read.
+  func store(for topic: Topic, in core: RycoCore) -> TopicStore<Topic>? {
+    if current?.topic != topic {
+      if hasAnswer { last = current }
+      current = core.subscribe(to: topic)
+    }
+    if hasAnswer { last = nil }
+    return last ?? (hasAnswer ? current : nil)
   }
 
   private var hasAnswer: Bool {
-    guard let next else { return false }
-    if case .loading = next.status { return false }
+    guard let current else { return false }
+    if case .loading = current.status { return false }
     return true
   }
 }
