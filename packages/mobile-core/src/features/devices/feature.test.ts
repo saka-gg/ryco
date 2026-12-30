@@ -193,9 +193,9 @@ describe("the live device", () => {
 
   it("streams only while the screen is open and the app in front", async () => {
     const viewer = await watch();
-    host.setInFront(false);
+    host.lifecycle("background");
     expect(device.sources[0]!.close).toHaveBeenCalledOnce();
-    host.setInFront(true);
+    host.lifecycle("foreground");
     expect(device.sources).toHaveLength(2);
     viewer.close();
     expect(device.sources[1]!.close).toHaveBeenCalledOnce();

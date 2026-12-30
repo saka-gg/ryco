@@ -21,6 +21,7 @@ import { mobileTaskSourceMessages } from "./mobileTaskSource.ts";
 import { mobileTasksMessages } from "./mobileTasks.ts";
 import { mobileThreadExtrasMessages } from "./mobileThreadExtras.ts";
 import { mobileVoiceMessages } from "./mobileVoice.ts";
+import { mobileTerminalMessages } from "./mobileTerminal.ts";
 import { nodeRevokeMessages } from "./nodeRevoke.ts";
 import { projectSettingsDialogMessages } from "./projectSettingsDialog.ts";
 import { pullRequestsMessages } from "./pullRequests.ts";
@@ -76,6 +77,7 @@ export const SOURCE_NAMESPACES = [
   mobileTasksMessages,
   mobileThreadExtrasMessages,
   mobileVoiceMessages,
+  mobileTerminalMessages,
   nodeRevokeMessages,
   projectSettingsDialogMessages,
   pullRequestsMessages,

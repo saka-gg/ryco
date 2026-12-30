@@ -384,6 +384,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var scriptsAvailable: Bool
     public var notesAvailable: Bool
     public var worktreeId: String?
+    public var terminalLabel: String?
     public var menu: [ThreadMenuSection]
     public var agents: ThreadAgentsEntry?
     public var parent: ThreadParent?
@@ -392,7 +393,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, scriptsAvailable: Bool, notesAvailable: Bool, worktreeId: String?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, scriptsAvailable: Bool, notesAvailable: Bool, worktreeId: String?, terminalLabel: String?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
@@ -411,6 +412,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.scriptsAvailable = scriptsAvailable
       self.notesAvailable = notesAvailable
       self.worktreeId = worktreeId
+      self.terminalLabel = terminalLabel
       self.menu = menu
       self.agents = agents
       self.parent = parent
@@ -439,6 +441,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case scriptsAvailable
       case notesAvailable
       case worktreeId
+      case terminalLabel
       case menu
       case agents
       case parent
@@ -468,6 +471,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.scriptsAvailable, forKey: .scriptsAvailable)
       try container.encode(self.notesAvailable, forKey: .notesAvailable)
       try container.encode(self.worktreeId, forKey: .worktreeId)
+      try container.encode(self.terminalLabel, forKey: .terminalLabel)
       try container.encode(self.menu, forKey: .menu)
       try container.encode(self.agents, forKey: .agents)
       try container.encode(self.parent, forKey: .parent)
@@ -496,6 +500,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       guard left.scriptsAvailable == right.scriptsAvailable else { return false }
       guard left.notesAvailable == right.notesAvailable else { return false }
       guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
+      guard ExactText.equal(left.terminalLabel, right.terminalLabel) else { return false }
       guard left.menu == right.menu else { return false }
       guard left.agents == right.agents else { return false }
       guard left.parent == right.parent else { return false }
@@ -3320,6 +3325,22 @@ public struct ThreadActionLink: Codable, Hashable, Sendable {
   }
 }
 
+public struct ThreadActionTerminal: Codable, Hashable, Sendable {
+  public var label: String
+  public var terminalId: String
+
+  public init(label: String, terminalId: String) {
+    self.label = label
+    self.terminalId = terminalId
+  }
+
+  public static func == (left: ThreadActionTerminal, right: ThreadActionTerminal) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.terminalId, right.terminalId) else { return false }
+    return true
+  }
+}
+
 public struct ThreadActionOpenTab: Codable, Hashable, Sendable {
   public var tabId: String
   public var label: String
@@ -3343,6 +3364,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
   public var message: String
   public var codes: [String]
   public var links: [ThreadActionLink]
+  public var show: ThreadActionTerminal?
   public var hints: [String]
   public var openTab: ThreadActionOpenTab?
   public var doneLabel: String
@@ -3353,13 +3375,14 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
   public var outcome: String?
   public var error: String?
 
-  public init(id: String, surface: ThreadActionSurface, title: String, message: String, codes: [String], links: [ThreadActionLink], hints: [String], openTab: ThreadActionOpenTab?, doneLabel: String, declineLabel: String, canAnswer: Bool, disabledReason: String?, sendingLabel: String?, outcome: String?, error: String?) {
+  public init(id: String, surface: ThreadActionSurface, title: String, message: String, codes: [String], links: [ThreadActionLink], show: ThreadActionTerminal?, hints: [String], openTab: ThreadActionOpenTab?, doneLabel: String, declineLabel: String, canAnswer: Bool, disabledReason: String?, sendingLabel: String?, outcome: String?, error: String?) {
     self.id = id
     self.surface = surface
     self.title = title
     self.message = message
     self.codes = codes
     self.links = links
+    self.show = show
     self.hints = hints
     self.openTab = openTab
     self.doneLabel = doneLabel
@@ -3378,6 +3401,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     case message
     case codes
     case links
+    case show
     case hints
     case openTab
     case doneLabel
@@ -3397,6 +3421,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     try container.encode(self.message, forKey: .message)
     try container.encode(self.codes, forKey: .codes)
     try container.encode(self.links, forKey: .links)
+    try container.encode(self.show, forKey: .show)
     try container.encode(self.hints, forKey: .hints)
     try container.encode(self.openTab, forKey: .openTab)
     try container.encode(self.doneLabel, forKey: .doneLabel)
@@ -3415,6 +3440,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     guard ExactText.equal(left.message, right.message) else { return false }
     guard ExactText.equal(left.codes, right.codes) else { return false }
     guard left.links == right.links else { return false }
+    guard left.show == right.show else { return false }
     guard ExactText.equal(left.hints, right.hints) else { return false }
     guard left.openTab == right.openTab else { return false }
     guard ExactText.equal(left.doneLabel, right.doneLabel) else { return false }
@@ -4394,5 +4420,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "a19cf4fecd3b63e9"
+  public static let fingerprint = "7f8d087c6d955ddb"
 }

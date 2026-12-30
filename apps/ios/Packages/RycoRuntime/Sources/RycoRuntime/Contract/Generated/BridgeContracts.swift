@@ -32,6 +32,7 @@ public enum BridgeContracts {
     "shortcuts": ShortcutsContract.fingerprint,
     "sourceControl": SourceControlContract.fingerprint,
     "tasks": TasksContract.fingerprint,
+    "terminal": TerminalContract.fingerprint,
     "thread": ThreadContract.fingerprint,
     "usage": UsageContract.fingerprint,
     "voice": VoiceContract.fingerprint,

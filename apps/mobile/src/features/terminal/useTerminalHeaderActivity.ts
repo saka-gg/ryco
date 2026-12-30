@@ -8,7 +8,7 @@ import {
   buildTerminalHeaderActivity,
   knownTerminalSessionIds,
   MOBILE_DEFAULT_TERMINAL_ID,
-} from "./terminalSessionModel";
+} from "@ryco/mobile-core/features/terminal/model/terminalSessionModel";
 
 /**
  * The thread's terminal sessions this device knows of, as the ⋯ menu's Terminal item says them

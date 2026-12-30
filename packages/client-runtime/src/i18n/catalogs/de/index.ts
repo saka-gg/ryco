@@ -21,6 +21,7 @@ import mobileTaskSource from "./mobileTaskSource.ts";
 import mobileTasks from "./mobileTasks.ts";
 import mobileThreadExtras from "./mobileThreadExtras.ts";
 import mobileVoice from "./mobileVoice.ts";
+import mobileTerminal from "./mobileTerminal.ts";
 import nodeRevoke from "./nodeRevoke.ts";
 import projectSettingsDialog from "./projectSettingsDialog.ts";
 import pullRequests from "./pullRequests.ts";
@@ -76,6 +77,7 @@ const messages: LocaleMessages = {
   mobileTasks,
   mobileThreadExtras,
   mobileVoice,
+  mobileTerminal,
   nodeRevoke,
   projectSettingsDialog,
   pullRequests,

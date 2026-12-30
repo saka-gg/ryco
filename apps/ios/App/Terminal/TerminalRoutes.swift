@@ -3,11 +3,14 @@ import SwiftUI
 
 struct ThreadTerminalRoute: AppRoute {
   static let name = NavigationRouteName.threadTerminal
-  static let title = "Terminal"
 
   var environmentId: String
   var threadId: String
   var terminalId: String?
+
+  var screen: TerminalScreen {
+    TerminalScreen(environmentId: environmentId, threadId: threadId, terminalId: terminalId)
+  }
 }
 
 struct ThreadScriptsRoute: AppRoute {

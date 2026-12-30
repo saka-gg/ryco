@@ -5,7 +5,7 @@ import { ActivityIndicator, View } from "react-native";
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from "react-native-webview";
 
 import terminalRendererAsset from "./renderer/terminal-renderer.html";
-import { TERMINAL_COLORS } from "./terminalController";
+import { TERMINAL_COLORS } from "@ryco/mobile-core/features/terminal/model/terminalController";
 import {
   isAllowedTerminalRendererNavigation,
   TERMINAL_WEBVIEW_SECURITY_PROPS,

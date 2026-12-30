@@ -59,6 +59,7 @@ apps/ios/
                            its product RycoPush is what the app shares with the notification
                            extension, RycoGlance what it shares with the widgets, and RycoHandOver
                            what the share sheet and Shortcuts hand to the app
+  Packages/RycoTerminal/   the terminal: an engine that reads output as xterm.js does, and its view
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
@@ -567,6 +568,43 @@ Five features a chat's menu leads to; the last has no screen of its own.
 - **Hardware keyboard** (`App/Navigation/HardwareKeyboard.swift`, `features/keyboard`). `model.ts` is the one table of
   keys and where each works; `StageView` has them for the screen in front, and iOS lists them while Command is held.
   A new shortcut is a line there, its title in the catalog and a case in `HardwareShortcuts.run`.
+
+### The terminal
+
+`App/Terminal/` draws the `terminal` feature: a chat's shells, one at a time. `Packages/RycoTerminal` has an
+engine of its own (`Engine/`: parser, cells, history, no UIKit) and the view that paints its cells with Core
+Text (`View/`). The machine cleans the output it replays by the rules of xterm.js's parser, and the web app and
+the desktop draw with xterm.js, so the engine follows xterm.js 6 case by case. The screens its tests expect were
+recorded from xterm.js; after a change to `Engine/`, compare more of them than the committed ones:
+
+```sh
+bun apps/ios/scripts/terminalFixtures.ts --random 20000 --seed 1 --out /tmp/more.json
+RYCO_TERMINAL_FIXTURES=/tmp/more.json swift test --package-path apps/ios/Packages/RycoTerminal
+```
+
+A few in twenty thousand differ through faults of xterm.js; the test says which kinds.
+
+- **Who decides.** The controller both phone apps use (`features/terminal/model/terminalController.ts`) opens,
+  hydrates and closes shells and says whether the person may type (`writable`). Swift turns keys into bytes,
+  because only the engine knows what a program wants for an arrow or a paste.
+- **After every reconnect** the shown terminal is asked for again before anything can be typed
+  (`reopensAfterReconnect`): a machine that restarted lost its shells and does not say so. One that had ended
+  stays as it is, because opening it would start a new shell; coming back from the background still does. The
+  Expo app does not ask again on the same connection; there, what is typed after such a restart is refused
+  until the screen is opened again.
+- **Output** is a list of numbered rows (`outputFeed.ts`): start over, write, clear, forget. `TerminalPlayer`
+  reads them off the main thread, in order, and `progress` names the last one read, which lets the controller
+  send more. A `TerminalEmulator` is a value: what the view shows is a copy that later output does not touch.
+- **`session`** changes when the emulators have to start over. A command names the session it is for and does
+  nothing in another. `resize` is the first command of each; a shell starts at the size it is drawn at.
+- **What is typed is kept nowhere**, and output only in memory: closing the app forgets it, and the machine has
+  it. `secretInput` is on while a password or a code is asked for (`terminalSecretPrompt.ts`, by the prompt's
+  words, and during every hand-off): the keyboard becomes a secure one, a paste is not quoted, and the screen
+  is covered as soon as the app is not in front. In the background it always is.
+- **A hand-off** is the chat's request with `show`. Its terminal is registered on the phone while it waits, also
+  when the phone never heard of it; one closed here stays closed until somebody taps Show.
+- **UI tests** that leave for the app switcher come back by tapping the app's picture. After
+  `app.activate()` the keyboard's own keys work, but `typeText` reaches nobody.
 
 ### Notifications
 
@@ -1092,6 +1130,11 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   missing.
 - **Composer** (`App/Composer`): a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
+- **Terminal** (`App/Terminal`): characters that need composing (Chinese, Japanese, Korean) cannot be typed, taps
+  do not reach a program as mouse clicks, scrolling a full-screen program has no momentum, links in the output
+  are plain text, terminals cannot be renamed, and running a project's scripts is a placeholder
+  (`ThreadScriptsRoute`). What is typed in the first moment after coming back to the app, before the machine
+  was asked again, is dropped, as in the Expo app. VoiceOver reads what is on screen but does not announce new output.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

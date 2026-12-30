@@ -25,6 +25,7 @@ import { settingsContract } from "./features/settings/contract.ts";
 import { shortcutsContract } from "./features/shortcuts/contract.ts";
 import { sourceControlContract } from "./features/sourceControl/contract.ts";
 import { tasksContract } from "./features/tasks/contract.ts";
+import { terminalContract } from "./features/terminal/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 import { usageContract } from "./features/usage/contract.ts";
 import { voiceContract } from "./features/voice/contract.ts";
@@ -57,6 +58,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   shortcutsContract,
   sourceControlContract,
   tasksContract,
+  terminalContract,
   threadContract,
   usageContract,
   voiceContract,

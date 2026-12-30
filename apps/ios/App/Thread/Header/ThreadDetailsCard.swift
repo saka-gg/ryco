@@ -40,7 +40,7 @@ struct ThreadDetailsCard: View {
         line(statusIcon, header.statusLabel, detail: nil)
           .accessibilityIdentifier("thread.status")
       }
-      if header.filesAvailable || header.reviewAvailable {
+      if header.filesAvailable || header.reviewAvailable || header.terminalLabel != nil {
         HStack(spacing: .ryco.x1_5) {
           let (environmentId, threadId) = (actions.environmentId, actions.threadId)
           if header.filesAvailable {
@@ -52,6 +52,12 @@ struct ThreadDetailsCard: View {
             quickButton("Changes", "doc.text.magnifyingglass") {
               open(ThreadReviewRoute(environmentId: environmentId, threadId: threadId))
             }
+          }
+          if let label = header.terminalLabel {
+            quickButton(label, "terminal") {
+              open(ThreadTerminalRoute(environmentId: environmentId, threadId: threadId))
+            }
+            .accessibilityIdentifier("thread.terminal")
           }
         }
         .padding(.top, .ryco.x3)

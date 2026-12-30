@@ -8,10 +8,13 @@ import { uuidv4 } from "../../lib/uuid";
 import { mobileAppLifecycle, mobileFrameScheduler } from "../../platform";
 import { useTerminalStateStore } from "../../state/terminalStateStore";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { terminalEnvironmentAccess } from "./terminalAccess";
-import { TerminalController, type TerminalControllerPorts } from "./terminalController";
-import { terminalHistoryMirrors } from "./terminalHistoryMirrors";
-import { createMobileTerminalId } from "./terminalSessionModel";
+import { terminalEnvironmentAccess } from "@ryco/mobile-core/features/terminal/model/terminalAccess";
+import {
+  TerminalController,
+  type TerminalControllerPorts,
+} from "@ryco/mobile-core/features/terminal/model/terminalController";
+import { terminalHistoryMirrors } from "@ryco/mobile-core/features/terminal/model/terminalHistoryMirrors";
+import { createMobileTerminalId } from "@ryco/mobile-core/features/terminal/model/terminalSessionModel";
 
 const PORTS: TerminalControllerPorts = {
   store: useTerminalStateStore,

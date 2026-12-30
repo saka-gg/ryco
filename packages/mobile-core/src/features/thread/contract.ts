@@ -310,6 +310,12 @@ const UserAction = Schema.Struct({
   message: Schema.String,
   codes: Schema.Array(Schema.String),
   links: Schema.Array(ActionLink),
+  /** Opens the handed-over terminal; null for what this app cannot show. */
+  show: Schema.NullOr(
+    Schema.Struct({ label: Schema.String, terminalId: Schema.String }).annotate({
+      identifier: "ActionTerminal",
+    }),
+  ),
   /** Where to do it, then what Done means. */
   hints: Schema.Array(Schema.String),
   /** The handed-over tab can be opened here, in the machine's browser. */
@@ -671,6 +677,8 @@ export const threadContract = defineFeature("thread", {
         notesAvailable: Schema.Boolean,
         /** The worktree it works in, for the screens about its checkout. */
         worktreeId: Text,
+        /** The button to its terminals; null when it has no folder to run them in. */
+        terminalLabel: Text,
         menu: Schema.Array(MenuSection),
         /** The way to the agents and chats this one set working; null while there are none. */
         agents: Schema.NullOr(

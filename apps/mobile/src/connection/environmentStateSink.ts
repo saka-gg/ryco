@@ -13,7 +13,7 @@ import {
   markPromotedDraftThreadByRef,
   useComposerDraftStore,
 } from "../state/composerDraftStore";
-import { terminalHistoryMirrors } from "../features/terminal/terminalHistoryMirrors";
+import { terminalHistoryMirrors } from "@ryco/mobile-core/features/terminal/model/terminalHistoryMirrors";
 import { useTerminalStateStore } from "../state/terminalStateStore";
 import {
   selectBootstrapCompleteForEnvironment,

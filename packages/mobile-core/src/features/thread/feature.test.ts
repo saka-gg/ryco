@@ -873,7 +873,13 @@ describe("requests to finish something by hand", () => {
     host.sync(waiting(handOff));
     const requests = host.open("requests");
     expect(requests.read().lists.userActions).toMatchObject([
-      { surface: "terminal", message: "Sign in to the registry.", canAnswer: true, outcome: null },
+      {
+        surface: "terminal",
+        message: "Sign in to the registry.",
+        show: { label: "Show", terminalId: "term-1" },
+        canAnswer: true,
+        outcome: null,
+      },
     ]);
     host.machine.threads.answerUserActionRequest.mockResolvedValue({ outcome: "done" });
     expect(await host.run("finishUserAction", params)).toEqual({ value: { delivered: true } });

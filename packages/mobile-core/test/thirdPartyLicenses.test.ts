@@ -36,7 +36,7 @@ it("lists a bundled package and leaves out one that is not bundled", async () =>
   const packages = entries.filter((entry) => entry.kind === "package").map(({ name }) => name);
   expect(packages).toEqual(["effect"]);
   expect(entries.map(({ name }) => name)).toEqual(
-    expect.arrayContaining(["DM Sans", "Oniguruma", "swift-cmark", "T3 Code"]),
+    expect.arrayContaining(["DM Sans", "Oniguruma", "swift-cmark", "T3 Code", "xterm.js"]),
   );
 });
 

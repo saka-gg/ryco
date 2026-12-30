@@ -1,0 +1,121 @@
+/**
+ * German for the iPhone app's terminal. Machine-translated; needs review by a fluent reader
+ * (`review: "machine"` in SUPPORTED_LOCALES until then).
+ */
+import type { TranslationCatalog } from "../../messages.ts";
+import type { mobileTerminalMessages } from "../en/mobileTerminal.ts";
+
+export default {
+  title: "Terminal",
+  "list.title": "Terminals",
+  "list.new": "Neues Terminal",
+  "list.full": "Ein Chat kann {max} Terminals haben. Schließe eins, um ein anderes zu öffnen.",
+  "list.selected": "Angezeigt",
+  "state.starting": "Startet",
+  "state.idle": "Bereit",
+  "state.working": "Ein Befehl läuft",
+  "state.waiting": "Wartet auf dich",
+  "state.ended": "Beendet",
+  "state.endedWithCode": "Beendet mit Code {code}",
+  "state.failed": "Fehlgeschlagen",
+
+  "unavailable.title": "Hier gibt es kein Terminal",
+  "unavailable.detail":
+    "Dieser Chat hat keinen Ordner auf dem Rechner, in dem eine Shell starten könnte.",
+  "empty.title": "Terminal öffnen",
+  "empty.detail":
+    "Starte eine Shell im Ordner dieses Chats. Sie läuft auf dem Rechner weiter, wenn du gehst.",
+  "empty.start": "Terminal starten",
+  "empty.readOnly":
+    "Du kannst diesen Rechner nur ansehen. Bitte den Besitzer um mehr Rechte, um ein Terminal zu starten.",
+  "empty.offline":
+    "{machine} ist offline. Ein Terminal kann starten, sobald der Rechner wieder da ist.",
+  "empty.connecting": "Verbindung mit {machine}. Ein Terminal kann gleich starten.",
+  "waiting.offlineTitle": "{machine} ist offline",
+  "waiting.offlineDetail": "Die Ausgabe erscheint hier, sobald der Rechner wieder da ist.",
+  "waiting.connectingTitle": "Verbindung mit {machine} …",
+  "waiting.connectingDetail": "Die Ausgabe erscheint hier gleich.",
+  "waiting.readOnlyTitle": "Die Ausgabe ist nicht verfügbar",
+  "waiting.readOnlyDetail":
+    "Dein Zugang zu diesem Rechner schließt seine Terminals nicht ein. Bitte den Besitzer um mehr Rechte.",
+  "loading.starting": "Terminal wird geöffnet …",
+  "loading.output": "Ausgabe wird geladen …",
+
+  "notice.offline": "{machine} ist offline. Du kannst lesen, was hier stand, aber nicht tippen.",
+  "notice.connecting": "Verbindung mit {machine}. Du kannst gleich wieder tippen.",
+  "notice.readOnly": "Du kannst diesen Rechner nur ansehen, nicht tippen.",
+  "notice.ended": "Dieses Terminal ist beendet.",
+  "notice.endedWithCode": "Dieses Terminal ist mit Code {code} beendet.",
+  "notice.failed": "Dieses Terminal wurde mit einem Fehler beendet.",
+
+  "close.title": "Dieses Terminal schließen?",
+  "close.message": "Was darin läuft, wird auf dem Rechner beendet.",
+  "close.confirm": "Schließen",
+  "delete.title": "Schließen und Ausgabe löschen?",
+  "delete.message": "Was darin läuft, wird beendet, und der Rechner löscht, was ausgegeben wurde.",
+  "delete.confirm": "Schließen und löschen",
+
+  "paste.title": { one: "{count} Zeile einsetzen?", other: "{count} Zeilen einsetzen?" },
+  "paste.runs": "Die Shell führt vielleicht jede Zeile sofort aus:",
+  "paste.waits": "Der Text geht an das Programm im Terminal:",
+  "paste.confirm": "Einsetzen",
+
+  "error.workspace.title": "Der Ordner konnte nicht geöffnet werden",
+  "error.workspace.detail": "Prüfe, ob es ihn auf dem Rechner noch gibt, und versuche es erneut.",
+  "error.history.title": "Die Ausgabe konnte nicht geladen werden",
+  "error.history.detail": "Was im Terminal läuft, ist nicht betroffen. Lade sie erneut.",
+  "error.session.title": "Dieses Terminal gibt es nicht mehr",
+  "error.session.detail": "Öffne ein anderes aus der Liste.",
+  "error.ended.title": "Dieses Terminal ist beendet",
+  "error.ended.detail": "Starte es neu, um wieder zu tippen.",
+  "error.input.title": "Nicht gesendet",
+  "error.input.detail": "Der Rechner hat deine Eingabe nicht angenommen. Versuche es erneut.",
+  "error.paste.title": "Nur ein Teil wurde eingesetzt",
+  "error.paste.detail":
+    "Das Terminal hat sich inzwischen geändert. Prüfe, was angekommen ist, bevor du es erneut versuchst.",
+  "error.unknown.title": "Das hat nicht geklappt",
+  "error.unknown.detail": "Lade das Terminal neu und versuche es noch einmal.",
+
+  "action.menu": "Terminal-Aktionen",
+  "action.reload": "Neu laden",
+  "action.clear": "Ausgabe leeren",
+  "action.restart": "Neu starten",
+  "action.close": "Schließen",
+  "action.closeAndDelete": "Schließen und Ausgabe löschen …",
+  "action.copy": "Kopieren",
+  "action.copyAll": "Ganze Ausgabe kopieren",
+  "action.copied": "Kopiert",
+  "action.paste": "Einsetzen",
+  "action.selectAll": "Alles auswählen",
+  "action.largerText": "Größere Schrift",
+  "action.smallerText": "Kleinere Schrift",
+  "action.showKeyboard": "Tastatur einblenden",
+  "action.hideKeyboard": "Tastatur ausblenden",
+  "action.toEnd": "Zum Ende",
+  "action.cancel": "Abbrechen",
+  "action.dismiss": "Ausblenden",
+
+  "key.escape": "Escape",
+  "key.tab": "Tabulator",
+  "key.control": "Control, für die nächste Taste",
+  "key.option": "Option, für die nächste Taste",
+  "key.up": "Pfeil nach oben",
+  "key.down": "Pfeil nach unten",
+  "key.left": "Pfeil nach links",
+  "key.right": "Pfeil nach rechts",
+  "key.home": "Zeilenanfang",
+  "key.end": "Zeilenende",
+  "key.pageUp": "Seite nach oben",
+  "key.pageDown": "Seite nach unten",
+  "key.interrupt": "Unterbrechen, Control C",
+  "key.endOfInput": "Ende der Eingabe, Control D",
+  "key.suspend": "Anhalten, Control Z",
+  "key.search": "Verlauf durchsuchen, Control R",
+  "key.clearScreen": "Bildschirm leeren, Control L",
+
+  "output.label": "Terminal-Ausgabe",
+  "output.empty": "Noch keine Ausgabe",
+  "output.covered": "Verborgen, solange Ryco nicht im Vordergrund ist",
+  "input.label": "Terminal-Eingabe",
+  "input.secret": "Was du tippst, wird nicht angezeigt",
+} as const satisfies TranslationCatalog<typeof mobileTerminalMessages.source>;

@@ -23,7 +23,7 @@ import {
   utf8ByteLength,
   type NativeTerminalMessage,
   type RendererTerminalMessage,
-} from "../terminalBridgeProtocol";
+} from "@ryco/mobile-core/features/terminal/model/terminalBridgeProtocol";
 
 interface RendererTerminal {
   readonly terminal: Terminal;

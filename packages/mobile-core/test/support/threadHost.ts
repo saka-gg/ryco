@@ -6,7 +6,7 @@ import {
   writeEnvironmentServerConfig,
   type WsRpcClient,
 } from "@ryco/client-runtime/rpc";
-import type { AppLifecycleService } from "@ryco/client-runtime/platform";
+import type { AppLifecycleEvent, AppLifecycleService } from "@ryco/client-runtime/platform";
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
 import {
   demoteEnvironmentStateToCachedSnapshot,
@@ -176,6 +176,16 @@ function createMachine() {
         mimeType: "image/png",
         sizeBytes: 3,
       })),
+    },
+    terminal: {
+      open: vi.fn(),
+      write: vi.fn(async (_input: Fields) => undefined),
+      resize: vi.fn(async () => undefined),
+      clear: vi.fn(async () => undefined),
+      restart: vi.fn(),
+      close: vi.fn(async () => undefined),
+      attachOutput: vi.fn(() => () => undefined),
+      onEvent: vi.fn(() => () => undefined),
     },
     agentControl: {
       acceptProposal: vi.fn(async () => ({})),
@@ -395,10 +405,6 @@ export function startThreadHost(
     bridge,
     /** The pictures handed to the native views. */
     showFrame,
-    setInFront: (next: boolean) => {
-      inFront = next;
-      for (const listener of [...lifecycleListeners]) listener(next ? "foreground" : "background");
-    },
     machine,
     supervised,
     logged,
@@ -408,6 +414,16 @@ export function startThreadHost(
     open,
     run: (command: string, payload: Fields = {}) =>
       bridge.run(`thread.${command}`, { ...HERE, ...payload }),
+    /** The phone's app goes to the background, comes back, or hears of the network. */
+    lifecycle: (event: AppLifecycleEvent) => {
+      if (event === "foreground" || event === "background") inFront = event === "foreground";
+      for (const listener of [...lifecycleListeners]) listener(event);
+    },
+    /** The socket closes or opens again under a connection that stays the same one. */
+    setSocketOpen: (isOpen: boolean) =>
+      catalog.runtimeStore.getState().patch(ENVIRONMENT, {
+        connectionState: isOpen ? "connected" : "disconnected",
+      }),
     /** The machine went away: its last state stays, as a saved copy. */
     goOffline: () => {
       setConnected(false);

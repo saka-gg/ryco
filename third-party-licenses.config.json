@@ -120,6 +120,14 @@
       ]
     },
     {
+      "name": "xterm.js",
+      "version": "6.0.0",
+      "license": "MIT",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/xtermjs/xterm.js",
+      "noticeFile": "apps/ios/Packages/RycoTerminal/LICENSE.xterm"
+    },
+    {
       "name": "react-native-uitextview",
       "version": "2.2.0",
       "license": "MIT",

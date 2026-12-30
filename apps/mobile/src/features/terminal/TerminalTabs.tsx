@@ -2,7 +2,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
-import type { TerminalTabModel } from "./terminalSessionModel";
+import type { TerminalTabModel } from "@ryco/mobile-core/features/terminal/model/terminalSessionModel";
 
 /** Amber: an agent handed this terminal to the user and waits for them. */
 const WAITING_COLOR = "#f59e0b";

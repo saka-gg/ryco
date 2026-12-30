@@ -27,7 +27,9 @@ import {
   USER_ACTION_DONE_LABEL,
   USER_ACTION_OPEN_TAB_LABEL,
   USER_ACTION_REMOTE_VIEW_HINT,
+  USER_ACTION_SHOW_LABEL,
   userActionContinueElsewhereHint,
+  userActionDoneHint,
   userActionRequestLabel,
 } from "@ryco/client-runtime/userActionRequests";
 import type { AgentControlProposalView } from "@ryco/contracts";
@@ -249,6 +251,7 @@ function wireUserAction(
     request,
     canAnswer: access.canAnswer,
   });
+  const terminalId = request.surface === "terminal" ? request.target : null;
   return {
     id: request.requestId,
     surface: request.surface,
@@ -260,12 +263,15 @@ function wireUserAction(
       host,
       warning: international ? USER_ACTION_HINT_INTERNATIONAL_NOTE : null,
     })),
-    hints: [
-      openTab === null
-        ? userActionContinueElsewhereHint(request.surface)
-        : USER_ACTION_REMOTE_VIEW_HINT,
-    ],
     openTab: openTab && { tabId: openTab.params.tabId, label: USER_ACTION_OPEN_TAB_LABEL },
+    show: terminalId === null ? null : { label: USER_ACTION_SHOW_LABEL, terminalId },
+    hints: [
+      openTab !== null
+        ? USER_ACTION_REMOTE_VIEW_HINT
+        : terminalId === null
+          ? userActionContinueElsewhereHint(request.surface)
+          : userActionDoneHint(request.surface),
+    ],
     doneLabel: USER_ACTION_DONE_LABEL,
     declineLabel: USER_ACTION_DECLINE_LABEL,
     canAnswer: access.canAnswer && pending.sending === null && outcome === null,

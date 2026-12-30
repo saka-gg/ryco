@@ -2,7 +2,10 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
-import { TERMINAL_ACCESSORY_ROW, terminalAccessorySequence } from "./terminalInput";
+import {
+  TERMINAL_ACCESSORY_ROW,
+  terminalAccessorySequence,
+} from "@ryco/mobile-core/features/terminal/model/terminalInput";
 
 function AccessoryButton(props: {
   readonly label: string;

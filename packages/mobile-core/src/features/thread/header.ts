@@ -1,6 +1,7 @@
 import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileGitMessages } from "@ryco/client-runtime/i18n/messages/mobileGit";
 import { mobileVoiceMessages } from "@ryco/client-runtime/i18n/messages/mobileVoice";
+import { mobileTerminalMessages } from "@ryco/client-runtime/i18n/messages/mobileTerminal";
 import { listThreadLifecycleActions } from "@ryco/client-runtime/state/lifecycle";
 import {
   deriveUsageLimitBanner,
@@ -78,6 +79,7 @@ const EMPTY_HEADER = {
   scriptsAvailable: false,
   notesAvailable: false,
   worktreeId: null,
+  terminalLabel: null,
   menu: [],
   agents: null,
   parent: null,
@@ -523,6 +525,9 @@ export function headerTopic(
                 notesAvailable: tools.notes,
                 // Also one whose record is not here yet: its screens must not show the main checkout.
                 worktreeId: view.worktree?.id ?? view.chrome?.worktreeId ?? null,
+                terminalLabel: model.terminalVisible
+                  ? i18n.translator(i18n.getSnapshot(), mobileTerminalMessages)("title")
+                  : null,
                 menu,
                 agents: buildThreadAgentsEntry(readAgents(view)),
                 parent: parentOf(reader, view),

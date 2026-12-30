@@ -5,11 +5,18 @@ import SwiftUI
 /// Something only the reader can do on the machine, such as signing in.
 struct UserActionCard: View {
   let action: ThreadUserAction
+  /// Opens the terminal it is about, from where that is not on screen.
+  var showTerminal: ((_ terminalId: String) -> Void)?
 
   @Environment(ThreadActions.self) private var actions
   @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
   @State private var copiedCode: String?
+
+  /// The card's first button leads to the page or the terminal it is about.
+  private var leadsElsewhere: Bool {
+    action.openTab != nil || (action.show != nil && showTerminal != nil)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -41,12 +48,18 @@ struct UserActionCard: View {
           .buttonStyle(.rycoDecision(isPrimary: true))
           .padding(.top, .ryco.x4)
           .accessibilityIdentifier("thread.user-action.open-tab")
+        } else if let show = action.show, let showTerminal {
+          Button(show.label) { showTerminal(show.terminalId) }
+            .buttonStyle(.rycoDecision(isPrimary: true))
+            .padding(.top, .ryco.x4)
+            .accessibilityIdentifier("thread.user-action.show")
         }
         Button(action.sendingLabel ?? action.doneLabel) {
           actions.finishUserAction(action.id, done: true)
         }
-        .buttonStyle(.rycoDecision(isPrimary: action.openTab == nil))
-        .padding(.top, action.openTab == nil ? .ryco.x4 : .ryco.x2)
+        // What it is about comes first; Done is for afterwards.
+        .buttonStyle(.rycoDecision(isPrimary: !leadsElsewhere))
+        .padding(.top, leadsElsewhere ? .ryco.x2 : .ryco.x4)
         .disabled(!action.canAnswer)
         .accessibilityIdentifier("thread.user-action.done")
         CardPlainButton(action.declineLabel) { actions.finishUserAction(action.id, done: false) }

@@ -169,14 +169,14 @@ describe("a page of the chat", () => {
     await openPage();
     browser.show(tabOf("a"));
     await host.settle();
-    host.setInFront(false);
+    host.lifecycle("background");
     expect(browser.sources[0]!.close).toHaveBeenCalledOnce();
     // Its size went back to the desktop; the phone's own is not taken for the tab's on return.
-    host.setInFront(true);
+    host.lifecycle("foreground");
     browser.show(tabOf("a", { viewport: { width: 400, height: 700 } }));
     await host.settle();
     expect(browser.sources).toHaveLength(2);
-    host.setInFront(false);
+    host.lifecycle("background");
     expect(browser.commands("resize").at(-1)).toMatchObject({ width: 1280, height: 800 });
   });
 
