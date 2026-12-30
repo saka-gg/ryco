@@ -115,7 +115,10 @@ function write(file: string, work: (database: DatabaseSync) => void): void {
 }
 
 function seed(database: DatabaseSync, only: ReadonlySet<string>): void {
-  const project = database.prepare("SELECT project_id FROM projection_projects LIMIT 1").get();
+  // The first one is the demo project; a chat without a project makes one of its own later.
+  const project = database
+    .prepare("SELECT project_id FROM projection_projects ORDER BY created_at LIMIT 1")
+    .get();
   if (project === undefined) throw new Error("The node has no project.");
   const projectId = String(project["project_id"]);
   const place = { runtimeMode: "full-access", envMode: "local" } as const;
