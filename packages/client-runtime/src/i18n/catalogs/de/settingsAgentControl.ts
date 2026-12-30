@@ -351,12 +351,11 @@ export default {
   "support.serversCommandsOnly": "Server: {scope} (nur Befehle)",
   "support.skills": "Skills: {scope}",
   "support.note.cursor":
-    "Cursor bekommt URL-Server nur, wenn sein Agent sie ankündigt, und kann keinen einzelnen Skill ausblenden.",
+    "Grok Build bekommt URL-Server nur, wenn sein Agent sie ankündigt, und kann keinen einzelnen Skill ausblenden.",
   "support.note.acpRegistry":
     "ACP-Agents bekommen URL-Server nur, wenn sie sie ankündigen, und können keinen einzelnen Skill ausblenden.",
   "support.note.opencode":
     "Die MCP-Server und Skills von OpenCode werden pro Verzeichnis konfiguriert und von allen Threads dort geteilt, daher fügt Ryco keine hinzu.",
-  "support.note.grok": "Grok hat keine MCP- oder Skill-Konfiguration pro Sitzung.",
   "support.note.antigravity": "Antigravity hat keine MCP- oder Skill-Konfiguration pro Sitzung.",
   "support.note.devin":
     "Ryco gibt MCP-Server und Skill-Schalter noch nicht an Devin-Sitzungen weiter.",

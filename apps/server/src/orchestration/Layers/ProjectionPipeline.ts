@@ -2188,13 +2188,18 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
               turnId: released.turnId,
             });
             if (Option.isSome(releasedRow)) {
+              const outcome = mergeReleasedTurn(releasedRow.value, released);
               yield* projectionTurnRepository.replaceByTurnId({
                 previous: releasedRow.value,
-                next: {
-                  ...releasedRow.value,
-                  ...mergeReleasedTurn(releasedRow.value, released),
-                },
+                next: { ...releasedRow.value, ...outcome },
               });
+              // Record the first explicit release in this same projection transaction, even if a
+              // progress message already wrote an identical state. Later messages cannot set it.
+              yield* sql`UPDATE projection_turns SET release_json = ${JSON.stringify(outcome)}
+                WHERE thread_id = ${event.payload.threadId} AND turn_id = ${released.turnId}
+                  AND release_json IS NULL`.pipe(
+                Effect.mapError(toPersistenceSqlError("recordTurnRelease")),
+              );
             }
           }
 
@@ -2442,20 +2447,13 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
                 turn.checkpointTurnCount <= event.payload.turnCount) ||
                 isInheritedTurnRow(event.payload.threadId, turn)),
           );
-          yield* projectionTurnRepository.deleteByThreadId({
-            threadId: event.payload.threadId,
-          });
-          yield* Effect.forEach(
-            keptTurns,
-            (turn) =>
-              turn.turnId === null
-                ? Effect.void
-                : projectionTurnRepository.upsertByTurnId({
-                    ...turn,
-                    turnId: turn.turnId,
-                  }),
-            { concurrency: 1 },
-          ).pipe(Effect.asVoid);
+          // Preserve the retained rows in place, including the release evidence that only
+          // session-set writes. The turn list never contains a null id.
+          const keptIds = keptTurns.map((turn) => turn.turnId);
+          yield* sql`DELETE FROM projection_turns WHERE thread_id = ${event.payload.threadId}
+            AND (turn_id IS NULL OR turn_id NOT IN (SELECT value FROM json_each(${JSON.stringify(keptIds)})))`.pipe(
+            Effect.mapError(toPersistenceSqlError("revertProjectionTurns")),
+          );
           return;
         }
 

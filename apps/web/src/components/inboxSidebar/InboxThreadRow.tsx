@@ -60,6 +60,8 @@ import {
 } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { InboxPullRequestBadges } from "./InboxPullRequestBadges";
+import { InboxPullRequestTally } from "./InboxPullRequestTally";
+import { resolveInboxRowPullRequests } from "./inboxPullRequestTally.logic";
 import {
   resolveInboxChangeStats,
   resolveInboxPullRequest,
@@ -246,6 +248,12 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
       }),
   );
   const pullRequests = resolveInboxPullRequests(currentPr, detail.data);
+  // Several change requests show as counts; the frozen phone tier keeps naming one.
+  const rowPullRequests = resolveInboxRowPullRequests({
+    own: currentPr,
+    others: isPhone ? [] : row.otherPullRequests,
+    loaded: pullRequests.requests,
+  });
   // The detail-enriched entry carries the title and link the menu needs.
   const ownPullRequest =
     pullRequests.requests.find((pr) => pr.number === currentPr?.number) ?? currentPr;
@@ -606,15 +614,24 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
             />
             {/* The frozen phone tier gains nothing new (AGENTS.md). */}
             {isPhone ? null : <ThreadTagChips tags={row.tags} />}
-            <InboxPullRequestBadges
-              {...pullRequests}
-              onOpenInApp={rowProject && !isPhone ? openPullRequestInApp : undefined}
-              currentChecks={changeStats?.checks ?? null}
-              currentNumber={currentPr?.number ?? null}
-              providerName={sourceControlName}
-              shortName={changeRequestShortName}
-              variant="inline"
-            />
+            {rowPullRequests.length > 1 ? (
+              <InboxPullRequestTally
+                onOpenInApp={rowProject ? openPullRequestInApp : undefined}
+                providerName={sourceControlName}
+                requests={rowPullRequests}
+                shortName={changeRequestShortName}
+              />
+            ) : (
+              <InboxPullRequestBadges
+                {...pullRequests}
+                onOpenInApp={rowProject && !isPhone ? openPullRequestInApp : undefined}
+                currentChecks={changeStats?.checks ?? null}
+                currentNumber={currentPr?.number ?? null}
+                providerName={sourceControlName}
+                shortName={changeRequestShortName}
+                variant="inline"
+              />
+            )}
             {temporaryMark}
             {queueMark}
             {terminalIndicator}

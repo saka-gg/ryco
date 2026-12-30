@@ -18,7 +18,6 @@ import { Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect";
 import {
   CursorSettings,
   defaultInstanceIdForDriver,
-  GrokSettings,
   ProviderDriverKind,
   type ProviderRuntimeEvent,
   ThreadId,
@@ -33,7 +32,6 @@ import { ProviderAdapterRegistry } from "../Services/ProviderAdapterRegistry.ts"
 import { ProviderService } from "../Services/ProviderService.ts";
 import { makeAdapterRegistryMock } from "../testUtils/providerAdapterRegistryMock.ts";
 import { makeCursorAdapter } from "./CursorAdapter.ts";
-import { makeGrokAdapter } from "./GrokAdapter.ts";
 import { NoOpProviderEventLoggers, ProviderEventLoggers } from "./ProviderEventLoggers.ts";
 import { makeProviderServiceLive } from "./ProviderService.ts";
 import { ProviderSessionDirectoryLive } from "./ProviderSessionDirectory.ts";
@@ -42,7 +40,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const mockAgentPath = path.join(__dirname, "../../../scripts/acp-mock-agent.ts");
 
 const CURSOR = ProviderDriverKind.make("cursor");
-const GROK = ProviderDriverKind.make("grok");
 
 async function makeMockAgentWrapper() {
   const dir = await mkdtemp(path.join(os.tmpdir(), "acp-provider-service-mock-"));
@@ -59,21 +56,16 @@ async function makeMockAgentWrapper() {
 const providerServiceLayer = (wrapperPath: string) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const cursor = yield* makeCursorAdapter(
-        Schema.decodeSync(CursorSettings)({ binaryPath: wrapperPath }),
-      );
-      const grok = yield* makeGrokAdapter(
-        Schema.decodeSync(GrokSettings)({ binaryPath: wrapperPath }),
-      ).pipe(Effect.orDie);
+      const cursor = yield* makeCursorAdapter(Schema.decodeSync(CursorSettings)({}), {
+        worker: () => ({ command: wrapperPath, args: ["acp"] }),
+      });
+
       const runtimeRepositoryLayer = ProviderSessionRuntimeRepositoryLive.pipe(
         Layer.provide(SqlitePersistenceMemory),
       );
       return makeProviderServiceLive().pipe(
         Layer.provide(
-          Layer.succeed(
-            ProviderAdapterRegistry,
-            makeAdapterRegistryMock({ [CURSOR]: cursor, [GROK]: grok }),
-          ),
+          Layer.succeed(ProviderAdapterRegistry, makeAdapterRegistryMock({ [CURSOR]: cursor })),
         ),
         Layer.provide(ProviderSessionDirectoryLive.pipe(Layer.provide(runtimeRepositoryLayer))),
         Layer.provide(ServerSettingsService.layerTest()),
@@ -114,7 +106,7 @@ const runTurnThroughProviderService = (driver: ProviderDriverKind) =>
     return events;
   });
 
-for (const driver of [CURSOR, GROK]) {
+for (const driver of [CURSOR]) {
   it.live(
     `${driver} streams the agent's session updates after a detached start`,
     () =>

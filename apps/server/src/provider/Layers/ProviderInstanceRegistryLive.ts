@@ -249,7 +249,10 @@ export const buildEntry = <R>(input: {
           instanceId,
           displayName: entry.displayName,
           accentColor: entry.accentColor,
-          reason: `Driver '${entry.driver}' is not registered in this build.`,
+          reason:
+            entry.driver === "grok"
+              ? "The Grok CLI integration was retired. Your history is still available. Choose Grok Build to continue in a new session."
+              : `Driver '${entry.driver}' is not registered in this build.`,
         }),
       };
     }

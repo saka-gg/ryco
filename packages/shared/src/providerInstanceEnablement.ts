@@ -34,6 +34,8 @@ export function resolveProviderInstanceEnabled(
   instanceId: string,
 ): boolean | undefined {
   const explicit = settings.providerInstances;
+  // Retain legacy Grok CLI settings for history and downgrades, never route new work there.
+  if ((explicit[instanceId as ProviderInstanceId]?.driver ?? instanceId) === "grok") return false;
   if (Object.hasOwn(explicit, instanceId)) {
     return providerInstanceEnvelopeEnabled(explicit[instanceId as ProviderInstanceId]!);
   }

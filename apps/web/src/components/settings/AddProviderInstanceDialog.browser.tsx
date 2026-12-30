@@ -50,6 +50,20 @@ describe("AddProviderInstanceDialog", () => {
     for (const screen of mounted.splice(0)) await screen.unmount();
   });
 
+  it("offers one Grok Build driver and saves its stable SDK identity", async () => {
+    const { onCreated } = await mount();
+    await expect.element(page.getByRole("radio", { name: /Cursor/ })).not.toBeInTheDocument();
+    await walkToConfig("Grok Build");
+    await expect.element(page.getByText("Binary path")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Add instance" }).click();
+    expect(state.updateSettings).toHaveBeenCalledWith({
+      providerInstances: {
+        cursor_instance: { driver: ProviderDriverKind.make("cursor"), enabled: true },
+      },
+    });
+    expect(onCreated).toHaveBeenCalledWith("cursor_instance");
+  });
+
   it("adds an instance whose optional label was left empty", async () => {
     const { onCreated, onOpenChange } = await mount();
     await walkToConfig("Antigravity");

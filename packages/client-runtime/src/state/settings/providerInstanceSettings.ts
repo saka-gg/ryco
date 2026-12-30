@@ -70,8 +70,8 @@ function defaultInstanceForDriver(
 /**
  * Every provider instance of a device, as its settings list them: each built-in driver's default
  * slot (synthesized from the legacy `providers` settings until it is edited), then that driver's
- * added instances, then instances of drivers this build does not ship. Cursor's default slot only
- * shows on a device that reports a Cursor provider.
+ * added instances, then instances of drivers this build does not ship. Grok Build's default slot only
+ * shows on a device that reports a Grok Build provider.
  */
 export function deriveProviderSettingsInstanceRows(
   settings: ProviderInstanceSettings,

@@ -726,6 +726,10 @@
       "types": "./src/computerGrants.ts",
       "import": "./src/computerGrants.ts"
     },
+    "./computerInstructions": {
+      "types": "./src/computerInstructions.ts",
+      "import": "./src/computerInstructions.ts"
+    },
     "./computerInvocation": {
       "types": "./src/computerInvocation.ts",
       "import": "./src/computerInvocation.ts"

@@ -5665,6 +5665,10 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     getCompletedSideQuestionContext,
     getThreadTitleMessages,
     getThreadHistoryPage,
+    getThreadRun: (input) =>
+      Effect.promise(() => import("../../persistence/exactThreadRun.ts")).pipe(
+        Effect.flatMap(({ readThreadRun }) => readThreadRun(sql, input)),
+      ),
     getThreadMessageById,
     getThreadAssistantTextWithin,
     listThreadArtifactMessages,

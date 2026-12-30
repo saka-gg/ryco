@@ -203,7 +203,7 @@ const answerFor = (context: HubAppRequestContext, proposal: AgentControlProposal
     (current) => toRequest(context, current),
   );
 
-const targetThreadId = (proposal: AgentControlProposal): ThreadId | undefined => {
+export const targetThreadId = (proposal: AgentControlProposal): ThreadId | undefined => {
   const { plan, result } = proposal;
   if (
     plan.kind === "sendMessage" ||
@@ -298,7 +298,12 @@ const describeDone = (
     const threadId = targetThreadId(proposal);
     const shell = threadId === undefined ? null : yield* findThread(context, threadId);
     if (shell === null) return answer("done", "Done. The thread is no longer there.");
-    const thread = yield* viewThread(context, shell);
+    const view = yield* viewThread(context, shell);
+    // Keep retries and queued sends pinned to this proposal even if a newer turn is active.
+    const thread =
+      plan.kind === "createThreads" || plan.kind === "sendMessage"
+        ? { ...view, latestTurnId: `message:${proposal.proposalId}` }
+        : view;
     const title = `"${thread.title}"`;
     switch (plan.kind) {
       case "createThreads": {

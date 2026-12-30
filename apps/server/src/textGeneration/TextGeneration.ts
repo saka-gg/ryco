@@ -18,7 +18,6 @@ export type TextGenerationProvider =
   | "codex"
   | "claudeAgent"
   | "cursor"
-  | "grok"
   | "antigravity"
   | "devin"
   | "pi"

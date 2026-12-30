@@ -6,7 +6,7 @@
 import { MessageId } from "@ryco/contracts";
 import { Effect } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { hasTurnStartEnded } from "./delegatedRunStatus.ts";
+import { hasTurnStartEnded } from "./turnStartStatus.ts";
 import { latestUserMessageIdQuery } from "./userMessageAnchors.ts";
 
 /** How a wake's turn start stands: bound to a turn, ended without one, still pending, or unknown. */

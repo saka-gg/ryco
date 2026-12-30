@@ -96,7 +96,7 @@ When the directory moved, the outcome depends on the provider instance:
 - **Native resume.** Providers whose adapter reports `resumeSurvivesCwdChange` resume normally in
   the new directory. Today only Codex does.
 - **Relocation handoff.** For all other providers (today Claude, GitHub Copilot, OpenCode and
-  Cursor), the server continues the turn with an ordinary `full-context-fresh-session` handoff on
+  Grok Build), the server continues the turn with an ordinary `full-context-fresh-session` handoff on
   the same provider instance. The target is the turn's own model selection. Nobody stages it in the
   composer: the server appends the `requested` activity itself. The coordinator, operation record,
   context document, durability rules and timeline divider are the same as for a model change.
@@ -180,7 +180,7 @@ How the missing conversation shows depends on the provider:
   when the session was marked and that machine's config directory already has a `projects`
   directory without the transcript.
 - An ACP agent that does not resume strictly and starts a new session when its `session/load`
-  fails (Cursor does today) still does so silently and shows no divider: the server never learns
+  fails still does so silently and shows no divider: the server never learns
   that the history is gone. Detecting it is a follow-up.
 
 A thread without history has nothing to carry, and its provider never kept a conversation for it

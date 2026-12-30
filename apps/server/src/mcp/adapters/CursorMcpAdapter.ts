@@ -137,7 +137,7 @@ function workspaceIdFor(scope: "user" | "project", configPath: string): McpWorks
 function readDocument(io: CursorMcpAdapterIo, runtime: CursorMcpRuntime) {
   return Effect.tryPromise({
     try: () => io.read(runtime.configPath),
-    catch: (cause) => toMcpError("Failed to read Cursor MCP configuration.", cause),
+    catch: (cause) => toMcpError("Failed to read Grok Build MCP configuration.", cause),
   });
 }
 
@@ -161,7 +161,7 @@ function nativeEntry(
   );
   if (input.config.transport === "stdio") {
     const command = input.config.command?.trim();
-    if (!command) throw toMcpError("Cursor stdio MCP servers require a command.");
+    if (!command) throw toMcpError("Grok Build stdio MCP servers require a command.");
     const next: Record<string, unknown> = {
       ...currentRecord,
       type: "stdio",
@@ -175,7 +175,7 @@ function nativeEntry(
   }
   if (input.config.transport === "http") {
     const url = input.config.url?.trim();
-    if (!url) throw toMcpError("Cursor HTTP MCP servers require a URL.");
+    if (!url) throw toMcpError("Grok Build HTTP MCP servers require a URL.");
     const next: Record<string, unknown> = { ...currentRecord, type: "http", url, headers };
     delete next.command;
     delete next.args;
@@ -183,7 +183,7 @@ function nativeEntry(
     delete next.envFile;
     return next;
   }
-  throw toMcpError("Cursor does not support this MCP transport.");
+  throw toMcpError("Grok Build does not support this MCP transport.");
 }
 
 export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
@@ -204,7 +204,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
         const enabled = instance.enabled ?? false;
         const decoded = Schema.decodeUnknownExit(CursorSettings)(instance.config ?? {});
         if (Exit.isFailure(decoded)) {
-          issues.push({ instanceId, message: "Cursor settings could not be decoded." });
+          issues.push({ instanceId, message: "Grok Build settings could not be decoded." });
           continue;
         }
         const processEnv = mergeProviderInstanceEnvironment(instance.environment);
@@ -222,8 +222,8 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
             capabilities: globalCapabilities,
             ...(enabled ? { workspaceId: globalId } : {}),
             message: enabled
-              ? "Ryco manages Cursor MCP JSON with guarded atomic updates."
-              : "This Cursor provider instance is disabled.",
+              ? "Ryco manages Grok Build MCP JSON with guarded atomic updates."
+              : "This Grok Build provider instance is disabled.",
           }),
         );
         if (!enabled) continue;
@@ -263,7 +263,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
             workspace: Schema.decodeSync(McpWorkspace)({
               id: target.id,
               driver: CURSOR_DRIVER,
-              providerDisplayName: "Cursor",
+              providerDisplayName: "Grok Build",
               displayPath: target.configPath,
               nativeScope: target.scope,
               formatGeneration: "cursor-mcp-json-v1",
@@ -279,7 +279,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
       }
       return { runtimes: [...runtimes.values()], providers, issues };
     }).pipe(
-      Effect.mapError((cause) => toMcpError("Failed to discover Cursor MCP profiles.", cause)),
+      Effect.mapError((cause) => toMcpError("Failed to discover Grok Build MCP profiles.", cause)),
     );
 
     const findRuntime = (workspaceId: McpWorkspaceId) =>
@@ -288,7 +288,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
           const runtime = runtimes.find((entry) => entry.workspace.id === workspaceId);
           return runtime
             ? Effect.succeed(runtime)
-            : Effect.fail(toMcpError("Cursor MCP workspace not found."));
+            : Effect.fail(toMcpError("Grok Build MCP workspace not found."));
         }),
       );
 
@@ -303,7 +303,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
           if (!Schema.is(McpServerName)(name)) continue;
           const config = decodeCursorMcpServer(value);
           if (!config) {
-            warnings.push(`Cursor MCP server ${name} uses an unsupported or malformed format.`);
+            warnings.push(`Grok Build MCP server ${name} uses an unsupported or malformed format.`);
             continue;
           }
           servers.push(
@@ -345,7 +345,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
           catch: (cause) =>
             Schema.is(McpSettingsError)(cause)
               ? cause
-              : toMcpError("Invalid Cursor MCP configuration.", cause),
+              : toMcpError("Invalid Grok Build MCP configuration.", cause),
         });
         yield* Effect.tryPromise({
           try: () =>
@@ -353,7 +353,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
               ...snapshot.value,
               mcpServers: { ...serverMap, [input.name]: desiredEntry },
             }),
-          catch: (cause) => toMcpError("Failed to update Cursor MCP configuration.", cause),
+          catch: (cause) => toMcpError("Failed to update Grok Build MCP configuration.", cause),
         });
         const written = yield* readDocument(io, runtime);
         const normalized = decodeCursorMcpServer(record(written.value.mcpServers)?.[input.name]);
@@ -363,7 +363,9 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
           !desired ||
           providerMcpConfigFingerprint(normalized) !== providerMcpConfigFingerprint(desired)
         ) {
-          return yield* Effect.fail(toMcpError("Cursor MCP configuration could not be verified."));
+          return yield* Effect.fail(
+            toMcpError("Grok Build MCP configuration could not be verified."),
+          );
         }
         return yield* listServers({ workspaceId: input.workspaceId, detail: "full" });
       });
@@ -380,7 +382,7 @@ export const makeCursorMcpAdapter = (io: CursorMcpAdapterIo = defaultIo) =>
         delete next[input.name];
         yield* Effect.tryPromise({
           try: () => io.write(snapshot, { ...snapshot.value, mcpServers: next }),
-          catch: (cause) => toMcpError("Failed to remove Cursor MCP server.", cause),
+          catch: (cause) => toMcpError("Failed to remove Grok Build MCP server.", cause),
         });
         return yield* listServers({ workspaceId: input.workspaceId, detail: "full" });
       });

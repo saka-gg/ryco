@@ -7,7 +7,6 @@ import {
   CopilotSettings,
   CursorSettings,
   DevinSettings,
-  GrokSettings,
   OpenCodeSettings,
   PiSettings,
 } from "@ryco/contracts/settings";
@@ -48,15 +47,9 @@ export const PROVIDER_DRIVER_DEFINITIONS: readonly ProviderDriverDefinition[] = 
   },
   {
     value: ProviderDriverKind.make("cursor"),
-    label: "Cursor",
+    label: "Grok Build",
     badgeLabel: "Early Access",
     settingsSchema: CursorSettings,
-  },
-  {
-    value: ProviderDriverKind.make("grok"),
-    label: "Grok",
-    badgeLabel: "Early Access",
-    settingsSchema: GrokSettings,
   },
   {
     value: ProviderDriverKind.make("antigravity"),

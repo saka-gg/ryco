@@ -25,6 +25,7 @@ import {
   ComputerApprovalExpiredError,
   ComputerApprovalPendingError,
 } from "../ComputerApprovalGate.ts";
+import { DEFAULT_COMPUTER_INSTRUCTIONS } from "@ryco/shared/computerInstructions";
 import { ComputerTargetError } from "../uiTreeTargeting.ts";
 import { ComputerManager } from "../ComputerManager.ts";
 import { CuaActionError } from "../CuaComputerBackend.ts";
@@ -34,7 +35,6 @@ import { isModelDesktopObservationActive } from "../modelDesktopObservation.ts";
 import {
   COMPUTER_APPROVAL_REQUIRED_TOOLS,
   COMPUTER_CONTROL_FIRST_MUTATION_DISCLOSURE,
-  computerToolInstructions,
   computerToolRequiresApproval,
   makeAgentGatewayComputerTools,
   PROVIDERS_WITHOUT_APPROVAL_GATE,
@@ -209,28 +209,9 @@ describe("agent gateway computer tools", () => {
         "utf8",
       ),
     ).toBeLessThanOrEqual(750);
-    const notes = computerToolInstructions();
-    // The injected block was 8,404 chars before the surface cut shrank it to
-    // the every-turn core (~3.5k); the ceiling keeps the block from growing
-    // back silently.
-    expect(notes.length).toBeLessThanOrEqual(3_800);
-    expect(descriptorBytes + Buffer.byteLength(notes, "utf8")).toBeLessThanOrEqual(33_200);
-    expect(notes).toContain("never list the whole catalog");
-    expect(notes).toContain("look them up by exact name");
-    expect(notes).toContain("computer_launch_app");
-    expect(notes).toContain("foreground_not_requested");
-    // Unit-2/6 gate: the driver refusals real tasks hit must stay mapped to
-    // their next step, or the agent retries blindly.
-    expect(notes).toContain("same_pid_keyboard_ambiguity");
-    expect(notes).toContain("element_outside_target_window");
-    expect(notes).toContain("input_target_unavailable");
-    expect(notes).toContain("repeated_unverified_action");
-    // The hidden-launch choreography is deleted from the shared block.
-    expect(notes).not.toContain("relaunch visible");
-    expect(notes).not.toContain("unhide with computer_set_app_visibility");
-    // Retired surface: the recording/replay names are gone from everywhere.
-    expect(notes).not.toContain("computer_recording");
-    expect(notes).not.toContain("computer_replay");
+    expect(
+      descriptorBytes + Buffer.byteLength(DEFAULT_COMPUTER_INSTRUCTIONS.guarded, "utf8"),
+    ).toBeLessThanOrEqual(30_500);
     await manager.dispose();
   });
 
@@ -387,8 +368,6 @@ describe("agent gateway computer tools", () => {
 
   it("describes exact targeting separately from foreground promotion", async () => {
     const { byName } = await setup();
-    const notes = computerToolInstructions();
-    expect(notes).toContain("Act by ref (or exact label plus role)");
     expect(windowIdDescription(byName, "computer_press_key")).toContain("does not activate it");
     expect(windowIdDescription(byName, "computer_click")).toContain(
       "Exact window for label or x/y targeting",
@@ -401,9 +380,6 @@ describe("agent gateway computer tools", () => {
         agentDialect: "macos" as const,
       }),
     );
-    const notes = computerToolInstructions();
-    expect(notes).toContain("switch to the foreground on your own");
-    expect(notes).not.toContain("without bringing it to the front");
     expect(windowIdDescription(byName, "computer_click")).toContain(
       "Exact window for label or x/y targeting",
     );
@@ -426,16 +402,9 @@ describe("agent gateway computer tools", () => {
     expect(Object.keys(captureSchema.properties).sort()).toEqual(["max_dimension", "window_id"]);
   });
 
-  it("spells out all three delivery verdicts once, in the shared notes", async () => {
-    // The three-way verdict lives in the injected block now — it was eleven
-    // identical copies across the tool schemas — and each input tool carries
-    // the short form: evidence, not retry permission.
+  it("points each input tool at delivery evidence, not retry permission", async () => {
+    // The three-way verdict itself lives in computer_help topic "refusals".
     const { byName } = await setup();
-    const notes = computerToolInstructions();
-    expect(notes).toContain('"verified"');
-    expect(notes).toContain('"dispatched-unknown"');
-    expect(notes).toContain('"not-dispatched"');
-    expect(notes).toContain("never replay it");
     for (const name of ["computer_type_text", "computer_press_key"]) {
       const description = byName.get(name)?.definition.description ?? "";
       expect(description).toContain("delivery.verified");
@@ -2963,14 +2932,6 @@ describe("agent gateway computer tools", () => {
     expect(macLaunchApp).not.toContain("/Applications/Safari.app");
   });
 
-  it("separates admission refusals from uncertain dispatched input", async () => {
-    const notes = computerToolInstructions();
-    expect(notes).toContain('"not-dispatched"');
-    expect(notes).toContain('"dispatched-unknown"');
-    expect(notes).toContain("never replay it");
-    expect(notes).toContain("repeated_unverified_action");
-  });
-
   it("matches a label exactly as written, spaces included", async () => {
     // The desktop targeters compare labels verbatim on purpose, so trimming the
     // argument retargeted a caller that named "Save " at a control called "Save".
@@ -3860,10 +3821,7 @@ describe("computer never-raise gate", () => {
     }
   });
 
-  it("keeps the refusal-map guidance and the foreground chapter", async () => {
-    const notes = computerToolInstructions();
-    expect(notes).toContain("foreground_not_requested");
-    expect(notes).toContain("foreground_user_interaction");
+  it("keeps the foreground chapter", async () => {
     const { call, manager } = await setup();
     try {
       const chapter = await call("computer_help", { topic: "foreground" });
@@ -6366,20 +6324,6 @@ describe("computer_help", () => {
     } finally {
       await manager.dispose();
     }
-  });
-
-  it("keeps the injected block to the every-turn core and points at the tool", async () => {
-    // What moved behind computer_help was chosen for being situational: the
-    // injected block still carries consent, the observe-act loop, verdicts,
-    // refusals and the browser CDP spine — everything a first action needs —
-    // but not the chapters or the full catalog.
-    const notes = computerToolInstructions();
-    expect(notes).toContain("computer_help");
-    expect(notes).toContain('computer_help({tool:"computer_invoke_menu"})');
-    expect(notes).not.toContain("computer_recording_start");
-    expect(notes).not.toContain("set_window_minimized");
-    expect(notes).toContain("never replay it");
-    expect(notes).toContain("delivery.effect");
   });
 });
 

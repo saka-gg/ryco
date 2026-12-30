@@ -139,7 +139,7 @@ describe("MCP servers section", () => {
       t,
     );
     expect(empty.empty).toMatch(/No MCP servers yet/);
-    expect(empty.unmanaged).toBe("Not managed here: Cursor (External config).");
+    expect(empty.unmanaged).toBe("Not managed here: Grok Build (External config).");
   });
 });
 

@@ -246,7 +246,12 @@ export type HubAppModelsListResult = typeof HubAppModelsListResult.Type;
 export const HubAppThreadStatus = Schema.Literals(["idle", "working", "waiting", "failed"]);
 export type HubAppThreadStatus = typeof HubAppThreadStatus.Type;
 
+/** Opaque turn or start generation, scoped to the thread. Pass it back unchanged. */
+const RunId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._:-]{1,256}$/u));
+
 export const HubAppThread = Schema.Struct({
+  /** For a start or send receipt this identifies precisely that operation, also on replay. */
+  latestTurnId: Schema.optionalKey(RunId),
   threadId: ThreadId,
   title: Schema.String,
   project: Schema.Struct({ projectId: ProjectId, title: Schema.String }),
@@ -287,6 +292,9 @@ export const HubAppMessage = Schema.Struct({
 export type HubAppMessage = typeof HubAppMessage.Type;
 
 export const HubAppThreadsReadInput = Schema.Struct({
+  /** Read just this turn or generation. Older nodes ignore it and omit run from their reply. */
+  turnId: Schema.optionalKey(RunId),
+  includeReply: Schema.optionalKey(Schema.Boolean),
   threadId: ThreadId,
   messageLimit: Schema.optionalKey(Limit),
   /** Older messages, from an earlier answer's `nextCursor`. */
@@ -297,7 +305,24 @@ export const HubAppThreadsReadInput = Schema.Struct({
   ),
 });
 export type HubAppThreadsReadInput = typeof HubAppThreadsReadInput.Type;
+export const HubAppThreadRun = Schema.Struct({
+  timestamp: Schema.optionalKey(Schema.String),
+  turnId: RunId,
+  status: Schema.Literals([
+    "queued",
+    "running",
+    "awaiting_input",
+    "completed",
+    "failed",
+    "cancelled",
+    "unknown",
+  ]),
+  /** At most 8,000 characters, only on request, only from this completed turn. */
+  reply: Schema.NullOr(HubAppMessage),
+});
+export type HubAppThreadRun = typeof HubAppThreadRun.Type;
 export const HubAppThreadsReadResult = Schema.Struct({
+  run: Schema.optionalKey(HubAppThreadRun),
   thread: HubAppThread,
   /** Oldest first within the page; the first page holds the newest. */
   messages: Schema.Array(HubAppMessage),

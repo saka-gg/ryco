@@ -65,6 +65,7 @@ import { type CodexAdapterShape } from "../Services/CodexAdapter.ts";
 import type { AgentProcessPriorityShape } from "../agentProcessPriority.ts";
 import { codexServiceTierForSelection } from "../CodexServiceTier.ts";
 import { codexNotSteerableDetail, codexNotSteerableTurnKind } from "../codexSteering.ts";
+import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { attachmentPathLines, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
@@ -348,7 +349,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               serverName: CODEX_AGENT_CONTROL_SERVER_NAME,
               endpointUrl: agentControlLease.value.mcpServer.url,
               authorization: agentControlLease.value.credential,
-              instructions: CODEX_AGENT_CONTROL_INSTRUCTIONS,
+              instructions: [
+                CODEX_AGENT_CONTROL_INSTRUCTIONS,
+                computerTurnPlan(input.threadId)?.instructions,
+              ]
+                .filter((part) => part !== undefined)
+                .join("\n\n"),
             }
           : undefined;
 

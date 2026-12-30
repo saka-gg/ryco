@@ -122,7 +122,7 @@ describe("providerNeedsSignIn", () => {
     ).toBe(false);
     expect(providerNeedsSignIn(snapshot("cursor", { status: "unauthenticated" }))).toBe(true);
     expect(providerNeedsSignIn(snapshot("opencode", { status: "unknown" }))).toBe(true);
-    expect(providerNeedsSignIn(snapshot("grok", { status: "unknown" }))).toBe(true);
+    expect(providerNeedsSignIn(snapshot("grok", { status: "unknown" }))).toBe(false);
     expect(providerNeedsSignIn(snapshot("grok", { status: "unknown" }, { status: "ready" }))).toBe(
       false,
     );
@@ -222,8 +222,11 @@ describe("canOfferProviderSignIn", () => {
   it("offers the drivers that sign in in a terminal, and leaves the rest to their own flow", () => {
     expect(offer(fullSnapshot("opencode", SIGNED_OUT))).toBe(true);
     expect(offer(fullSnapshot("cursor", SIGNED_OUT))).toBe(true);
-    // Grok never names its account: one that does not start may need its login.
-    expect(offer(fullSnapshot("grok", { status: "unknown" }, { status: "error" }))).toBe(true);
+    expect(offer(fullSnapshot("cursor", SIGNED_OUT), settings("cursor", ["CURSOR_API_KEY"]))).toBe(
+      false,
+    );
+    // The retired CLI no longer offers sign-in.
+    expect(offer(fullSnapshot("grok", { status: "unknown" }, { status: "error" }))).toBe(false);
     expect(offer(fullSnapshot("grok", { status: "unknown" }))).toBe(false);
     // ACP Registry keeps its own authentication; Copilot's login is not verified yet.
     expect(offer(fullSnapshot("acpRegistry", SIGNED_OUT))).toBe(false);

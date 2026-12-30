@@ -174,6 +174,7 @@ import Migration0111 from "./Migrations/111_ProjectKanban.ts";
 import Migration0112 from "./Migrations/112_ProjectionThreadWorkGroup.ts";
 import Migration0113 from "./Migrations/113_AgentControlHubConnection.ts";
 import Migration0114 from "./Migrations/114_ProjectionThreadTemporary.ts";
+import Migration0115 from "./Migrations/115_ProjectionTurnRelease.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -299,6 +300,7 @@ export const migrationEntries = [
   [112, "ProjectionThreadWorkGroup", Migration0112],
   [113, "AgentControlHubConnection", Migration0113],
   [114, "ProjectionThreadTemporary", Migration0114],
+  [115, "ProjectionTurnRelease", Migration0115],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>
@@ -980,6 +982,7 @@ const compatibilityRepairs = [
   { key: "agent-control-hub-connection", since: 113, run: () => Migration0113 },
   // 114 again when another branch recorded 114 (or a later id) first; it is idempotent.
   { key: "projection-thread-temporary", since: 114, run: () => Migration0114 },
+  { key: "projection-turn-release", since: 115, run: () => Migration0115 },
 ] as const;
 
 export type CompatibilityRepairKey = (typeof compatibilityRepairs)[number]["key"];

@@ -1,7 +1,3 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@ryco/contracts";
@@ -38,45 +34,19 @@ const testLayer = ServerConfig.layerTest(process.cwd(), { prefix: "cursor-driver
   Layer.provideMerge(ServerSettingsService.layerTest()),
 );
 
-/** A PATH directory holding executables with these names. */
-const makeBinDir = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync(path.join(os.tmpdir(), "ryco-cursor-driver-"))),
-  (directory) => Effect.sync(() => rmSync(directory, { recursive: true, force: true })),
-);
-
-const writeExecutables = (directory: string, names: ReadonlyArray<string>) => {
-  mkdirSync(directory, { recursive: true });
-  for (const name of names) {
-    const file = path.join(directory, name);
-    writeFileSync(file, "#!/bin/sh\n");
-    chmodSync(file, 0o755);
-  }
-};
-
-describe("CursorDriver", () => {
-  it.effect("updates through the resolved Cursor command, never another CLI's agent", () =>
+describe("Grok Build driver", () => {
+  it.effect("never updates an unrelated CLI on PATH", () =>
     Effect.gen(function* () {
-      // Another CLI's `agent` comes first on PATH; Cursor's own commands come later.
-      const foreignDir = yield* makeBinDir;
-      const cursorDir = yield* makeBinDir;
-      writeExecutables(foreignDir, ["agent"]);
-      writeExecutables(cursorDir, ["agent", "cursor-agent"]);
       const instance = yield* CursorDriver.create({
         instanceId: ProviderInstanceId.make("cursor"),
         displayName: undefined,
-        environment: [
-          { name: "PATH", value: [foreignDir, cursorDir].join(path.delimiter), sensitive: false },
-        ],
+        environment: [],
         enabled: true,
         config: CursorDriver.defaultConfig(),
       });
 
       const capabilities = yield* instance.snapshot.maintenanceCapabilities;
-      expect(capabilities.update).toMatchObject({
-        executable: path.join(cursorDir, "cursor-agent"),
-        args: ["update"],
-        lockKey: "cursor-agent",
-      });
+      expect(capabilities.update).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

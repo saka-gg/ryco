@@ -229,7 +229,7 @@ export const settingsSearchMessages = defineMessages("settingsSearch", {
     "Fill pull request descriptions from the repository's template.",
   "pull-request-templates.keywords": "pr template description github gitlab merge request",
   "provider-instances.title": "Provider instances",
-  "provider-instances.description": "Configure Codex, Claude, Copilot, OpenCode, and Cursor.",
+  "provider-instances.description": "Configure Codex, Claude, Copilot, OpenCode, and Grok Build.",
   "provider-instances.keywords": "api model driver accent",
   "where-each-provider-runs.title": "Where each provider runs",
   "where-each-provider-runs.description":

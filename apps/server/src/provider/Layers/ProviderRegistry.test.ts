@@ -1719,7 +1719,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsService.layerTest(), T
               "codex",
               "copilot",
               "cursor",
-              "grok",
               "opencode",
             ]);
             assert.isTrue(configured.every((identity) => identity.enabled === false));
@@ -1729,7 +1728,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsService.layerTest(), T
               (yield* instanceRegistry.listInstances)
                 .map((instance) => instance.instanceId)
                 .toSorted(),
-              ["claudeAgent", "codex", "copilot", "cursor", "grok", "opencode"],
+              ["claudeAgent", "codex", "copilot", "cursor", "opencode"],
             );
           }).pipe(Effect.provide(runtimeServices));
         }),
@@ -1851,7 +1850,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsService.layerTest(), T
               (yield* instanceRegistry.listInstances)
                 .map((instance) => instance.instanceId)
                 .toSorted(),
-              ["claudeAgent", "codex", "copilot", "cursor", "grok", "opencode"],
+              ["claudeAgent", "codex", "copilot", "cursor", "opencode"],
             );
             assert.strictEqual(
               yield* instanceRegistry.getInstance(ProviderInstanceId.make("codex")),
@@ -2142,7 +2141,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsService.layerTest(), T
 
             yield* Effect.gen(function* () {
               yield* openProviderBootGate;
-              const providers = yield* pollProviders((current) => current.length >= 6);
+              const providers = yield* pollProviders((current) => current.length >= 5);
               const cursorProvider = providers.find(
                 (provider) => provider.instanceId === ProviderInstanceId.make("cursor"),
               );
@@ -2152,12 +2151,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsService.layerTest(), T
                 "codex",
                 "copilot",
                 "cursor",
-                "grok",
                 "opencode",
               ]);
               assert.strictEqual(cursorProvider?.enabled, false);
               assert.strictEqual(cursorProvider?.status, "disabled");
-              assert.strictEqual(cursorProvider?.message, "Cursor is disabled in Ryco settings.");
+              assert.strictEqual(
+                cursorProvider?.message,
+                "Grok Build is disabled in Ryco settings.",
+              );
               assert.strictEqual(cursorSpawned, false);
             }).pipe(Effect.provide(runtimeServices));
           }),

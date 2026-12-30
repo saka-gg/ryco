@@ -14,11 +14,13 @@ function settings(driver: string, names: readonly string[] = []): ProviderInstan
 // claudeInstanceSkipsLogin is tested with the shared rule (packages/shared/src/providerSignIn.test.ts).
 describe("instanceOffersSignIn", () => {
   it("offers the drivers that sign in from Ryco", () => {
-    for (const driver of ["codex", "claudeAgent", "cursor", "grok", "opencode"]) {
+    for (const driver of ["codex", "claudeAgent", "cursor", "opencode"]) {
       expect(instanceOffersSignIn(driver, settings(driver)), driver).toBe(true);
       expect(instanceOffersSignIn(driver, undefined), driver).toBe(true);
     }
     expect(instanceOffersSignIn("acpRegistry", settings("acpRegistry"))).toBe(false);
+    expect(instanceOffersSignIn("grok", undefined)).toBe(false);
+    expect(instanceOffersSignIn("cursor", settings("cursor", ["CURSOR_API_KEY"]))).toBe(false);
     expect(instanceOffersSignIn("copilot", settings("copilot"))).toBe(false);
   });
 

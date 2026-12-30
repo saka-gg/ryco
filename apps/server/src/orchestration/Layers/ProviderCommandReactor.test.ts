@@ -11,6 +11,7 @@ import {
   type ProviderRuntimeIngestionShape,
 } from "../Services/ProviderRuntimeIngestion.ts";
 import { computerTurnPlan, stageComputerTurn } from "../../computer/computerTurnLifecycle.ts";
+import { DEFAULT_COMPUTER_INSTRUCTIONS } from "@ryco/shared/computerInstructions";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { canonicalStoragePath } from "../../storage/lifecycle.ts";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -2168,7 +2169,7 @@ describe("ProviderCommandReactor", () => {
       await waitFor(() => harness.generateThreadTitle.mock.calls.length === 1);
       expect(harness.generateThreadTitle.mock.calls[0]?.[0].modelSelection).toEqual({
         instanceId: ProviderInstanceId.make("cursor"),
-        model: "composer-2",
+        model: "auto",
       });
     });
 
@@ -9843,6 +9844,54 @@ describe("ProviderCommandReactor", () => {
         expect(planStagedAtStart).toEqual([false, true]);
         const thread = (await harness.readModel()).threads.find((entry) => entry.id === threadId);
         expect(thread?.session?.runtimeSessionId).toBe("runtime-2");
+      } finally {
+        stageComputerTurn(threadId, undefined);
+      }
+    });
+
+    it("keeps Computer instructions out of the message and follows the user's setting", async () => {
+      const started: Array<string | undefined> = [];
+      const harness = await prewarmHarness({
+        startSessionEffect: () => {
+          started.push(computerTurnPlan(threadId)?.instructions);
+          return undefined;
+        },
+      });
+      let sent = 0;
+      const send = async () => {
+        sent += 1;
+        await Effect.runPromise(
+          harness.engine.dispatch(
+            turnStart(`instructions-${sent}`, {
+              runtimeMode: "full-access",
+              computerUse: { mode: "chat", generation: "g-1", originalCua: true },
+            }),
+          ),
+        );
+        await waitFor(() => harness.sendTurn.mock.calls.length === sent);
+        expect(harness.sendTurn.mock.calls.at(-1)?.[0]).toMatchObject({ input: "hello" });
+      };
+      try {
+        await Effect.runPromise(
+          harness.engine.dispatch({
+            type: "thread.runtime-mode.set",
+            commandId: CommandId.make("instructions-full-access"),
+            threadId,
+            runtimeMode: "full-access",
+            createdAt: new Date().toISOString(),
+          }),
+        );
+        await send();
+        expect(started).toEqual([DEFAULT_COMPUTER_INSTRUCTIONS.cua]);
+        // Unchanged: the session goes on. Edited or off: the next message restarts it.
+        await send();
+        expect(started).toHaveLength(1);
+        await harness.updateServerSettings({ computerInstructions: { cua: "Only use Safari." } });
+        await send();
+        expect(started.slice(1)).toEqual(["Only use Safari."]);
+        await harness.updateServerSettings({ computerInstructions: { enabled: false } });
+        await send();
+        expect(started.slice(2)).toEqual([undefined]);
       } finally {
         stageComputerTurn(threadId, undefined);
       }

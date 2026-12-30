@@ -5,7 +5,6 @@ import {
   CodexSettings,
   CopilotSettings,
   CursorSettings,
-  GrokSettings,
   OpenCodeSettings,
 } from "@ryco/contracts";
 
@@ -13,11 +12,10 @@ import { makePendingClaudeProvider } from "./ClaudeProvider.ts";
 import { makePendingCodexProvider } from "./CodexProvider.ts";
 import { makePendingCopilotProvider } from "./CopilotProvider.ts";
 import { buildInitialCursorProviderSnapshot } from "./CursorProvider.ts";
-import { buildInitialGrokProviderSnapshot } from "./GrokProvider.ts";
 import { makePendingOpenCodeProvider } from "./OpenCodeProvider.ts";
 
 // Pins each provider's snapshot before its first probe. The providers still differ: Copilot,
-// Cursor and Grok guess `installed: true` and say "Checking ...", the others guess
+// Grok Build guess `installed: true` and say "Checking ...", the others guess
 // `installed: false` and say "... has not been checked in this session yet.".
 const pendingCases = [
   {
@@ -53,20 +51,12 @@ const pendingCases = [
     disabledMessage: "GitHub Copilot is disabled in Ryco settings.",
   },
   {
-    name: "Cursor",
+    name: "Grok Build",
     build: (enabled: boolean) =>
       buildInitialCursorProviderSnapshot(Schema.decodeSync(CursorSettings)({ enabled })),
     installed: true,
-    message: "Checking Cursor Agent availability...",
-    disabledMessage: "Cursor is disabled in Ryco settings.",
-  },
-  {
-    name: "Grok",
-    build: (enabled: boolean) =>
-      buildInitialGrokProviderSnapshot(Schema.decodeSync(GrokSettings)({ enabled })),
-    installed: true,
-    message: "Checking Grok CLI availability...",
-    disabledMessage: "Grok is disabled in Ryco settings.",
+    message: "Checking Grok Build availability...",
+    disabledMessage: "Grok Build is disabled in Ryco settings.",
   },
 ] as const;
 

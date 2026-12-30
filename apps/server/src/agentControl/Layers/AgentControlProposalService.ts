@@ -188,6 +188,19 @@ const makeAgentControlProposalService = (options?: AgentControlProposalServiceLi
 
     return {
       submit: store.submit,
+      findCompletedRequest: (integrationId, proposalId) =>
+        store
+          .getById(proposalId)
+          .pipe(
+            Effect.map(
+              Option.filter(
+                (proposal) =>
+                  proposal.status === "completed" &&
+                  proposal.principal.kind === "external-integration" &&
+                  proposal.principal.integrationId === integrationId,
+              ),
+            ),
+          ),
       ...(store.findByRequest ? { findByRequest: store.findByRequest } : {}),
       getQueue,
       getProposal,

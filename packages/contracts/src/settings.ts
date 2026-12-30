@@ -547,16 +547,14 @@ export const CursorSettings = makeProviderSettingsSchema(
     ),
     binaryPath: makeBinaryPathSetting("agent").pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Cursor agent binary.",
-        providerSettingsForm: { placeholder: "agent", clearWhenEmpty: "omit" },
+        providerSettingsForm: { hidden: true },
       }),
     ),
     apiEndpoint: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "API endpoint",
-        description: "Override the Cursor API endpoint for this instance.",
+        description: "Override the Grok Build SDK endpoint for this instance.",
         providerSettingsForm: {
           placeholder: "https://...",
           clearWhenEmpty: "omit",
@@ -634,6 +632,7 @@ export const CopilotSettings = makeProviderSettingsSchema(
 );
 export type CopilotSettings = typeof CopilotSettings.Type;
 
+/** Retired CLI settings, retained only to round-trip existing configurations. */
 export const GrokSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(
@@ -903,6 +902,22 @@ export const GIT_WRITING_INSTRUCTIONS_MAX_LENGTH = 4_000;
 export const GitWritingInstructions = TrimmedString.check(
   Schema.isMaxLength(GIT_WRITING_INSTRUCTIONS_MAX_LENGTH),
 );
+
+/** The user's own Computer Use instructions; empty uses the built-in text. */
+export const ComputerInstructionsText = TrimmedString.check(Schema.isMaxLength(20_000));
+
+/**
+ * What Ryco adds to the system prompt of a Computer Use session (built-in text:
+ * `@ryco/shared/computerInstructions`). Off sends nothing.
+ */
+export const ComputerInstructionsSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** With Cua's own tools: Full Access and Auto. */
+  cua: ComputerInstructionsText.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** With Ryco's guarded `computer_*` tools: the other modes, and Background only. */
+  guarded: ComputerInstructionsText.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type ComputerInstructionsSettings = typeof ComputerInstructionsSettings.Type;
 
 /**
  * How generated commit messages and pull request text are written: like the repository's
@@ -1378,6 +1393,10 @@ export const ServerSettings = Schema.Struct({
   statisticsOutsideSessions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Computer Use drives the machine this node runs on, so its instructions stay per device.
+  computerInstructions: ComputerInstructionsSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Whether the account's own devices may reach this node over its local network, encrypted
   // (docs/environment-routes.md). The node opens its addresses only once one of them asks.
@@ -1588,6 +1607,13 @@ export const ServerSettingsPatch = Schema.Struct({
           maxConcurrentTasks: DelegationMaxConcurrentTasks,
         }),
       ),
+    }),
+  ),
+  computerInstructions: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      cua: Schema.optionalKey(ComputerInstructionsText),
+      guarded: Schema.optionalKey(ComputerInstructionsText),
     }),
   ),
   localNetworkConnections: Schema.optionalKey(Schema.Boolean),

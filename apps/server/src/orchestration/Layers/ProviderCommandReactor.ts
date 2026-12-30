@@ -14,6 +14,7 @@ import {
   computerTurnPlan,
   computerTurnRuntimeMode,
   usesOriginalCua,
+  type ComputerTurnPlan,
 } from "../../computer/computerTurnLifecycle.ts";
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
 import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
@@ -884,7 +885,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       /** A turn start's own message: history is what was recorded before it. */
       readonly turnMessage?: { readonly id: MessageId; readonly createdAt: string };
       readonly modelSelection?: ModelSelection;
-      readonly computerCatalogChanged?: boolean;
+      readonly computerSessionChanged?: boolean;
       /** Shells the caller read for this same lane item, to skip re-reading them. */
       readonly prefetched?: {
         readonly thread: OrchestrationThreadShell;
@@ -1036,6 +1037,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       // Staged by the turn start before this call: a Computer turn never adopts a prewarmed
       // session that listed its tools without the Computer catalog.
       computerTurn: computerTurnPlan(threadId) !== undefined,
+      computerInstructions: computerTurnPlan(threadId)?.instructions,
       agentTools: agentTools.tools,
       agentToolsKey: agentTools.key,
     };
@@ -1200,7 +1202,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         }));
 
       if (
-        !options.computerCatalogChanged &&
+        !options.computerSessionChanged &&
         !agentControlMissed &&
         !runtimeModeChanged &&
         !tokenModeChanged &&
@@ -1461,6 +1463,29 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     return { goal: nativeGoal, native: true };
   });
 
+  /** The plan with the user's Computer Use instructions, for the session start to read. */
+  const withComputerInstructions = Effect.fnUntraced(function* (plan: ComputerTurnPlan) {
+    const settings = yield* serverSettingsService.getSettings.pipe(
+      Effect.mapError(
+        () =>
+          new ProviderAdapterRequestError({
+            provider: "computer-use",
+            method: "thread.turn.start",
+            detail: "Could not read the Computer Use settings for this turn.",
+          }),
+      ),
+    );
+    // Loaded with the first Computer turn, not at server startup.
+    const { resolveComputerInstructions } = yield* Effect.promise(
+      () => import("@ryco/shared/computerInstructions"),
+    );
+    const instructions = resolveComputerInstructions(
+      settings.computerInstructions,
+      usesOriginalCua(plan) ? "cua" : "guarded",
+    );
+    return instructions === undefined ? plan : { ...plan, instructions };
+  });
+
   const buildSendTurnRequestForThread = Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
     /** The thread and project the turn start just read; nothing writes them in between. */
@@ -1492,7 +1517,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
           })
         : undefined;
     const computerPlan = input.computerUse
-      ? {
+      ? yield* withComputerInstructions({
           intent: input.computerUse,
           text: input.messageText,
           runtimeMode: computerTurnRuntimeMode(input.acceptedRuntimeMode, thread.runtimeMode),
@@ -1500,19 +1525,20 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
           temporary: thread.temporary !== undefined,
           createdAt: input.createdAt,
           ...(previousAssistantText ? { previousAssistantText } : {}),
-        }
+        })
       : undefined;
-    const originalCua = usesOriginalCua(computerPlan);
-    const computerCatalogChanged =
-      Boolean(previousComputerPlan) !== Boolean(input.computerUse) ||
-      usesOriginalCua(previousComputerPlan) !== originalCua;
+    // A session takes its tools and instructions at start.
+    const computerSessionChanged =
+      Boolean(previousComputerPlan) !== Boolean(computerPlan) ||
+      usesOriginalCua(previousComputerPlan) !== usesOriginalCua(computerPlan) ||
+      previousComputerPlan?.instructions !== computerPlan?.instructions;
     stageComputerTurn(input.threadId, computerPlan);
     yield* ensureSessionForThread(input.threadId, input.createdAt, {
       fenceSequence: input.fenceSequence,
       kind: "turn",
       turnMessage: input.turnMessage,
       ...(input.modelSelection !== undefined ? { modelSelection: input.modelSelection } : {}),
-      computerCatalogChanged,
+      computerSessionChanged,
       prefetched: { thread, project },
     });
     const { goal, native } = yield* reconcileThreadGoal(input.threadId);
@@ -1572,18 +1598,10 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       compactsOnRequest(activeSession?.provider) &&
       !input.computerUse &&
       isNativeCompactionCommand({ input: input.messageText, attachments: normalizedAttachments });
-    // Keep both drivers' guidance out of server startup and ordinary chat turns.
-    let turnInput = normalizedInput;
-    if (input.computerUse && normalizedInput) {
-      const { computerToolInstructions } = yield* Effect.promise(
-        () => import("../../computer/tools/computerGuidance.ts"),
-      );
-      turnInput = `${computerToolInstructions(originalCua)}\n\n${normalizedInput}`;
-    }
     return {
       threadId: input.threadId,
       ...(nativeCompaction ? { input: NATIVE_COMPACTION_COMMAND } : {}),
-      ...(!nativeCompaction && turnInput ? { input: turnInput } : {}),
+      ...(!nativeCompaction && normalizedInput ? { input: normalizedInput } : {}),
       ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
       ...(modelForTurn !== undefined ? { modelSelection: modelForTurn } : {}),
       ...(input.interactionMode !== undefined ? { interactionMode: input.interactionMode } : {}),
@@ -2099,14 +2117,17 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     // must replace (or clear) the previous turn's Computer catalog too.
     stageComputerTurn(threadId, undefined);
     if (event.payload.computerUse)
-      stageComputerTurn(threadId, {
-        intent: event.payload.computerUse,
-        text: input.messageText,
-        runtimeMode: computerTurnRuntimeMode(event.payload.runtimeMode, thread.runtimeMode),
-        label: thread.title,
-        temporary: thread.temporary !== undefined,
-        createdAt: event.payload.createdAt,
-      });
+      stageComputerTurn(
+        threadId,
+        yield* withComputerInstructions({
+          intent: event.payload.computerUse,
+          text: input.messageText,
+          runtimeMode: computerTurnRuntimeMode(event.payload.runtimeMode, thread.runtimeMode),
+          label: thread.title,
+          temporary: thread.temporary !== undefined,
+          createdAt: event.payload.createdAt,
+        }),
+      );
     const project = yield* resolveProject(thread.projectId);
     yield* ensureRecordedWorktreeAvailable(thread, project);
     // The lane item stays busy for the whole handoff, which keeps the thread's

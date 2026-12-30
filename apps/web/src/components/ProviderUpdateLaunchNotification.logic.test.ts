@@ -349,7 +349,7 @@ describe("provider update launch notification logic", () => {
       oneClickProviders: [],
     });
 
-    expect(view.description).toBe("Codex and Cursor can be updated from provider settings.");
+    expect(view.description).toBe("Codex and Grok Build can be updated from provider settings.");
   });
 
   it("uses server update state for running progress", () => {
@@ -444,7 +444,7 @@ describe("provider update launch notification logic", () => {
       phase: "unchanged",
       type: "warning",
       title: "Provider still needs an update",
-      description: "Cursor still appears outdated. Check provider settings for details.",
+      description: "Grok Build still appears outdated. Check provider settings for details.",
     });
   });
 

@@ -39,6 +39,7 @@ import type * as EffectAcpSchema from "effect-acp/schema";
 import { appendAttachmentPathLines } from "@ryco/shared/attachmentPrompt";
 import { makeKeyedSerialExecutor } from "@ryco/shared/KeyedSerialExecutor";
 
+import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { attachmentPathLines, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { createProcessDeviceToolBinding } from "../../providerTools/deviceToolGateway.ts";
@@ -82,12 +83,6 @@ import {
   applyAcpModelSelection,
   currentAcpModelIdFromSessionSetup,
 } from "../acp/AcpModelSelection.ts";
-import {
-  extractXAiAskUserQuestions,
-  makeXAiAskUserQuestionCancelledResponse,
-  makeXAiAskUserQuestionResponse,
-  XAiAskUserQuestionRequest,
-} from "../acp/XAiAcpExtension.ts";
 import type {
   ProviderAdapterShape,
   ProviderTurnSteeringMode,
@@ -206,11 +201,11 @@ export interface AcpAdapterLiveOptions {
   readonly provider: ProviderDriverKind;
   readonly makeRuntime: (
     input: Omit<AcpSessionRuntimeOptions, "spawn" | "authMethodId"> & {
+      readonly runtimeMode: RuntimeMode;
       readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
     },
   ) => Effect.Effect<AcpSessionRuntimeShape, EffectAcpErrors.AcpError, Scope.Scope>;
   readonly normalizeModel: (model: string) => string;
-  readonly xaiExtensions?: boolean;
   readonly respectPromptCapabilities?: boolean;
   readonly getSessionModelSwitch?: () => "in-session" | "unsupported";
   readonly onCommands?: (
@@ -386,36 +381,6 @@ function selectAutoApprovedPermissionOption(
   return (
     selectPermissionOptionId(request, "acceptForSession") ??
     selectPermissionOptionId(request, "accept")
-  );
-}
-
-const XAI_ASK_USER_QUESTION_METHODS = [
-  "x.ai/ask_user_question",
-  "_x.ai/ask_user_question",
-] as const;
-
-/** xAI's `ask_user_question` extension (Grok): a cancelled question gets an explicit cancellation. */
-function registerXAiExtensions(context: AcpAdapterExtensionContext) {
-  return Effect.forEach(
-    XAI_ASK_USER_QUESTION_METHODS,
-    (method) =>
-      context.runtime.handleExtRequest(method, XAiAskUserQuestionRequest, (params) =>
-        Effect.gen(function* () {
-          yield* context.logNative(method, params);
-          const resolved = yield* context.requestUserInput({
-            questions: extractXAiAskUserQuestions(params),
-            raw: { source: "acp.grok.extension", method, payload: params },
-            rawOnResolved: true,
-          });
-          switch (resolved._tag) {
-            case "answered":
-              return makeXAiAskUserQuestionResponse(params, resolved.answers);
-            case "cancelled":
-              return makeXAiAskUserQuestionCancelledResponse();
-          }
-        }),
-      ),
-    { discard: true },
   );
 }
 
@@ -798,6 +763,7 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
 
           const acp = yield* options
             .makeRuntime({
+              runtimeMode: input.runtimeMode,
               threadId: input.threadId,
               ...(options?.environment ? { environment: options.environment } : {}),
               ...(options.processPriority ? { processPriority: options.processPriority } : {}),
@@ -881,9 +847,6 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
               }),
           };
           const started = yield* Effect.gen(function* () {
-            if (options.xaiExtensions) {
-              yield* registerXAiExtensions(extensionContext);
-            }
             if (options.registerExtensions) {
               yield* options.registerExtensions(extensionContext);
             }
@@ -1000,9 +963,14 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
             scope: sessionScope,
             acp,
             agentControl,
-            agentControlHostContext:
+            // ACP has no system prompt: the first prompt's host context carries the instructions.
+            agentControlHostContext: [
               agentControl?.hostContext ??
-              (agentControlOptions?.bridge ? agentControlHostContext(false) : ""),
+                (agentControlOptions?.bridge ? agentControlHostContext(false) : ""),
+              agentControl ? computerTurnPlan(input.threadId)?.instructions : undefined,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
             agentControlHostContextDelivered: false,
             notificationFiber: undefined,
             pendingApprovals,

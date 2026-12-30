@@ -13,6 +13,10 @@
  * computer-enabled session fronting the whole catalog.
  */
 export const COMPUTER_HELP_SECTIONS = {
+  workflow:
+    "Start with computer_launch_app or computer_list_windows({app}), then computer_get_state({window_id}). If your harness defers tools, look them up by exact name; never list the whole catalog. Act by ref (or exact label plus role); re-observe after navigation or layout changes. Use each action's observation; include_screenshot:false when elements suffice. set_value replaces a field; type_text with window_id alone inserts the whole string into its focused field. Never spell text through press_key. Neither sends keydown/keyup; verify app reactions. press_key takes one key or a chord (\"cmd+shift+n\"); click takes count (1-3) and button. Use computer_run to batch known desktop steps in one call. For Ryco's paired or embedded browser use ryco_browser.",
+  refusals:
+    'delivery.effect: "verified" proves an observed effect; "dispatched-unknown" means inspect before deciding, never replay it or escalate to foreground; "not-dispatched" permits a corrected call. same_pid_keyboard_ambiguity: the window/field is not the proven keyboard destination; use an exact semantic control, never retry keys blindly. computer_controlled_by_other_thread: another task owns this app or the desktop and Ryco already waited; work elsewhere or retry later. element_outside_target_window, stale targets or input_target_unavailable: get_state and re-address. repeated_unverified_action or repeated_computer_refusal: the same approach made no progress; correct the target or stop. foreground_not_requested: stay in the background. foreground_user_interaction: wait for quiet. When input is paused, stop and hand back to the user.',
   browser:
     'computer_browser_* uses the desktop driver\'s CDP route; browser_* is in-app. IDs/refs are separate: never pass one for the other. computer_browser_prepare (allow_launch:true, profile mode "isolated_named") is headless by default. Linux needs the verified driver and packaged host\'s direct-X11 Escape listener; see topic "linux". windowed:true needs user authorization on macOS; Linux refuses it. A pid selects the app for a driver_owned_headless profile without its cookies. computer_browser_state({pid}) binds target_id and tab_id. Use the site\'s own search box with computer_browser_type input_route "dom_event"; do not leave the browser for search. Refs die on navigation: snapshot again. verification {scope:"navigation",status:"confirmed"} proves only destination. DOM value_readback proves field content, not submission. Unknown effects: observe once; never automatically repeat input.',
   menus:
@@ -51,6 +55,8 @@ export const COMPUTER_HELP_TOPICS = Object.keys(COMPUTER_HELP_SECTIONS) as Compu
 
 /** One line per chapter — what a bare computer_help call returns. */
 export const COMPUTER_HELP_INDEX = [
+  "workflow — the observe-act loop, exact targeting, typing and batching",
+  "refusals — delivery verdicts and what to do after each refusal code",
   "browser — driving a separate driver-owned browser profile over CDP (computer_browser_*)",
   "menus — app inventory, menu-bar titles, window frames, zoom, cursor position, state checks, force-quit (list_apps, invoke_menu, set_window_frame, kill_app, zoom, get_accessibility_tree, get_cursor_position, verify_state)",
   "hidden — explicit visibility controls (set_window_minimized, set_app_visibility) for windows and apps the user asks to move off-screen",
@@ -67,31 +73,3 @@ export const COMPUTER_HELP_INDEX = [
   "spaces — observed window membership and unsupported workspace operations",
   "linux — observation, preview and isolated headless browser control with direct-X11 Escape",
 ].join("\n");
-
-/** Delivered only in an activated provider session, never through MCP initialize. */
-export function computerToolInstructions(originalCua = false): string {
-  const consent =
-    "Consent covers routine navigation and editing. Confirm with the user first for purchases or payments, deletions, messages or submissions to third parties, account or security changes, installing software, or sharing sensitive data. Hand authentication (passwords, Touch ID) back to the user. Stop when the user cancels or takes over.";
-  if (originalCua)
-    return [
-      "## Original Cua Driver",
-      "Use the native Cua MCP tools in the background. Start with list_windows and get_window_state. Prefer element_token or window-relative screenshot coordinates. Use click, scroll, type_text and press_key directly. Verify effects with fresh state. Do not retry an uncertain input without checking first.",
-      consent,
-      "Leave macOS security prompts and credential managers to the user. Never use another tool to get around a refusal.",
-    ].join("\n");
-  return [
-    "## Ryco Computer Use",
-    "The computer_* tools are live on this session. Use them directly for the requested desktop or browser work. If your harness defers advertised tools, look them up by exact name; never list the whole catalog. Never substitute shell or AppleScript to get around a refusal. For Ryco's existing paired or embedded browser use ryco_browser.",
-    consent,
-    "### Working loop",
-    'Start with computer_launch_app or computer_list_windows({app}), then computer_get_state({window_id}). Act by ref (or exact label plus role); re-observe after navigation or layout changes. Use each action\'s observation; include_screenshot:false when elements suffice. set_value replaces a field; type_text with window_id alone inserts the whole string into its focused field. Never spell text through press_key; use writable refs for exact semantic insertion. Neither sends keydown/keyup; verify app reactions. press_key takes one key or a chord ("cmd+shift+n"); click takes count (1-3) and button.',
-    "### Background first",
-    'Prefer semantic controls. macOS launch_app opens without activation; hidden:true explicitly hides the app. When background input does not reach the app, switch to the foreground on your own: repeat the call with delivery_mode:"foreground"; never ask the user for it. Only a task that asked to stay in the background (or a non-human turn) refuses with foreground_not_requested. foreground_user_interaction means wait for quiet.',
-    "### Verdicts and refusals",
-    'delivery.effect: "verified" proves an observed effect; "dispatched-unknown" means inspect before deciding, never replay it or escalate to foreground; "not-dispatched" permits a corrected call. same_pid_keyboard_ambiguity means the requested window/field is not the proven keyboard destination: use an exact semantic control, never retry keys blindly. computer_controlled_by_other_thread: another task owns this app or the desktop and Ryco already waited; work elsewhere or retry later. Independent apps can proceed in the background. element_outside_target_window, stale targets or input_target_unavailable: get_state and re-address. repeated_unverified_action or repeated_computer_refusal: the same approaches made no progress; correct the target or stop, never replay uncertain input. When input is paused, stop and hand back to the user.',
-    "### Browser",
-    'computer_browser_prepare({allow_launch:true, profile:{mode:"isolated_named", name}}) launches a separate headless browser without the user\'s cookies; never silently substitute it for their browser. computer_browser_state({pid}) binds its target_id and tab_id; browser actions require those IDs, not pid/window_id. Linux native desktop input is unavailable; browser control needs a verified driver and packaged host\'s direct-X11 Escape listener. Wayland/XWayland and standalone hosts permit browser reads only: see computer_help({topic:"linux"}). Navigate with computer_browser_navigate; act on refs with computer_browser_click, computer_browser_type (input_route "dom_event") and computer_browser_press. Use the site\'s own search box and re-snapshot. Refs die on navigation: snapshot again.',
-    "### More",
-    'Use computer_run to batch known desktop steps in one call. computer_help({tool:"computer_invoke_menu"}) returns one exact schema and a computer_run or computer_inspect route; looking up a tool does not add it to your provider catalog. Use topic for on-demand app playbooks.',
-  ].join("\n");
-}

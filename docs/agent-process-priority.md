@@ -11,7 +11,7 @@ CLIs at a lower CPU priority than the server. Everything an agent starts inherit
 - Codex `app-server` (one per session) and `codex exec` text generation.
 - Claude Code sessions (through the Agent SDK's `spawnClaudeCodeProcess` hook) and `claude -p`
   text generation.
-- ACP agents: Cursor and Grok sessions, ACP Registry agents, Cursor and Grok text generation.
+- ACP agents: ACP Registry agents and the Grok Build SDK workers for sessions and text generation.
 - The managed OpenCode server (shared by OpenCode sessions and OpenCode text generation) and the
   per-session OpenCode server of the computer-use path.
 - The Copilot CLI of Copilot sessions and Copilot text generation, and the Codex fallback of

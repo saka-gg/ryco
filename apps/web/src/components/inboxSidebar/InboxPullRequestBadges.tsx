@@ -6,11 +6,11 @@ import { openExternalLink } from "../../lib/openExternalLink";
 import { prefersExternalPullRequestLink } from "../../pullRequestsRoute";
 import { cn } from "../../lib/utils";
 import type { CheckRollupSummary } from "../projectExplorer/prCheckStatus";
-import { resolveStateBadgeVariant } from "../sourceControl/stateBadgeVariants";
+import { inboxPullRequestVariant } from "./inboxPullRequestState";
 import type { InboxPullRequest } from "./inboxPullRequests";
 import { InboxHint } from "./InboxRowHint";
 
-function openPullRequest(
+export function openInboxPullRequest(
   event: MouseEvent,
   pr: InboxPullRequest,
   onOpenInApp: ((pr: InboxPullRequest) => void) | undefined,
@@ -98,11 +98,7 @@ export function InboxPullRequestBadges(props: {
       data-testid="inbox-pr-badges"
     >
       {shown.map((pr) => {
-        const variant = resolveStateBadgeVariant({
-          kind: "pr",
-          state: pr.state,
-          isDraft: pr.isDraft,
-        });
+        const variant = inboxPullRequestVariant(pr);
         const label = `${props.shortName} #${pr.number} · ${variant.label ?? "Unknown"}`;
         const Icon = variant.Icon;
         const url = pr.url;
@@ -122,15 +118,14 @@ export function InboxPullRequestBadges(props: {
               }
               className={cn(
                 "inline-flex shrink-0 items-center gap-0.5 rounded-sm text-[11px] font-medium tabular-nums",
-                variant.tone === "violet"
-                  ? "text-violet-600 dark:text-violet-400"
-                  : variant.textClassName,
+                variant.inlineClassName,
                 (url || props.onOpenInApp) && "cursor-pointer underline-offset-2 hover:underline",
               )}
               {...(url || props.onOpenInApp
                 ? {
                     role: "link",
-                    onClick: (event: MouseEvent) => openPullRequest(event, pr, props.onOpenInApp),
+                    onClick: (event: MouseEvent) =>
+                      openInboxPullRequest(event, pr, props.onOpenInApp),
                   }
                 : {})}
             >
@@ -146,7 +141,7 @@ export function InboxPullRequestBadges(props: {
             aria-label={label}
             className={cn(badgeClassName, "transition-[filter] hover:brightness-125")}
             href={url}
-            onClick={(event) => openPullRequest(event, pr, props.onOpenInApp)}
+            onClick={(event) => openInboxPullRequest(event, pr, props.onOpenInApp)}
           >
             <Icon aria-hidden className="size-3" />
             <span>#{pr.number}</span>

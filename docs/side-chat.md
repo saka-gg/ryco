@@ -33,9 +33,8 @@ Temporary directories are removed after success, failure, or cancellation.
   instruction, hook, skill, git, embedding, and cross-session discovery. The repository
   pins SDK **1.0.13**. Cancellation aborts that session and stops its client only.
 
-**Cursor, Grok, and OpenCode fail closed for side questions.** Their current provider
+**Grok Build and OpenCode fail closed for side questions.** Their current provider
 integrations cannot establish the required tool-free, completed-context boundary.
-Cursor and Grok's ACP ask modes do not establish a complete tool-disabling contract.
 OpenCode's session permission denial runs after server configuration and plugins may
 already load, including remote configuration associated with provider authentication.
 Sharing or merely launching another server does not remove that authority. Selecting

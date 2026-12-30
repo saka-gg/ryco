@@ -26,6 +26,7 @@
  */
 import type {
   AgentControlClientExecutorId,
+  AgentControlIntegrationId,
   AgentControlProposal,
   AgentControlPrincipal,
   AgentControlRequestId,
@@ -100,6 +101,12 @@ export interface AgentControlProposalServiceShape {
   readonly findByRequest?: (
     principal: AgentControlPrincipal,
     requestId: AgentControlRequestId,
+  ) => Effect.Effect<Option.Option<AgentControlProposal>, AgentControlProposalStoreError>;
+
+  /** A completed request of one integration. This lookup never sweeps or changes any proposal. */
+  readonly findCompletedRequest?: (
+    integrationId: AgentControlIntegrationId,
+    proposalId: AgentControlProposalId,
   ) => Effect.Effect<Option.Option<AgentControlProposal>, AgentControlProposalStoreError>;
 
   /** Create a proposal (delegates to the store; future MCP ingress entry). */

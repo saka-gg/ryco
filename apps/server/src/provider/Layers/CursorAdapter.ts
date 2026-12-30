@@ -1,10 +1,4 @@
-/**
- * CursorAdapterLive — Cursor CLI (`agent acp`) via ACP: the shared ACP adapter
- * (`makeAcpAdapter`) configured with Cursor's model and mode selection, its
- * extension methods and its permission option ids.
- *
- * @module CursorAdapterLive
- */
+/** Grok Build SDK sessions use Ryco’s ACP transport to the isolated local worker. */
 import {
   type CursorSettings,
   type ProviderInteractionMode,
@@ -15,7 +9,7 @@ import {
   type RuntimeMode,
 } from "@ryco/contracts";
 import { Effect } from "effect";
-import type * as EffectAcpErrors from "effect-acp/errors";
+import * as EffectAcpErrors from "effect-acp/errors";
 
 import { acpPermissionOutcome, mapAcpToAdapterError } from "../acp/AcpAdapterSupport.ts";
 import { type AcpSessionRuntimeShape } from "../acp/AcpSessionRuntime.ts";
@@ -66,6 +60,7 @@ export interface CursorAdapterLiveOptions {
    * the latest snapshot so the closure isn't stale.
    */
   readonly resolveSettings?: Effect.Effect<CursorSettings>;
+  readonly worker?: (settings: CursorSettings) => { command: string; args: string[] };
   readonly agentControl?: AgentControlProviderBridge;
   readonly stdioProxy?: { readonly command: string; readonly entryPoint: string };
   /** Lowers each session's agent process; undefined spawns it unchanged. */
@@ -178,6 +173,16 @@ function applyRequestedSessionConfiguration<E>(input: {
       runtimeMode: input.runtimeMode,
       modeState: yield* input.runtime.getModeState,
     });
+    if (!requestedModeId && input.interactionMode === "ask") {
+      return yield* Effect.fail(
+        input.mapError({
+          method: "session/set_mode",
+          cause: EffectAcpErrors.AcpRequestError.internalError(
+            "Grok Build does not support Ask mode. Choose Plan or Agent.",
+          ),
+        }),
+      );
+    }
     if (!requestedModeId) {
       return;
     }
@@ -216,9 +221,8 @@ const cursorSessionConfiguration: AcpSessionConfiguration = {
 };
 
 /**
- * What Cursor's agent is told when a question is settled. A question cancelled by an interrupt
- * or a stop is answered with no answers, as the Cursor adapter always did. xAI agents get an
- * explicit cancellation instead (`AcpAdapter.ts`); whether Cursor should too is undecided.
+ * What the agent is told when a question is settled. A question cancelled by an interrupt
+ * or a stop is answered with no answers, by the worker.
  */
 export function cursorAskQuestionAnswers(
   resolution: AcpUserInputResolution,
@@ -308,13 +312,16 @@ export function makeCursorAdapter(
         const effectiveCursorSettings = options?.resolveSettings
           ? yield* options.resolveSettings
           : cursorSettings;
-        return yield* makeCursorAcpRuntime({ ...input, cursorSettings: effectiveCursorSettings });
+        return yield* makeCursorAcpRuntime({
+          ...input,
+          ...(options?.worker ? { worker: options.worker(effectiveCursorSettings) } : {}),
+        });
       }),
     sessionConfiguration: cursorSessionConfiguration,
     registerExtensions: registerCursorExtensions,
     // Cursor's agent uses fixed option ids.
     selectPermissionOptionId: (_request, decision) => acpPermissionOutcome(decision),
-    invalidResumeCursor: "start-fresh",
+    invalidResumeCursor: "reject",
     promptAssembly: "after-turn-start",
     agentControl: {
       bridge: options?.agentControl,
@@ -323,8 +330,8 @@ export function makeCursorAdapter(
     // A steer stops the turn (session/cancel) and sends the message next (ProviderService).
     turnSteering: "interrupt-restart",
     labels: {
-      readyReason: "Cursor ACP session ready",
-      rollbackUnsupportedDetail: "Cursor does not support conversation rollback.",
+      readyReason: "Grok Build session ready",
+      rollbackUnsupportedDetail: "Grok Build does not support conversation rollback.",
       userInputMethod: "cursor/ask_question",
     },
   });

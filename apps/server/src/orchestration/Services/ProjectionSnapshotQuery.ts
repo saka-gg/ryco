@@ -40,6 +40,7 @@ import type {
 import { Context, Effect } from "effect";
 import type { Option } from "effect";
 
+import type { ThreadRun, ThreadRunInput } from "../../persistence/exactThreadRun.ts";
 import type { ProjectionRepositoryError } from "../../persistence/Errors.ts";
 
 /**
@@ -554,6 +555,11 @@ export interface ProjectionSnapshotQueryShape {
     /** Each text is cut to this many characters. */
     readonly maxChars: number;
   }) => Effect.Effect<ReadonlyArray<string>, ProjectionRepositoryError>;
+
+  /** Inspect an exact turn or start generation, without reading any messages. */
+  readonly getThreadRun?: (
+    input: ThreadRunInput,
+  ) => Effect.Effect<ThreadRun, ProjectionRepositoryError>;
 
   /**
    * Read a single projected message by id without hydrating the thread.

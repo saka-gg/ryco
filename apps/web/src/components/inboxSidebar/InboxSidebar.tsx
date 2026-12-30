@@ -42,6 +42,7 @@ import { InboxDelegatedGroup } from "./InboxDelegatedGroup";
 import type { InboxSidebarDraft } from "./inboxDrafts";
 import { useInboxFilterStore } from "./inboxFilterStore";
 import { InboxHoverLayer } from "./InboxHoverLayer";
+import type { InboxPullRequestListPayload } from "./InboxRowHint";
 import type { InboxOrderSnapshot } from "./inboxOrderHold";
 import type { InboxPreviewPayload } from "./InboxRowPreview";
 import type { InboxSettleFinishedProps } from "./InboxSettleFinished";
@@ -228,11 +229,13 @@ export function InboxSidebar(props: InboxSidebarProps) {
   const [holdElement, setHoldElement] = useState<HTMLElement | null>(null);
   const [previewHandle] = useState(() => TooltipCreateHandle<InboxPreviewPayload>());
   const [hintHandle] = useState(() => TooltipCreateHandle<ReactNode>());
+  const [pullRequestsHandle] = useState(() => TooltipCreateHandle<InboxPullRequestListPayload>());
   // Rows that move as a hold ends drop the card's pending close, so the card
   // would stay open after the pointer left. The user stopped aiming: close it.
   const orderHold = useInboxOrderHold(holdElement, () => {
     previewHandle.close();
     hintHandle.close();
+    pullRequestsHandle.close();
   });
   const holdLogic = orderHold.hold;
   const holdKey = JSON.stringify([
@@ -484,7 +487,11 @@ export function InboxSidebar(props: InboxSidebarProps) {
         onViewportScroll={handleSidebarListScroll}
       >
         {isPhone ? null : <InboxSourceControlPause />}
-        <InboxHoverLayer hintHandle={hintHandle} previewHandle={previewHandle}>
+        <InboxHoverLayer
+          hintHandle={hintHandle}
+          previewHandle={previewHandle}
+          pullRequestsHandle={pullRequestsHandle}
+        >
           {needsYouReady && needsYouRows.length > 0 ? (
             <LazyInboxNeedsYou rows={needsYouRows} onOpenRow={openRow} />
           ) : null}

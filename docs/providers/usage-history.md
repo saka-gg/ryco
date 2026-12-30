@@ -117,7 +117,7 @@ and save its JSON locally. Ryco never calls this endpoint, discovers authenticat
 or requests credentials. Consumer CLI output and dashboard activity CSVs do not
 provide a verified token ledger and are not imported.
 
-In the enabled Cursor instance's provider settings on the node owning those files:
+In the enabled Grok Build instance's provider settings on the node owning those files:
 
 1. Set **Usage export path** to an absolute regular `.json` file or a dedicated local
    directory of response JSON files. A directory is flat; subdirectories are ignored.

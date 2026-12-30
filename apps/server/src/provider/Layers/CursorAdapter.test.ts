@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { createModelSelection } from "@ryco/shared/model";
 
 import {
@@ -19,13 +19,14 @@ import {
 } from "@ryco/contracts";
 
 import type { AgentControlProviderBridge } from "../../agentControl/ProviderInjection.ts";
+import { stageComputerTurn } from "../../computer/computerTurnLifecycle.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService, type ServerSettingsShape } from "../../serverSettings.ts";
 import type { CursorAdapterShape } from "../Services/CursorAdapter.ts";
 import { assertTurnIdsOnly } from "../testUtils/adapterRetention.ts";
 import { waitForLiveProjectCommands } from "../testUtils/liveProjectCommands.ts";
-import { makeCursorAdapter } from "./CursorAdapter.ts";
+import { makeCursorAdapter as makeAdapter } from "./CursorAdapter.ts";
 
 // Test-local service tag so the rest of the file can keep using `yield* CursorAdapter`.
 class CursorAdapter extends Context.Service<CursorAdapter, CursorAdapterShape>()(
@@ -33,6 +34,14 @@ class CursorAdapter extends Context.Service<CursorAdapter, CursorAdapterShape>()
 ) {}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const makeCursorAdapter = (settings: CursorSettings, options?: Parameters<typeof makeAdapter>[1]) =>
+  makeAdapter(settings, {
+    ...options,
+    worker: ({ binaryPath, apiEndpoint }) => ({
+      command: binaryPath,
+      args: [...(apiEndpoint ? ["-e", apiEndpoint] : []), "acp"],
+    }),
+  });
 const mockAgentPath = path.join(__dirname, "../../../scripts/acp-mock-agent.ts");
 const bunExe = "bun";
 const runtimeAssistantItemIdPattern = /^assistant:mock-session-1:runtime:[0-9a-f-]{36}:segment:0$/;
@@ -1837,39 +1846,76 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
     }),
   );
 
-  it.effect("starts a fresh session when the resume cursor cannot be read", () =>
-    Effect.gen(function* () {
-      const threadId = ThreadId.make("cursor-unreadable-resume");
+  it.effect("sends a Computer turn's instructions once, beside the message", () => {
+    const threadId = ThreadId.make("cursor-computer-instructions");
+    return Effect.gen(function* () {
       const tempDir = yield* Effect.promise(() => mkdtemp(path.join(os.tmpdir(), "cursor-acp-")));
       const requestLogPath = path.join(tempDir, "requests.ndjson");
-      const argvLogPath = path.join(tempDir, "argv.txt");
       yield* Effect.promise(() => writeFile(requestLogPath, "", "utf8"));
       const wrapperPath = yield* Effect.promise(() =>
-        makeProbeWrapper(requestLogPath, argvLogPath),
+        makeProbeWrapper(requestLogPath, path.join(tempDir, "argv.txt")),
       );
+      stageComputerTurn(threadId, {
+        text: "Inspect Calculator",
+        intent: { mode: "request", generation: "test:0" },
+        runtimeMode: "full-access",
+        label: "Calculator",
+        instructions: "Ask before purchases.",
+      });
       const adapter = yield* makeCursorAdapter(
         Schema.decodeSync(CursorSettings)({ binaryPath: wrapperPath }),
+        {
+          agentControl: {
+            ...agentControlWithoutLease,
+            issueStdioBootstrap: () =>
+              Effect.succeed(
+                Option.some({
+                  sessionId: "cursor-computer",
+                  endpointUrl: "http://127.0.0.1:45000/mcp",
+                  bootstrapToken: Redacted.make("bootstrap"),
+                  expiresAt: Date.now() + 30_000,
+                }),
+              ),
+            bindTurnAuthority: ({ sessionId, turnId }) =>
+              Effect.succeed({ sessionId, threadId, turnId, boundAt: new Date().toISOString() }),
+          },
+        },
       );
-
-      const session = yield* adapter.startSession({
-        runtimeSessionId: RuntimeSessionId.make("test-cursoradapter-unreadable-resume"),
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-cursoradapter-computer"),
         threadId,
         provider: ProviderDriverKind.make("cursor"),
         cwd: process.cwd(),
         runtimeMode: "full-access",
-        resumeCursor: { schemaVersion: 2, sessionId: "from-a-newer-build" },
       });
+      yield* adapter.sendTurn({ threadId, input: "one", attachments: [] });
+      yield* adapter.sendTurn({ threadId, input: "two", attachments: [] });
       yield* adapter.stopSession(threadId);
-
-      const methods = (yield* Effect.promise(() => readJsonLines(requestLogPath))).map(
-        (entry) => entry.method,
+      const prompts = (yield* Effect.promise(() => readJsonLines(requestLogPath)))
+        .filter((entry) => entry.method === "session/prompt")
+        .map((entry) => (entry.params as { prompt: Array<{ text?: string }> }).prompt);
+      assert.include(prompts[0]?.[0]?.text ?? "", "Ask before purchases.");
+      assert.deepStrictEqual(
+        [prompts[0]?.[1]?.text, prompts[1]?.map((part) => part.text)],
+        ["one", ["two"]],
       );
-      assert.include(methods, "session/new");
-      assert.notInclude(methods, "session/load");
-      assert.deepStrictEqual(session.resumeCursor, {
-        schemaVersion: 1,
-        sessionId: "mock-session-1",
-      });
+    }).pipe(Effect.ensuring(Effect.sync(() => stageComputerTurn(threadId, undefined))));
+  });
+
+  it.effect("rejects an unreadable resume cursor before starting a new session", () =>
+    Effect.gen(function* () {
+      const adapter = yield* CursorAdapter;
+      const failure = yield* adapter
+        .startSession({
+          runtimeSessionId: RuntimeSessionId.make("test-cursoradapter-unreadable-resume"),
+          threadId: ThreadId.make("cursor-unreadable-resume"),
+          provider: ProviderDriverKind.make("cursor"),
+          cwd: process.cwd(),
+          runtimeMode: "full-access",
+          resumeCursor: { schemaVersion: 2, sessionId: "from-a-newer-build" },
+        })
+        .pipe(Effect.flip);
+      assert.equal(failure._tag, "ProviderAdapterValidationError");
     }),
   );
 
@@ -2010,7 +2056,7 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
       const readyEvent = yield* Deferred.await(ready);
       yield* Fiber.interrupt(eventsFiber);
       if (readyEvent.type === "session.state.changed") {
-        assert.equal(readyEvent.payload.reason, "Cursor ACP session ready");
+        assert.equal(readyEvent.payload.reason, "Grok Build session ready");
       }
 
       const rollback = yield* Effect.flip(
@@ -2020,7 +2066,7 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
           droppedTurnIds: [],
         }),
       );
-      assert.include(rollback.message, "Cursor does not support conversation rollback.");
+      assert.include(rollback.message, "Grok Build does not support conversation rollback.");
       const unknownAnswer = yield* Effect.flip(
         adapter.respondToUserInput(threadId, ApprovalRequestId.make("unknown-question"), {}),
       );

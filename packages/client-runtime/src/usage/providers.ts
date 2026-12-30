@@ -9,7 +9,7 @@ export const USAGE_PROVIDERS = [
 export const USAGE_PROVIDER_LABELS: Readonly<Record<UsageProviderKind, string>> = {
   claude: "Claude",
   codex: "Codex",
-  cursor: "Cursor",
+  cursor: "Grok Build",
   opencode: "OpenCode",
 };
 export const USAGE_PROVIDER_COLORS: Readonly<Record<UsageProviderKind, string>> = {

@@ -19,7 +19,7 @@ export function computerUseSendBlocker(input: {
   readonly externalOpenCode: boolean;
 }): string | null {
   if (!COMPUTER_USE_PROVIDERS.has(input.provider))
-    return "This provider does not support Computer Use. Select Codex, Claude, Cursor, Copilot or managed OpenCode.";
+    return "This provider does not support Computer Use. Select Codex, Claude, Grok Build, Copilot or managed OpenCode.";
   if (!input.agentControlEnabled)
     return "Computer Use needs Agent Control. Turn on Computer Use in Settings → Computer Use.";
   if (input.externalOpenCode)
@@ -68,6 +68,8 @@ const NO_COMPUTER: ComputerSendResolution = { intent: null, prepared: false, set
 export async function resolveComputerSendIntent(input: {
   readonly threadId: string;
   readonly explicit: boolean;
+  /** The selected provider's driver. */
+  readonly provider: string;
   readonly computer: Pick<NonNullable<DesktopBridge["computerBeta"]>, "getState" | "prepare">;
   /** `computerUseSendBlocker` for the selected provider and this node's settings. */
   readonly readBlocker: () => Promise<string | null>;
@@ -99,10 +101,14 @@ export async function resolveComputerSendIntent(input: {
 
 async function resolveDefaultSend(input: {
   readonly threadId: string;
+  readonly provider: string;
   readonly computer: Pick<NonNullable<DesktopBridge["computerBeta"]>, "getState" | "prepare">;
   readonly readBlocker: () => Promise<string | null>;
 }): Promise<ComputerSendResolution> {
-  if (!(await input.computer.getState()).preferences.defaultEnabled) return NO_COMPUTER;
+  const { preferences } = await input.computer.getState();
+  if (!preferences.defaultEnabled) return NO_COMPUTER;
+  // Codex has its own Computer Use: Ryco's stays out unless asked for.
+  if (input.provider === "codex" && !preferences.codexDefaultEnabled) return NO_COMPUTER;
   if ((await input.readBlocker()) !== null) return NO_COMPUTER;
   const intent = await input.computer.prepare(input.threadId, false);
   if (intent) return { intent, prepared: false, setupMissing: false };

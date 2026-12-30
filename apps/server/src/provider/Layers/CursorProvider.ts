@@ -1,19 +1,16 @@
-import * as nodeOs from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { grokBuildWorker } from "../grokBuildCommand.ts";
 
 import type {
   CursorSettings,
   ModelCapabilities,
   ProviderOptionSelection,
-  ServerProvider,
-  ServerProviderAuth,
   ServerProviderModel,
-  ServerProviderState,
 } from "@ryco/contracts";
 import { ProviderDriverKind } from "@ryco/contracts";
 import type * as EffectAcpSchema from "effect-acp/schema";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Result, Schema } from "effect";
-import { HttpClient } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Effect, Schema } from "effect";
 import {
   createModelCapabilities,
   getProviderOptionBooleanSelectionValue,
@@ -22,43 +19,26 @@ import {
 
 import {
   buildBooleanOptionDescriptor,
-  buildDisabledServerProvider,
-  buildPendingServerProvider,
   buildSelectOptionDescriptor,
-  buildServerProvider,
-  collectStreamAsString,
-  type CommandResult,
-  isCommandMissingCause,
   providerModelsFromSettings,
   type ServerProviderDraft,
+  buildDisabledServerProvider,
+  buildPendingServerProvider,
+  buildServerProvider,
 } from "../providerSnapshot.ts";
-import {
-  enrichProviderSnapshotWithVersionAdvisory,
-  type ProviderMaintenanceCapabilities,
-} from "../providerMaintenance.ts";
-import { ServerSettingsService, type ServerSettingsShape } from "../../serverSettings.ts";
-import { AcpSessionRuntime } from "../acp/AcpSessionRuntime.ts";
-import {
-  cursorAcpPhaseTimeoutHints,
-  DEFAULT_CURSOR_AGENT_COMMAND,
-  resolveCursorAgentCommand,
-} from "../acp/CursorAgentCommand.ts";
 import { CursorListAvailableModelsResponse } from "../acp/CursorAcpExtension.ts";
 
 const PROVIDER = ProviderDriverKind.make("cursor");
 const CURSOR_PRESENTATION = {
-  displayName: "Cursor",
+  displayName: "Grok Build",
   badgeLabel: "Early Access",
   showInteractionModeToggle: true,
-  supportsAskMode: true,
   turnSteeringMode: "interrupt-restart",
 } as const;
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
 });
 
-const CURSOR_ACP_MODEL_DISCOVERY_TIMEOUT_MS = 15_000;
-const CURSOR_PARAMETERIZED_MODEL_PICKER_MIN_VERSION_DATE = 2026_04_08;
 export const CURSOR_PARAMETERIZED_MODEL_PICKER_CAPABILITIES = {
   _meta: {
     parameterizedModelPicker: true,
@@ -76,7 +56,7 @@ export function buildInitialCursorProviderSnapshot(
     enabled: cursorSettings.enabled,
     checkedAt,
     models,
-    pending: { installed: true, message: "Checking Cursor Agent availability..." },
+    pending: { installed: true, message: "Checking Grok Build availability..." },
   });
 }
 
@@ -366,43 +346,6 @@ function buildCursorDiscoveredModelsFromAvailableModelsResponse(
   );
 }
 
-const makeCursorAcpProbeRuntime = (
-  cursorSettings: CursorSettings,
-  environment: NodeJS.ProcessEnv = process.env,
-) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const acpContext = yield* Layer.build(
-      AcpSessionRuntime.layer({
-        spawn: {
-          command: cursorSettings.binaryPath,
-          args: [
-            ...(cursorSettings.apiEndpoint ? (["-e", cursorSettings.apiEndpoint] as const) : []),
-            "acp",
-          ],
-          cwd: process.cwd(),
-          env: environment,
-        },
-        cwd: process.cwd(),
-        clientInfo: { name: "ryco-provider-probe", version: "0.0.0" },
-        authMethodId: "cursor_login",
-        clientCapabilities: CURSOR_PARAMETERIZED_MODEL_PICKER_CAPABILITIES,
-        phaseTimeoutHints: cursorAcpPhaseTimeoutHints(cursorSettings.binaryPath),
-      }).pipe(Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner))),
-    );
-    return yield* Effect.service(AcpSessionRuntime).pipe(Effect.provide(acpContext));
-  });
-
-const withCursorAcpProbeRuntime = <A, E, R>(
-  cursorSettings: CursorSettings,
-  useRuntime: (acp: AcpSessionRuntime["Service"]) => Effect.Effect<A, E, R>,
-  environment: NodeJS.ProcessEnv = process.env,
-) =>
-  makeCursorAcpProbeRuntime(cursorSettings, environment).pipe(
-    Effect.flatMap(useRuntime),
-    Effect.scoped,
-  );
-
 function normalizeCursorConfigOptionToken(value: string | null | undefined): string {
   return (
     value
@@ -515,636 +458,70 @@ export function resolveCursorAcpConfigUpdates(
   return updates;
 }
 
-export const discoverCursorModelsViaAcp = (
-  cursorSettings: CursorSettings,
-  environment: NodeJS.ProcessEnv = process.env,
-) =>
-  withCursorAcpProbeRuntime(
-    cursorSettings,
-    (acp) =>
-      Effect.gen(function* () {
-        yield* acp.start();
-        const response = yield* acp.request("cursor/list_available_models", {});
-        const decoded = yield* Schema.decodeUnknownEffect(CursorListAvailableModelsResponse)(
-          response,
-        );
-        return buildCursorDiscoveredModelsFromAvailableModelsResponse(decoded);
-      }),
-    environment,
-  );
-
 export function getCursorFallbackModels(
   cursorSettings: Pick<CursorSettings, "customModels">,
 ): ReadonlyArray<ServerProviderModel> {
   return providerModelsFromSettings([], PROVIDER, cursorSettings.customModels, EMPTY_CAPABILITIES);
 }
 
-/** Timeout for `agent about` — it's slower than a simple `--version` probe. */
-const ABOUT_TIMEOUT_MS = 8_000;
-
-/** Strip ANSI escape sequences so we can parse plain key-value lines. */
-function stripAnsi(text: string): string {
-  // eslint-disable-next-line no-control-regex -- ANSI escapes start with ESC, and OSC ends with BEL
-  return text.replace(/\x1b\[[0-9;]*[A-Za-z]|\x1b\].*?\x07/g, "");
-}
-
-/**
- * Extract a value from `agent about` key-value output.
- * Lines look like: `CLI Version         2026.03.20-44cb435`
- */
-function extractAboutField(plain: string, key: string): string | undefined {
-  const regex = new RegExp(`^${key}\\s{2,}(.+)$`, "mi");
-  const match = regex.exec(plain);
-  return match?.[1]?.trim();
-}
-
-export interface CursorAboutResult {
-  readonly version: string | null;
-  readonly status: Exclude<ServerProviderState, "disabled">;
-  readonly auth: ServerProviderAuth;
-  readonly message?: string;
-}
-
-function joinProviderMessages(...messages: ReadonlyArray<string | undefined>): string | undefined {
-  const parts = messages
-    .map((message) => message?.trim())
-    .filter((message): message is string => Boolean(message));
-  return parts.length > 0 ? parts.join(" ") : undefined;
-}
-
-export function buildCursorProviderSnapshot(input: {
-  readonly checkedAt: string;
-  readonly cursorSettings: CursorSettings;
-  readonly parsed: CursorAboutResult;
-  readonly discoveredModels?: ReadonlyArray<ServerProviderModel>;
-  readonly discoveryWarning?: string;
-}): ServerProviderDraft {
-  const message = joinProviderMessages(input.parsed.message, input.discoveryWarning);
-  return buildServerProvider({
-    presentation: CURSOR_PRESENTATION,
-    enabled: input.cursorSettings.enabled,
-    checkedAt: input.checkedAt,
-    models: providerModelsFromSettings(
-      input.discoveredModels ?? [],
-      PROVIDER,
-      input.cursorSettings.customModels,
-      EMPTY_CAPABILITIES,
-    ),
-    probe: {
-      installed: true,
-      version: input.parsed.version,
-      status:
-        input.discoveryWarning && input.parsed.status === "ready" ? "warning" : input.parsed.status,
-      auth: input.parsed.auth,
-      ...(message ? { message } : {}),
-    },
-  });
-}
-
-interface CursorAboutJsonPayload {
-  readonly cliVersion?: unknown;
-  readonly subscriptionTier?: unknown;
-  readonly userEmail?: unknown;
-}
-
-export function parseCursorVersionDate(version: string | null | undefined): number | undefined {
-  const match = version?.trim().match(/^(\d{4})\.(\d{2})\.(\d{2})(?:\b|-|$)/);
-  if (!match) {
-    return undefined;
-  }
-  const [, year, month, day] = match;
-  return Number(`${year}${month}${day}`);
-}
-
-export function parseCursorCliConfigChannel(raw: string): string | undefined {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "channel" in parsed &&
-      typeof parsed.channel === "string"
-    ) {
-      const channel = parsed.channel.trim().toLowerCase();
-      return channel.length > 0 ? channel : undefined;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-function toTitleCaseWords(value: string): string {
-  return value
-    .split(/[\s_-]+/g)
-    .filter((part) => part.length > 0)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(" ");
-}
-
-function cursorSubscriptionLabel(subscriptionType: string | undefined): string | undefined {
-  const normalized = subscriptionType?.toLowerCase().replace(/[\s_-]+/g, "");
-  if (!normalized) return undefined;
-
-  switch (normalized) {
-    case "team":
-      return "Team";
-    case "pro":
-      return "Pro";
-    case "free":
-      return "Free";
-    case "business":
-      return "Business";
-    case "enterprise":
-      return "Enterprise";
-    default:
-      return toTitleCaseWords(subscriptionType!);
-  }
-}
-
-function cursorAuthMetadata(
-  subscriptionType: string | undefined,
-): Pick<ServerProviderAuth, "label" | "type"> | undefined {
-  if (!subscriptionType) {
-    return undefined;
-  }
-  const subscriptionLabel = cursorSubscriptionLabel(subscriptionType);
-  return {
-    type: subscriptionType,
-    label: `Cursor ${subscriptionLabel ?? toTitleCaseWords(subscriptionType)} Subscription`,
-  };
-}
-
-function parseCursorAboutJsonPayload(raw: string): CursorAboutJsonPayload | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{")) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return undefined;
-    }
-    return parsed as CursorAboutJsonPayload;
-  } catch {
-    return undefined;
-  }
-}
-
-function hasOwn(record: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(record, key);
-}
-
-function isCursorAboutJsonFormatUnsupported(result: CommandResult): boolean {
-  const lowerOutput = `${result.stdout}\n${result.stderr}`.toLowerCase();
-  return (
-    lowerOutput.includes("unknown option '--format'") ||
-    lowerOutput.includes("unexpected argument '--format'") ||
-    lowerOutput.includes("unrecognized option '--format'") ||
-    lowerOutput.includes("unknown argument '--format'")
-  );
-}
-
-function isCursorAboutCommandUnsupported(result: CommandResult): boolean {
-  const lowerOutput = `${result.stdout}\n${result.stderr}`.toLowerCase();
-  return (
-    lowerOutput.includes("unknown command") ||
-    lowerOutput.includes("unrecognized command") ||
-    lowerOutput.includes("unexpected argument")
-  );
-}
-
-/**
- * Whether `about` output came from the Cursor Agent CLI. The default command `agent` is generic
- * (other CLIs install one too), so the probe checks who answered before trusting the output.
- * Cursor builds without `about` are recognized separately and keep their dedicated warning.
- */
-export function isCursorAgentAboutOutput(result: CommandResult): boolean {
-  const jsonPayload = parseCursorAboutJsonPayload(result.stdout);
-  if (jsonPayload) {
-    return hasOwn(jsonPayload, "cliVersion") || hasOwn(jsonPayload, "userEmail");
-  }
-  if (isCursorAboutCommandUnsupported(result)) {
-    return true;
-  }
-  const plain = stripAnsi(`${result.stdout}\n${result.stderr}`);
-  return /\bcursor\b/i.test(plain) || extractAboutField(plain, "CLI Version") !== undefined;
-}
-
-const readCursorCliConfigChannel = Effect.fn("readCursorCliConfigChannel")(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const configPath = path.join(nodeOs.homedir(), ".cursor", "cli-config.json");
-  const raw = yield* fileSystem.readFileString(configPath).pipe(Effect.orElseSucceed(() => ""));
-  return parseCursorCliConfigChannel(raw);
+const ProbeResult = Schema.Struct({
+  status: Schema.Literals(["ready", "signed-out", "unavailable"]),
+  catalog: CursorListAvailableModelsResponse,
+  email: Schema.optionalKey(Schema.String),
 });
 
-export function getCursorParameterizedModelPickerUnsupportedMessage(input: {
-  readonly version: string | null | undefined;
-  readonly channel: string | null | undefined;
-  /** The command that runs the Cursor Agent CLI here (`resolveCursorAgentCommand`). */
-  readonly command?: string;
-}): string | undefined {
-  const reasons: Array<string> = [];
-  const versionDate = parseCursorVersionDate(input.version);
-  if (
-    versionDate !== undefined &&
-    versionDate < CURSOR_PARAMETERIZED_MODEL_PICKER_MIN_VERSION_DATE
-  ) {
-    reasons.push(
-      `Cursor Agent CLI version ${input.version} is too old for Cursor ACP parameterized model picker`,
-    );
-  }
-
-  const normalizedChannel = input.channel?.trim().toLowerCase();
-  if (
-    normalizedChannel !== undefined &&
-    normalizedChannel.length > 0 &&
-    normalizedChannel !== "lab"
-  ) {
-    reasons.push(
-      `Cursor Agent CLI channel is ${JSON.stringify(input.channel)}, but parameterized model picker is only available on the lab channel`,
-    );
-  }
-
-  if (reasons.length === 0) {
-    return undefined;
-  }
-
-  const command = input.command ?? DEFAULT_CURSOR_AGENT_COMMAND;
-  return `${reasons.join(". ")}. Run \`${command} set-channel lab && ${command} update\` and use Cursor Agent CLI 2026.04.08 or newer.`;
-}
-
-/**
- * Parse the output of `agent about` to extract version and authentication
- * status in a single probe.
- *
- * Example output (logged in):
- * ```
- * About Cursor CLI
- *
- * CLI Version         2026.03.20-44cb435
- * User Email          user@example.com
- * ```
- *
- * Example output (logged out):
- * ```
- * About Cursor CLI
- *
- * CLI Version         2026.03.20-44cb435
- * User Email          Not logged in
- * ```
- *
- * `command` is the resolved Cursor binary; user-facing hints name it so a
- * different `agent` earlier on PATH is never suggested.
- */
-export function parseCursorAboutOutput(
-  result: CommandResult,
-  command: string = DEFAULT_CURSOR_AGENT_COMMAND,
-): CursorAboutResult {
-  const unauthenticatedMessage = `Cursor Agent is not authenticated. Run \`${command} login\` and try again.`;
-  const jsonPayload = parseCursorAboutJsonPayload(result.stdout);
-  if (jsonPayload) {
-    const version =
-      typeof jsonPayload.cliVersion === "string" ? jsonPayload.cliVersion.trim() : null;
-    const hasUserEmailField = hasOwn(jsonPayload, "userEmail");
-    const userEmail =
-      typeof jsonPayload.userEmail === "string" ? jsonPayload.userEmail.trim() : undefined;
-    const subscriptionType =
-      typeof jsonPayload.subscriptionTier === "string"
-        ? jsonPayload.subscriptionTier.trim()
-        : undefined;
-    const authMetadata = cursorAuthMetadata(subscriptionType);
-
-    if (hasUserEmailField && jsonPayload.userEmail == null) {
-      return {
-        version,
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: unauthenticatedMessage,
-      };
-    }
-
-    if (!userEmail) {
-      if (result.code === 0) {
-        return {
-          version,
-          status: "ready",
-          auth: {
-            status: "unknown",
-            ...authMetadata,
-          },
-        };
-      }
-      return {
-        version,
-        status: "warning",
-        auth: { status: "unknown" },
-        message: "Could not verify Cursor Agent authentication status.",
-      };
-    }
-
-    const lowerEmail = userEmail.toLowerCase();
-    if (
-      lowerEmail === "not logged in" ||
-      lowerEmail.includes("login required") ||
-      lowerEmail.includes("authentication required")
-    ) {
-      return {
-        version,
-        status: "error",
-        auth: { status: "unauthenticated" },
-        message: unauthenticatedMessage,
-      };
-    }
-
-    return {
-      version,
-      status: "ready",
-      auth: {
-        status: "authenticated",
-        email: userEmail,
-        ...authMetadata,
-      },
-    };
-  }
-
-  const combined = `${result.stdout}\n${result.stderr}`;
-
-  // If the command itself isn't recognised, we're on an old CLI version.
-  if (isCursorAboutCommandUnsupported(result)) {
-    return {
-      version: null,
-      status: "warning",
-      auth: { status: "unknown" },
-      message: `The \`${command} about\` command is unavailable in this version of the Cursor Agent CLI.`,
-    };
-  }
-
-  const plain = stripAnsi(combined);
-  const version = extractAboutField(plain, "CLI Version") ?? null;
-  const userEmail = extractAboutField(plain, "User Email");
-
-  // Determine auth from the User Email field.
-  if (userEmail === undefined) {
-    // Field missing entirely — can't determine auth.
-    if (result.code === 0) {
-      return { version, status: "ready", auth: { status: "unknown" } };
-    }
-    return {
-      version,
-      status: "warning",
-      auth: { status: "unknown" },
-      message: "Could not verify Cursor Agent authentication status.",
-    };
-  }
-
-  const lowerEmail = userEmail.toLowerCase();
-  if (
-    lowerEmail === "not logged in" ||
-    lowerEmail.includes("login required") ||
-    lowerEmail.includes("authentication required")
-  ) {
-    return {
-      version,
-      status: "error",
-      auth: { status: "unauthenticated" },
-      message: unauthenticatedMessage,
-    };
-  }
-
-  // Any non-empty email value means authenticated.
-  return {
-    version,
-    status: "ready",
-    auth: { status: "authenticated", email: userEmail },
-  };
-}
-
-const runCursorCommand = (
-  cursorSettings: CursorSettings,
-  args: ReadonlyArray<string>,
-  environment: NodeJS.ProcessEnv = process.env,
+export const checkCursorProviderStatus = (
+  settings: CursorSettings,
+  environment: NodeJS.ProcessEnv,
 ) =>
   Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const command = ChildProcess.make(cursorSettings.binaryPath, [...args], {
-      env: environment,
-      shell: process.platform === "win32",
-    });
-
-    const child = yield* spawner.spawn(command);
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        collectStreamAsString(child.stdout),
-        collectStreamAsString(child.stderr),
-        child.exitCode.pipe(Effect.map(Number)),
-      ],
-      { concurrency: "unbounded" },
-    );
-
-    return { stdout, stderr, code: exitCode } satisfies CommandResult;
-  }).pipe(Effect.scoped);
-
-const runCursorAboutCommand = (
-  cursorSettings: CursorSettings,
-  environment: NodeJS.ProcessEnv = process.env,
-) =>
-  Effect.gen(function* () {
-    const jsonResult = yield* runCursorCommand(
-      cursorSettings,
-      ["about", "--format", "json"],
-      environment,
-    );
-    if (!isCursorAboutJsonFormatUnsupported(jsonResult)) {
-      return jsonResult;
-    }
-    return yield* runCursorCommand(cursorSettings, ["about"], environment);
-  });
-
-export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(function* (
-  configuredCursorSettings: CursorSettings,
-  environment: NodeJS.ProcessEnv = process.env,
-): Effect.fn.Return<
-  ServerProviderDraft,
-  never,
-  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
-> {
-  const checkedAt = new Date().toISOString();
-  const fallbackModels = getCursorFallbackModels(configuredCursorSettings);
-
-  if (!configuredCursorSettings.enabled) {
-    return buildDisabledServerProvider({
-      presentation: CURSOR_PRESENTATION,
-      checkedAt,
-      models: fallbackModels,
-    });
-  }
-
-  // Re-resolve here (not from the spawn cache) so installing `cursor-agent` is picked up.
-  const agentCommand = yield* resolveCursorAgentCommand(
-    configuredCursorSettings.binaryPath,
-    environment,
-    { fresh: true },
-  );
-  const cursorSettings: CursorSettings = {
-    ...configuredCursorSettings,
-    binaryPath: agentCommand.command,
-  };
-  const commandLabel = agentCommand.resolvedPath
-    ? `\`${agentCommand.command}\` (${agentCommand.resolvedPath})`
-    : `\`${agentCommand.command}\``;
-
-  // Single `agent about` probe: returns version + auth status in one call.
-  const aboutProbe = yield* runCursorAboutCommand(cursorSettings, environment).pipe(
-    Effect.timeoutOption(ABOUT_TIMEOUT_MS),
-    Effect.result,
-  );
-
-  if (Result.isFailure(aboutProbe)) {
-    const error = aboutProbe.failure;
-    return buildServerProvider({
-      presentation: CURSOR_PRESENTATION,
-      enabled: cursorSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: !isCommandMissingCause(error),
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: isCommandMissingCause(error)
-          ? `Cursor Agent CLI (\`${agentCommand.command}\`) is not installed or not on PATH.`
-          : `Failed to execute Cursor Agent CLI health check: ${error instanceof Error ? error.message : String(error)}.`,
-      },
-    });
-  }
-
-  if (Option.isNone(aboutProbe.success)) {
-    return buildServerProvider({
-      presentation: CURSOR_PRESENTATION,
-      enabled: cursorSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: `Cursor Agent CLI ${commandLabel} timed out while running \`about\`. If it is not the Cursor Agent CLI, set the Cursor binary path in provider settings.`,
-      },
-    });
-  }
-
-  if (!isCursorAgentAboutOutput(aboutProbe.success.value)) {
-    return buildServerProvider({
-      presentation: CURSOR_PRESENTATION,
-      enabled: cursorSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: false,
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: `${commandLabel} did not identify as the Cursor Agent CLI. Install Cursor Agent (\`cursor-agent\`) or set the Cursor binary path in provider settings.`,
-      },
-    });
-  }
-
-  const parsed = parseCursorAboutOutput(aboutProbe.success.value, agentCommand.command);
-  const cursorCliConfigChannel = yield* readCursorCliConfigChannel();
-  const parameterizedModelPickerUnsupportedMessage =
-    getCursorParameterizedModelPickerUnsupportedMessage({
-      version: parsed.version,
-      channel: cursorCliConfigChannel,
-      command: agentCommand.command,
-    });
-  if (parameterizedModelPickerUnsupportedMessage) {
-    return buildServerProvider({
-      presentation: CURSOR_PRESENTATION,
-      enabled: cursorSettings.enabled,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version: parsed.version,
-        status: "error",
-        auth: parsed.auth,
-        message:
-          parsed.auth.status === "unauthenticated" && parsed.message
-            ? `${parameterizedModelPickerUnsupportedMessage} ${parsed.message}`
-            : parameterizedModelPickerUnsupportedMessage,
-      },
-    });
-  }
-  let discoveredModels = Option.none<ReadonlyArray<ServerProviderModel>>();
-  let discoveryWarning: string | undefined;
-  if (parsed.auth.status !== "unauthenticated") {
-    const discoveryExit = yield* Effect.exit(
-      discoverCursorModelsViaAcp(cursorSettings, environment).pipe(
-        Effect.timeoutOption(CURSOR_ACP_MODEL_DISCOVERY_TIMEOUT_MS),
-      ),
-    );
-    if (Exit.isFailure(discoveryExit)) {
-      yield* Effect.logWarning("Cursor ACP model discovery failed", {
-        cause: Cause.pretty(discoveryExit.cause),
+    const checkedAt = new Date().toISOString();
+    if (!settings.enabled) {
+      return buildDisabledServerProvider({
+        presentation: CURSOR_PRESENTATION,
+        checkedAt,
+        models: getCursorFallbackModels(settings),
       });
-      discoveryWarning = "Cursor ACP model discovery failed. Check server logs for details.";
-    } else if (Option.isNone(discoveryExit.value)) {
-      discoveryWarning = `Cursor ACP model discovery timed out after ${CURSOR_ACP_MODEL_DISCOVERY_TIMEOUT_MS}ms.`;
-    } else if (discoveryExit.value.value.length === 0) {
-      discoveryWarning = "Cursor ACP model discovery returned no built-in models.";
-    } else {
-      discoveredModels = discoveryExit.value;
     }
-  }
-  return buildCursorProviderSnapshot({
-    checkedAt,
-    cursorSettings,
-    parsed,
-    discoveredModels: Option.getOrElse(
-      Option.filter(discoveredModels, (models) => models.length > 0),
-      () => [] as const,
-    ),
-    ...(discoveryWarning ? { discoveryWarning } : {}),
+    const result = yield* Effect.tryPromise({
+      try: async (signal) => {
+        const { stdout } = await promisify(execFile)(process.execPath, [grokBuildWorker, "probe"], {
+          env: environment,
+          signal,
+          timeout: 20000,
+          windowsHide: true,
+          maxBuffer: 4 * 1024 * 1024,
+        });
+        return Schema.decodeUnknownSync(Schema.fromJsonString(ProbeResult))(stdout);
+      },
+      catch: () => "worker failed",
+    }).pipe(Effect.orElseSucceed(() => undefined));
+    const ready = result?.status === "ready";
+    const signedOut = result?.status === "signed-out";
+    return buildServerProvider({
+      presentation: CURSOR_PRESENTATION,
+      enabled: true,
+      checkedAt,
+      models: providerModelsFromSettings(
+        result ? buildCursorDiscoveredModelsFromAvailableModelsResponse(result.catalog) : [],
+        PROVIDER,
+        settings.customModels,
+        EMPTY_CAPABILITIES,
+      ),
+      probe: {
+        installed: true,
+        version: null,
+        status: ready ? "ready" : "error",
+        auth: ready
+          ? { status: "authenticated", ...(result.email ? { email: result.email } : {}) }
+          : { status: signedOut ? "unauthenticated" : "unknown" },
+        ...(!ready
+          ? {
+              message: signedOut
+                ? "Sign in to Grok Build or add CURSOR_API_KEY in this instance’s environment variables."
+                : "Could not load Grok Build models. Check the SDK installation, network and account access.",
+            }
+          : {}),
+      },
+    });
   });
-});
-
-/**
- * Background maintenance enrichment for a Cursor snapshot.
- *
- * Used by `CursorDriver` as the `makeManagedServerProvider.enrichSnapshot`
- * hook: republishes update/version advisory metadata without performing any
- * model or capability discovery. Cursor model data comes from
- * `cursor/list_available_models` during provider status checks.
- */
-export const enrichCursorSnapshot = (input: {
-  readonly settings: CursorSettings;
-  readonly snapshot: ServerProvider;
-  readonly maintenanceCapabilities: ProviderMaintenanceCapabilities;
-  readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
-  readonly stampIdentity?: (snapshot: ServerProvider) => ServerProvider;
-  readonly httpClient: HttpClient.HttpClient;
-  readonly serverSettings: ServerSettingsShape;
-}): Effect.Effect<void> => {
-  const { settings, snapshot, publishSnapshot } = input;
-  const stampIdentity = input.stampIdentity ?? ((value) => value);
-
-  if (!settings.enabled || snapshot.auth.status === "unauthenticated") {
-    return Effect.void;
-  }
-
-  return enrichProviderSnapshotWithVersionAdvisory(snapshot, input.maintenanceCapabilities).pipe(
-    Effect.provideService(HttpClient.HttpClient, input.httpClient),
-    Effect.provideService(ServerSettingsService, input.serverSettings),
-    Effect.flatMap((enrichedSnapshot) =>
-      publishSnapshot(stampIdentity(enrichedSnapshot)).pipe(Effect.asVoid),
-    ),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Cursor version advisory enrichment failed", {
-        cause: Cause.pretty(cause),
-      }).pipe(Effect.asVoid),
-    ),
-  );
-};

@@ -30,8 +30,7 @@ browse the web or call MCP servers, with one Codex exception described below.
 - **GitHub Copilot:** commit messages and pull request text run through Codex, as above.
 - **OpenCode:** a session that denies every permission. Plugins from your OpenCode
   configuration still load.
-- **Cursor and Grok:** their agent protocols offer no way to turn every tool off. Choose
-  another provider for text generation if that matters to you.
+- **Grok Build** runs a separate SDK agent with an empty tool list and no user or project settings.
 
 ## Limit: MCP servers in your Codex config
 

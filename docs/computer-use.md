@@ -21,6 +21,14 @@ The permissions belong to **Ryco Computer Use**, a small helper app inside Ryco 
 
 After that, any chat from this Mac can use the computer; you don't need a command. `/computer-use` followed by a task still works, also when **Use in every chat** is off. A chat that cannot use the computer (unsupported provider, external OpenCode, Agent Control off, setup not finished) is sent without it; a `/computer-use` task reports what blocks it instead. Turning Computer Use off leaves Agent Control on for its other uses.
 
+Codex brings its own Computer Use app, so **Use in every chat** leaves Codex chats to it. Start a Codex task with `/computer-use` to use Ryco's for that task, or turn on **Also in every Codex chat**.
+
+### Instructions for agents
+
+A session that can use the computer gets a short text about it: which tools to start with, and what to ask you first. It goes into the agent's system prompt (Claude, Copilot, OpenCode), the developer instructions (Codex) or, as Cursor's protocol has neither, the host context sent once with the session's first prompt. It is never part of your message. Longer guidance stays behind `computer_help`.
+
+**Settings → Computer Use → Instructions for agents** edits the text or turns it off, so nothing is sent. There are two: one for Full Access and Auto chats, which use Cua's own tools, and one for the guarded `computer_*` tools. A change applies from a chat's next message, which restarts its session. The instructions only guide the agent: permissions, app approvals and the modes' limits are enforced without them. The setting is `computerInstructions` on the node; the built-in texts are in `packages/shared/src/computerInstructions.ts`.
+
 Drag the view-only preview anywhere in the chat above the composer. Resize it from any edge or corner. Hover or focus to expand, shrink or hide it. Use **Show Computer** to bring it back.
 
 Choose **Place below sidebar** or drag the preview to the far right below the sidebar icons. The preview fits between the icons and the composer. If space runs out, it moves into the chat until there’s room again. Choose **Return to chat** or drag it away to move it freely.
@@ -33,7 +41,7 @@ The bundle macOS grants these permissions to is decided in one place (`apps/desk
 
 Like OpenAI's Codex Computer Use and Cursor's Cursor Computer Use, Computer Use runs in its own signed app: **Ryco Computer Use** (**Ryco Nightly Computer Use**, **Ryco Computer Use (Dev)** for dev builds), bundle id `<Ryco's bundle id>.computer-use`, in `Ryco.app/Contents/Helpers`. It has no Dock icon and no window. Ryco starts it through LaunchServices when something needs the grants (a permission check, the Escape listener, the Cua driver, a window capture) and closes it 30 seconds after its last program ends, or when Ryco quits or crashes. It is not a login item. The Cua driver and Ryco's Swift helper run as its children, so macOS attributes their Accessibility, Screen Recording and Input Monitoring use to it. It serves only the Ryco app it belongs to (checked by code signature and path), starts only Ryco's own helpers, and relays Ryco's connections to the driver, which accepts host commands only from its parent. Releases sign it with Ryco's Developer ID, so its grants survive updates; ad hoc builds keep the caveat below. `bun run dev:desktop` builds it and keeps one copy beside the dev launcher. If the bundle is missing, Computer Use runs under Ryco as before; `RYCO_COMPUTER_USE_HELPER_APP=0` forces that for diagnosis. The design is in `docs/superpowers/specs/2026-11-07-computer-use-helper-app.md`.
 
-Codex, Claude, Cursor and Copilot use their private session MCP integration. Managed OpenCode Computer tasks launch a dedicated server process; externally configured OpenCode servers and Grok are unavailable. Remote environments and hosted/mobile clients do not acquire control of the local desktop.
+Codex, Claude, Grok Build and Copilot use their private session MCP integration. Managed OpenCode Computer tasks launch a dedicated server process; externally configured OpenCode servers are unavailable. Remote environments and hosted/mobile clients do not acquire control of the local desktop.
 
 A queued task carries a frozen generation. Stop, changing **Use in every chat**, desktop/backend restart, and revoked turn authority invalidate older work. Turning a preference back on does not revive stopped tasks. Provider sessions rediscover the catalog when Computer availability changes.
 

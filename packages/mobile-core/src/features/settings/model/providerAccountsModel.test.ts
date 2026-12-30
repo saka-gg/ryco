@@ -173,9 +173,9 @@ describe("buildProviderAccounts", () => {
       ["Codex", "Signed in", "ChatGPT Pro", false],
       // A Codex on a custom model provider works without a sign-in.
       ["Codex Proxy", "Ready", undefined, false],
-      ["Cursor", "Disabled", undefined, false],
+      ["Grok Build", "Disabled", undefined, false],
       ["OpenCode", "Not installed", undefined, false],
-      ["Grok", "Unavailable", "No driver.", false],
+      ["Grok (legacy)", "Unavailable", "No driver.", false],
     ]);
   });
 

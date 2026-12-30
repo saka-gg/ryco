@@ -98,6 +98,8 @@ export const SERVER_SETTING_SHARING = {
   observability: "device-only",
   // On/off and delegation limits.
   agentControl: "shareable",
+  // For the desktop this machine controls.
+  computerInstructions: "device-only",
   // Lets the Hub start work on this machine: each device's owner opts in there.
   hubApps: "device-only",
   // Opens this machine's own network addresses.

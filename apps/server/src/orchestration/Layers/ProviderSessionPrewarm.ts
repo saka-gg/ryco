@@ -309,6 +309,7 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       tokenSaving,
       customSystemPrompt: projectStartSystemPrompt(project),
       computerTurn: computerTurnPlan(input.threadId) !== undefined,
+      computerInstructions: computerTurnPlan(input.threadId)?.instructions,
       agentTools: agentTools.tools,
       agentToolsKey: agentTools.key,
     };

@@ -6,7 +6,6 @@ import {
 import {
   ACPRegistryIcon,
   ClaudeAI,
-  CursorIcon,
   DevinIcon,
   Gemini,
   GithubCopilotIcon,
@@ -23,7 +22,7 @@ export const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>
   [ProviderDriverKind.make("claudeAgent")]: ClaudeAI,
   [ProviderDriverKind.make("copilot")]: GithubCopilotIcon,
   [ProviderDriverKind.make("opencode")]: OpenCodeIcon,
-  [ProviderDriverKind.make("cursor")]: CursorIcon,
+  [ProviderDriverKind.make("cursor")]: GrokIcon,
   [ProviderDriverKind.make("grok")]: GrokIcon,
   [ProviderDriverKind.make("antigravity")]: Gemini,
   [ProviderDriverKind.make("devin")]: DevinIcon,

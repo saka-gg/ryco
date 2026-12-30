@@ -64,6 +64,7 @@ import {
   toHubAppProject,
   toHubAppThread,
 } from "./hubAppViews.ts";
+import { readRun } from "./hubAppRuns.ts";
 import { matchName } from "./nameMatching.ts";
 import { newestFirstPage } from "./newestFirst.ts";
 
@@ -195,6 +196,14 @@ export const listThreads = (context: HubAppRequestContext, input: HubAppThreadsL
 export const readThread = (context: HubAppRequestContext, input: HubAppThreadsReadInput) =>
   Effect.gen(function* () {
     const thread = yield* requireThread(context, input.threadId);
+    if (input.turnId !== undefined) {
+      return {
+        thread: yield* viewThread(context, thread),
+        messages: [],
+        nextCursor: null,
+        run: yield* readRun(context, thread, input.turnId, input.includeReply === true),
+      } satisfies HubAppThreadsReadResult;
+    }
     const { messages, pageInfo } = yield* readThreadMessages(context.deps.projections, {
       threadId: thread.id,
       limit: input.messageLimit ?? MESSAGE_LIMIT_DEFAULT,

@@ -15,7 +15,6 @@ import {
   ClaudeSettings,
   CursorSettings,
   DevinSettings,
-  GrokSettings,
   OpenCodeSettings,
   type ProviderInstanceConfig,
 } from "@ryco/contracts";
@@ -26,15 +25,10 @@ import { ANTIGRAVITY_SIGN_IN_COMMAND_ARGS } from "../acp/AntigravityAcpSupport.t
 import { DEVIN_SIGN_IN_COMMAND_ARGS, devinApiKeyVariable } from "../acp/DevinAcpSupport.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import { isSecretReference } from "@ryco/shared/secretReferences";
+import { grokBuildWorker } from "../grokBuildCommand.ts";
 import { resolveInstanceEnabled } from "../providerInstanceConfig.ts";
 
-export type TerminalSignInDriver =
-  | "antigravity"
-  | "claudeAgent"
-  | "cursor"
-  | "devin"
-  | "grok"
-  | "opencode";
+export type TerminalSignInDriver = "antigravity" | "claudeAgent" | "cursor" | "devin" | "opencode";
 
 export interface TerminalSignInLaunch {
   readonly driver: TerminalSignInDriver;
@@ -48,6 +42,7 @@ export interface TerminalSignInLaunch {
   readonly environment: NodeJS.ProcessEnv;
   /** Claude's configured home; empty for the other drivers. */
   readonly homePath: string;
+  readonly endpoint?: string;
 }
 
 export type TerminalSignInPlan =
@@ -122,28 +117,16 @@ export const planTerminalSignIn = (
       return plan(
         instance,
         Schema.decodeUnknownOption(CursorSettings)(instance.config ?? {}),
-        (cursor) => ({
-          driver: "cursor",
-          command: cursor.binaryPath,
-          // The endpoint the driver's sessions use, so the login is for the same service.
-          args: [...(cursor.apiEndpoint ? ["-e", cursor.apiEndpoint] : []), "login"],
-          homePath: "",
-        }),
-        environment,
-      );
-    case "grok":
-      return plan(
-        instance,
-        Schema.decodeUnknownOption(GrokSettings)(instance.config ?? {}),
-        // Device authentication on every node, as Codex signs in: the page opens on the user's own
-        // device, so a remote or headless node needs no browser and no localhost callback (the
-        // documented form for such nodes, `docs/providers/grok.md`).
-        (grok) => ({
-          driver: "grok",
-          command: grok.binaryPath,
-          args: ["login", "--device-auth"],
-          homePath: "",
-        }),
+        (cursor) =>
+          configured.CURSOR_API_KEY?.trim()
+            ? "Grok Build uses CURSOR_API_KEY. Remove it before signing in."
+            : {
+                driver: "cursor",
+                command: process.execPath,
+                args: [grokBuildWorker, "login"],
+                homePath: "",
+                endpoint: cursor.apiEndpoint,
+              },
         environment,
       );
     case "antigravity":

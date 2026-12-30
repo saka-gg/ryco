@@ -181,6 +181,19 @@ out a last reply that has not changed, so waiting again does not repeat it. `rea
 most text one message may have, and `read_changes` the files or folders to show, or only the list
 of files and their line counts.
 
+**Reading an exact run.** On the node wire, `threads.read` accepts an optional `turnId`. Pass
+`thread.latestTurnId` unchanged with the same thread id. In a start or send receipt this opaque value
+selects that exact request, including while queued. A normal thread read supplies the active or most
+recent provider turn when available. Run reads require the usual thread read access, return an empty
+message page and include a separate `run` with the same selector. An older node can ignore the
+selector and return an ordinary page. Discard such an answer if it lacks `run`.
+
+A run can be queued, running, awaiting input, completed, failed, cancelled or unknown. The node records
+the first explicit turn release in its SQLite projection. A progress message or idle thread cannot
+prove success. Historical turns without release evidence, removed queue entries and missing receipts
+can return unknown. A caller may set `includeReply` to receive up to 8,000 redacted characters from the
+completed turn's own assistant reply when still available. Run reads never launch or interrupt work.
+
 **A change's answer.** One that runs at once answers when it is done, or after 20 seconds as still in
 progress. One that needs a person answers `waiting` at once. A thread that was started without a
 title gets its generated one, as in Ryco.

@@ -15,7 +15,7 @@ available, call `ryco_attach_file` with a workspace-relative `path` and optional
 
 The tool publishes an assistant message immediately. Do not deliver the same file again in the final
 reply. It requires an active provider turn and the dedicated `files.attach` capability. It is available
-through the existing opt-in Agent Control connection for Codex, Claude, Copilot and supported Cursor
+through the existing opt-in Agent Control connection for Codex, Claude, Copilot and supported Grok Build
 sessions; it is never exposed to external Agent Control clients. Existing provider sessions may need
 to be restarted to receive the new tool.
 
@@ -32,7 +32,7 @@ Your narration is ready.
 
 Ryco processes the block when the reply completes, copies the files into its attachment store and
 replaces the block with attachments. Ordinary file links and code examples do not trigger delivery.
-This format also works when Agent Control is disabled, and for OpenCode and Grok without injecting
+This format also works when Agent Control is disabled, and for OpenCode without injecting
 cross-session MCP configuration. Model compliance with the delivery instructions is still required.
 
 ## Presentation and storage

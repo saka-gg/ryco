@@ -105,6 +105,7 @@ import {
   type UserInputQuestion,
   type CanonicalRequestType,
 } from "@ryco/contracts";
+import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { sessionDisabledSkills, sessionMcpServers } from "../../agentTools/providerSessionTools.ts";
 import {
   getModelSelectionBooleanOptionValue,
@@ -4787,6 +4788,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       ASSISTANT_ATTACHMENT_INSTRUCTIONS,
       deviceToolBinding ? DEVICE_ROUTING_INSTRUCTIONS : undefined,
       tokenReductionInstructions,
+      computerTurnPlan(threadId)?.instructions,
       customSystemPrompt,
     ]
       .map((part) => part?.trim())

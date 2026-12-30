@@ -5,12 +5,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Result, Schema } from "effect";
+import { Effect, Fiber, Layer, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { createModelSelection } from "@ryco/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CursorSettings, ProviderInstanceId, TextGenerationError } from "@ryco/contracts";
+import { ProviderInstanceId, TextGenerationError } from "@ryco/contracts";
 
 import { ServerConfig } from "../config.ts";
 import { type TextGenerationShape } from "./TextGeneration.ts";
@@ -62,8 +62,9 @@ function withFakeAcpAgent<A, E, R>(
       }),
     );
     const agentPath = makeAcpAgentWrapper(tempDir, env);
-    const config = Schema.decodeSync(CursorSettings)({ binaryPath: agentPath });
-    const textGeneration = yield* makeCursorTextGeneration(config);
+    const textGeneration = yield* makeCursorTextGeneration(process.env, {
+      worker: { command: agentPath, args: ["acp"] },
+    });
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
 }
@@ -98,7 +99,7 @@ it.layer(CursorTextGenerationTestLayer)("CursorTextGeneration", (it) => {
         yield* TestClock.adjust("30 seconds");
         const error = yield* Fiber.join(fiber);
         expect(error).toBeInstanceOf(TextGenerationError);
-        expect(error.detail).toBe("Cursor Agent request timed out.");
+        expect(error.detail).toBe("Grok Build request timed out.");
       });
 
     const titleLog = path.join(requestLogDir, "title.ndjson");
@@ -140,9 +141,9 @@ it.layer(CursorTextGenerationTestLayer)("CursorTextGeneration", (it) => {
   it.effect("rejects side questions before starting an unsafe provider runtime", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const service = yield* makeCursorTextGeneration(
-          Schema.decodeSync(CursorSettings)({ binaryPath: "/missing-side-question-provider" }),
-        );
+        const service = yield* makeCursorTextGeneration(process.env, {
+          worker: { command: "/missing-side-question-provider", args: [] },
+        });
         const error = yield* service
           .answerSideQuestion({
             cwd: process.cwd(),
@@ -278,7 +279,7 @@ it.layer(CursorTextGenerationTestLayer)("CursorTextGeneration", (it) => {
     ),
   );
 
-  it.effect("generates thread titles through Cursor ACP text generation", () =>
+  it.effect("generates thread titles through Grok Build text generation", () =>
     withFakeAcpAgent(
       {
         RYCO_ACP_PROMPT_RESPONSE_TEXT: JSON.stringify({
@@ -301,7 +302,7 @@ it.layer(CursorTextGenerationTestLayer)("CursorTextGeneration", (it) => {
     ),
   );
 
-  it.effect("generateIssueContent polish mode returns title and body via Cursor ACP", () =>
+  it.effect("generateIssueContent polish mode returns title and body via Grok Build", () =>
     withFakeAcpAgent(
       {
         RYCO_ACP_PROMPT_RESPONSE_TEXT: JSON.stringify({
@@ -327,7 +328,7 @@ it.layer(CursorTextGenerationTestLayer)("CursorTextGeneration", (it) => {
     ),
   );
 
-  it.effect("generateIssueContent title mode returns title only via Cursor ACP", () =>
+  it.effect("generateIssueContent title mode returns title only via Grok Build", () =>
     withFakeAcpAgent(
       {
         RYCO_ACP_PROMPT_RESPONSE_TEXT: JSON.stringify({
@@ -353,7 +354,7 @@ it.layer(CursorTextGenerationTestLayer)("CursorTextGeneration", (it) => {
   );
 
   it.effect(
-    "generateIssueContent fails with TextGenerationError when Cursor returns invalid JSON",
+    "generateIssueContent fails with TextGenerationError when Grok Build returns invalid JSON",
     () =>
       withFakeAcpAgent(
         {

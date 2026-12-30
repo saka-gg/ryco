@@ -38,7 +38,7 @@ const isBundledRuntimePackage = (id: string) =>
   BUNDLED_RUNTIME_PACKAGES.some((name) => id === name || id.startsWith(`${name}/`));
 
 export default defineConfig({
-  entry: ["src/bin.ts"],
+  entry: { bin: "src/bin.ts", grokBuildWorker: "src/provider/grokBuildWorker.ts" },
   tsconfig: "tsconfig.build.json",
   // ESM only: the `ryco` bin and the desktop backend both launch dist/bin.mjs.
   format: ["esm"],

@@ -153,7 +153,7 @@ export function mcpSupportForDriver(
       return {
         status: "unsupported",
         message:
-          "Cursor user-managed MCP configuration is not exposed in this panel; Ryco may separately inject its private internal Agent Control server per session.",
+          "Grok Build user-managed MCP configuration is not exposed in this panel; Ryco may separately inject its private internal Agent Control server per session.",
         capabilities: Schema.decodeSync(McpProviderCapabilities)({
           automaticAgentControl: "available",
         }),

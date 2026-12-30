@@ -94,6 +94,21 @@ export default {
   "beta.everyChat.off": "Aus. Starte eine einzelne Aufgabe mit {command}.",
   "beta.everyChat.alsoAgentControl": "Beim Einschalten wird auch Agent Control eingeschaltet.",
   "beta.everyChat.label": "Computer-Nutzung in jedem Chat verwenden",
+  "beta.codex.title": "Auch in jedem Codex-Chat",
+  "beta.codex.description":
+    "Aus: Codex nutzt seine eigene Computer-Use-App und die von Ryco nur, wenn du eine Aufgabe mit {command} startest.",
+  "beta.instructions.title": "Anweisungen für Agents",
+  "beta.instructions.on":
+    "Ryco fügt sie dem System-Prompt des Agents hinzu, wenn er diesen Mac nutzen kann. Änderungen gelten ab der nächsten Nachricht.",
+  "beta.instructions.off": "Aus. Ryco fügt keinem Chat Anweisungen zur Computer-Nutzung hinzu.",
+  "beta.instructions.edit": "Anweisungen bearbeiten",
+  "beta.instructions.cua": "Chats mit Vollzugriff und Auto",
+  "beta.instructions.guarded": "Andere Chats und alle Chats mit „Nur im Hintergrund“",
+  "beta.instructions.save": "Speichern",
+  "beta.instructions.saveLabel": "Speichern: {name}",
+  "beta.instructions.reset": "Auf Standard zurücksetzen",
+  "beta.instructions.resetLabel": "Auf Standard zurücksetzen: {name}",
+  "beta.instructions.saveFailed": "Die Anweisungen konnten nicht gespeichert werden.",
   "beta.setupUnfinished": "Die Einrichtung ist nicht abgeschlossen",
   "beta.off": "Die Computer-Nutzung ist aus",
   "beta.offDescriptionAgentControl":

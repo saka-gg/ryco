@@ -2,7 +2,7 @@ import type { AgentProcessPriorityShape } from "../provider/agentProcessPriority
 import { Effect, Option, Ref, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-import { type CursorSettings, type ModelSelection } from "@ryco/contracts";
+import { type ModelSelection } from "@ryco/contracts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@ryco/shared/git";
 
 import { TextGenerationError } from "@ryco/contracts";
@@ -63,13 +63,14 @@ function isTextGenerationError(error: unknown): error is TextGenerationError {
 }
 
 /**
- * Build a Cursor text-generation closure bound to a specific `CursorSettings`
- * payload. See `makeCodexAdapter` for the overall per-instance rationale.
+ * A separate Grok Build worker disables tools for each text generation request.
  */
 export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(function* (
-  cursorSettings: CursorSettings,
   environment: NodeJS.ProcessEnv = process.env,
-  options?: { readonly processPriority?: AgentProcessPriorityShape | undefined },
+  options?: {
+    readonly worker?: { command: string; args: string[] };
+    readonly processPriority?: AgentProcessPriorityShape | undefined;
+  },
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -97,7 +98,8 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
     Effect.gen(function* () {
       const outputRef = yield* Ref.make("");
       const runtime = yield* makeCursorAcpRuntime({
-        cursorSettings,
+        textOnly: true,
+        ...(options?.worker ? { worker: options.worker } : {}),
         environment,
         ...(options?.processPriority ? { processPriority: options.processPriority } : {}),
         childProcessSpawner: commandSpawner,
@@ -128,8 +130,8 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
             mapCursorAcpError(
               operation,
               step === "set-config-option"
-                ? `Failed to set Cursor ACP config option "${configId}" for text generation.`
-                : "Failed to set Cursor ACP base model for text generation.",
+                ? `Failed to set Grok Build config option "${configId}" for text generation.`
+                : "Failed to set Grok Build base model for text generation.",
               cause,
             ),
         });
@@ -145,7 +147,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
               Effect.fail(
                 new TextGenerationError({
                   operation,
-                  detail: "Cursor Agent request timed out.",
+                  detail: "Grok Build request timed out.",
                 }),
               ),
             onSome: (value) => Effect.succeed(value),
@@ -154,7 +156,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
         Effect.mapError((cause) =>
           isTextGenerationError(cause)
             ? cause
-            : mapCursorAcpError(operation, "Cursor ACP request failed.", cause),
+            : mapCursorAcpError(operation, "Grok Build request failed.", cause),
         ),
       );
 
@@ -164,8 +166,8 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
           operation,
           detail:
             promptResult.stopReason === "cancelled"
-              ? "Cursor ACP request was cancelled."
-              : "Cursor Agent returned empty output.",
+              ? "Grok Build request was cancelled."
+              : "Grok Build returned empty output.",
         });
       }
 
@@ -176,7 +178,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
           Effect.fail(
             new TextGenerationError({
               operation,
-              detail: "Cursor Agent returned invalid structured output.",
+              detail: "Grok Build returned invalid structured output.",
               cause,
             }),
           ),
@@ -186,7 +188,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       Effect.mapError((cause) =>
         isTextGenerationError(cause)
           ? cause
-          : mapCursorAcpError(operation, "Cursor ACP text generation failed.", cause),
+          : mapCursorAcpError(operation, "Grok Build text generation failed.", cause),
       ),
       Effect.scoped,
     );
@@ -346,7 +348,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
         new TextGenerationError({
           operation: "answerSideQuestion",
           detail:
-            "Cursor does not provide an enforceable tool-free side question mode. Select Codex, Claude, or GitHub Copilot for side chat.",
+            "Grok Build does not provide an enforceable tool-free side question mode. Select Codex, Claude, or GitHub Copilot for side chat.",
         }),
       ),
   } satisfies TextGenerationShape;
