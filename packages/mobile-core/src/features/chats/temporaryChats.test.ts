@@ -1,6 +1,7 @@
 import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { describe, expect, it } from "vite-plus/test";
 
+import { homeChat, homeGroupSource, startedBy } from "./model/homeChatFixture.ts";
 import { createUnsentWorkGate, namedInNotifications, outsideTheApp } from "./temporaryChats.ts";
 
 const RULE = { afterMinutes: 60, onClose: false, onSettle: false };
@@ -59,9 +60,13 @@ describe("what may be stored of a chat's unsent work", () => {
 
 describe("outside the app", () => {
   it("has no temporary chats", () => {
-    const source = { projects: ["app"], threads: [ordinary, brief] };
-    expect(outsideTheApp(source)).toEqual({ projects: ["app"], threads: [ordinary] });
-    const without = { threads: [ordinary] };
+    const source = homeGroupSource([
+      homeChat("ordinary"),
+      homeChat("brief", {}, { temporary: true }),
+      homeChat("child", {}, startedBy("brief")),
+    ]);
+    const without = outsideTheApp(source);
+    expect(without).toEqual({ ...source, threads: source.threads.slice(0, 1) });
     expect(outsideTheApp(without)).toBe(without);
   });
 

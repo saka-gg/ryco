@@ -6,8 +6,8 @@ import { createCell, derived, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { appAccessSource } from "../access/source.ts";
 import { buildInboxSections } from "../chats/model/inboxModel.ts";
-import { lastingThreads } from "../chats/model/lastingThreads.ts";
 import { workspaceSource, type Workspace } from "../chats/sources.ts";
+import { outsideTheApp } from "../chats/temporaryChats.ts";
 import { shortcutsContract } from "./contract.ts";
 import { isWorkspaceUnknown, outsideChats } from "./outsideModel.ts";
 
@@ -31,8 +31,7 @@ export function shortcutsFeature(core: PhoneCore): Feature {
     }) =>
       outsideChats(
         buildInboxSections({
-          ...input.workspace,
-          threads: lastingThreads(input.workspace.threads),
+          ...outsideTheApp(input.workspace),
           ...(input.autoSettleAfterDays === undefined
             ? {}
             : { autoSettleAfterDays: input.autoSettleAfterDays }),

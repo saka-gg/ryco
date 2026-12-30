@@ -1,6 +1,12 @@
 import { parseScopedThreadKey } from "@ryco/client-runtime/scoped";
-import { selectEnvironmentState, useStore } from "@ryco/client-runtime/state/threads";
+import {
+  selectEnvironmentState,
+  useStore,
+  type SidebarThreadOrStub,
+} from "@ryco/client-runtime/state/threads";
 import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
+
+import { lastingThreads } from "./model/lastingThreads.ts";
 
 // A temporary chat (docs/temporary-chats.md) is deleted by its machine, and nothing of it may
 // outlive it on this phone. These rules say what may be written down or shown outside the app.
@@ -57,10 +63,10 @@ export function createUnsentWorkGate(isTemporary: (threadKey: string) => boolean
  * chat. Build what such a surface shows from this.
  */
 export function outsideTheApp<
-  Source extends { readonly threads: ReadonlyArray<{ readonly temporary?: unknown }> },
+  Source extends { readonly threads: ReadonlyArray<SidebarThreadOrStub> },
 >(source: Source): Source {
-  const ordinary = source.threads.filter(({ temporary }) => temporary === undefined);
-  return ordinary.length === source.threads.length ? source : { ...source, threads: ordinary };
+  const threads = lastingThreads(source.threads);
+  return threads === source.threads ? source : { ...source, threads };
 }
 
 /** The chats as a notification, which outlives them too, may name them: also as the start of another. */

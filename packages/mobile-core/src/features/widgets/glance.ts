@@ -8,8 +8,8 @@ import { summarizeAgentActivity } from "@ryco/client-runtime/state/threads";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { buildInboxSections, type BuildInboxInput } from "../chats/model/inboxModel.ts";
-import { lastingThreads } from "../chats/model/lastingThreads.ts";
 import { queuedThreadsSource, workspaceSource } from "../chats/sources.ts";
+import { outsideTheApp } from "../chats/temporaryChats.ts";
 import {
   agentActivityModelName,
   agentActivityThreads,
@@ -41,7 +41,7 @@ export function agentGlanceSource(core: PhoneCore) {
       readonly nowMs: number;
     }) => {
       const { nowMs } = input;
-      const source = { ...input.source, threads: lastingThreads(input.source.threads) };
+      const source = outsideTheApp(input.source);
       const threads = agentActivityThreads({
         sections: buildInboxSections({
           ...source,
