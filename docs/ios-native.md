@@ -790,7 +790,7 @@ apps/ios/scripts/run.sh --device <name> --pair '<link>'            # the same on
 apps/ios/scripts/generate.sh && open apps/ios/Ryco.xcodeproj       # or work in Xcode
 ```
 
-**Simulators are shared.** All checkouts on the Mac use two, and `run.sh` and `e2e.ts` take whichever is
+**Simulators are shared.** All checkouts on the Mac use five, and `run.sh` and `e2e.ts` take whichever is
 free, wait if none is, and give it back when they end. To keep one for longer, as for looking around after
 `run.sh`, run a shell inside the helper; what you start there uses the simulator it holds:
 
@@ -799,7 +799,7 @@ node apps/ios/scripts/simulator.ts zsh
 ```
 
 A lock is a directory in `~/Library/Caches/ryco-native/locks/` that names the holder's process; one left by
-a process that died is taken over. `--simulator <udid>` picks one; any other than the shared two has no lock.
+a process that died is taken over. `--simulator <udid>` picks one; any other than the shared five has no lock.
 
 Without `--core-url` a phone needs no Mac afterwards: the core is in the app, and through the Hub it reaches
 its machines from anywhere.
