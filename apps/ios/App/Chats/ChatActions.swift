@@ -20,6 +20,20 @@ import UIKit
     let swipe: RycoSwipeRowState
   }
 
+  /// Asks for a group's name.
+  struct Naming: Identifiable {
+    let id = UUID()
+    let rowId: String
+    let form: ChatsGroupName
+  }
+
+  /// Asks before a group's finished chats go to the archive.
+  struct Archiving: Identifiable {
+    let id = UUID()
+    let rowId: String
+    let question: ChatsGroupArchive
+  }
+
   /// What went wrong, for an alert.
   var failure: ChatsFailure?
   var details: Details?
@@ -27,9 +41,12 @@ import UIKit
   fileprivate(set) var note: RycoToast?
   /// The chat to ask a snooze time for.
   var snoozing: SnoozeRequest?
+  var naming: Naming?
+  var archiving: Archiving?
   /// What the forms and alerts of an action say. They come with the way back.
   fileprivate(set) var words: ChatsActionWords?
   @ObservationIgnored fileprivate var core: RycoCore?
+  @ObservationIgnored fileprivate var router: Router?
   @ObservationIgnored private var forgetting: Task<Void, Never>?
 
   func run(_ action: ChatsRowAction, on rowId: String, swipe: RycoSwipeRowState) {
@@ -43,9 +60,28 @@ import UIKit
           Self.copy(copy.text)
           say(copy.message)
         case .askSnoozeTime: snoozing = SnoozeRequest(rowId: rowId, swipe: swipe)
+        case .openChat(let chat):
+          open(environmentId: chat.environmentId, threadId: chat.threadId, rowId: chat.rowId)
+        case .askGroupName(let ask): naming = Naming(rowId: rowId, form: ask.form)
+        case .askArchive(let ask): archiving = Archiving(rowId: rowId, question: ask.question)
         case .failed(let failed): return failed.failure
         }
         return nil
+      }
+    }
+  }
+
+  func open(environmentId: String, threadId: String, rowId: String) {
+    core?.send(ChatsOpenedCommand(rowId: rowId))
+    router?.open(ThreadRoute(environmentId: environmentId, threadId: threadId))
+  }
+
+  func archive(_ request: Archiving) {
+    Task {
+      await run(slidingOut: nil) { core throws(CommandError<NoFailure>) in
+        try await core.run(
+          ChatsArchiveGroupCommand(rowId: request.rowId, chatIds: request.question.chatIds)
+        ).failure
       }
     }
   }
@@ -121,7 +157,7 @@ import UIKit
     }
   }
 
-  fileprivate func failed(_ error: CommandError<NoFailure>) -> ChatsFailure {
+  func failed(_ error: CommandError<NoFailure>) -> ChatsFailure {
     ChatsFailure(title: words?.failed ?? "", message: error.message)
   }
 }
@@ -144,11 +180,33 @@ private struct ChatActionsModifier: ViewModifier {
   @Bindable var actions: ChatActions
 
   @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
+  /// What was chosen in the panel. It runs once that is gone: a dialog it opens takes the keyboard.
+  @State private var chosen: (() -> Void)?
 
   func body(content: Content) -> some View {
     content
       .environment(actions)
       .onChange(of: ObjectIdentifier(core), initial: true) { actions.core = core }
+      .onChange(of: ObjectIdentifier(router), initial: true) { actions.router = router }
+      .rycoDialog(item: $actions.naming) { request in
+        GroupNameForm(
+          rowId: request.rowId, form: request.form, cancelLabel: actions.words?.cancel ?? "",
+          actions: actions
+        ) {
+          if actions.naming?.id == request.id { actions.naming = nil }
+        }
+      }
+      .rycoDialog(item: $actions.archiving) { request in
+        GroupArchiveQuestion(
+          question: request.question, cancelLabel: actions.words?.cancel ?? ""
+        ) { confirmed in
+          // A second tap while it leaves.
+          guard actions.archiving?.id == request.id else { return }
+          actions.archiving = nil
+          if confirmed { actions.archive(request) }
+        }
+      }
       .rycoDialog(item: $actions.snoozing) { request in
         if let words = actions.words {
           CustomSnoozeForm(
@@ -162,14 +220,21 @@ private struct ChatActionsModifier: ViewModifier {
             })
         }
       }
-      .rycoPanel(item: $actions.details, place: { _ in .front }) { shown in
+      .rycoPanel(
+        item: $actions.details, place: { _ in .front },
+        onDismiss: {
+          chosen?()
+          chosen = nil
+        }
+      ) { shown in
         RycoDetailsPanel(
           shown.details.title, facts: shown.details.facts.map { .init($0.label, $0.value) },
           entries: shown.details.actions.map(RycoPanelEntry.init)
         ) { id in
+          if let action = shown.details.actions.first(where: { $0.id == id }) {
+            chosen = { actions.run(action, on: shown.rowId, swipe: shown.swipe) }
+          }
           actions.details = nil
-          guard let action = shown.details.actions.first(where: { $0.id == id }) else { return }
-          actions.run(action, on: shown.rowId, swipe: shown.swipe)
         }
       }
       .rycoAlert(

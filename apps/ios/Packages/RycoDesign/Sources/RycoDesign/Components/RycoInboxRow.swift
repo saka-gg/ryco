@@ -81,25 +81,44 @@ public struct RycoInboxRow: View {
     }
   }
 
+  /// What waits behind the row, in place of ``Now``: a button of its own, which
+  /// ``SwiftUICore/View/rycoInboxCapsule(_:)`` puts over the row.
+  public struct Capsule: Equatable, Sendable {
+    public var label: String
+    public var glyph: RycoLineGlyph
+
+    public init(_ label: String, glyph: RycoLineGlyph) {
+      self.label = label
+      self.glyph = glyph
+    }
+  }
+
   @Environment(\.rycoTypography) private var typography
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let title: String
   private let titleHit: String?
   private let isProminent: Bool
   private let now: Now?
+  private let capsule: Capsule?
+  private let isExpanded: Bool?
   private let parts: [Part]
 
   /// - Parameters:
   ///   - titleHit: the words of the title a search found.
   ///   - isProminent: a heavier title, for the rows that ask for something.
+  ///   - capsule: stands where `now` would.
+  ///   - isExpanded: for a row that folds the ones below it, an arrow at the end of its first line.
+  ///   - parts: without any, the row is its first line only.
   public init(
     _ title: String, titleHit: String? = nil, isProminent: Bool = false, now: Now? = nil,
-    parts: [Part]
+    capsule: Capsule? = nil, isExpanded: Bool? = nil, parts: [Part]
   ) {
     self.title = title
     self.titleHit = titleHit
     self.isProminent = isProminent
     self.now = now
+    self.capsule = capsule
+    self.isExpanded = isExpanded
     self.parts = parts
   }
 
@@ -111,15 +130,31 @@ public struct RycoInboxRow: View {
       if isLarge {
         VStack(alignment: .leading, spacing: .ryco.x1) {
           titleText.lineLimit(3).fixedSize(horizontal: false, vertical: true)
-          if let now { state(now) }
+          if hasState {
+            HStack(spacing: .ryco.x2_5) {
+              state
+              if let isExpanded {
+                Spacer(minLength: 0)
+                arrow(isExpanded, size: 30)
+              }
+            }
+          }
         }
       } else {
         HStack(spacing: .ryco.x2_5) {
           titleText.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-          if let now { state(now).fixedSize() }
+          if hasState {
+            HStack(spacing: 5) {
+              state
+              if let isExpanded { arrow(isExpanded, size: 16) }
+            }
+            .fixedSize()
+          }
         }
       }
-      if isLarge {
+      if parts.isEmpty {
+        EmptyView()
+      } else if isLarge {
         secondLine.lineLimit(3).fixedSize(horizontal: false, vertical: true)
       } else {
         // An icon in a text makes its line taller. An empty one keeps the height and the baseline.
@@ -138,6 +173,32 @@ public struct RycoInboxRow: View {
     marked(title, hit: titleHit, size: 15)
       .foregroundStyle(.ryco.foreground)
       .rycoFont(size: 15, lineHeight: 20, isProminent ? .medium : .regular)
+  }
+
+  private var hasState: Bool { capsule != nil || now != nil || isExpanded != nil }
+
+  @ViewBuilder private var state: some View {
+    if let capsule {
+      // It keeps the place. The button that is seen and touched lies over the whole row.
+      RycoInboxCapsule(capsule)
+        .hidden()
+        .anchorPreference(key: CapsulePlace.self, value: .bounds) {
+          CapsulePlace(capsule: capsule, bounds: $0)
+        }
+        // The line keeps its height.
+        .padding(.vertical, isLarge ? .ryco.x1 : -3)
+    } else if let now {
+      state(now)
+    }
+  }
+
+  private func arrow(_ isExpanded: Bool, size: CGFloat) -> some View {
+    RycoLineIcon(.chevronDown, size: size)
+      .foregroundStyle(.ryco.foregroundSecondary)
+      .rotationEffect(.degrees(isExpanded ? 0 : -90))
+      // Its own turn, whatever moves the rows below.
+      .animation(
+        reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.22), value: isExpanded)
   }
 
   @ViewBuilder private func state(_ now: Now) -> some View {
@@ -244,6 +305,94 @@ public struct RycoInboxRow: View {
   }
 }
 
+/// What waits behind a row: 26 pt high, in the color of what asks for something.
+struct RycoInboxCapsule: View {
+  /// `warning` on its own faint fill is too light to read on white.
+  private static let text = Color(light: "#7d5506", dark: "#c99a3a")
+
+  @Environment(\.rycoTypography) private var typography
+  private let capsule: RycoInboxRow.Capsule
+  private let isPressed: Bool
+
+  init(_ capsule: RycoInboxRow.Capsule, isPressed: Bool = false) {
+    self.capsule = capsule
+    self.isPressed = isPressed
+  }
+
+  var body: some View {
+    let size = typography.dynamicTypeSize
+    let isLarge = size.isAccessibilitySize
+    HStack(spacing: isLarge ? .ryco.x2 : .ryco.x1) {
+      RycoLineIcon(capsule.glyph, size: isLarge ? min(15 * size.rycoScale, 36) : 15 * size.rycoScale)
+      Text(capsule.label)
+        .rycoFont(size: 12, lineHeight: 16, .medium)
+        .lineLimit(1)
+        .minimumScaleFactor(isLarge ? 0.6 : 1)
+    }
+    .foregroundStyle(Self.text)
+    .padding(.leading, isLarge ? .ryco.x3 : 7)
+    .padding(.trailing, isLarge ? 18 : 9)
+    .padding(.vertical, isLarge ? .ryco.x1 : 0)
+    .frame(minHeight: 26)
+    .background(.ryco.warning.opacity(isPressed ? 0.28 : 0.15), in: .rect(cornerRadius: 30))
+  }
+}
+
+/// Where a row keeps the place of its capsule.
+private struct CapsulePlace: PreferenceKey {
+  let capsule: RycoInboxRow.Capsule
+  let bounds: Anchor<CGRect>
+
+  static let defaultValue: CapsulePlace? = nil
+
+  static func reduce(value: inout CapsulePlace?, nextValue: () -> CapsulePlace?) {
+    value = value ?? nextValue()
+  }
+}
+
+private struct CapsuleStyle: ButtonStyle {
+  let capsule: RycoInboxRow.Capsule
+
+  func makeBody(configuration: Configuration) -> some View {
+    RycoInboxCapsule(capsule, isPressed: configuration.isPressed)
+      .contentShape(CapsuleReach())
+  }
+}
+
+/// 44 pt to a finger, almost all of it below: the row above has its own taps.
+private struct CapsuleReach: Shape {
+  func path(in rect: CGRect) -> Path {
+    let more = max(0, .ryco.touchTarget - rect.height)
+    let above = min(3, more)
+    return Path(
+      CGRect(
+        x: rect.minX - 4, y: rect.minY - above, width: rect.width + 8, height: rect.height + more))
+  }
+}
+
+extension View {
+  /// Around the button of a ``RycoInboxRow`` with a ``RycoInboxRow/Capsule``: makes that a button
+  /// too. VoiceOver does not stop at it, so the row offers the same as an action.
+  ///
+  /// - Parameter onHold: what holding the row does, for a finger that rests on the capsule.
+  public func rycoInboxCapsule(
+    _ action: @escaping () -> Void, onHold: (() -> Void)? = nil
+  ) -> some View {
+    overlayPreferenceValue(CapsulePlace.self) { place in
+      if let place {
+        GeometryReader { geometry in
+          let bounds = geometry[place.bounds]
+          RycoHoldButton(action: action, onHold: onHold) { EmptyView() }
+            .buttonStyle(CapsuleStyle(capsule: place.capsule))
+            .frame(width: bounds.width, height: bounds.height)
+            .offset(x: bounds.minX, y: bounds.minY)
+        }
+        .accessibilityHidden(true)
+      }
+    }
+  }
+}
+
 /// The surface of a ``RycoInboxRow``: its margins, its pressed color and the line above it.
 public struct RycoInboxRowStyle: ButtonStyle {
   /// How much room a row has.
@@ -254,12 +403,15 @@ public struct RycoInboxRowStyle: ButtonStyle {
     case compact
     /// 52 pt.
     case regular
+    /// One line inside an open group: 44 pt. With a second line such a row is ``compact``.
+    case member
 
     var minHeight: CGFloat {
       switch self {
       case .card: 56
       case .compact: 50
       case .regular: 52
+      case .member: 44
       }
     }
 
@@ -271,6 +423,7 @@ public struct RycoInboxRowStyle: ButtonStyle {
       case .card: (9, 10)
       case .compact: (6, 7)
       case .regular: (7, 8)
+      case .member: (12, 12)
       }
     }
   }

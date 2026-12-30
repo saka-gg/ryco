@@ -34,7 +34,24 @@ thread. The first three show, the rest fold.
 
 A search or a status filter lists plain threads, without groups and cards.
 
-## In the mobile app
+## In the iPhone app
+
+The native app (`apps/ios`) has no section of its own for groups. A group is one row in the section
+it belongs to: Working while one of its chats works, Settled once all of them are settled, else
+Recent. It starts closed; tap it to open or close it. Its row counts its chats, and while one of
+them waits for you it has a button that opens that chat at its request.
+
+- A number always counts chats, those inside a group included, never groups. The chips Needs you,
+  Working and Done list every chat on a row of its own that names its group.
+- **By project** groups the chats of each project; a chat whose coordinator is in another project
+  stands alone there. A filter for a machine or a project applies before the grouping.
+- The search also finds groups by their name and lists them above the chats.
+- Press and hold a group to open the chat that waits, rename the group, pin it, or settle or archive
+  its finished chats. Archiving asks first; both have one Undo for all chats. The coordinator is
+  archived only together with all the others, because without it they are no group.
+- Pinning a chat that another one started takes it out of its group; unpinning brings it back.
+
+## In the Expo app
 
 **Chats** shows the same groups under **All**, in their own Work groups section. Tap a group to
 open or close it; press and hold it to rename it, settle its finished threads, or see how many

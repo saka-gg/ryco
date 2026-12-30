@@ -19,7 +19,7 @@ struct LatestTopicReader<Topic: BridgeTopic, Content: View>: View {
   }
 }
 
-/// The subscription to the last topic, and the one before for as long as that has no answer.
+/// The subscription to the last topic, and the one last answered for as long as that has no answer.
 @MainActor private final class LatestTopic<Topic: BridgeTopic> {
   private var current: TopicStore<Topic>?
   private var last: TopicStore<Topic>?

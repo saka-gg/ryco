@@ -25,11 +25,28 @@ import { countArchivedThreads } from "./model/archivedThreadsModel.ts";
 import { CHATS_FILTERS, type ChatsFilter } from "./model/chatsListModel.ts";
 import { chatsListKey } from "./model/chatsState.ts";
 import {
+  buildHomeEntries,
+  buildHomeProjects,
+  chatKeyOf,
+  entryRows,
+  groupHomeChats,
+  isFoundGroupId,
+  isGroupId,
+  searchHomeGroups,
+  type HomeEntries,
+  type HomeGroup,
+  type HomeGroupChoice,
+  type HomeGroups,
+  type HomeGroupSource,
+  type HomeProjectGroup,
+} from "./model/homeGroupModel.ts";
+import { groupActions, groupFacts } from "./model/homeGroupRow.ts";
+import {
   buildHomeSections,
+  chatsIn,
   homeItems,
   isWaiting,
-  listedChats,
-  nestHomeChats,
+  placed,
   searchHomeChats,
   type HomeChat,
   type HomeItem,
@@ -50,7 +67,14 @@ import type { InboxThreadRow } from "./model/inboxModel.ts";
 import { resolveSnoozeMenuPresets } from "./model/inboxRowActions.ts";
 import { buildNeedsVerificationRows } from "./model/needsVerificationModel.ts";
 import { createRequestTexts } from "./requestText.ts";
-import { createRowWriter, rowActions, type RowContext, type RowFacts } from "./rows.ts";
+import {
+  createRowWriter,
+  rowActions,
+  rowGroup,
+  wireGroupAction,
+  type RowContext,
+  type RowFacts,
+} from "./rows.ts";
 import type { ChatsSession, ChatsView } from "./session.ts";
 import { homeTexts } from "./texts.ts";
 
@@ -87,6 +111,7 @@ const wordsOf = (t: HomeTexts): ListState["words"] => ({
   automationsDetail: t("words.automationsDetail"),
   snoozeUntil: t("snooze.until"),
   showDetails: t("words.showDetails"),
+  showsChats: t("group.hint"),
   expanded: t("words.expanded"),
   collapsed: t("words.collapsed"),
 });
@@ -117,9 +142,26 @@ function rowFacts(
   };
 }
 
+interface ShownHome {
+  /** The chosen machine's chats, for the menu of its projects. */
+  readonly onMachine: HomeSections;
+  readonly menu: ReadonlyArray<HomeProjectGroup>;
+  /** Those of the chosen project among them. */
+  readonly shown: HomeSections;
+  readonly groups: HomeGroups;
+  readonly entries: HomeEntries;
+  readonly projects: ReadonlyArray<HomeProjectGroup>;
+}
+
+const takesTitleBy =
+  (configs: Configs): RowContext["takesTitle"] =>
+  ({ row }) =>
+    row.mutationEnabled &&
+    configs.get(row.environmentId)?.environment.capabilities.threadWorkGroups === true;
+
 /** The Chats tab, its search and the number on it, with the chats a command names by id. */
 export function createChatsList(session: ChatsSession) {
-  const { core, view, focused, checking, waits, prefetch } = session;
+  const { core, view, groupChoices, focused, checking, waits, prefetch } = session;
   const { catalog } = core.registry;
   const { appLifecycle } = core.platform;
   const { preferences } = core;
@@ -159,31 +201,51 @@ export function createChatsList(session: ChatsSession) {
     ({ view, chats }: { readonly view: ChatsView; readonly chats: ChatsView["chats"] }) =>
       view.chats === chats ? view : { ...view, chats },
   );
-  const sectionsOf = derived(
+  const sourceOf = ({ workspace }: HomeChats, away: ReadonlySet<string>): HomeGroupSource => ({
+    threads: workspace.threads,
+    environments: workspace.environments,
+    away,
+  });
+  const shownOf = derived(
     (input: {
       readonly home: HomeChats;
+      readonly away: ReadonlySet<string>;
       readonly nodeScope: string | null;
       readonly projectScope: string | null;
-    }): { readonly onMachine: HomeSections; readonly shown: HomeSections } => {
+    }): ShownHome => {
+      const source = sourceOf(input.home, input.away);
       const onMachine = input.home.chats.filter(
         ({ row }) => input.nodeScope === null || row.environmentId === input.nodeScope,
       );
-      const sections = (chats: ReadonlyArray<HomeChat>) =>
-        buildHomeSections(nestHomeChats(chats, input.home.lineageByKey));
-      const all = sections(onMachine);
-      return {
-        onMachine: all,
-        shown:
-          input.projectScope === null
-            ? all
-            : sections(onMachine.filter((chat) => chat.projectKey === input.projectScope)),
+      // What is left out is left out before the grouping: one chat of a group left is a chat.
+      const listed = (chats: ReadonlyArray<HomeChat>) => {
+        const shown = buildHomeSections(chats, input.home.lineageByKey);
+        const groups = groupHomeChats(chats, source);
+        return {
+          shown,
+          groups,
+          entries: buildHomeEntries(shown, groups),
+          projects: buildHomeProjects(shown, groups, source),
+        };
       };
+      const all = listed(onMachine);
+      const chosen =
+        input.projectScope === null
+          ? all
+          : listed(onMachine.filter((chat) => chat.projectKey === input.projectScope));
+      return { ...chosen, onMachine: all.shown, menu: all.projects };
     },
+  );
+  /** Every group, whatever the list is narrowed to, for the search. */
+  const allGroupsOf = derived(
+    ({ home, away }: { readonly home: HomeChats; readonly away: ReadonlySet<string> }) =>
+      groupHomeChats(home.chats, sourceOf(home, away)),
   );
   const itemsOf = derived(
     (input: {
       readonly home: HomeChats;
-      readonly sections: HomeSections;
+      readonly listed: ShownHome;
+      readonly choices: ReadonlyMap<string, HomeGroupChoice>;
       readonly view: ChatsView;
       readonly workingFolded: boolean;
       readonly archivedCount: number;
@@ -191,9 +253,13 @@ export function createChatsList(session: ChatsSession) {
     }): ReadonlyArray<HomeItem> =>
       homeItems({
         ...input.view,
-        sections: input.sections,
+        sections: input.listed.shown,
+        entries: input.listed.entries,
+        projects: input.listed.projects,
+        rowsOf: (entry, layout) => entryRows(entry, layout, input.choices),
+        groupOf: ({ key }) => input.listed.groups.byChatKey.get(key) ?? null,
         filter: input.view.chats.filter,
-        outside: input.home.chats.filter(isWaiting).length - input.sections.needsYou.length,
+        outside: input.home.chats.filter(isWaiting).length - input.listed.shown.needsYou.length,
         workingFolded: input.workingFolded,
         archivedCount: input.archivedCount,
         t: input.t,
@@ -201,7 +267,10 @@ export function createChatsList(session: ChatsSession) {
   );
   /** The first chats of the list, those that wait before the others: they are loaded ahead. */
   const topOf = derived((input: { readonly items: ReadonlyArray<HomeItem> }) => {
-    const listed = input.items.flatMap((item) => (item.kind === "chat" ? [item.chat] : []));
+    // A chat that waits stands in its open group too.
+    const listed = [
+      ...new Set(input.items.flatMap((item) => (item.kind === "chat" ? [item.chat] : []))),
+    ];
     return [...listed.filter(isWaiting), ...listed.filter((chat) => !isWaiting(chat))].slice(
       0,
       HOME_PREFETCH_TOP_ROWS,
@@ -248,8 +317,7 @@ export function createChatsList(session: ChatsSession) {
   const build = derived(
     (input: {
       readonly home: HomeChats;
-      readonly onMachine: HomeSections;
-      readonly shown: HomeSections;
+      readonly listed: ShownHome;
       readonly items: ReadonlyArray<HomeItem>;
       readonly top: ReadonlyArray<HomeChat>;
       readonly texts: ReadonlyMap<string, string>;
@@ -264,7 +332,8 @@ export function createChatsList(session: ChatsSession) {
       readonly nowMs: number;
       readonly t: HomeTexts;
     }): ListValue => {
-      const { machines, onMachine, shown, t } = input;
+      const { machines, t } = input;
+      const { shown } = input.listed;
       const { chats } = input.view;
       const { workspace } = input.home;
       const empty = input.home.chats.length === 0;
@@ -273,6 +342,9 @@ export function createChatsList(session: ChatsSession) {
         {
           t,
           presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
+          nowMs: input.nowMs,
+          query: "",
+          takesTitle: takesTitleBy(input.configs),
           factsOf: rowFacts(machines, input.nowMs, "", ({ key }) => {
             const text = input.texts.get(key);
             if (text !== undefined) return { text, loading: false };
@@ -301,13 +373,8 @@ export function createChatsList(session: ChatsSession) {
           isChat: chat.row.isChat,
         });
       }
-      for (const chat of listedChats(onMachine)) {
-        const known = projects.get(chat.projectKey);
-        projects.set(chat.projectKey, {
-          title: chat.projectLabel,
-          isChat: chat.row.isChat,
-          count: (known?.count ?? 0) + 1,
-        });
+      for (const { key, label, count, chat } of input.listed.menu) {
+        projects.set(key, { title: label, isChat: chat.row.isChat, count });
       }
       const chosen = chats.projectScope === null ? undefined : projects.get(chats.projectScope);
 
@@ -454,8 +521,8 @@ export function createChatsList(session: ChatsSession) {
 
   const read = (): {
     readonly value: ListValue;
-    readonly items: ReadonlyArray<HomeItem>;
     readonly top: ReadonlyArray<HomeChat>;
+    readonly items: ReadonlyArray<HomeItem>;
   } => {
     const t = homeTexts.read();
     const listed = home.read();
@@ -469,10 +536,11 @@ export function createChatsList(session: ChatsSession) {
     const current = viewOf({ view: chosen, chats: scope });
     const { nodeScope, projectScope } = scope;
     const nowMs = home.now();
-    const { onMachine, shown } = sectionsOf({ home: listed, nodeScope, projectScope });
+    const shown = shownOf({ home: listed, away: machines.away, nodeScope, projectScope });
     const items = itemsOf({
       home: listed,
-      sections: shown,
+      listed: shown,
+      choices: groupChoices.read(),
       view: current,
       workingFolded: preferences.getPreferencesSnapshot().chatsWorkingFolded === true,
       archivedCount: countArchivedThreads(threads, nodeScope),
@@ -503,8 +571,7 @@ export function createChatsList(session: ChatsSession) {
     });
     const value = build({
       home: listed,
-      onMachine,
-      shown,
+      listed: shown,
       items,
       top,
       texts,
@@ -527,7 +594,7 @@ export function createChatsList(session: ChatsSession) {
       nowMs,
       t,
     });
-    return { value, items, top };
+    return { value, top, items };
   };
 
   /** Fetches the top chats once the tab has been in front and still for a moment. */
@@ -590,6 +657,7 @@ export function createChatsList(session: ChatsSession) {
           subscribeHubLaunchState,
           subscribeMobileNativeE2eeEnrollment,
           view.subscribe,
+          groupChoices.subscribe,
           checking.subscribe,
           subscribeEnvironmentServerConfigs,
         ],
@@ -630,6 +698,39 @@ export function createChatsList(session: ChatsSession) {
     },
   );
 
+  const everyGroup = () => {
+    const listed = home.read();
+    const { machines } = reach.read(listed.workspace.environments);
+    return allGroupsOf({ home: listed, away: machines.away });
+  };
+  /** The chats of the group a command last named. */
+  let named = { rowId: "", chatKeys: [] as ReadonlyArray<string> };
+  /**
+   * The group behind a row as it is now; undefined once it is none. A dialog may be open while its
+   * row folds away or gets another first chat, and with it another id: then any chat of it finds it.
+   */
+  const groupOf = (rowId: string): HomeGroup | undefined => {
+    const row = isFoundGroupId(rowId)
+      ? undefined
+      : read().items.find((item) => item.kind === "group" && item.key === rowId);
+    const groups = everyGroup().byChatKey;
+    const group =
+      row?.kind === "group"
+        ? row.group
+        : [chatKeyOf(rowId), ...(named.rowId === rowId ? named.chatKeys : [])].flatMap(
+            (key) => groups.get(key) ?? [],
+          )[0];
+    if (group !== undefined) named = { rowId, chatKeys: group.chats.map(({ key }) => key) };
+    return group;
+  };
+  /** Whether these chats alone are one group. */
+  const areGroup = (chats: ReadonlyArray<HomeChat>) => {
+    const listed = home.read();
+    const { machines } = reach.read(listed.workspace.environments);
+    const [group] = groupHomeChats(chats, sourceOf(listed, machines.away)).groups;
+    return group?.chats.length === chats.length;
+  };
+
   return {
     /** For a new subscription, whose first read is as of now. */
     source: () => {
@@ -646,22 +747,36 @@ export function createChatsList(session: ChatsSession) {
         (input: {
           readonly home: HomeChats;
           readonly machines: HomeMachines;
+          readonly choices: ReadonlyMap<string, HomeGroupChoice>;
+          readonly configs: Configs;
           readonly nowMs: number;
           readonly t: HomeTexts;
         }): TopicValue<Topics["search"]> => {
-          const found = searchHomeChats(buildHomeSections(input.home.chats), query);
+          const { home, t } = input;
+          const all = allGroupsOf({ home, away: input.machines.away });
+          const groups = searchHomeGroups(all, query);
+          const found = searchHomeChats(buildHomeSections(home.chats, home.lineageByKey), query);
           const { rows, actionSets } = write(
-            found.chats.map((chat, index) => ({
-              kind: "chat",
-              key: chat.key,
-              chat,
-              layout: "search",
-              nested: false,
-              place: { card: false, first: index === 0, last: index === found.chats.length - 1 },
-            })),
+            [
+              ...placed(groups.flatMap((group) => entryRows(group, "search", input.choices))),
+              ...placed(
+                found.chats.map((chat) => ({
+                  kind: "chat",
+                  key: chat.key,
+                  chat,
+                  layout: "search",
+                  nested: false,
+                  group: all.byChatKey.get(chat.key) ?? null,
+                  namesGroup: true,
+                })),
+              ),
+            ],
             {
-              t: input.t,
+              t,
               presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
+              nowMs: input.nowMs,
+              query,
+              takesTitle: takesTitleBy(input.configs),
               factsOf: rowFacts(input.machines, input.nowMs, query, () => NO_REQUEST),
               readsIcons: () => false,
             },
@@ -670,8 +785,13 @@ export function createChatsList(session: ChatsSession) {
             state: {
               heading:
                 query.trim() === ""
-                  ? input.t("words.searchHint")
-                  : input.t("chats", { count: found.count }),
+                  ? t("words.searchHint")
+                  : [
+                      ...(groups.length > 0 ? [t("group.found", { count: groups.length })] : []),
+                      ...(found.count > 0 || groups.length === 0
+                        ? [t("chats", { count: found.count })]
+                        : []),
+                    ].join(", "),
               actionSets,
             },
             lists: { rows },
@@ -682,14 +802,35 @@ export function createChatsList(session: ChatsSession) {
         read: () => {
           const listed = home.read();
           const { machines } = reach.read(listed.workspace.environments);
-          return find({ home: listed, machines, nowMs: home.now(), t: homeTexts.read() });
+          return find({
+            home: listed,
+            machines,
+            choices: groupChoices.read(),
+            configs: getEnvironmentServerConfigsSnapshot(),
+            nowMs: home.now(),
+            t: homeTexts.read(),
+          });
         },
-        subscribe: (onChange) =>
-          subscribeAll([home.subscribe, reach.subscribe, homeTexts.subscribe], onChange),
+        subscribe: (onChange) => {
+          session.searchFor(query);
+          return subscribeAll(
+            [
+              home.subscribe,
+              reach.subscribe,
+              groupChoices.subscribe,
+              subscribeEnvironmentServerConfigs,
+              homeTexts.subscribe,
+            ],
+            onChange,
+          );
+        },
       };
     },
     /** The row as it is now; undefined once its chat is archived or gone. */
-    row: (id: string): InboxThreadRow | undefined => home.read().byKey.get(id)?.row,
+    row: (id: string): InboxThreadRow | undefined => home.read().byKey.get(chatKeyOf(id))?.row,
+    group: groupOf,
+    areGroup,
+    takesTitle: (chat: HomeChat) => takesTitleBy(getEnvironmentServerConfigsSnapshot())(chat),
     /** The chat at this place of the list as it is shown, from 0; null past its end. */
     rowAt: (position: number): InboxThreadRow | null => {
       const chats = read().items.flatMap((item) => (item.kind === "chat" ? [item.chat] : []));
@@ -697,16 +838,32 @@ export function createChatsList(session: ChatsSession) {
     },
     details: (id: string) => {
       const listed = home.read();
-      const chat = listed.byKey.get(id);
-      if (chat === undefined) return null;
       const nowMs = Date.now();
       const t = homeTexts.read();
+      if (isGroupId(id)) {
+        const group = groupOf(id);
+        if (group === undefined) return null;
+        const takesTitle = takesTitleBy(getEnvironmentServerConfigsSnapshot());
+        return {
+          title: group.summary.title,
+          facts: groupFacts(group, { t, nowMs }),
+          actions: groupActions(group, { t, nowMs, takesTitle }).map(wireGroupAction),
+        };
+      }
+      const chat = listed.byKey.get(chatKeyOf(id));
+      if (chat === undefined) return null;
       const { machines } = reach.read(listed.workspace.environments);
       const facts = rowFacts(machines, nowMs, "", () => NO_REQUEST)(chat);
+      const groups = allGroupsOf({ home: listed, away: machines.away });
+      const group = rowGroup(chat, groups.byChatKey.get(chat.key) ?? null, true);
       return {
         title: chat.row.title,
-        facts: chatFacts(chat, { ...facts, t, layout: "section", nested: false }),
-        actions: rowActions(chat.row, resolveSnoozeMenuPresets(new Date(nowMs)), t).menu,
+        facts: chatFacts(
+          chat,
+          { ...facts, t, layout: "section", nested: false, group },
+          groups.messagesByKey.get(chat.key),
+        ),
+        actions: rowActions(chat.row, resolveSnoozeMenuPresets(new Date(nowMs)), t, group).menu,
       };
     },
   };

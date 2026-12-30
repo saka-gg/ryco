@@ -46,6 +46,17 @@ struct GalleryInbox: View {
           BlockStill()
         }
       }
+      GalleryItem("A group's row with a capsule, closed and open, .member rows, RycoInboxGroupEnd") {
+        VStack(spacing: 0) {
+          group(isExpanded: false)
+          group(isExpanded: true)
+          member("Port the composer", now: .init(tone: .accent, startedAt: Self.now - 2_280))
+          member("Files and previews", now: .init("1 h ago", tone: .plain))
+          RycoInboxGroupEnd(more: "Show 15 finished", close: "Close") {
+          } onClose: {
+          }
+        }
+      }
       GalleryItem("Regular rows, a search's hits, RycoInboxFoot, RycoInboxNote") {
         VStack(spacing: 0) {
           RycoInboxHeading("2 chats", isQuiet: true)
@@ -130,6 +141,27 @@ struct GalleryInbox: View {
         ])
     }
     .buttonStyle(.rycoInboxRow(.compact))
+  }
+
+  private func group(isExpanded: Bool) -> some View {
+    Button {
+    } label: {
+      RycoInboxRow(
+        "Native iPhone app", capsule: .init("Approval", glyph: .approval), isExpanded: isExpanded,
+        parts: [
+          .init("mobile", glyph: .group), .init("6 chats"), .init("3 working"), .init("2 done"),
+        ])
+    }
+    .buttonStyle(.rycoInboxRow(.compact, hasLine: isExpanded))
+    .rycoInboxCapsule {}
+  }
+
+  private func member(_ title: String, now: RycoInboxRow.Now) -> some View {
+    Button {
+    } label: {
+      RycoInboxRow(title, now: now, parts: [])
+    }
+    .buttonStyle(.rycoInboxRow(.member, indent: .ryco.x4, hasLine: true))
   }
 
   private var failed: some View {

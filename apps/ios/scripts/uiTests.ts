@@ -343,7 +343,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
   const scenes: Array<ReturnType<typeof startBusyDay>> = [];
   const stopScene = (scene: ReturnType<typeof startBusyDay>) =>
     scene.then((machines) => Promise.all(machines.map((machine) => machine.stop())));
-  /** One at a time: a scene is up to three nodes. */
+  /** One at a time: a scene is up to seven nodes. */
   const startScene = async (scene: Scene) => {
     await Promise.allSettled(scenes.splice(0).map(stopScene));
     const starting = startBusyDay(scene);

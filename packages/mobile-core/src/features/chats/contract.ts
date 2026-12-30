@@ -98,6 +98,8 @@ const Words = Schema.Struct({
   snoozeUntil: Schema.String,
   /** What a long press does, for VoiceOver. */
   showDetails: Schema.String,
+  /** What a tap on a work group does, for VoiceOver. */
+  showsChats: Schema.String,
   expanded: Schema.String,
   collapsed: Schema.String,
 }).annotate({ identifier: "Words" });
@@ -153,9 +155,19 @@ const RowAction = Schema.Struct({
   title: Schema.String,
   /** On the narrow button behind the row: "Snooze". */
   shortTitle: Schema.String,
-  icon: Schema.Literals(["pin", "clock", "check", "eye", "archive", "copy"]).annotate({
-    identifier: "ActionIcon",
-  }),
+  /** What it does, under its title. */
+  detail: Schema.NullOr(Schema.String),
+  icon: Schema.Literals([
+    "pin",
+    "clock",
+    "check",
+    "eye",
+    "archive",
+    "copy",
+    "approval",
+    "pencil",
+    "undo",
+  ]).annotate({ identifier: "ActionIcon" }),
   enabled: Schema.Boolean,
   /** The row leaves where it is listed: it slides out before the command is sent. */
   dismisses: Schema.Boolean,
@@ -200,6 +212,8 @@ const RowIcon = Schema.Literals([
   "pull-request-draft",
   "pull-request-merged",
   "pull-request-closed",
+  "group",
+  "temporary",
 ]).annotate({ identifier: "RowIcon" });
 
 /** What a chat does now, at the end of its title's line. */
@@ -236,6 +250,8 @@ const Chat = Schema.Struct({
   threadId: Schema.String,
   /** A delegated chat inside its parent's open group: indented. */
   nested: Schema.Boolean,
+  /** A chat inside its open work group: a lower row, of one line where one is enough. */
+  member: Schema.Boolean,
   /** It works: the row is a little lower than the others. */
   compact: Schema.Boolean,
   /** The `actionSets` entry with its menu and swipes. */
@@ -249,6 +265,39 @@ const Chat = Schema.Struct({
   /** The second line, the most important first: it is cut at its end. */
   parts: Schema.Array(RowPart),
   /** Everything about the chat, also what the row does not show. */
+  accessibilityLabel: Schema.String,
+});
+
+/** A work group in place of its chats, whose rows follow while it is open. */
+const Group = Schema.Struct({
+  kind: Schema.Literal("group"),
+  title: Schema.String,
+  titleHit: Schema.NullOr(Schema.String),
+  expanded: Schema.Boolean,
+  /** Something in it works: the row is a little lower than the others. */
+  compact: Schema.Boolean,
+  /** The button of a group in which chats wait: it opens the one that has waited the longest. */
+  waiting: Schema.NullOr(
+    Schema.Struct({
+      icon: RowIcon,
+      /** "Approval", "2 waiting". */
+      label: Schema.String,
+      accessibilityLabel: Schema.String,
+      environmentId: Schema.String,
+      threadId: Schema.String,
+      /** The chat's own row, for `opened`. */
+      rowId: Schema.String,
+    }).annotate({ identifier: "GroupWaiting" }),
+  ),
+  /** Null while one waits, and once nothing works. */
+  now: Schema.NullOr(RowNow),
+  parts: Schema.Array(RowPart),
+  /** For `runAction`, like a chat's. */
+  menu: Schema.Array(RowAction),
+  /** The swipes; null for one it does not offer now. */
+  pin: Schema.NullOr(RowAction),
+  settle: Schema.NullOr(RowAction),
+  archive: Schema.NullOr(RowAction),
   accessibilityLabel: Schema.String,
 });
 
@@ -275,6 +324,17 @@ const RowContent = Schema.Union([
     accessibilityLabel: Schema.String,
   }),
   Chat,
+  Group,
+  /** The end of a long open group. */
+  Schema.Struct({
+    kind: Schema.Literal("group-more"),
+    /** The group's row, for `toggleWorkGroup` and `showWholeGroup`. */
+    groupId: Schema.String,
+    /** "Show 15 finished"; null once they show. */
+    moreLabel: Schema.NullOr(Schema.String),
+    closeLabel: Schema.String,
+    closeAccessibilityLabel: Schema.String,
+  }),
   /** The line under a chat that folds the ones it delegated. */
   Schema.Struct({
     kind: Schema.Literal("delegated"),
@@ -394,6 +454,27 @@ const SnoozeDraft = Schema.Struct({
   unit: Schema.Literals(["minutes", "hours", "days"]).annotate({ identifier: "SnoozeUnit" }),
 }).annotate({ identifier: "SnoozeDraft" });
 
+/** The form for a work group's name. */
+const GroupName = Schema.Struct({
+  title: Schema.String,
+  detail: Schema.String,
+  /** The name as it is. */
+  name: Schema.String,
+  maxLength: Schema.Int,
+  saveLabel: Schema.String,
+  /** "Use default title"; null while it shows. */
+  defaultLabel: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "GroupName" });
+
+/** What is asked before a group's finished chats are archived. */
+const GroupArchive = Schema.Struct({
+  title: Schema.String,
+  message: Schema.String,
+  confirmLabel: Schema.String,
+  /** The chats it names, for `archiveGroup`. */
+  chatIds: Schema.Array(Schema.String),
+}).annotate({ identifier: "GroupArchive" });
+
 const RowReference = Schema.Struct({ rowId: Schema.String });
 const FailureResult = Schema.Struct({ failure: Schema.NullOr(Failure) });
 
@@ -508,6 +589,10 @@ export const chatsContract = defineFeature("chats", {
     toggleWorking: command({ payload: Empty, result: Empty }),
     toggleShelf: command({ payload: Schema.Struct({ shelf: Shelf }), result: Empty }),
     toggleGroup: command({ payload: Schema.Struct({ hostId: Schema.String }), result: Empty }),
+    /** Opens or closes a work group; it holds until the group finishes or goes on. */
+    toggleWorkGroup: command({ payload: RowReference, result: Empty }),
+    /** Also the finished chats that a long open group leaves out. */
+    showWholeGroup: command({ payload: RowReference, result: Empty }),
     showMore: command({ payload: Empty, result: Empty }),
     /** Asks at once for every machine that is not connected. */
     retryConnections: command({
@@ -522,7 +607,7 @@ export const chatsContract = defineFeature("chats", {
     pressIn: command({ payload: RowReference, result: Empty }),
     /** The row's chat was opened: it no longer says "Woke". */
     opened: command({ payload: RowReference, result: Empty }),
-    /** What a long press shows of a chat; null once it is gone. */
+    /** What a long press shows of a chat or a work group; null once it is gone. */
     details: command({
       payload: RowReference,
       result: Schema.Struct({
@@ -547,7 +632,7 @@ export const chatsContract = defineFeature("chats", {
         ),
       }),
     }),
-    /** Runs one entry of a row's `actionSets`, by the row as it is now. */
+    /** Runs one entry of a row's menu or swipes, by the row as it is now. */
     runAction: command({
       payload: Schema.Struct({ rowId: Schema.String, actionId: Schema.String }),
       result: Schema.Struct({
@@ -561,9 +646,30 @@ export const chatsContract = defineFeature("chats", {
           }),
           /** Ask for a time, then `snoozeUntil`. */
           Schema.Struct({ kind: Schema.Literal("ask-snooze-time") }),
+          Schema.Struct({
+            kind: Schema.Literal("open-chat"),
+            environmentId: Schema.String,
+            threadId: Schema.String,
+            /** For `opened`. */
+            rowId: Schema.String,
+          }),
+          /** Ask for a name, then `renameGroup`. */
+          Schema.Struct({ kind: Schema.Literal("ask-group-name"), form: GroupName }),
+          /** Ask, then `archiveGroup`. */
+          Schema.Struct({ kind: Schema.Literal("ask-archive"), question: GroupArchive }),
           Schema.Struct({ kind: Schema.Literal("failed"), failure: Failure }),
         ]).annotate({ identifier: "ActionOutcome" }),
       }),
+    }),
+    /** Null takes the default title. */
+    renameGroup: command({
+      payload: Schema.Struct({ rowId: Schema.String, name: Schema.NullOr(Schema.String) }),
+      result: FailureResult,
+    }),
+    /** Archives the chats that were asked about, as far as they still can be. */
+    archiveGroup: command({
+      payload: Schema.Struct({ rowId: Schema.String, chatIds: Schema.Array(Schema.String) }),
+      result: FailureResult,
     }),
     /** Snoozes a chat until an instant from `resolveSnooze`. */
     snoozeUntil: command({

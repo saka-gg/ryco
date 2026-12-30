@@ -3,64 +3,30 @@
  * ended, on three machines. The agent brings about what waits and works; times, pull requests and
  * other things that take days are written into the nodes' data.
  *
- *   node apps/ios/scripts/busyDay.ts [busy | quiet | one | empty | many]
+ *   node apps/ios/scripts/busyDay.ts [busy | quiet | one | empty | many | groups | group-edges | crowd]
  *
  * starts one of the scenes and prints a pairing link for each machine.
  */
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import { MACHINES, pr, type DayChat, type MachineId } from "./dayChat.ts";
+import { CROWD, GROUP_EDGES, GROUPS } from "./groupDays.ts";
 import { startScratchNode, type ScratchNode } from "./scratchNode.ts";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-const MACHINES = {
-  m5: { name: "MacBook M5", icon: "laptop" },
-  m4: { name: "MacBook Pro M4", icon: "laptop" },
-  pc: { name: "Desktop", icon: "windows" },
-} as const;
-type MachineId = keyof typeof MACHINES;
-
-/** `busy` and `quiet` are three machines, `one` has one, `many` has a list of hundreds. */
-export const SCENES = ["busy", "quiet", "one", "empty", "many"] as const;
+/**
+ * `busy` and `quiet` are three machines, `one` has one, `many` has a list of hundreds. `groups` is
+ * the day the design of the work groups shows, `group-edges` its limits, and `crowd` sixty chats in
+ * twelve groups on seven machines (`groupDays.ts`).
+ */
+export const SCENES = [
+  ...(["busy", "quiet", "one", "empty", "many"] as const),
+  ...(["groups", "group-edges", "crowd"] as const),
+] as const;
 export type Scene = (typeof SCENES)[number];
-
-interface DayChat {
-  readonly title: string;
-  /** None: a chat without a project. */
-  readonly project?: string;
-  readonly branch?: string;
-  readonly machine: MachineId;
-  /** What the agent is asked for; without it the chat is done. */
-  readonly asks?: string;
-  readonly failed?: true;
-  readonly snoozed?: true;
-  readonly pullRequest?: {
-    readonly number: number;
-    readonly state: "open" | "merged";
-    readonly draft?: true;
-    readonly failing?: true;
-  };
-  /** Its agent goes on after a reply: the turn is over and the session still runs. */
-  readonly goesOn?: true;
-  /** Sent while it works. */
-  readonly queued?: string;
-  /** Minutes since its last change, or since it began to work. */
-  readonly ago?: number;
-  /** The day of its last change, counted back from today. */
-  readonly day?: readonly [daysAgo: number, time: string];
-  /** Minutes since its last change on a quiet day, when nothing works and nothing waits. */
-  readonly quiet?: number;
-  /** The title of the chat on the same machine that delegated it. */
-  readonly parent?: string;
-}
-
-const pr = (
-  number: number,
-  state: "open" | "merged",
-  more: { draft?: true; failing?: true } = {},
-) => ({ number, state, ...more }) as const;
 
 const COORDINATOR = "Coordinate the settings redesign over web, desktop and phone";
 const CHATS: ReadonlyArray<DayChat> = [
@@ -221,7 +187,8 @@ function writeChat(database: DatabaseSync, threadId: string, chat: DayChat, scen
       .run(...Object.values(values), threadId);
   };
   set("projection_threads", {
-    ...{ created_at: time, updated_at: time, latest_user_message_at: time },
+    created_at: chat.created === undefined ? time : iso(Date.now() - chat.created * MINUTE),
+    ...{ updated_at: time, latest_user_message_at: time },
     branch: chat.branch ?? null,
   });
   set("projection_turns", { requested_at: time, started_at: time });
@@ -238,6 +205,16 @@ function writeChat(database: DatabaseSync, threadId: string, chat: DayChat, scen
     .run(time, threadId);
   if (chat.goesOn === true && scene !== "quiet") {
     set("projection_thread_sessions", { status: "running" });
+  }
+  if (chat.asleep === true) set("projection_thread_sessions", { status: "stopped" });
+  if (chat.groupTitle !== undefined) {
+    set("projection_threads", {
+      work_group_json: JSON.stringify({ customTitle: chat.groupTitle }),
+    });
+  }
+  if (chat.temporary === true) {
+    const rule = { afterMinutes: null, onClose: false, onSettle: false };
+    set("projection_threads", { temporary_json: JSON.stringify({ rule, since: time }) });
   }
   if (chat.snoozed === true) {
     set("projection_threads", { snoozed_until: iso(at(1, "09:00")), snoozed_at: iso(Date.now()) });
@@ -323,12 +300,18 @@ function copyChat(
   }
 }
 
-async function fill(node: ScratchNode, chats: ReadonlyArray<DayChat>, scene: Scene): Promise<void> {
+type StartedChat = readonly [threadId: string, chat: DayChat];
+
+async function fill(
+  node: ScratchNode,
+  chats: ReadonlyArray<DayChat>,
+  scene: Scene,
+): Promise<ReadonlyArray<StartedChat>> {
   // Before the first chat, so that one that is about to work has none of it on its clock.
   for (const project of new Set(chats.map((chat) => chat.project ?? "sidecar"))) {
     await node.addProject(project);
   }
-  const started: Array<readonly [string, DayChat]> = [];
+  const started: Array<StartedChat> = [];
   const start = async (chat: DayChat) => {
     const asks = scene === "quiet" ? undefined : chat.asks;
     const threadId = await node.startThread(chat.title, asks ?? "Say hello", {
@@ -380,13 +363,55 @@ async function fill(node: ScratchNode, chats: ReadonlyArray<DayChat>, scene: Sce
       }
     }
   });
+  return started;
 }
+
+/** What a chat records of the one on another machine that started it, as a link would. */
+async function linkOverMachines(
+  machines: ReadonlyArray<{ readonly node: ScratchNode; chats: ReadonlyArray<StartedChat> }>,
+): Promise<void> {
+  for (const { node, chats } of machines) {
+    const links = chats.flatMap(([threadId, { parent }]) => {
+      if (parent === undefined || chats.some(([, { title }]) => title === parent)) return [];
+      for (const other of machines) {
+        const found = other.chats.find(([, { title }]) => title === parent);
+        if (found === undefined) continue;
+        const nodeLabel = MACHINES[found[1].machine].name;
+        const startedBy = {
+          environmentId: other.node.environmentId,
+          threadId: found[0],
+          nodeLabel,
+        };
+        return [{ threadId, workGroup: JSON.stringify({ startedBy }) }];
+      }
+      return [];
+    });
+    if (links.length === 0) continue;
+    await node.changeData((database) => {
+      const link = database.prepare(
+        "UPDATE projection_threads SET work_group_json = ? WHERE thread_id = ?",
+      );
+      for (const { threadId, workGroup } of links) link.run(workGroup, threadId);
+    });
+  }
+}
+
+const chatsOf = (scene: Scene): ReadonlyArray<DayChat> => {
+  if (scene === "groups") return GROUPS;
+  if (scene === "group-edges") return GROUP_EDGES;
+  return scene === "crowd" ? CROWD : CHATS;
+};
 
 /** Starts the scene's machines, the one with the most chats first. */
 export async function startBusyDay(scene: Scene): Promise<ReadonlyArray<ScratchNode>> {
-  const ids: ReadonlyArray<MachineId> =
-    scene === "busy" || scene === "quiet" ? ["m5", "m4", "pc"] : ["m5"];
+  const all = Object.keys(MACHINES) as ReadonlyArray<MachineId>;
+  const chats = chatsOf(scene);
+  const ids =
+    scene === "one" || scene === "empty" || scene === "many"
+      ? all.slice(0, 1)
+      : all.filter((id) => chats.some(({ machine }) => machine === id));
   const nodes: Array<ScratchNode> = [];
+  const started: Array<{ node: ScratchNode; chats: ReadonlyArray<StartedChat> }> = [];
   try {
     await Promise.all(
       ids.map(async (id, index) => {
@@ -396,13 +421,11 @@ export async function startBusyDay(scene: Scene): Promise<ReadonlyArray<ScratchN
         });
         nodes[index] = node;
         if (scene === "empty") return;
-        await fill(
-          node,
-          CHATS.filter(({ machine }) => machine === id),
-          scene,
-        );
+        const own = chats.filter(({ machine }) => machine === id);
+        started[index] = { node, chats: await fill(node, own, scene) };
       }),
     );
+    await linkOverMachines(started.filter(Boolean));
   } catch (error) {
     await Promise.allSettled(nodes.map((node) => node?.stop()));
     throw error;

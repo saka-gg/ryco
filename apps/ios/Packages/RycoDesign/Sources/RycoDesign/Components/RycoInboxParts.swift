@@ -198,6 +198,70 @@ public struct RycoInboxGroup: View {
   }
 }
 
+/// The last line of an open group whose rows do not all show, or are many: the way to the rest of
+/// them, and to the group's end.
+public struct RycoInboxGroupEnd: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  private let more: String?
+  private let close: String
+  private let closeAccessibilityLabel: String?
+  private let indent: CGFloat
+  private let onMore: () -> Void
+  private let onClose: () -> Void
+
+  /// - Parameters:
+  ///   - more: "Show 15 finished"; nil once all show.
+  ///   - closeAccessibilityLabel: "Close Native iPhone app".
+  ///   - indent: that of the group's rows.
+  public init(
+    more: String?, close: String, closeAccessibilityLabel: String? = nil,
+    indent: CGFloat = .ryco.x4, onMore: @escaping () -> Void, onClose: @escaping () -> Void
+  ) {
+    self.more = more
+    self.close = close
+    self.closeAccessibilityLabel = closeAccessibilityLabel
+    self.indent = indent
+    self.onMore = onMore
+    self.onClose = onClose
+  }
+
+  public var body: some View {
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 22))
+    layout {
+      if let more {
+        button(more, .regular, action: onMore)
+          .foregroundStyle(.ryco.foregroundSecondary)
+          .accessibilityIdentifier("inbox.group.more")
+      }
+      button(close, .medium, action: onClose)
+        .foregroundStyle(.ryco.accentStrong)
+        .accessibilityLabel(closeAccessibilityLabel ?? close)
+        .accessibilityIdentifier("inbox.group.close")
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.leading, .ryco.x5 + indent)
+    .padding(.trailing, .ryco.x5)
+    .background(.ryco.screen)
+    .overlay(alignment: .top) { RycoInboxLine().padding(.leading, .ryco.x5 + indent) }
+  }
+
+  private func button(
+    _ title: String, _ weight: RycoFontWeight, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Text(title)
+        .rycoFont(size: 13, lineHeight: 17, weight)
+        .multilineTextAlignment(.leading)
+        .frame(minHeight: .ryco.touchTarget)
+        .contentShape(RycoTouchShape(.rect))
+    }
+    .buttonStyle(.rycoPress)
+  }
+}
+
 /// The last line of the card at the top: what waits outside the filter, and the way to it.
 public struct RycoInboxMore: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize

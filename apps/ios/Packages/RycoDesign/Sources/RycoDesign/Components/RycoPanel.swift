@@ -45,12 +45,15 @@ extension View {
   ///     header.rycoPanel(item: $open, place: { _ in .header(.leading, width: 316) }) { _ in
   ///       RycoMachinePanel(…)
   ///     }
+  ///
+  /// - Parameter onDismiss: runs once the panel is gone. What opens then may take the keyboard.
   public func rycoPanel<Item: Identifiable>(
     item: Binding<Item?>, place: @escaping (Item) -> RycoPanelPlace,
+    onDismiss: @escaping () -> Void = {},
     @ViewBuilder content: @escaping (Item) -> some View
   ) -> some View {
     modifier(
-      RycoOverlayModifier(item: item, opening: .enter, closing: nil) { shown, isShown in
+      RycoOverlayModifier(item: item, opening: .enter, closing: nil, onDismiss: onDismiss) { shown, isShown in
         PanelScreen(place: place(shown), isShown: isShown, close: { item.wrappedValue = nil }) {
           content(shown)
         }

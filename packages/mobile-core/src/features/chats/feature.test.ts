@@ -12,7 +12,10 @@ import {
   STUDIO,
   thread,
 } from "../../../test/support/chatsHost.ts";
+import type { chatsContract } from "./contract.ts";
 import { clockTime } from "./model/homeWords.ts";
+
+type ActionResult = (typeof chatsContract)["commands"]["runAction"]["result"]["Type"];
 
 let host: Awaited<ReturnType<typeof startChatsHost>>;
 const settled = { settledOverride: "settled", settledAt: minutesAgo(20) };
@@ -33,6 +36,10 @@ const lines = (list: List) =>
         return `${content.expanded ? "v" : ">"} ${content.accessibilityLabel}`;
       case "chat":
         return `${content.nested ? "  " : ""}${content.threadId}`;
+      case "group":
+        return `[${content.title}] ${content.parts.map(({ text }) => text).join(" · ")}`;
+      case "group-more":
+        return `  ${content.moreLabel ?? content.closeLabel}`;
       case "delegated":
         return content.summary;
       case "note":
@@ -49,6 +56,12 @@ const chat = (list: List, id: string) => {
   if (content?.kind !== "chat") throw new Error(`${id} is not listed.`);
   return content;
 };
+const group = (list: List, id: string) => {
+  const content = list.read().lists.rows.find((row) => row.id === groupId(id))?.content;
+  if (content?.kind !== "group") throw new Error(`The group of ${id} is not listed.`);
+  return content;
+};
+const groupId = (id: string) => `group:${rowId(id)}`;
 /** What a chat's second line says, as it is read. */
 const partsOf = (list: List, id: string) => chat(list, id).parts.map((part) => part.text);
 const chips = (list: List) =>
@@ -57,6 +70,8 @@ const actionsOf = (list: List, id: string) =>
   list.read().state.actionSets.find((set) => set.id === chat(list, id).actionsId)!;
 const act = async (id: string, actionId: string) =>
   (await host.run("runAction", { rowId: rowId(id), actionId })).value;
+const actOnGroup = async (id: string, actionId: string) =>
+  (await host.run("runAction", { rowId: groupId(id), actionId })).value as ActionResult;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
@@ -132,56 +147,7 @@ describe("the list", () => {
     expect(partsOf(list, "idle")).toEqual(["ryco", "5 min ago"]);
   });
 
-  it("counts the chats each section lists, also with delegated ones", async () => {
-    host.sync([
-      thread("host", running("host")),
-      thread("child-1", { ...lineage, ...running("child-1") }),
-      thread("child-2", { ...lineage, ...running("child-2") }),
-      thread("child-done", lineage),
-      thread("child-asks", { ...lineage, hasPendingApprovals: true }),
-      thread("alone", running("alone")),
-      thread("rests"),
-      thread("child-works", {
-        lineage: { parentThreadId: "rests", rootThreadId: "rests", relationship: "delegated" },
-        ...running("child-works"),
-      }),
-    ]);
-    const list = openList();
-    const shown = (filter: string) =>
-      host
-        .run("selectFilter", { filter })
-        .then(() =>
-          list
-            .read()
-            .lists.rows.flatMap(({ content }) =>
-              content.kind === "chat" && !content.nested ? [content.threadId] : [],
-            ),
-        );
-    expect(lines(list)).toEqual([
-      "Needs you",
-      "child-asks",
-      "v Working, 3 chats",
-      "alone",
-      // Its parent rests: folded there nobody would see that it works.
-      "child-works",
-      "host",
-      "3 delegated · 2 working · 1 done",
-      "Recent",
-      "rests",
-    ]);
-    expect(chips(list)).toMatchObject({ "needs-you": 1, working: 3 });
-    expect(await shown("needs-you")).toEqual(["child-asks"]);
-    expect(await shown("working")).toEqual(["alone", "child-works", "host"]);
-    expect(list.read().state.projectMenu.choices).toMatchObject([
-      { title: "All projects", count: null },
-      { title: "ryco", count: 5 },
-    ]);
-    await host.run("toggleGroup", { hostId: rowId("host") });
-    expect(lines(list).filter((line) => line.startsWith("  "))).toHaveLength(3);
-    expect(chips(list)).toMatchObject({ "needs-you": 1, working: 3 });
-  });
-
-  it("counts the same in chip, heading and rows with several delegating parents", async () => {
+  it("counts every chat, also those that stand in a group", async () => {
     const parents = ["one", "two", "three"];
     host.sync([
       thread("alone", running("alone")),
@@ -190,41 +156,61 @@ describe("the list", () => {
         ...Array.from({ length: index + 1 }, (_, child) =>
           thread(`${parent}-${child}`, {
             lineage: { parentThreadId: parent, rootThreadId: parent, relationship: "delegated" },
-            ...running(`${parent}-${child}`),
+            ...(child === 1 ? { hasPendingApprovals: true } : running(`${parent}-${child}`)),
           }),
         ),
       ]),
     ]);
     const list = openList();
-    const standalone = () =>
-      list.read().lists.rows.filter(({ content }) => content.kind === "chat" && !content.nested)
-        .length;
+    const ofKind = (kind: string) =>
+      list.read().lists.rows.filter(({ content }) => content.kind === kind).length;
     const heading = () =>
       list
         .read()
         .lists.rows.flatMap(({ content }) =>
           content.kind === "working" ? [content.count] : [],
         )[0];
-    // Ten chats work. Six of them are folded under the three that started them.
-    expect([chips(list).working, heading(), standalone()]).toEqual([4, 4, 4]);
-    for (const parent of parents) await host.run("toggleGroup", { hostId: rowId(parent) });
-    expect(lines(list).filter((line) => line.startsWith("  "))).toHaveLength(6);
-    expect([chips(list).working, heading(), standalone()]).toEqual([4, 4, 4]);
+    // Ten chats, eight of which work. Two of them wait, and nine stand in the three groups.
+    expect(chips(list)).toMatchObject({ "needs-you": 2, working: 8 });
+    expect([heading(), ofKind("group"), ofKind("chat")]).toEqual([8, 3, 3]);
+    expect(list.read().state.projectMenu.choices).toMatchObject([
+      { title: "All projects", count: null },
+      { title: "ryco", count: 10 },
+    ]);
+    // Open or closed, the numbers stay.
+    for (const parent of parents) await host.run("toggleWorkGroup", { rowId: groupId(parent) });
+    expect([heading(), ofKind("chat")]).toEqual([8, 3 + 9]);
+    expect(chips(list)).toMatchObject({ "needs-you": 2, working: 8 });
+    // A chip lists what it counts, each chat on a row of its own that names its group.
     await host.run("selectFilter", { filter: "working" });
-    expect([chips(list).working, standalone()]).toEqual([4, 4]);
+    expect([ofKind("chat"), ofKind("group")]).toEqual([8, 0]);
+    expect(partsOf(list, "two-0")).toEqual(["ryco", "Chat two"]);
+    await host.run("selectFilter", { filter: "needs-you" });
+    expect(ofKind("chat")).toBe(2);
+    await host.run("selectFilter", { filter: "by-project" });
+    expect(lines(list)[0]).toBe("ryco · 10");
   });
 
-  it("filters, and unfolds shelves and a delegated group", async () => {
-    host.sync([thread("host"), thread("child", lineage), thread("over", settled)]);
+  it("filters, and unfolds shelves and what a snoozed chat delegated", async () => {
+    const later = { snoozedUntil: minutesAgo(-90), snoozedAt: minutesAgo(5) };
+    host.sync([
+      thread("host", later),
+      thread("child", { ...lineage, ...later }),
+      thread("over", settled),
+      thread("rests"),
+    ]);
     const list = openList();
-    const folded = lines(list);
-    expect(folded).toEqual(["Recent", "host", "1 delegated · 1 done", "> Settled, 1 chat"]);
+    const folded = ["Recent", "rests", "> Snoozed, 2 chats", "> Settled, 1 chat"];
+    expect(lines(list)).toEqual(folded);
+    await host.run("toggleShelf", { shelf: "snoozed" });
     await host.run("toggleGroup", { hostId: rowId("host") });
     await host.run("toggleShelf", { shelf: "settled" });
     expect(lines(list)).toEqual([
       "Recent",
+      "rests",
+      "v Snoozed, 2 chats",
       "host",
-      folded[2],
+      "1 delegated · 1 done",
       "  child",
       "v Settled, 1 chat",
       "over",
@@ -232,7 +218,7 @@ describe("the list", () => {
 
     const { listKey } = list.read().state;
     await host.run("selectFilter", { filter: "done" });
-    expect(lines(list)).toEqual(["host", folded[2], "over"]);
+    expect(lines(list)).toEqual(["rests", "over", "> Snoozed, 2 chats"]);
     expect(list.read().state.listKey).not.toBe(listKey);
     await host.run("selectFilter", { filter: "needs-you" });
     expect(lines(list)).toEqual(["Nothing waits for you."]);
@@ -336,17 +322,27 @@ describe("the list", () => {
     expect(list.read().state.selectedMachineId).toBeNull();
   });
 
-  it("lists every chat of a work group, also one another machine started", () => {
+  it("groups chats across machines, and says so in the sentence", async () => {
     host.addMachine(LAPTOP, "Laptop");
     host.sync([thread("host"), thread("waits", { ...lineage, hasPendingApprovals: true })]);
     const startedBy = { environmentId: STUDIO, threadId: "host", nodeLabel: "Studio" };
     host.sync([thread("remote", { workGroup: { startedBy } })], { environmentId: LAPTOP });
     const list = openList();
-    expect(lines(list).toSorted()).toEqual(["Needs you", "Recent", "host", "remote", "waits"]);
-    const remote = list.read().lists.rows.find((row) => row.id === rowId("remote", LAPTOP));
-    expect(remote?.content).toMatchObject({
-      accessibilityLabel: expect.stringContaining("Delegated from Chat host"),
+    expect(lines(list)).toEqual([
+      "Needs you",
+      "waits",
+      "Recent",
+      "[Chat host] ryco · 3 chats · 2 done · 5 min ago",
+    ]);
+    expect(chat(list, "waits")).toMatchObject({
+      parts: [{ text: "ryco", icon: "group" }, {}],
+      accessibilityLabel: expect.stringContaining("In group Chat host"),
     });
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    const remote = list
+      .read()
+      .lists.rows.find((row) => row.id === `member:${rowId("remote", LAPTOP)}`);
+    expect(remote?.content).toMatchObject({ parts: [{ text: "Laptop" }], member: true });
   });
 
   it("names a temporary chat, and hides it everywhere while the screen is shared", async () => {
@@ -920,5 +916,258 @@ describe("a project's picture", () => {
     const changed = { source: "data:image/png;base64,BB==", current: true };
     expect((await icon(null, "p2", false)).value).toEqual(changed);
     expect(host.readIcon).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a work group", () => {
+  const child = (id: string, fields = {}) => thread(id, { ...lineage, ...fields });
+  const sent = (type: string) =>
+    host.dispatchCommand.mock.calls.flatMap(([command]) =>
+      command.type === type ? [command] : [],
+    );
+  const busy = () => [
+    thread("host", running("host")),
+    child("asks", { hasPendingApprovals: true }),
+    child("one"),
+    child("two"),
+  ];
+
+  beforeEach(() =>
+    host.addMachine(STUDIO, "Studio", "owner", (config) => ({
+      ...config,
+      environment: {
+        ...config.environment,
+        capabilities: { ...config.environment.capabilities, threadWorkGroups: true },
+      },
+    })),
+  );
+
+  it("opens the chat that waits, from its button and from its menu", async () => {
+    host.sync(busy());
+    const list = openList();
+    expect(group(list, "host")).toMatchObject({
+      expanded: false,
+      compact: true,
+      now: null,
+      waiting: { label: "Approval", environmentId: STUDIO, threadId: "asks", rowId: rowId("asks") },
+    });
+    expect(await actOnGroup("host", "open-waiting")).toMatchObject({
+      outcome: { kind: "open-chat", threadId: "asks" },
+    });
+  });
+
+  it("stays open while the list changes around it, and across chips", async () => {
+    host.sync(busy());
+    const list = openList();
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    const members = () => lines(list).filter((line) => line.startsWith("  "));
+    expect(members()).toEqual(["  host", "  asks", "  one", "  two"]);
+    host.sync([...busy(), child("three"), thread("other")]);
+    await eventually(() => expect(members()).toHaveLength(5));
+    await host.run("selectFilter", { filter: "working" });
+    await host.run("selectFilter", { filter: "all" });
+    expect(members()).toHaveLength(5);
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    expect(members()).toEqual([]);
+  });
+
+  it("stays open when its first chat is another one", async () => {
+    const below = { lineage: { ...lineage.lineage, parentThreadId: "one" } };
+    const rest = [child("one"), child("two", { ...below, ...running("two") })];
+    host.sync([thread("host"), ...rest]);
+    const list = openList();
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    host.sync([thread("host", { archivedAt: minutesAgo(1) }), ...rest]);
+    await eventually(() => expect(group(list, "one")).toMatchObject({ expanded: true }));
+    await host.run("toggleWorkGroup", { rowId: groupId("one") });
+    host.sync([thread("host"), ...rest]);
+    await eventually(() => expect(group(list, "host")).toMatchObject({ expanded: false }));
+  });
+
+  it("writes again only the rows that a toggle changes", async () => {
+    host.sync([...busy(), thread("a"), thread("b"), thread("c", running("c"))]);
+    const list = openList();
+    const before = new Map(list.read().lists.rows.map((row) => [row.id, row]));
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    const changed = list
+      .read()
+      .lists.rows.filter((row) => before.has(row.id) && before.get(row.id) !== row);
+    expect(changed.map(({ id }) => id)).toEqual([groupId("host")]);
+  });
+
+  it("shows a long one's finished chats when asked, and closes at its end", async () => {
+    const old = Array.from({ length: 24 }, (_, index) => child(`t${index}`));
+    host.sync([thread("host", running("host")), ...old]);
+    const list = openList();
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    expect(lines(list)).toContain("  Show 15 finished");
+    await host.run("showWholeGroup", { rowId: groupId("host") });
+    expect(lines(list).filter((line) => line.startsWith("  "))).toHaveLength(26);
+    expect(lines(list)).toContain("  Close");
+  });
+
+  it("is found by its name, closed, above the chats it is not counted with", async () => {
+    host.sync([
+      thread("host", { workGroup: { customTitle: "Native app" } }),
+      child("one", { title: "Native icons" }),
+    ]);
+    openList();
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    const search = host.open("search", { query: "native" });
+    const rows = () => search.read().lists.rows;
+    expect(search.read().state.heading).toBe("1 group, 1 chat");
+    expect(host.open("search", { query: "native app" }).read().state.heading).toBe("1 group");
+    expect(rows().map(({ id }) => id)).toEqual([`found:${rowId("host")}`, rowId("one")]);
+    expect(rows()[0]!.content).toMatchObject({ titleHit: "Native", expanded: false });
+    expect(rows()[1]!.content).toMatchObject({
+      parts: [{}, { text: "Native app", icon: "group" }, {}],
+    });
+    await host.run("toggleWorkGroup", { rowId: `found:${rowId("host")}` });
+    expect(rows()).toHaveLength(4);
+    // The next search has it closed again, and the list keeps it open.
+    const next = host.open("search", { query: "native a" });
+    expect(next.read().lists.rows.map(({ id }) => id)).toEqual([`found:${rowId("host")}`]);
+  });
+
+  it("still takes the name typed while its row moved", async () => {
+    const below = { lineage: { ...lineage.lineage, parentThreadId: "one" } };
+    const chain = (fields = {}) => [child("one", fields), child("two", { ...below, ...fields })];
+    host.sync([thread("host", running("host")), ...chain()]);
+    openList();
+    await actOnGroup("host", "rename");
+    const rename = async (name: string) =>
+      (await host.run("renameGroup", { rowId: groupId("host"), name })).value;
+    // Its first chat left, and with that its row has another id.
+    host.sync([thread("host", { archivedAt: minutesAgo(1) }), ...chain()]);
+    expect(await rename("From above")).toEqual({ failure: null });
+    // All of it settled: it stands on the closed shelf.
+    host.sync([thread("host", settled), ...chain(settled)]);
+    expect(await rename("From the shelf")).toEqual({ failure: null });
+    expect(sent("thread.work-group.rename")).toMatchObject([
+      { threadId: "one", title: "From above" },
+      { threadId: "host", title: "From the shelf" },
+    ]);
+  });
+
+  it("asks for a name and saves it where the shown one is", async () => {
+    host.sync(busy());
+    openList();
+    expect(await actOnGroup("host", "rename")).toMatchObject({
+      outcome: { kind: "ask-group-name", form: { name: "Chat host", defaultLabel: null } },
+    });
+    const rename = async (name: string | null) =>
+      (await host.run("renameGroup", { rowId: groupId("host"), name })).value;
+    expect(await rename("  Native\napp ")).toEqual({ failure: null });
+    expect(sent("thread.work-group.rename")).toMatchObject([
+      { threadId: "host", title: "Native app" },
+    ]);
+    // Neither nothing nor the same name is sent.
+    await rename("  ");
+    await rename("Chat host");
+    expect(sent("thread.work-group.rename")).toHaveLength(1);
+    // Its machine left while the name was typed.
+    host.goOffline(STUDIO);
+    await eventually(async () =>
+      expect(await rename("Too late")).toMatchObject({
+        failure: { title: "Could not rename the group" },
+      }),
+    );
+    expect(sent("thread.work-group.rename").at(-1)).not.toMatchObject({ title: "Too late" });
+  });
+
+  it("does not offer a name to a machine that keeps none, or is away", async () => {
+    host.addMachine(LAPTOP, "Laptop");
+    host.sync(busy(), { environmentId: LAPTOP });
+    const list = openList();
+    const rename = (machine: typeof STUDIO) => {
+      const row = list.read().lists.rows.find(({ id }) => id === `group:${rowId("host", machine)}`);
+      if (row?.content.kind !== "group") throw new Error("The group is not listed.");
+      return row.content.menu.find(({ id }) => id === "rename")!.enabled;
+    };
+    expect(rename(LAPTOP)).toBe(false);
+    host.sync(busy());
+    await eventually(() => expect(rename(STUDIO)).toBe(true));
+    host.goOffline(STUDIO);
+    await eventually(() => expect(rename(STUDIO)).toBe(false));
+  });
+
+  it("settles what is finished, with one way back", async () => {
+    host.sync(busy());
+    openList();
+    const undo = host.open("undo", {});
+    expect(await actOnGroup("host", "settle-finished")).toEqual({ outcome: { kind: "done" } });
+    expect(sent("thread.settle").map(({ threadId }) => threadId)).toEqual(["one", "two"]);
+    const { notice } = undo.read().state;
+    expect(notice).toMatchObject({
+      message: "2 chats settled",
+      undoLabel: "Undo. 2 chats settled",
+    });
+    await host.run("undo", { noticeId: notice!.id });
+    expect(sent("thread.sidebar.undo")).toHaveLength(2);
+  });
+
+  it("archives only what it asked about and what is still finished", async () => {
+    host.sync(busy());
+    openList();
+    const { outcome } = await actOnGroup("host", "archive-finished");
+    if (outcome.kind !== "ask-archive") throw new Error("It did not ask.");
+    expect(outcome.question.chatIds).toEqual([rowId("one"), rowId("two")]);
+    expect(sent("thread.archive")).toEqual([]);
+    // Meanwhile one goes on and another ends.
+    host.sync([busy()[0]!, busy()[1]!, child("one"), child("two", running("two")), child("three")]);
+    const { chatIds } = outcome.question;
+    const { value } = await host.run("archiveGroup", { rowId: groupId("host"), chatIds });
+    expect(value).toEqual({ failure: null });
+    expect(sent("thread.archive").map(({ threadId }) => threadId)).toEqual(["one"]);
+    expect(host.open("undo", {}).read().state.notice).toMatchObject({ message: "1 chat archived" });
+  });
+
+  it("pins and lets go of its first chat", async () => {
+    host.sync(busy());
+    const list = openList();
+    await actOnGroup("host", "pin-group");
+    expect(group(list, "host").pin).toMatchObject({ id: "unpin-group" });
+    expect(lines(list).join()).toContain("[Chat host]");
+    await actOnGroup("host", "unpin-group");
+    expect(group(list, "host").pin).toMatchObject({ id: "pin-group" });
+  });
+
+  it("says that a pin takes a chat out, and does", async () => {
+    host.sync(busy());
+    const list = openList();
+    const pin = actionsOf(list, "asks").menu.find(({ id }) => id === "pin");
+    expect(pin).toMatchObject({ detail: "Takes it out of the group" });
+    await act("one", "pin");
+    expect(chat(list, "one").parts.map(({ text }) => text)).toContain("from Chat host");
+  });
+
+  it("says so when it is gone before the finger is up", async () => {
+    host.sync(busy());
+    openList();
+    expect(await actOnGroup("gone", "rename")).toMatchObject({
+      outcome: { kind: "failed", failure: { message: expect.stringContaining("group changed") } },
+    });
+    expect((await host.run("details", { rowId: groupId("gone") })).value).toEqual({
+      details: null,
+    });
+  });
+
+  it("lists under a long press its facts and all it offers", async () => {
+    host.sync(busy());
+    openList();
+    const { value } = await host.run("details", { rowId: groupId("host") });
+    expect(value).toMatchObject({
+      details: {
+        title: "Chat host",
+        facts: [{ label: "State", value: "1 needs approval, 1 working, 2 done" }, {}, {}, {}, {}],
+        actions: [
+          { id: "open-waiting" },
+          { id: "rename" },
+          { id: "pin-group" },
+          { id: "settle-finished" },
+          { id: "archive-finished" },
+        ],
+      },
+    });
   });
 });

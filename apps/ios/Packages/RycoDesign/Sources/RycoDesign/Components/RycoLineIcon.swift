@@ -25,12 +25,14 @@ public enum RycoLineGlyph: String, CaseIterable, Sendable {
   case folder
   case gauge
   case gear
+  case group
   case laptop
   case machines
   case merge
   case mini
   case offline
   case pc
+  case pencil
   case pin
   case plan
   case plus
@@ -41,6 +43,8 @@ public enum RycoLineGlyph: String, CaseIterable, Sendable {
   case retry
   case search
   case server
+  case temporary
+  case undo
   case warning
 
   /// The mark as a template image.

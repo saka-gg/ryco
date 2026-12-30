@@ -6,7 +6,6 @@ import {
   planDelegatedNesting,
   sessionFailureDetail,
   type DelegatedNestingItem,
-  type DelegatedNestingUrgency,
   type SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
 import { sanitizeThreadErrorMessage } from "@ryco/client-runtime/errors";
@@ -16,14 +15,17 @@ import type { ThreadLineage } from "@ryco/contracts/orchestration";
 import type { ChatsFilter } from "./chatsListModel.ts";
 import { epochOf, type HomeTexts } from "./homeWords.ts";
 import type { ChangeRequestBadge } from "./changeRequestBadge.ts";
+import type { HomeEntries, HomeEntry, HomeGroup, HomeProjectGroup } from "./homeGroupModel.ts";
 import type { InboxThreadRow } from "./inboxModel.ts";
 
 // The native app's home: which chats stand in which section, in which order, and what a count
 // means. The Expo app's list (`chatsListModel.ts`) has its own rules and does not read this.
 //
-// One rule for counts: a count is the number of chats its section lists on their own. The chips,
-// the headings and the lists all read the same `HomeSections`, so they cannot disagree. A
-// delegated chat that is folded under its parent is not counted: the parent's line says it.
+// One rule for counts: a count is always a number of chats, never of groups, those inside a group
+// included. The chips, the headings and the lists all read the same `HomeSections`, which hold
+// every chat on its own, so they cannot disagree. Under All a work group stands in place of its
+// chats (`homeGroupModel.ts`). Delegated chats fold under their parent only on the shelves whose
+// chats are in no group, Snoozed and Hidden.
 
 /** What a chat does or needs, by its machine's last word, also while that machine is away. */
 export type HomeStatus =
@@ -190,67 +192,51 @@ const WAITING: ReadonlySet<HomeStatus> = new Set(["approval", "question", "plan"
 
 /** It waits for the person. A chat on a shelf does not: the person put it there. */
 export const isWaiting = (chat: HomeChat) => chat.shelf === null && WAITING.has(chat.status);
-const isWorking = (chat: HomeChat) =>
+export const isWorking = (chat: HomeChat) =>
   chat.shelf === null && (chat.status === "working" || chat.status === "connecting");
-/** Over or put away: folding it hides nothing the person has to know. */
-const isAtRest = (chat: HomeChat) => chat.status === "done" && chat.row.woke !== true;
 
-/** The three sections, and the shelves below them. Every chat is in one, or folded in a parent. */
+/** The three sections, and the shelves below them. Every chat is in one of them. */
 export interface HomeSections {
   readonly needsYou: ReadonlyArray<HomeChat>;
   readonly working: ReadonlyArray<HomeChat>;
   readonly recent: ReadonlyArray<HomeChat>;
-  readonly snoozed: ReadonlyArray<HomeChat>;
   readonly settled: ReadonlyArray<HomeChat>;
+  /** With the chats another one of the shelf delegated folded under it. */
+  readonly snoozed: ReadonlyArray<HomeChat>;
   readonly hidden: ReadonlyArray<HomeChat>;
 }
 
-function urgencyOf(chat: HomeChat): DelegatedNestingUrgency {
-  if (chat.shelf !== null) return chat.shelf;
-  if (isWaiting(chat)) return "needs-input";
-  return isWorking(chat) ? "active" : "recent";
-}
+type Lineages = ReadonlyMap<string, ThreadLineage | null | undefined>;
 
-/**
- * Folds delegated chats under the chat that asked for them, where that hides nothing: a chat at
- * rest folds under any parent, a working one only under a parent that works too. One that waits,
- * failed, is pinned, or works for a parent at rest stands on its own, so its section lists it and
- * the section's count is right.
- */
-export function nestHomeChats(
+/** Folds the delegated chats of one shelf under the chat of it that asked for them. */
+function nestDelegated(
   chats: ReadonlyArray<HomeChat>,
-  lineageByKey: ReadonlyMap<string, ThreadLineage | null | undefined>,
+  shelf: HomeShelf,
+  lineageByKey: Lineages,
 ): ReadonlyArray<HomeChat> {
   if (!chats.some((chat) => isDelegatedThreadLineage(chat.row.lineage))) return chats;
-  const plan = (among: ReadonlyArray<HomeChat>, folds: (chat: HomeChat) => boolean) =>
-    planDelegatedNesting(
-      among.map((chat): DelegatedNestingItem => ({
-        key: chat.key,
-        environmentId: chat.row.environmentId,
-        threadId: chat.row.threadId,
-        lineage: chat.row.lineage,
-        pinned: chat.row.pinned || !folds(chat),
-        urgency: urgencyOf(chat),
-      })),
-      { lineageByKey },
-    ).hostByChildKey;
-  const working = plan(chats.filter(isWorking), () => true);
-  const resting = plan(
-    chats.filter((chat) => !working.has(chat.key)),
-    isAtRest,
+  const { hostByChildKey } = planDelegatedNesting(
+    chats.map((chat): DelegatedNestingItem => ({
+      key: chat.key,
+      environmentId: chat.row.environmentId,
+      threadId: chat.row.threadId,
+      lineage: chat.row.lineage,
+      pinned: chat.row.pinned,
+      urgency: shelf,
+    })),
+    { lineageByKey },
   );
-  if (working.size + resting.size === 0) return chats;
+  if (hostByChildKey.size === 0) return chats;
   const childrenByHost = new Map<string, HomeChat[]>();
-  const hostOf = (chat: HomeChat) => working.get(chat.key) ?? resting.get(chat.key);
   for (const chat of chats) {
-    const host = hostOf(chat);
+    const host = hostByChildKey.get(chat.key);
     if (host === undefined) continue;
     const children = childrenByHost.get(host);
     if (children) children.push(chat);
     else childrenByHost.set(host, [chat]);
   }
   return chats.flatMap((chat) => {
-    if (hostOf(chat) !== undefined) return [];
+    if (hostByChildKey.has(chat.key)) return [];
     const children = childrenByHost.get(chat.key);
     return [
       children === undefined
@@ -267,25 +253,29 @@ export function nestHomeChats(
 }
 
 type Order = (left: HomeChat, right: HomeChat) => number;
-const byKey: Order = (left, right) => left.key.localeCompare(right.key);
+export const byKey = (left: { readonly key: string }, right: { readonly key: string }) =>
+  left.key.localeCompare(right.key);
 
 /** The longest wait first. A plan stops nothing, so plans come last. */
-const waitingOrder: Order = (left, right) =>
+export const waitingOrder: Order = (left, right) =>
   Number(left.status === "plan") - Number(right.status === "plan") ||
   left.changedAt - right.changedAt ||
   byKey(left, right);
 
-const beganAt = (chat: HomeChat) => epochOf(chat.startedAt) ?? chat.changedAt;
+export const beganAt = (chat: HomeChat) => epochOf(chat.startedAt) ?? chat.changedAt;
 /** The newest work first. */
 const workingOrder: Order = (left, right) => beganAt(right) - beganAt(left) || byKey(left, right);
 
 const recentRank = (chat: HomeChat) => (chat.status === "failed" ? 0 : chat.row.pinned ? 1 : 2);
 /** Failures, then pinned chats, then the newest. */
-const recentOrder: Order = (left, right) =>
+export const recentOrder: Order = (left, right) =>
   recentRank(left) - recentRank(right) || right.restedAt - left.restedAt || byKey(left, right);
 
-/** Sorts nested chats into their sections. A shelf keeps the order it comes in. */
-export function buildHomeSections(chats: ReadonlyArray<HomeChat>): HomeSections {
+/** Sorts chats into their sections. A shelf keeps the order it comes in. */
+export function buildHomeSections(
+  chats: ReadonlyArray<HomeChat>,
+  lineageByKey: Lineages = new Map(),
+): HomeSections {
   const on = (shelf: HomeShelf) => chats.filter((chat) => chat.shelf === shelf);
   return {
     needsYou: chats.filter(isWaiting).toSorted(waitingOrder),
@@ -293,39 +283,18 @@ export function buildHomeSections(chats: ReadonlyArray<HomeChat>): HomeSections 
     recent: chats
       .filter((chat) => chat.shelf === null && !isWaiting(chat) && !isWorking(chat))
       .toSorted(recentOrder),
-    snoozed: on("snoozed"),
     settled: on("settled"),
-    hidden: on("hidden"),
+    snoozed: nestDelegated(on("snoozed"), "snoozed", lineageByKey),
+    hidden: nestDelegated(on("hidden"), "hidden", lineageByKey),
   };
 }
 
-/** The chats the sections list without a shelf: what a project's count counts. */
+/** The chats the sections list without a shelf. */
 export const listedChats = ({ needsYou, working, recent }: HomeSections) => [
   ...needsYou,
   ...working,
   ...recent,
 ];
-
-export interface HomeProjectGroup extends HomeProject {
-  readonly chats: ReadonlyArray<HomeChat>;
-}
-
-/** The listed chats by project, each group where its first chat stands in the list. */
-export function groupByProject(sections: HomeSections): ReadonlyArray<HomeProjectGroup> {
-  const groups = new Map<string, HomeProject & { readonly chats: HomeChat[] }>();
-  for (const chat of listedChats(sections)) {
-    const group = groups.get(chat.projectKey);
-    if (group) group.chats.push(chat);
-    else {
-      groups.set(chat.projectKey, {
-        key: chat.projectKey,
-        label: chat.projectLabel,
-        chats: [chat],
-      });
-    }
-  }
-  return [...groups.values()];
-}
 
 /** "4 delegated · 2 working · 2 done", for the chats folded under one. */
 export function delegatedLine(children: ReadonlyArray<HomeChat>, t: HomeTexts): string {
@@ -340,8 +309,8 @@ export function delegatedLine(children: ReadonlyArray<HomeChat>, t: HomeTexts): 
   ].join(" · ");
 }
 
-/** What stands next to a chat: its section, its project's group, or a search's hits. */
-export type HomeLayout = "section" | "project" | "search";
+/** What stands next to a chat: its section, its project's group, a search's hits, or its group. */
+export type HomeLayout = "section" | "project" | "search" | "member";
 
 /** A row's place among its neighbours: lines between rows, round corners at a card's ends. */
 export interface HomePlace {
@@ -373,6 +342,29 @@ export type HomeItem =
       readonly chat: HomeChat;
       readonly layout: HomeLayout;
       readonly nested: boolean;
+      /** The work group it belongs to. */
+      readonly group: HomeGroup | null;
+      /** The row names its group, rather than only marking that it has one. */
+      readonly namesGroup: boolean;
+      readonly place: HomePlace;
+    }
+  | {
+      /** A work group in place of its chats, which follow while it is open. */
+      readonly kind: "group";
+      readonly key: string;
+      readonly group: HomeGroup;
+      readonly layout: Exclude<HomeLayout, "member">;
+      readonly expanded: boolean;
+      readonly place: HomePlace;
+    }
+  | {
+      /** The end of a long open group: the rest of its finished chats, and a way to close it. */
+      readonly kind: "group-end";
+      readonly key: string;
+      /** The group's row. */
+      readonly groupId: string;
+      readonly title: string;
+      readonly remaining: number;
       readonly place: HomePlace;
     }
   | {
@@ -403,14 +395,34 @@ export type HomeItem =
 
 type Unplaced<Item> = Item extends { readonly place: HomePlace } ? Omit<Item, "place"> : never;
 
-const placed = (items: ReadonlyArray<Unplaced<HomeItem>>, card = false): ReadonlyArray<HomeItem> =>
+export type UnplacedHomeItem = Unplaced<HomeItem>;
+
+export const placed = (
+  items: ReadonlyArray<Unplaced<HomeItem>>,
+  card = false,
+): ReadonlyArray<HomeItem> =>
   items.map((item, index) => ({
     ...item,
     place: { card, first: index === 0, last: index === items.length - 1 },
   }));
 
+/** How many chats these rows stand for: a count never counts groups. */
+export const chatsIn = (entries: ReadonlyArray<HomeEntry>) =>
+  entries.reduce((sum, entry) => sum + ("chats" in entry ? entry.chats.length : 1), 0);
+
+/** A row of a section, with a group's chats while it is open. */
+export type EntryRows = (
+  entry: HomeEntry,
+  layout: Exclude<HomeLayout, "member">,
+) => ReadonlyArray<UnplacedHomeItem>;
+
 export interface HomeItemsInput {
   readonly sections: HomeSections;
+  /** The sections with a group in place of its chats, for All. */
+  readonly entries: HomeEntries;
+  readonly projects: ReadonlyArray<HomeProjectGroup>;
+  readonly rowsOf: EntryRows;
+  readonly groupOf: (chat: HomeChat) => HomeGroup | null;
   readonly filter: ChatsFilter;
   /** Waiting chats the machine and the project leave out. */
   readonly outside: number;
@@ -425,23 +437,31 @@ export interface HomeItemsInput {
 /** The list as it stands, from the top. */
 export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
   const { sections, filter, outside, t } = input;
-  const rows = (chats: ReadonlyArray<HomeChat>, layout: HomeLayout) =>
-    chats.flatMap((chat): ReadonlyArray<Unplaced<HomeItem>> => {
-      const row = { kind: "chat", key: chat.key, chat, layout, nested: false } as const;
-      if (chat.children.length === 0) return [row];
+  const chatRow = (chat: HomeChat, nested = false): UnplacedHomeItem => ({
+    kind: "chat",
+    key: chat.key,
+    chat,
+    layout: "section",
+    nested,
+    group: input.groupOf(chat),
+    // Next to the group itself a mark says enough.
+    namesGroup: filter !== "all",
+  });
+  /** Every chat on a row of its own. */
+  const chatRows = (chats: ReadonlyArray<HomeChat>) => chats.map((chat) => chatRow(chat));
+  const entryRows = (
+    entries: ReadonlyArray<HomeEntry>,
+    layout: "section" | "project" = "section",
+  ) => entries.flatMap((entry) => input.rowsOf(entry, layout));
+  /** The chats of Snoozed or Hidden, with what they delegated folded under them. */
+  const nestedRows = (chats: ReadonlyArray<HomeChat>) =>
+    chats.flatMap((chat): ReadonlyArray<UnplacedHomeItem> => {
+      if (chat.children.length === 0) return [chatRow(chat)];
       const expanded = input.openHosts.has(chat.key);
       return [
-        row,
+        chatRow(chat),
         { kind: "delegated", key: `delegated:${chat.key}`, host: chat, expanded },
-        ...(expanded
-          ? chat.children.map((child) => ({
-              kind: "chat" as const,
-              key: child.key,
-              chat: child,
-              layout,
-              nested: true,
-            }))
-          : []),
+        ...(expanded ? chat.children.map((child) => chatRow(child, true)) : []),
       ];
     });
   const heading = (key: string, title: string): HomeItem => ({
@@ -452,23 +472,41 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
     project: null,
   });
   const note = (text: string): HomeItem => ({ kind: "note", key: "note", text });
-  const shelf = (name: HomeShelf): ReadonlyArray<HomeItem> => {
+  const shelfLine = (name: HomeShelf, count: number): HomeItem => ({
+    kind: "shelf",
+    key: `section:${name}`,
+    shelf: name,
+    count,
+    expanded: input.openShelves.has(name),
+  });
+  const shelf = (name: "snoozed" | "hidden"): ReadonlyArray<HomeItem> => {
     const chats = sections[name];
     if (chats.length === 0) return [];
-    const expanded = input.openShelves.has(name);
+    const count = chats.reduce((sum, { children }) => sum + 1 + children.length, 0);
     return [
-      { kind: "shelf", key: `section:${name}`, shelf: name, count: chats.length, expanded },
-      ...(!expanded ? [] : name === "settled" ? settledRows() : placed(rows(chats, "section"))),
+      shelfLine(name, count),
+      ...(input.openShelves.has(name) ? placed(nestedRows(chats)) : []),
     ];
   };
-  const settledRows = (before: ReadonlyArray<HomeChat> = []): ReadonlyArray<HomeItem> => {
-    const shown = sections.settled.slice(0, input.settledVisibleCount);
-    const remaining = sections.settled.length - shown.length;
+  const settledRows = <Entry extends HomeEntry>(
+    entries: ReadonlyArray<Entry>,
+    rowsOf: (entries: ReadonlyArray<Entry>) => ReadonlyArray<UnplacedHomeItem>,
+    before: ReadonlyArray<UnplacedHomeItem> = [],
+  ): ReadonlyArray<HomeItem> => {
+    const remaining = chatsIn(entries.slice(input.settledVisibleCount));
     return [
-      ...placed(rows([...before, ...shown], "section")),
+      ...placed([...before, ...rowsOf(entries.slice(0, input.settledVisibleCount))]),
       ...(remaining > 0
         ? [{ kind: "show-more" as const, key: "settled:show-more", remaining }]
         : []),
+    ];
+  };
+  const settledShelf = (): ReadonlyArray<HomeItem> => {
+    const { settled } = input.entries;
+    if (settled.length === 0) return [];
+    return [
+      shelfLine("settled", chatsIn(settled)),
+      ...(input.openShelves.has("settled") ? settledRows(settled, entryRows) : []),
     ];
   };
   const archived: ReadonlyArray<HomeItem> =
@@ -477,7 +515,7 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
       : [];
   const needsYou = placed(
     [
-      ...rows(sections.needsYou, "section"),
+      ...chatRows(sections.needsYou),
       ...(outside > 0 ? [{ kind: "outside" as const, key: "outside", count: outside }] : []),
     ],
     true,
@@ -488,10 +526,14 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
       return needsYou.length > 0 ? needsYou : [note(t("note.waiting"))];
     case "working":
       return sections.working.length > 0
-        ? placed(rows(sections.working, "section"))
+        ? placed(chatRows(sections.working))
         : [note(t("note.working"))];
     case "done": {
-      const done = settledRows(sections.recent.filter((chat) => chat.status === "done"));
+      const done = settledRows(
+        sections.settled,
+        chatRows,
+        chatRows(sections.recent.filter((chat) => chat.status === "done")),
+      );
       return [
         ...(done.length > 0 ? done : [note(t("note.done"))]),
         ...shelf("snoozed"),
@@ -500,20 +542,21 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
     }
     case "by-project":
       return [
-        ...groupByProject(sections).flatMap((group): ReadonlyArray<HomeItem> => [
+        ...input.projects.flatMap((group): ReadonlyArray<HomeItem> => [
           {
             kind: "heading",
             key: `project:${group.key}`,
             title: group.label,
-            count: group.chats.length,
-            project: group.chats[0]!.row.isChat ? null : group.chats[0]!,
+            count: group.count,
+            project: group.chat.row.isChat ? null : group.chat,
           },
-          ...placed(rows(group.chats, "project")),
+          ...placed(entryRows(group.entries, "project")),
         ]),
         { kind: "add-project", key: "add-project" },
       ];
     case "all": {
       const { working } = sections;
+      const { entries } = input;
       return [
         ...(needsYou.length > 0 ? [heading("needs-you", t("section.needsYou")), ...needsYou] : []),
         ...(working.length > 0
@@ -527,13 +570,11 @@ export function homeItems(input: HomeItemsInput): ReadonlyArray<HomeItem> {
               },
             ]
           : []),
-        ...(input.workingFolded ? [] : placed(rows(working, "section"))),
+        ...(input.workingFolded ? [] : placed(entryRows(entries.working))),
         heading("recent", t("section.recent")),
-        ...(sections.recent.length > 0
-          ? placed(rows(sections.recent, "section"))
-          : [note(t("note.done"))]),
+        ...(entries.recent.length > 0 ? placed(entryRows(entries.recent)) : [note(t("note.done"))]),
         ...shelf("snoozed"),
-        ...shelf("settled"),
+        ...settledShelf(),
         ...shelf("hidden"),
         ...archived,
       ];
@@ -551,9 +592,9 @@ export function searchHomeChats(
   const wanted = query.trim().toLowerCase();
   const all = [
     ...listedChats(sections),
-    ...sections.snoozed,
+    ...sections.snoozed.flatMap((chat) => [chat, ...chat.children]),
     ...sections.settled,
-    ...sections.hidden,
+    ...sections.hidden.flatMap((chat) => [chat, ...chat.children]),
   ];
   const found =
     wanted === ""

@@ -2,7 +2,7 @@ import XCTest
 
 /// The Chats tab on the days `scripts/busyDay.ts` can bring about: the approved design, with chats
 /// that wait, work, failed and ended on up to three machines.
-@MainActor final class HomeTests: UITestCase {
+@MainActor final class HomeTests: HomeTestCase {
   private enum Machine: Int { case macBook, macBookPro, desktop }
 
   func testShowsWhatNeedsThePersonFirst() async throws {
@@ -14,9 +14,10 @@ import XCTest
       "Which database for the importer?", "Fix flaky checkout test", "Plan the billing migration",
       // The latest first.
       "Continue the dashboard", "Test the launcher on Windows", "Answer the review comments",
-      "Rewrite the launcher in Tauri", "Coordinate the settings redesign", "Rewrite the iPhone app",
-      // Failures first.
-      "Port the importer to streams", "Validate the Windows build",
+      "Rewrite the launcher in Tauri", "Group Coordinate the settings redesign",
+      "Rewrite the iPhone app",
+      // A group with a chat that waits first, then failures.
+      "Group Which database for the importer?", "Port the importer to streams", "Validate the Windows build",
     ])
     let says = [
       "Which database for the importer?": "SQLite in the repository, or the shared Postgres?",
@@ -32,14 +33,15 @@ import XCTest
       try waitUntil(chatRow(titled: title), "does not say \(words)") { $0.label.contains(words) }
     }
     XCTAssertEqual(count(of: "Needs you"), 3)
-    XCTAssertEqual(count(of: "Working"), 6)
+    // Two of them in one group.
+    XCTAssertEqual(count(of: "Working"), 7)
     XCTAssertTrue(app.buttons["chats.machines"].label.contains("3 machines"))
     XCTAssertTrue(app.buttons["chats.line"].label.contains("Codex limit reached"))
     measure("busy")
     screenshotInBothAppearances("busy")
 
     // A chip shows its section and nothing else, as many chats as it says.
-    for (title, chats) in [("Needs you", 3), ("Working", 6)] {
+    for (title, chats) in [("Needs you", 3), ("Working", 7)] {
       chip(title).tap()
       try waitUntil(app, "does not list \(chats) chats under \(title)") { _ in
         self.titles.count == chats
@@ -74,7 +76,7 @@ import XCTest
     try require(chat, "Nothing works.")
     working.tap()
     try requireGone(chat, "Working did not fold.")
-    XCTAssertTrue(working.label.contains("6"), "It does not say how many work: \(working.label)")
+    XCTAssertTrue(working.label.contains("7"), "It does not say how many work: \(working.label)")
     measure("folded")
     screenshotInBothAppearances("folded")
 
@@ -376,74 +378,5 @@ import XCTest
     chatRow(titled: "Rewrite the iPhone app").press(forDuration: 1)
     try require(app.buttons["panel.archive"], "The long press shows nothing.")
     screenshot("german details")
-  }
-
-  // MARK: Helpers
-
-  private func launch(
-    _ scene: ScratchNode.Scene, on node: ScratchNode, machines: Int, largestText: Bool = false
-  ) async throws {
-    let links = try await node.startScene(scene)
-    XCTAssertEqual(links.count, machines)
-    let control = app.buttons["chats.machines"]
-    for (index, link) in links.enumerated() {
-      if index == 0 {
-        launchFresh(pairingLink: link)
-      } else {
-        app.launchEnvironment["RYCO_PAIRING_URL"] = link
-        relaunch()
-        app.launchEnvironment = [:]
-      }
-      try waitUntil(control, "does not count machine \(index + 1)", within: 60) {
-        $0.exists && $0.label.contains(index == 0 ? "MacBook M5" : "\(index + 1) machines")
-          && $0.label.localizedCaseInsensitiveContains("online")
-      }
-    }
-    if largestText {
-      app.launchArguments += Self.largestText
-      relaunch()
-      try require(control, "The list did not come back.", within: 30)
-    }
-    if scene != .empty {
-      let anyRow = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
-      try require(anyRow.firstMatch, "The chats did not arrive.", within: 30)
-    }
-    // The texts of what waits come after the list.
-    try await Task.sleep(for: .seconds(3))
-  }
-
-  /// The chats on the screen from above, by what VoiceOver says of them.
-  private var titles: [String] {
-    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
-    return rows.allElementsBoundByIndex.compactMap { try? $0.snapshot() }
-      .sorted { $0.frame.minY < $1.frame.minY }.map(\.label)
-  }
-
-  private func requireOrder(_ wanted: [String]) throws {
-    try waitUntil(app, "does not list the chats in their order") { _ in
-      zip(self.titles, wanted).allSatisfy { $0.hasPrefix($1) } && self.titles.count >= wanted.count
-    }
-  }
-
-  private func count(of chip: String) -> Int? {
-    self.chip(chip).label.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) }
-  }
-
-  /// Prints where things are, to compare with the design.
-  private func measure(_ name: String) {
-    guard let screen = try? app.snapshot() else { return }
-    func walk(_ element: any XCUIElementSnapshot) {
-      let id = element.identifier
-      if ["chats.", "machines.", "panel.", "chips"].contains(where: id.hasPrefix)
-        || [.button, .staticText].contains(element.elementType), element.frame.height > 0
-      {
-        let frame = element.frame
-        print(
-          "MEASURE \(name)|\(id)|\(element.label.prefix(40))|\(frame.minX)|\(frame.minY)|\(frame.width)|\(frame.height)"
-        )
-      }
-      element.children.forEach(walk)
-    }
-    walk(screen)
   }
 }

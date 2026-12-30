@@ -420,9 +420,16 @@ draft stays. It needs the machine connected, so such a task never waits in the o
 one section: Needs you (the longest wait first), Working (the latest start first), Recent (failures, pins,
 then the rest). A chip shows one section.
 
-- A count is the number of chats its section lists on their own; chip, heading and rows read the same
-  sections. A delegated chat folded under its parent does not count. One that waits, failed, is pinned or
-  works under a resting parent stands on its own and does.
+- A count is a number of chats, never of groups; chip, heading and rows read the same sections, which hold
+  every chat on its own. Only on the shelves Snoozed and Hidden, whose chats are in no group, delegated chats
+  fold under their parent, and they count there too.
+- Under All and By project a work group ([work-groups.md](work-groups.md)) stands in place of its chats.
+  `model/homeGroupModel.ts` places groups and knows what they offer, `model/homeGroupRow.ts` words them; which
+  chats form a group is decided by the shared `groupWorkRows`. Two constants in `homeGroupModel.ts` say whether a
+  group starts open (`GROUPS_START_OPEN`) and whether the search finds groups (`SEARCH_FINDS_GROUPS`). What was
+  opened is kept in the core (`groupChoices` in `session.ts`) until the group finishes or goes on, not saved.
+- Whatever saves the list must save only what `savableHomeChats` returns: it leaves out temporary chats and all
+  they say about their group.
 - A wait counts from the chat's last change.
 - A row under Working never repeats the word: it says for how long (`workOf`). A session can go on after its
   turn is over, and work in the background outlives it, so the time then comes from the message, the session
@@ -1093,12 +1100,10 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   and after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
-- **Work groups** ([work-groups.md](work-groups.md)): the list folds delegated chats under their parent and shows no
-  groups. `features/chats/model/inboxWorkGroupModel.ts` holds them; `model/homeListModel.ts` lists every chat of a group
-  on its own or under its parent.
-- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
-  time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
-  A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
+- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list marks them inside a group, elsewhere it
+  only tells VoiceOver. The banner with the time left, "Keep this chat" (`features/thread/header.ts` does not pass
+  `temporary`) and the timer mark are missing. A saved copy of chats must leave them out (`savableHomeChats`), as
+  `environmentSnapshotCodec.ts` in `apps/mobile` does.
 - **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`). A default model whose agent is turned off on the
   machine is offered all the same, as in the Expo app.
 - **From outside the app**: a phone build needs the App Group `group.<id>` on `<id>.share`. A form closed after it

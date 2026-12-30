@@ -33,6 +33,7 @@ struct ChatsList: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var position: ScrollPosition
   @State private var slides = RowSlides()
+  @State private var shown = ShownRows()
 
   init(
     chats: TopicStore<ChatsListTopic>, state: ChatsListTopic.State, memory: ChatsScrollMemory,
@@ -61,16 +62,17 @@ struct ChatsList: View {
           ProgressView().tint(.ryco.spinner).padding(.vertical, 48)
         }
         ChatsRows(
-          rows: rows, actionSets: state.actionSets, words: state.words, isBelowLine: state.line != nil)
+          rows: rows, actionSets: state.actionSets, words: state.words,
+          isBelowLine: state.line != nil, shown: shown)
       }
       // Rows that come in above do not move what is being read.
       .scrollTargetLayout()
       // A chat that changes its section goes there, so that the eye can follow it.
       .animation(
-        slides.slide(to: ids, isLoading: state.loading)
-          ? RycoMotion.resize.animation(reduceMotion: reduceMotion) : nil,
+        slides.motion(to: ids, isLoading: state.loading)?.animation(reduceMotion: reduceMotion),
         value: ids)
     }
+    .revealsRows(of: shown, position: $position)
     .contentMargins(.top, chipsHeight, for: .scrollContent)
     .contentMargins(
       .bottom, dynamicTypeSize.isAccessibilitySize ? .ryco.x6 : Self.bottomInset, for: .scrollContent)
@@ -103,21 +105,59 @@ struct ChatsList: View {
   }
 }
 
-/// Whether rows slide to their new places. They do when a chat changes its section or something
-/// folds. When a machine's whole list comes in, rows would run over each other: they just appear.
+/// The rows that are on the screen, to bring one back that is not. Nothing is drawn from it, and
+/// it stays the same object, so that a row does not change with every reading of the list.
+@MainActor final class ShownRows {
+  fileprivate var rows: Set<RowID> = []
+  fileprivate var scroll: ((RowID) -> Void)?
+
+  func reveal(_ row: RowID) {
+    if !rows.contains(row) { scroll?(row) }
+  }
+}
+
+extension View {
+  /// On the scroll view around ``ChatsRows``.
+  func revealsRows(of shown: ShownRows, position: Binding<ScrollPosition>) -> some View {
+    modifier(RevealsRows(shown: shown, position: position))
+  }
+}
+
+private struct RevealsRows: ViewModifier {
+  let shown: ShownRows
+  @Binding var position: ScrollPosition
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    content
+      .onScrollTargetVisibilityChange(idType: RowID.self, threshold: 0.9) { shown.rows = Set($0) }
+      .onChange(of: reduceMotion, initial: true) {
+        shown.scroll = { row in
+          withAnimation(RycoMotion.levelIn.animation(reduceMotion: reduceMotion)) {
+            position.scrollTo(id: row, anchor: .top)
+          }
+        }
+      }
+  }
+}
+
+/// How rows slide to their new places. They do when a chat changes its section or something folds.
+/// When a machine's whole list comes in, rows would run over each other: they just appear.
 @MainActor private final class RowSlides {
   private var rows: [RowID] = []
   private var wasLoading = true
-  private var slides = false
+  private var motion: RycoMotion?
 
   /// The same answer for the same rows, however often the view is read.
-  func slide(to rows: [RowID], isLoading: Bool) -> Bool {
+  func motion(to rows: [RowID], isLoading: Bool) -> RycoMotion? {
     if rows != self.rows {
-      slides = !wasLoading && !isLoading
+      // A group closes a little faster than it opens.
+      motion = wasLoading || isLoading ? nil : rows.count < self.rows.count ? .levelIn : .resize
       self.rows = rows
     }
     wasLoading = isLoading
-    return slides
+    return motion
   }
 }
 
