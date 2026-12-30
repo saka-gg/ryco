@@ -260,6 +260,26 @@ put anything in it that belongs to a machine; forgetting the machine would leave
 (`src/persistence/`): the SQLite file and tables of the Expo app, bounded, removed with the machine, and only
 kept while the preference `rememberThreadContent` is on. Project pictures are there.
 
+**The saved lists** are each machine's projects, checkouts and chats without their messages, one row per machine
+and chat. Both apps use `environmentSnapshotPersistence.ts` and its codec; an app only wires it
+(`savedContent.ts` in this one). They are kept whatever that preference says, and go with the machine, the
+account and "Clear cache".
+
+- They are for showing. They open the lists under the machine as it was last seen, marked offline, and never set
+  its readiness: only a live list the connection accepted allows a change.
+- `App/AppModel.swift` subscribes to the chats before the tabs exist, and the launch surface stays until the first
+  answer, so the first frame of the workspace has the chats. The core waits at most 1.5 s for the file.
+- Nothing of a temporary chat is saved, nor a pointer to one from another chat, nor the checkout only it used
+  (`savableThreads.ts`). That is taken out before a list is written, so a screen that reads a saved list has
+  nothing to hide.
+- At most 400 chats and 2 MB for each machine (archived ones go first, then the oldest), 32 machines and 16 MB
+  in all (the machine written longest ago goes first). A row that cannot be read is dropped, and a file that is
+  damaged is started over; that is only done to files kept out of backups (`isReplaceable` in `SQLiteDatabase`).
+- A Hub machine's saved lists show without the Hub only as long as the sign-in would still be accepted
+  (`isMachineTrustPending`).
+- `App/Support/LaunchMark.swift` writes to the log (category `launch`) when the workspace and its first chats
+  were on screen, in every build.
+
 **A store that is read once and written back whole** reads through `createStoredLoad`
 (`src/persistence/storedLoad.ts`): preferences, drafts and waiting messages. A read that failed says nothing
 about what is stored, so nothing is written until one succeeds. It is tried again three times, when the app
@@ -413,9 +433,9 @@ then the rest). A chip shows one section.
   `model/homeGroupModel.ts` places groups and knows what they offer, `model/homeGroupRow.ts` words them; which
   chats form a group is decided by the shared `groupWorkRows`. Two constants in `homeGroupModel.ts` say whether a
   group starts open (`GROUPS_START_OPEN`) and whether the search finds groups (`SEARCH_FINDS_GROUPS`). What was
-  opened is kept in the core (`groupChoices` in `session.ts`) until the group finishes or goes on, not saved.
-- Whatever saves the list must save only what `savableHomeChats` returns: it leaves out temporary chats and all
-  they say about their group.
+  opened is saved (`model/groupChoices.ts`) until the group finishes or goes on.
+- The list starts with the saved lists. A group is made from the chats that were saved, so a temporary chat counts
+  in it only while its machine is there.
 - A wait counts from the chat's last change.
 - A row under Working never repeats the word: it says for how long (`workOf`). A session can go on after its
   turn is over, and work in the background outlives it, so the time then comes from the message, the session
@@ -913,17 +933,12 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still
   starts, every one shows. Approve needs previews to be shown always, and iPhones with Face ID come set to
   "When Unlocked"; most people therefore get Open and Deny.
-- **Chats list**: the rows last seen are not kept for the next start (`environmentSnapshotPersistence.ts` is only
-  in `apps/mobile`): every start begins empty until the machines answer, a machine that is off lists nothing,
-  and after a start without a connection
-  a new task has no project to choose. The undo notice belongs to the Chats tab and
+- **Chats list**: the undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it. Command-1 to 9 on a hardware keyboard do not
   open the first chats, as in the Expo app.
 - **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list marks them inside a group, elsewhere it only tells
   VoiceOver. The banner with the
   time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
-  A saved copy of chats must leave them out (`savableHomeChats`), as `environmentSnapshotCodec.ts` in `apps/mobile`
-  does.
 - **Token saving** ([token-saving.md](token-saving.md)): the composer offers the token modes only where it is on; the
   switch itself belongs to a machine's settings, which are a placeholder.
 - **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
