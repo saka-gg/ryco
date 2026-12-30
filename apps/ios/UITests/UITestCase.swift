@@ -135,7 +135,7 @@ import XCTest
   /// Scrolls until the element can be used, clear of the floating button.
   func reachRow(_ element: XCUIElement) throws {
     _ = element.waitForExistence(timeout: 10)
-    for _ in 0..<8 {
+    for _ in 0..<4 {
       if element.exists, element.isHittable, element.frame.maxY < app.frame.maxY - 190 { return }
       let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
       start.press(
@@ -342,8 +342,8 @@ import XCTest
   func screenshotInBothAppearances(_ name: String) {
     for (appearance, suffix) in [(XCUIDevice.Appearance.dark, "dark"), (.light, "light")] {
       XCUIDevice.shared.appearance = appearance
-      // The change fades in, on a busy Mac after seconds.
-      for _ in 0..<8 {
+      // The change fades in, on a busy Mac after seconds. A simulator that ignores it wants a restart.
+      for _ in 0..<4 {
         Thread.sleep(forTimeInterval: 1)
         if screenIsDark() == (appearance == .dark) { break }
       }
