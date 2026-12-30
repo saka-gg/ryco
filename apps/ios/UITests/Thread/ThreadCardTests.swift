@@ -50,7 +50,7 @@ import XCTest
     field.typeText("half")
     let typed = field.value as? String
     app.buttons["thread.title"].tap()
-    let files = app.buttons["Files"].firstMatch
+    let files = app.buttons["thread.files"].firstMatch
     try require(files, "The chat's details did not open.")
     files.tap()
     XCTAssertTrue(field.waitForNonExistence(timeout: 10), "No other screen opened.")

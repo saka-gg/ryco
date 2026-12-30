@@ -47,6 +47,7 @@ struct ThreadDetailsCard: View {
             quickButton("Files", "folder") {
               open(ThreadFilesRoute(environmentId: environmentId, threadId: threadId))
             }
+            .accessibilityIdentifier("thread.files")
           }
           if header.reviewAvailable {
             quickButton("Changes", "doc.text.magnifyingglass") {

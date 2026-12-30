@@ -10,9 +10,9 @@ import XCTest
     let pill = app.buttons["thread.title"].firstMatch
     try require(pill, "The title is missing.")
     pill.tap()
-    try require(app.buttons["Files"], "The details did not open.")
+    try require(app.buttons["thread.files"], "The details did not open.")
     screenshotInBothAppearances("thread details")
-    app.buttons["Files"].tap()
+    app.buttons["thread.files"].tap()
     try require(app.navigationBars["Files"], "Files led nowhere.")
   }
 
@@ -72,7 +72,7 @@ import XCTest
     try open(chat: chat)
     let pill = app.buttons["thread.title"].firstMatch
     try require(pill, "The title is missing.")
-    try tapEdges(of: pill, opens: app.buttons["Files"])
+    try tapEdges(of: pill, opens: app.buttons["thread.files"])
 
     try tapsBesideTheComposersButtons()
 
