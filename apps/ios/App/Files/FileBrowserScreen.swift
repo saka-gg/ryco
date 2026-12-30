@@ -169,8 +169,7 @@ private struct FileTreeRow: View {
           RycoFileIcon(path: row.id, size: 17).frame(width: 20)
         }
         VStack(alignment: .leading, spacing: 1) {
-          Text(name)
-            .rycoFont(.body)
+          RycoWholeWords(name) { $0.rycoFont(.body) }
             .foregroundStyle(.ryco.foreground)
             .lineLimit(2)
             .truncationMode(.middle)

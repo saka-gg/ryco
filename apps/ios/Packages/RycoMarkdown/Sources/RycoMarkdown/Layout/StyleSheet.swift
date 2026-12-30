@@ -145,6 +145,9 @@ final class StyleSheet: @unchecked Sendable {
       style.headIndent = head
       style.tabStops = first < head ? [NSTextTab(textAlignment: .left, location: head)] : []
       style.defaultTabInterval = 28
+      // At the accessibility sizes a word can be wider than the screen. Without this it would break
+      // anywhere, and with more of it words that fit on a line of their own would break too.
+      if dynamicType > 1.5 { style.hyphenationFactor = 0.25 }
       let result = style.copy() as! NSParagraphStyle
       caches.paragraphs[key] = result
       return result

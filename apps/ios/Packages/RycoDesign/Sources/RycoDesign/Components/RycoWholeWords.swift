@@ -4,11 +4,15 @@ import SwiftUI
 /// its longest word has room for. iOS would break "Notifications" after "Notificatio".
 public struct RycoWholeWords<Styled: View>: View {
   @Environment(\.dynamicTypeSize) private var textSize
-  private let text: String
+  private let text: AttributedString
   private let font: (Text) -> Styled
 
   /// - Parameter font: sets the font of the text. Set around this view, it would not shrink with it.
   public init(_ text: String, font: @escaping (Text) -> Styled) {
+    self.init(AttributedString(text), font: font)
+  }
+
+  public init(_ text: AttributedString, font: @escaping (Text) -> Styled) {
     self.text = text
     self.font = font
   }
@@ -37,7 +41,7 @@ public struct RycoWholeWords<Styled: View>: View {
   /// Takes no height and shows nothing: `ViewThatFits` asks for the width it would like.
   private var longestWord: some View {
     VStack(spacing: 0) {
-      ForEach(Array(Set(text.split(separator: " "))), id: \.self) { word in
+      ForEach(Array(Set(String(text.characters).split(separator: " "))), id: \.self) { word in
         font(Text(word)).fixedSize().frame(height: 0)
       }
     }
