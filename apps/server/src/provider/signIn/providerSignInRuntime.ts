@@ -159,7 +159,7 @@ const NOT_FROM_RYCO =
  * Whether Start can run for the instance, from the settings and the node's environment alone: no
  * process starts. Whether it is enabled is decided as the registry decides it, from the config
  * decoded with the driver's schema, so a driver's default applies. Codex signs in by device code;
- * Claude, Cursor, Grok and OpenCode by their own login in a terminal (`signInCommands.ts`).
+ * Claude, Grok Build and OpenCode by their own login in a terminal (`signInCommands.ts`).
  */
 export const signInAvailability = (
   settings: ServerSettings | undefined,

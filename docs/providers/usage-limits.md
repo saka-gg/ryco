@@ -34,13 +34,9 @@ windows such as **Weekly · Opus**, and its cloud session credits; older nodes r
 5-hour and weekly windows. Ryco re-reads usage between full provider checks, so pace is judged
 at the time the usage was read, not at the provider's last check.
 
-A Grok account signed in with `grok login` shows one window, the share of its billing period's
-credits that is used, labelled **Weekly** or **Monthly** after the period Grok reports, or
-**Credits** when Grok reports no period. Ryco reads it with the Grok CLI's own login, read-only,
-and skips API-key instances and custom auth or endpoint setups (see [Grok](./grok.md#credit-usage)).
-Grok accounts are listed under Grok, apart from a hub's xAI accounts.
+Grok Build does not use the retired Grok CLI billing login. Its credit limits are unavailable.
 
-When Claude, OpenCode Go or Grok throttles a usage read (HTTP 429) or the read fails, Ryco keeps
+When Claude or OpenCode Go throttles a usage read (HTTP 429) or the read fails, Ryco keeps
 showing the last good numbers with the time they were read and a note that they are not current.
 It does not ask that provider again until the cooldown ends: the provider's `Retry-After`, kept
 between 1 and 15 minutes (5 without one), or 1 minute after a failure. Numbers older than an hour
@@ -115,7 +111,7 @@ cannot run the thread as configured: with Agent Control on, a provider whose Ryc
 receive Agent Control (`providerSessionsReceiveAgentControl`, kept in step with the node's support
 matrix) when the default's did, a model that cannot run in Auto mode when the draft is in Auto, or
 a provider without Plan or Ask mode when the draft uses it. The banner lists every instance it
-skipped and why ("Skipped: Codex (signed out), Grok (out of usage until Fri 09:00)."). When none
+skipped and why ("Skipped: Codex (signed out), Claude (out of usage until Fri 09:00)."). When none
 qualifies, it says that no other provider with usage left can take the thread, until when the
 default is limited, and what was skipped. Ryco has no per-provider worktree limit: every provider
 runs in the worktree the node makes.

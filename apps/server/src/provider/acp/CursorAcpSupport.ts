@@ -1,4 +1,4 @@
-import { type CursorSettings, type ProviderOptionSelection } from "@ryco/contracts";
+import { type ProviderOptionSelection, type RuntimeMode } from "@ryco/contracts";
 import { Effect, Layer, Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import type * as EffectAcpErrors from "effect-acp/errors";
@@ -14,17 +14,17 @@ import {
   type AcpSessionRuntimeShape,
   type AcpSpawnInput,
 } from "./AcpSessionRuntime.ts";
-import { cursorAcpPhaseTimeoutHints, resolveCursorAgentCommand } from "./CursorAgentCommand.ts";
-
-type CursorAcpRuntimeCursorSettings = Pick<CursorSettings, "apiEndpoint" | "binaryPath">;
+import { grokBuildCommand } from "../grokBuildCommand.ts";
 
 export interface CursorAcpRuntimeInput extends Omit<
   AcpSessionRuntimeOptions,
   "authMethodId" | "clientCapabilities" | "spawn"
 > {
   readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
-  readonly cursorSettings: CursorAcpRuntimeCursorSettings | null | undefined;
   readonly environment?: NodeJS.ProcessEnv;
+  readonly runtimeMode?: RuntimeMode;
+  readonly textOnly?: boolean;
+  readonly worker?: Pick<AcpSpawnInput, "command" | "args">;
 }
 
 export interface CursorAcpModelSelectionErrorContext {
@@ -33,41 +33,24 @@ export interface CursorAcpModelSelectionErrorContext {
   readonly configId?: string;
 }
 
-export function buildCursorAcpSpawnInput(
-  cursorSettings: CursorAcpRuntimeCursorSettings | null | undefined,
-  cwd: string,
-  environment?: NodeJS.ProcessEnv,
-): AcpSpawnInput {
-  return {
-    command: cursorSettings?.binaryPath || "agent",
-    args: [
-      ...(cursorSettings?.apiEndpoint ? (["-e", cursorSettings.apiEndpoint] as const) : []),
-      "acp",
-    ],
-    cwd,
-    ...(environment ? { env: environment } : {}),
-  };
-}
-
 export const makeCursorAcpRuntime = (
   input: CursorAcpRuntimeInput,
 ): Effect.Effect<AcpSessionRuntimeShape, EffectAcpErrors.AcpError, Scope.Scope> =>
   Effect.gen(function* () {
-    const { command } = yield* resolveCursorAgentCommand(
-      input.cursorSettings?.binaryPath,
-      input.environment ? { ...process.env, ...input.environment } : process.env,
-    );
+    const worker =
+      input.worker ??
+      grokBuildCommand(input.runtimeMode === "full-access", input.textOnly === true);
     const acpContext = yield* Layer.build(
       AcpSessionRuntime.layer({
         ...input,
-        spawn: buildCursorAcpSpawnInput(
-          { apiEndpoint: input.cursorSettings?.apiEndpoint ?? "", binaryPath: command },
-          input.cwd,
-          input.environment,
-        ),
-        authMethodId: "cursor_login",
+        spawn: {
+          ...worker,
+          shell: false,
+          cwd: input.cwd,
+          ...(input.environment ? { env: input.environment } : {}),
+        },
+        strictResume: true,
         clientCapabilities: CURSOR_PARAMETERIZED_MODEL_PICKER_CAPABILITIES,
-        phaseTimeoutHints: cursorAcpPhaseTimeoutHints(command),
       }).pipe(
         Layer.provide(
           Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, input.childProcessSpawner),

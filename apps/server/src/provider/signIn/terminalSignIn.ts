@@ -38,7 +38,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { PtyAdapter, type PtyExitEvent, type PtyProcess } from "../../terminal/Services/PTY.ts";
 import { createTerminalSpawnEnv } from "../../terminal/terminalSpawnEnv.ts";
-import { resolveCursorAgentCommand } from "../acp/CursorAgentCommand.ts";
+import { grokBuildEnvironment } from "../grokBuildCommand.ts";
 import { makeClaudeEnvironment } from "../Drivers/ClaudeHome.ts";
 import { codexRuntimeBinding } from "../codexRuntimeBinding.ts";
 import { assertSupportedOpenCodeBinary } from "../opencodeRuntime.ts";
@@ -80,8 +80,7 @@ const failure = (message: string) => new ProviderSignInError({ message });
 /**
  * The store the login writes, as far as Ryco knows it. Claude keeps its login in its config
  * directory (on macOS, in a Keychain entry named after that directory); OpenCode in its data
- * directory; Grok in `GROK_HOME`, by default `~/.grok` (as Ryco's Grok MCP management reads it);
- * Cursor under the home. One sign-in runs per store at a time.
+ * directory; Grok Build by instance and endpoint. One sign-in runs per store at a time.
  */
 const credentialStore = (
   launch: Pick<TerminalSignInLaunch, "driver" | "homePath">,
@@ -96,8 +95,8 @@ const credentialStore = (
   switch (launch.driver) {
     case "opencode":
       return `opencode:${NodePath.resolve(environment.XDG_DATA_HOME?.trim() || NodePath.join(home, ".local", "share"))}`;
-    case "grok":
-      return `grok:${NodePath.resolve(environment.GROK_HOME?.trim() || NodePath.join(home, ".grok"))}`;
+    case "cursor":
+      return `cursor:${environment.RYCO_GROK_BUILD_STORE}`;
     default:
       return `${launch.driver}:${home}`;
   }
@@ -112,7 +111,9 @@ const resolveLaunch = (launch: TerminalSignInLaunch, instanceId: ProviderInstanc
     const environment =
       launch.driver === "claudeAgent"
         ? yield* makeClaudeEnvironment({ homePath: launch.homePath }, launch.environment)
-        : launch.environment;
+        : launch.driver === "cursor"
+          ? grokBuildEnvironment(instanceId, launch.endpoint ?? "", launch.environment)
+          : launch.environment;
     const credentialKey = credentialStore(launch, environment);
     return {
       environment,
@@ -155,9 +156,7 @@ export const prepareTerminalSignIn = (
 /** Where the configured command resolves on the instance's `PATH`, as its driver resolves it. */
 const resolveExecutable = (launch: TerminalSignInLaunch, environment: NodeJS.ProcessEnv) =>
   launch.driver === "cursor"
-    ? resolveCursorAgentCommand(launch.command, environment, { fresh: true }).pipe(
-        Effect.map((command) => command.resolvedPath),
-      )
+    ? Effect.succeed(process.execPath)
     : Effect.promise(() => resolveCommandPathAsync(launch.command, { env: environment }));
 
 /**
@@ -272,7 +271,17 @@ const runTerminalSignIn = (
           cwd,
           cols: TERMINAL_SIGN_IN_COLS,
           rows: TERMINAL_SIGN_IN_ROWS,
-          env: createTerminalSpawnEnv(environment, { TERM: "xterm-256color" }),
+          env: createTerminalSpawnEnv(environment, {
+            TERM: "xterm-256color",
+            // The terminal strips inherited Ryco and Electron variables. The bundled
+            // login worker needs the same store and Node mode as this instance’s sessions.
+            ...(launch.driver === "cursor" && environment.RYCO_GROK_BUILD_STORE
+              ? {
+                  RYCO_GROK_BUILD_STORE: environment.RYCO_GROK_BUILD_STORE,
+                  ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+                }
+              : {}),
+          }),
         })
         .pipe(
           Effect.map((pty) => ({

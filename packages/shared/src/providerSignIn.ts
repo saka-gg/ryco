@@ -20,7 +20,6 @@ export const PROVIDER_SIGN_IN_DRIVERS: ReadonlySet<string> = new Set([
   "codex",
   "claudeAgent",
   "cursor",
-  "grok",
   "antigravity",
   "devin",
   "opencode",
@@ -42,7 +41,7 @@ export function providerReportsSignIn(provider: Pick<ServerProvider, "driver" | 
 /**
  * Whether the snapshot shows the instance needs no sign-in: it reports one, or it is ready without
  * knowing of an account: a Codex on a custom model provider (a CLIProxy-routed Codex) works without
- * one, and Grok never reports its account, so a Grok that starts is signed in. One whose check
+ * one. An instance whose check
  * failed may still need a sign-in.
  */
 export function providerSignInSettled(
@@ -93,6 +92,17 @@ export function claudeInstanceSkipsLogin(instance: ProviderInstanceConfig | unde
   );
 }
 
+/** An explicit SDK key overrides the browser credential, even when the key is invalid. */
+export function providerInstanceSkipsLogin(
+  driver: string,
+  instance: ProviderInstanceConfig | undefined,
+): boolean {
+  if (driver === "claudeAgent") return claudeInstanceSkipsLogin(instance);
+  return (
+    driver === "cursor" && !!instance?.environment?.some(({ name }) => name === "CURSOR_API_KEY")
+  );
+}
+
 /**
  * Whether a client offers Sign in for an instance: it needs a sign-in (`providerNeedsSignIn`), a
  * proxied Claude instance is left alone, and this session may start one.
@@ -107,6 +117,6 @@ export function canOfferProviderSignIn(input: {
   return (
     input.capabilityAllowed &&
     providerNeedsSignIn(input.provider) &&
-    !(input.provider.driver === "claudeAgent" && claudeInstanceSkipsLogin(input.instance))
+    !providerInstanceSkipsLogin(input.provider.driver, input.instance)
   );
 }

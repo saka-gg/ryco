@@ -20,7 +20,7 @@ const CARDS = [
   { branch: "feat/relay-backoff", provider: "claude", note: "+131 −2" },
   { branch: "fix/worktree-flake", provider: "copilot", note: "1 test" },
   { branch: "docs/changelog-0.1.37", provider: "opencode", note: "draft" },
-  { branch: "perf/diff-search", provider: "cursor", note: "+38 −22" },
+  { branch: "perf/diff-search", provider: "grok", note: "+38 −22" },
   { branch: "feat/theme-tokens", provider: "codex", note: "+84 −31" },
 ];
 /* initial board: which column each card starts in */

@@ -1,11 +1,4 @@
-export const PROVIDER_KINDS = [
-  "codex",
-  "claudeAgent",
-  "copilot",
-  "cursor",
-  "opencode",
-  "grok",
-] as const;
+export const PROVIDER_KINDS = ["codex", "claudeAgent", "copilot", "cursor", "opencode"] as const;
 export class ToolInputError extends Error {}
 
 export const errorText = (error: unknown): string =>

@@ -34,8 +34,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("codex")]: "gpt-6.7-codex-ultra-preview",
   [ProviderDriverKind.make("claudeAgent")]: "claude-sonnet-5-0",
-  [ProviderDriverKind.make("cursor")]: "claude-sonnet-4-6",
-  [ProviderDriverKind.make("grok")]: "grok-build",
+  [ProviderDriverKind.make("cursor")]: "auto",
   [ProviderDriverKind.make("antigravity")]: "gemini-4-neon",
   [ProviderDriverKind.make("devin")]: "opus",
   [ProviderDriverKind.make("pi")]: "anthropic/claude-sonnet-5-0",

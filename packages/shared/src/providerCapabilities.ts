@@ -6,7 +6,7 @@ import type {
 
 /**
  * Every driver now accepts general file attachments. Providers without a
- * native arbitrary-file channel (Codex, Claude, Cursor, Grok) degrade them
+ * native arbitrary-file channel (Codex, Claude, Grok Build) degrade them
  * into on-disk path lines appended to the turn prompt, while Copilot and
  * OpenCode ingest the bytes natively. Per-adapter native gating lives in
  * each adapter.

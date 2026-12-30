@@ -6,7 +6,7 @@
 
 **A fast local workspace for coding agents.**
 
-Codex · Claude · GitHub Copilot · OpenCode · Cursor (Early Access) · Grok (Early Access) · Antigravity (Early Access) · Devin (Early Access) · Pi (Early Access)
+Codex · Claude · GitHub Copilot · OpenCode · Grok Build (Early Access) · Antigravity (Early Access) · Devin (Early Access) · Pi (Early Access)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-blue.svg?style=flat-square)](https://github.com/saka-gg/ryco/releases)
@@ -21,7 +21,7 @@ Codex · Claude · GitHub Copilot · OpenCode · Cursor (Early Access) · Grok (
 
 ## What is Ryco?
 
-Ryco is a small, practical workspace for AI coding agents. It runs Codex, Claude, GitHub Copilot, OpenCode, Cursor, Grok, Antigravity, Devin, and Pi side by side, with fast local workflows, clear per-provider customization, and visibility into provider behavior.
+Ryco is a small, practical workspace for AI coding agents. It runs Codex, Claude, GitHub Copilot, OpenCode, Grok Build, Antigravity, Devin, and Pi side by side, with fast local workflows, clear per-provider customization, and visibility into provider behavior.
 
 It ships as a cross-platform desktop app (macOS, Linux, Windows) and as a local web CLI backed by an Effect/TypeScript server and a React/TanStack UI.
 
@@ -33,8 +33,7 @@ It ships as a cross-platform desktop app (macOS, Linux, Windows) and as a local 
 - **Claude** — via the Claude Agent SDK, including usage windows when available
 - **GitHub Copilot** — via `@github/copilot-sdk`
 - **OpenCode** — via `@opencode-ai/sdk` or a configured OpenCode server URL
-- **Cursor** _(Early Access)_ — via the Cursor Agent ACP runtime
-- **Grok** _(Early Access)_ — via the Grok CLI's native ACP runtime
+- **[Grok Build](./docs/providers/grok.md)** _(Early Access)_ — local agents through the bundled `@cursor/sdk`
 - **Antigravity** _(Early Access)_ — Google's Gemini agent via the Antigravity CLI's official ACP server (`agy acp`)
 - **Devin** _(Early Access)_ — Cognition's Devin CLI via its ACP server (`devin acp`)
 - **Pi** _(Early Access)_ — the Pi coding agent via its RPC mode (`pi --mode rpc`), with its own skills, extensions and model providers
@@ -70,7 +69,7 @@ It ships as a cross-platform desktop app (macOS, Linux, Windows) and as a local 
 
 ### Integrations & infrastructure
 
-- **Provider-native MCP management** — manage Codex, Claude, Copilot, Cursor, Grok, and recognized
+- **Provider-native MCP management** — manage Codex, Claude, Copilot, Grok Build, and recognized
   OpenCode MCP profiles from one capability-aware settings surface. See
   [docs/providers/mcp.md](./docs/providers/mcp.md)
 - **Agent Control** — automatic, ephemeral access for supported Ryco sessions plus verified one-click
@@ -91,12 +90,12 @@ It ships as a cross-platform desktop app (macOS, Linux, Windows) and as a local 
 > - **Codex** — install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`
 > - **Claude** — install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`
 > - **OpenCode** — install [OpenCode](https://opencode.ai) and run `opencode auth login`
-> - **Grok** — install [Grok Build](https://docs.x.ai/build/overview) and run `grok login`, or configure `XAI_API_KEY` on the provider instance
+> - **Grok Build** — enable it in **Settings → Providers & models** and sign in, or configure `CURSOR_API_KEY` on the provider instance
 > - **Antigravity** — install the [Antigravity CLI](https://antigravity.google/docs/getting-started), run `agy acp --login`, then enable it in Settings → Providers
 > - **Devin** — install the [Devin CLI](https://docs.devin.ai/cli), run `devin auth login`, then enable it in Settings → Providers
 > - **Pi** — install [Pi](https://pi.dev) with `npm install -g @earendil-works/pi-coding-agent`, sign in to a model provider with `pi` then `/login` (or set the provider's API key), then add a Pi provider in Settings → Providers
 >
-> GitHub Copilot and Cursor are also supported when their provider CLIs/accounts are available on the machine running Ryco. Check **Settings → Providers & models** for live auth and version status.
+> GitHub Copilot is also supported when its CLI and account are available on the machine running Ryco. Check **Settings → Providers & models** for live auth and version status.
 
 ### Run without installing
 
@@ -169,7 +168,7 @@ Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening an issue or PR.
 - [Hosted Hub client](./docs/hosted-hub-client.md)
 - [Codex provider guide](./docs/providers/codex.md)
 - [Claude provider guide](./docs/providers/claude.md)
-- [Grok provider guide](./docs/providers/grok.md)
+- [Grok Build provider guide](./docs/providers/grok.md)
 - [Antigravity provider guide](./docs/providers/antigravity.md)
 - [Devin provider guide](./docs/providers/devin.md)
 - [Pi provider guide](./docs/providers/pi.md)

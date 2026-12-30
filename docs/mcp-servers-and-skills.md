@@ -41,16 +41,16 @@ only see that a value is stored. Removing the server deletes it.
 
 ## Which providers apply them
 
-| Provider          | Servers                                                  | Skills                         |
-| ----------------- | -------------------------------------------------------- | ------------------------------ |
-| Claude            | per session                                              | per session (`skillOverrides`) |
-| Codex             | per thread (`mcp_servers` thread config)                 | per thread (`skills.config`)   |
-| GitHub Copilot    | per session                                              | per session (`disabledSkills`) |
-| Cursor, ACP       | per session; URL servers only if the agent supports them | not supported                  |
-| OpenCode          | not supported                                            | not supported                  |
-| Grok, Antigravity | not supported                                            | not supported                  |
-| Devin             | per session; URL servers only if Devin supports them     | not supported                  |
-| Pi                | per session; a same-named server in `mcp.json` wins      | not supported                  |
+| Provider        | Servers                                                  | Skills                         |
+| --------------- | -------------------------------------------------------- | ------------------------------ |
+| Claude          | per session                                              | per session (`skillOverrides`) |
+| Codex           | per thread (`mcp_servers` thread config)                 | per thread (`skills.config`)   |
+| GitHub Copilot  | per session                                              | per session (`disabledSkills`) |
+| Grok Build, ACP | per session; URL servers only if the agent supports them | not supported                  |
+| OpenCode        | not supported                                            | not supported                  |
+| Antigravity     | not supported                                            | not supported                  |
+| Devin           | per session; URL servers only if Devin supports them     | not supported                  |
+| Pi              | per session; a same-named server in `mcp.json` wins      | not supported                  |
 
 OpenCode reads its MCP servers and skills from a configuration shared by every session in a
 directory. Adding one thread's servers there would give them to the other threads too, so Ryco

@@ -1,3 +1,4 @@
+import { grokBuildWorker } from "../grokBuildCommand.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -86,7 +87,7 @@ const makeHarness = (
     );
     const bin = path.join(dir, "bin");
     fs.mkdirSync(bin);
-    for (const name of ["claude", "cursor-agent", "grok"]) writeCli(bin, name);
+    for (const name of ["claude"]) writeCli(bin, name);
     writeCli(bin, "opencode", options.openCodeVersion ?? "1.18.34");
     const settings = yield* Ref.make(
       Schema.decodeUnknownSync(ServerSettings)({ providerInstances: instances({ dir, bin }) }),
@@ -175,7 +176,7 @@ const claudeInstance = (bin: string, environment: Record<string, string> = {}, e
 });
 
 const grokInstance = (bin: string, extra = {}) => ({
-  driver: "grok",
+  driver: "cursor",
   enabled: true,
   config: { binaryPath: path.join(bin, "grok") },
   ...extra,
@@ -254,16 +255,10 @@ describe("terminal sign-in", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("launches Cursor, Grok and OpenCode with their own login arguments", () =>
+  it.live("launches Grok Build and OpenCode with their own login arguments", () =>
     Effect.gen(function* () {
-      const cursor = ProviderInstanceId.make("cursor_sign_in");
       const openCode = ProviderInstanceId.make("opencode_sign_in");
       const harness = yield* makeHarness(({ bin }) => ({
-        [cursor]: {
-          driver: "cursor",
-          enabled: true,
-          config: { binaryPath: path.join(bin, "cursor-agent"), apiEndpoint: "https://e.test" },
-        },
         [GROK]: grokInstance(bin),
         [openCode]: {
           driver: "opencode",
@@ -271,19 +266,17 @@ describe("terminal sign-in", () => {
           config: { binaryPath: path.join(bin, "opencode") },
         },
       }));
-      for (const instanceId of [cursor, GROK, openCode]) yield* harness.started(instanceId);
+      for (const instanceId of [GROK, openCode]) yield* harness.started(instanceId);
 
       assert.deepEqual(
         harness.pty.spawnInputs.map((input) => [path.basename(input.shell), input.args]),
         [
-          ["cursor-agent", ["-e", "https://e.test", "login"]],
-          ["grok", ["login", "--device-auth"]],
+          [path.basename(process.execPath), [grokBuildWorker, "login"]],
           ["opencode", ["auth", "login"]],
         ],
       );
-      // Grok never reports its account: one that is ready after its login is signed in.
       yield* Ref.set(harness.snapshot, { status: "ready", auth: { status: "unknown" } });
-      harness.pty.processes[1]!.emitExit({ exitCode: 0, signal: null });
+      harness.pty.processes[0]!.emitExit({ exitCode: 0, signal: null });
       assert.equal((yield* harness.reach("succeeded", GROK)).message, "Signed in.");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -354,7 +347,11 @@ describe("terminal sign-in", () => {
               enabled: true,
               config: { binaryPath: path.join(bin, "opencode") },
             },
-            [GROK]: grokInstance(bin, { config: { binaryPath: "/nonexistent/ryco-test/grok" } }),
+            [GROK]: claudeInstance(
+              bin,
+              {},
+              { config: { binaryPath: "/nonexistent/ryco-test/claude" } },
+            ),
           }),
           { openCodeVersion: "opencode v2.0.18" },
         );
@@ -364,7 +361,7 @@ describe("terminal sign-in", () => {
         yield* harness.runtime.start(GROK);
         assert.equal(
           (yield* harness.reach("failed", GROK)).message,
-          "`/nonexistent/ryco-test/grok` was not found on the node. Install Grok there or set its binary path.",
+          "`/nonexistent/ryco-test/claude` was not found on the node. Install Claude there or set its binary path.",
         );
         assert.deepEqual(harness.pty.spawnInputs, []);
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -383,44 +380,18 @@ describe("terminal sign-in", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("keys a Grok sign-in by its GROK_HOME store, not by the home", () =>
+  it.live("isolates Grok Build sign-ins by instance even under the same home", () =>
     Effect.gen(function* () {
       const work = ProviderInstanceId.make("grok_work");
-      const sameStore = ProviderInstanceId.make("grok_same_store");
-      const plain = ProviderInstanceId.make("grok_plain");
-      const plainStore = ProviderInstanceId.make("grok_plain_store");
-      const harness = yield* makeHarness(({ dir, bin }) => {
-        const grokWith = (environment: Record<string, string>) =>
-          grokInstance(bin, {
-            environment: Object.entries(environment).map(([name, value]) => ({
-              name,
-              value,
-              sensitive: false,
-            })),
-          });
-        const home = path.join(dir, "home");
-        return {
-          // One home, two stores: how one node runs two Grok accounts.
-          [GROK]: grokWith({ HOME: home, GROK_HOME: path.join(dir, "grok-personal") }),
-          [work]: grokWith({ HOME: home, GROK_HOME: path.join(dir, "grok-work") }),
-          // Another home, but the first instance's store.
-          [sameStore]: grokWith({
-            HOME: path.join(dir, "other-home"),
-            GROK_HOME: path.join(dir, "grok-personal"),
-          }),
-          // Without GROK_HOME the store is `~/.grok`.
-          [plain]: grokWith({ HOME: path.join(dir, "plain-home") }),
-          [plainStore]: grokWith({ GROK_HOME: path.join(dir, "plain-home", ".grok") }),
-        };
-      });
+      const harness = yield* makeHarness(({ bin }) => ({
+        [GROK]: grokInstance(bin),
+        [work]: grokInstance(bin),
+      }));
       yield* harness.started(GROK);
       yield* harness.started(work);
-      yield* harness.started(plain);
-      for (const instanceId of [sameStore, plainStore]) {
-        const refused = yield* harness.runtime.start(instanceId).pipe(Effect.flip);
-        assert.equal(refused.message, "Another sign-in for this account store is running.");
-      }
-      assert.equal(harness.pty.spawnInputs.length, 3);
+      const stores = harness.pty.spawnInputs.map((input) => input.env.RYCO_GROK_BUILD_STORE);
+      assert.isString(stores[0]);
+      assert.notEqual(stores[0], stores[1]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

@@ -63,7 +63,7 @@ TypeScript and Effect-specific diagnostics in one pass. There is no `typescript`
 
 ## Project Snapshot
 
-Ryco is a minimal web GUI for using coding agents including Codex, Claude, GitHub Copilot, OpenCode, and Cursor.
+Ryco is a minimal web GUI for using coding agents including Codex, Claude, GitHub Copilot, OpenCode, and Grok Build.
 
 This repository is a VERY EARLY WIP. Proposing sweeping changes that improve long-term maintainability is encouraged.
 
@@ -121,7 +121,7 @@ Long term maintainability is a core priority. If you add new functionality, firs
 
 ## Provider Runtime Architecture (Important)
 
-Ryco supports multiple provider drivers: Codex, Claude, GitHub Copilot, OpenCode, and Cursor. Provider instances are configured through `ServerSettings.providerInstances`; each instance has a stable `ProviderInstanceId`, driver-specific config, optional environment variables, display name, accent color, and enabled state.
+Ryco supports multiple provider drivers: Codex, Claude, GitHub Copilot, OpenCode, and Grok Build. Provider instances are configured through `ServerSettings.providerInstances`; each instance has a stable `ProviderInstanceId`, driver-specific config, optional environment variables, display name, accent color, and enabled state.
 
 Current provider runtime shape:
 
@@ -136,7 +136,7 @@ Provider protocol notes:
 
 - Codex uses `codex app-server` via JSON-RPC over stdio, wrapped by `packages/effect-codex-app-server`.
 - Claude uses the Anthropic Claude Agent SDK.
-- Copilot, OpenCode, and Cursor are implemented as first-party drivers; Cursor uses ACP, and shared ACP helpers live in `packages/effect-acp`.
+- Copilot, OpenCode, and Grok Build are first-party drivers. Grok Build uses `@cursor/sdk` in a dedicated worker with the stable `cursor` driver id. Shared ACP helpers live in `packages/effect-acp`.
 
 Docs:
 

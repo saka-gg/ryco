@@ -73,7 +73,7 @@ export const THREADS: SideThread[] = [
   },
   {
     id: "t5",
-    provider: "cursor",
+    provider: "grok",
     title: "Faster diff search",
     age: "12m",
     branch: "perf/diff-search",
@@ -129,7 +129,7 @@ export const PANES: Pane[] = [
   },
   {
     thread: "t5",
-    model: "Cursor",
+    model: "Grok Build",
     rows: [
       { verb: "Searched", target: "“occurrence”", meta: { text: "6 results" } },
       { verb: "Edited", target: "diff/search.ts", meta: { add: 38, del: 22 } },
@@ -138,7 +138,7 @@ export const PANES: Pane[] = [
   },
   {
     thread: "t6",
-    model: "Grok",
+    model: "Grok Build",
     rows: [{ verb: "Read", target: "settings/mcp.tsx" }],
     text: "Three labels disagree with the docs. Proposing shorter, consistent copy for each profile.",
   },

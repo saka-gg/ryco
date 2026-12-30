@@ -92,13 +92,6 @@ export const AGENT_CONTROL_PROVIDER_SUPPORT = {
     reason:
       "OpenCode MCP configuration is server/project scoped, so another Ryco thread could inherit the connection.",
   }),
-  grok: unsupported({
-    http: "unsupported",
-    stdio: "unsupported",
-    configurationScope: "unknown",
-    credentialIsolation: "unavailable",
-    reason: "The Grok runtime does not expose a per-session MCP configuration surface.",
-  }),
   // One `pi --mode rpc` process per Ryco session. Ryco's extension registers the server with
   // `pi.registerMcpServer` (this process only, never saved) and gets the bearer only as the answer
   // to its own dialog over Pi's stdin: not in the environment or arguments the commands Pi runs

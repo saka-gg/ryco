@@ -1,5 +1,5 @@
 /**
- * CursorAdapter — shape type for the Cursor provider adapter.
+ * CursorAdapter — shape type for the Grok Build provider adapter.
  *
  * Historically this module exposed a `Context.Service` tag so consumers
  * could inject the adapter through the Effect layer graph. The driver
@@ -13,7 +13,7 @@ import type { ProviderAdapterError } from "../Errors.ts";
 import type { ProviderAdapterShape } from "./ProviderAdapter.ts";
 
 /**
- * CursorAdapterShape — per-instance Cursor adapter contract. Carries
+ * CursorAdapterShape — per-instance Grok Build adapter contract. Carries
  * a branded driver kind as the nominal discriminant.
  */
 export interface CursorAdapterShape extends ProviderAdapterShape<ProviderAdapterError> {}

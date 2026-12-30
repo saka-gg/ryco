@@ -68,11 +68,11 @@ Each driver sends a turn's images inline (base64), so twenty large screenshots c
 exceed what one upstream request accepts. `apps/server/src/provider/inlineAttachmentBudget.ts`
 caps the inline part per driver, in message order:
 
-| Driver                                   | Inline budget          | Upstream limit it guards                                                             |
-| ---------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------ |
-| Claude                                   | 20 attachments, 20 MiB | Anthropic: 32 MB per request; more than 20 images lowers each image's cap to 2000 px |
-| Codex                                    | 20 attachments, 32 MiB | OpenAI: 50 MB of payload per request                                                 |
-| Copilot, OpenCode, Cursor and ACP agents | as Claude              | may run an Anthropic model                                                           |
+| Driver                                       | Inline budget          | Upstream limit it guards                                                             |
+| -------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------ |
+| Claude                                       | 20 attachments, 20 MiB | Anthropic: 32 MB per request; more than 20 images lowers each image's cap to 2000 px |
+| Codex                                        | 20 attachments, 32 MiB | OpenAI: 50 MB of payload per request                                                 |
+| Copilot, OpenCode, Grok Build and ACP agents | as Claude              | may run an Anthropic model                                                           |
 
 An attachment past the budget is not dropped and the send is not refused: its path
 line tells the agent `(not shown inline: open it from its path)`, and the agent opens

@@ -312,7 +312,7 @@ recovery. A move that cannot be settled is retried on the next start.
 The next message continues the conversation in the new folder.
 
 - **Codex** resumes its native conversation there.
-- **Claude** stores conversations per folder. **GitHub Copilot**, **OpenCode** and **Cursor** are
+- **Claude** stores conversations per folder. **GitHub Copilot**, **OpenCode** and **Grok Build** are
   not yet known to resume from another folder. For these providers, the next message starts a
   fresh session on the same provider instance. Ryco sends a context document of the conversation
   ahead of your message, and the timeline shows a divider for the new session, on the web and

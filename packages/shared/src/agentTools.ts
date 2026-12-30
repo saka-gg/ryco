@@ -228,7 +228,7 @@ export const AGENT_TOOLS_DRIVER_SUPPORT: ReadonlyArray<AgentToolsDriverSupport> 
     driver: "cursor" as ProviderDriverKind,
     mcpServers: "session",
     skills: "unsupported",
-    note: "Cursor gets URL servers only when its agent advertises them, and has no way to hide one skill.",
+    note: "Grok Build supports per-session MCP servers. Individual skills cannot be hidden.",
   },
   {
     driver: "acpRegistry" as ProviderDriverKind,
@@ -240,7 +240,6 @@ export const AGENT_TOOLS_DRIVER_SUPPORT: ReadonlyArray<AgentToolsDriverSupport> 
     "opencode",
     "OpenCode's MCP servers and skills are configured per directory and shared by every thread there, so Ryco adds none.",
   ),
-  unsupported("grok", "Grok has no per-session MCP or skill configuration."),
   unsupported("antigravity", "Antigravity has no per-session MCP or skill configuration."),
   {
     driver: "devin" as ProviderDriverKind,
