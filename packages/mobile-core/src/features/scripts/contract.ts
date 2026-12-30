@@ -79,6 +79,8 @@ export const scriptsContract = defineFeature("scripts", {
         /** Control-C did not end it: closing the terminal does. */
         canForce: Schema.Boolean,
         canClose: Schema.Boolean,
+        /** The chat's terminal it runs in; null when there is none to open. */
+        terminalId: Text,
         texts: Schema.Struct({
           stop: Schema.String,
           force: Schema.String,
@@ -87,6 +89,7 @@ export const scriptsContract = defineFeature("scripts", {
           copied: Schema.String,
           more: Schema.String,
           newest: Schema.String,
+          openTerminal: Schema.String,
           done: Schema.String,
         }).annotate({ identifier: "OutputTexts" }),
       }),

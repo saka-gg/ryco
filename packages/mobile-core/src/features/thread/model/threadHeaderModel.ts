@@ -271,6 +271,22 @@ function basename(path: string): string {
   return parts.at(-1) ?? path;
 }
 
+/** Which of a chat's files, terminal and changes there is something to open of. */
+export function threadToolVisibility(
+  input: Parameters<typeof resolveThreadWorkspaceRoot>[0] & {
+    readonly thread: Pick<Thread, "archivedAt" | "turnDiffSummaries">;
+  },
+): Pick<ThreadHeaderModel, "filesVisible" | "reviewVisible" | "terminalVisible"> {
+  const hasFolder = resolveThreadWorkspaceRoot(input) !== null;
+  return {
+    filesVisible: hasFolder,
+    reviewVisible: input.thread.turnDiffSummaries.some(
+      (summary) => checkpointChangedFileCount(summary) > 0,
+    ),
+    terminalVisible: hasFolder && input.thread.archivedAt === null,
+  };
+}
+
 export function buildThreadHeaderModel(input: {
   /** The pull request link `resolveThreadWorkspacePullRequestLink` picks, when known. */
   readonly pullRequestUrl?: string | null | undefined;
@@ -357,11 +373,6 @@ export function buildThreadHeaderModel(input: {
           : running
             ? "Running"
             : "Ready";
-  const workspaceRoot = resolveThreadWorkspaceRoot({
-    thread: input.thread,
-    worktree: input.worktree,
-    project: input.project,
-  });
   const moreActions: ThreadMoreAction[] = ["rename"];
   if (running) moreActions.push("stop");
   moreActions.push(input.thread.archivedAt === null ? "archive" : "unarchive", "details");
@@ -411,11 +422,7 @@ export function buildThreadHeaderModel(input: {
     contextAccessibilityLabel: pullRequestWatch?.chip
       ? `${contextAccessibilityLabel} ${pullRequestWatch.chip.accessibilityLabel}`
       : contextAccessibilityLabel,
-    reviewVisible: input.thread.turnDiffSummaries.some(
-      (summary) => checkpointChangedFileCount(summary) > 0,
-    ),
-    filesVisible: workspaceRoot !== null,
-    terminalVisible: workspaceRoot !== null && input.thread.archivedAt === null,
+    ...threadToolVisibility(input),
     copyReference: resolveThreadReferenceCopyTarget({
       threadId: input.thread.id,
       pullRequestUrl: input.pullRequestUrl,

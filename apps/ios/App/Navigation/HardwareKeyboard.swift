@@ -17,7 +17,8 @@ struct HardwareShortcuts: View {
       ForEach(store?.topic == topic ? store?.lists.shortcuts.rows ?? [] : []) { row in
         if let key = row.value.key.first {
           Button(row.value.title) { run(row.value) }
-            .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+            .keyboardShortcut(
+              KeyEquivalent(key), modifiers: row.value.shift ? [.command, .shift] : .command)
         }
       }
     }
@@ -36,6 +37,8 @@ struct HardwareShortcuts: View {
     case .newTask: router.open(NewTaskRoute())
     case .search: router.open(SearchRoute())
     case .back: router.close()
+    case .files, .terminal, .review:
+      if let chat = router.chatInFront { router.open(tool(shortcut.action, of: chat)) }
     case .chat:
       guard let position = shortcut.position else { return }
       Task {
@@ -48,6 +51,15 @@ struct HardwareShortcuts: View {
       }
     }
   }
+
+  private func tool(_ action: KeyboardAction, of chat: NotificationsChat) -> any AppRoute {
+    switch action {
+    case .terminal:
+      ThreadTerminalRoute(environmentId: chat.environmentId, threadId: chat.threadId)
+    case .review: ThreadReviewRoute(environmentId: chat.environmentId, threadId: chat.threadId)
+    default: ThreadFilesRoute(environmentId: chat.environmentId, threadId: chat.threadId)
+    }
+  }
 }
 
 extension Router {
@@ -56,6 +68,9 @@ extension Router {
     let tab = stage(of: tab)
     return KeyboardShortcutsTopic(
       tab: self.tab.rawValue, screen: tab.path.last?.name.rawValue,
-      front: (top.path.last ?? top.root)?.name.rawValue, inSheet: tab.modal != nil)
+      front: (top.path.last ?? top.root)?.name.rawValue, inSheet: tab.modal != nil,
+      chat: chatInFront.map {
+        KeyboardChat(environmentId: $0.environmentId, threadId: $0.threadId)
+      })
   }
 }

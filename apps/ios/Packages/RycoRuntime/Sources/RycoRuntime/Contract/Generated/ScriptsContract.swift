@@ -130,9 +130,10 @@ public struct ScriptsOutputTopic: BridgeTopic, Codable, Hashable {
     public var canStop: Bool
     public var canForce: Bool
     public var canClose: Bool
+    public var terminalId: String?
     public var texts: ScriptsOutputTexts
 
-    public init(missing: ScriptsNote?, title: String, command: String, status: String, tone: ScriptsRunTone, notice: String?, cut: String?, empty: String?, canStop: Bool, canForce: Bool, canClose: Bool, texts: ScriptsOutputTexts) {
+    public init(missing: ScriptsNote?, title: String, command: String, status: String, tone: ScriptsRunTone, notice: String?, cut: String?, empty: String?, canStop: Bool, canForce: Bool, canClose: Bool, terminalId: String?, texts: ScriptsOutputTexts) {
       self.missing = missing
       self.title = title
       self.command = command
@@ -144,6 +145,7 @@ public struct ScriptsOutputTopic: BridgeTopic, Codable, Hashable {
       self.canStop = canStop
       self.canForce = canForce
       self.canClose = canClose
+      self.terminalId = terminalId
       self.texts = texts
     }
 
@@ -159,6 +161,7 @@ public struct ScriptsOutputTopic: BridgeTopic, Codable, Hashable {
       case canStop
       case canForce
       case canClose
+      case terminalId
       case texts
     }
 
@@ -175,6 +178,7 @@ public struct ScriptsOutputTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.canStop, forKey: .canStop)
       try container.encode(self.canForce, forKey: .canForce)
       try container.encode(self.canClose, forKey: .canClose)
+      try container.encode(self.terminalId, forKey: .terminalId)
       try container.encode(self.texts, forKey: .texts)
     }
 
@@ -190,6 +194,7 @@ public struct ScriptsOutputTopic: BridgeTopic, Codable, Hashable {
       guard left.canStop == right.canStop else { return false }
       guard left.canForce == right.canForce else { return false }
       guard left.canClose == right.canClose else { return false }
+      guard ExactText.equal(left.terminalId, right.terminalId) else { return false }
       guard left.texts == right.texts else { return false }
       return true
     }
@@ -455,9 +460,10 @@ public struct ScriptsOutputTexts: Codable, Hashable, Sendable {
   public var copied: String
   public var more: String
   public var newest: String
+  public var openTerminal: String
   public var done: String
 
-  public init(stop: String, force: String, close: String, `copy`: String, copied: String, more: String, newest: String, done: String) {
+  public init(stop: String, force: String, close: String, `copy`: String, copied: String, more: String, newest: String, openTerminal: String, done: String) {
     self.stop = stop
     self.force = force
     self.close = close
@@ -465,6 +471,7 @@ public struct ScriptsOutputTexts: Codable, Hashable, Sendable {
     self.copied = copied
     self.more = more
     self.newest = newest
+    self.openTerminal = openTerminal
     self.done = done
   }
 
@@ -476,11 +483,12 @@ public struct ScriptsOutputTexts: Codable, Hashable, Sendable {
     guard ExactText.equal(left.copied, right.copied) else { return false }
     guard ExactText.equal(left.more, right.more) else { return false }
     guard ExactText.equal(left.newest, right.newest) else { return false }
+    guard ExactText.equal(left.openTerminal, right.openTerminal) else { return false }
     guard ExactText.equal(left.done, right.done) else { return false }
     return true
   }
 }
 
 public enum ScriptsContract {
-  public static let fingerprint = "497ae204c3690c69"
+  public static let fingerprint = "359bea7e39f8f207"
 }

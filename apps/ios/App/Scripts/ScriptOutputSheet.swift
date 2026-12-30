@@ -9,6 +9,7 @@ struct ScriptOutputSheet: View {
   let runId: String
 
   @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
   @Environment(\.dismiss) private var dismiss
   @State private var runner = CommandRunner()
   @State private var position = ScrollPosition(edge: .bottom)
@@ -141,7 +142,16 @@ struct ScriptOutputSheet: View {
   }
 
   private func actions(_ state: ScriptsOutputTopic.State) -> some View {
-    Group {
+    VStack(spacing: .ryco.x2) {
+      if let terminalId = state.terminalId {
+        // Colours, and whatever the program asks for.
+        Button(state.texts.openTerminal) {
+          router.openOverSheets(
+            ThreadTerminalRoute(
+              environmentId: environmentId, threadId: threadId, terminalId: terminalId))
+        }
+        .accessibilityIdentifier("scripts.output.terminal")
+      }
       if state.canStop {
         Button(state.texts.stop) {
           runner.run(

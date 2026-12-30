@@ -1,4 +1,6 @@
 import type { TerminalEvent } from "@ryco/contracts";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { project, startMachinesHost, STUDIO, thread } from "../../../test/support/chatsHost.ts";
@@ -149,6 +151,22 @@ describe("a project's scripts", () => {
     await settle();
     expect(output.read().state.missing).not.toBeNull();
     expect(shell.listeners.size).toBe(0);
+  });
+
+  it("leads to its terminal, and forgets a run whose terminal was closed there", async () => {
+    const { runId, output } = await started();
+    expect(output.read().state.terminalId).toBe(runId);
+    const terminals = host.core.terminals.store.getState();
+    const chat = scopeThreadRef(EnvironmentId.make(STUDIO), ThreadId.make("chat"));
+    terminals.ensureTerminal(chat, runId, { active: true });
+    terminals.setTerminalActivity(chat, runId, true);
+    await settle();
+    expect(output.read().state.missing).toBeNull();
+    terminals.closeTerminal(chat, runId);
+    await settle();
+    expect(output.read().state).toMatchObject({ terminalId: null });
+    expect(output.read().state.missing).not.toBeNull();
+    expect(shell.terminal.close).not.toHaveBeenCalled();
   });
 
   it("catches up on what was printed while the machine was away", async () => {

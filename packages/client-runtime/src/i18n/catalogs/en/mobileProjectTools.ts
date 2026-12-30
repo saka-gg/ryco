@@ -52,6 +52,7 @@ export const mobileProjectToolsMessages = defineMessages("mobileProjectTools", {
   "scripts.copy": "Copy output",
   "scripts.copied": "Output copied",
   "scripts.more": "More",
+  "scripts.openTerminal": "Open in terminal",
   "scripts.newest": "Show the newest lines",
   "scripts.done": "Done",
   "notes.title": "Notes",
@@ -208,4 +209,7 @@ export const mobileProjectToolsMessages = defineMessages("mobileProjectTools", {
   "keyboard.search": "Search",
   "keyboard.back": "Back",
   "keyboard.chat": "Open chat {number}",
+  "keyboard.files": "Files",
+  "keyboard.terminal": "Terminal",
+  "keyboard.review": "Changes",
 });

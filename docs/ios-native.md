@@ -555,8 +555,9 @@ While a tab shows here it has the phone's size, and it gets the size it had back
 Five features a chat's menu leads to; the last has no screen of its own.
 
 - **Scripts** (`App/Scripts`, `features/scripts`). A command runs in a terminal of its own on the chat's machine.
-  The run lives in the core (`runs.ts`), so closing the page ends nothing; it shows the output as plain text and
-  tells from the shell's prompt when the command is over. After a lost connection it asks for what was
+  The run lives in the core (`runs.ts`), so closing the page ends nothing; it shows the output as plain text,
+  tells from the shell's prompt when the command is over, and leads to the chat's terminal the command runs in.
+  A terminal closed there takes its run with it. After a lost connection it asks for what was
   missed, once the machine takes terminals again. Runs are not kept over a restart of the app.
 - **Notes** (`App/Notes`, `features/notes`). They save themselves. What the machine does not have yet is kept
   in this phone's storage until it does (`ryco.notes.unsaved.v1`), and goes with the machine when it is
@@ -567,7 +568,8 @@ Five features a chat's menu leads to; the last has no screen of its own.
   approved on the proposal's card, with its destination, and runs from this phone.
 - **Hardware keyboard** (`App/Navigation/HardwareKeyboard.swift`, `features/keyboard`). `model.ts` is the one table of
   keys and where each works; `StageView` has them for the screen in front, and iOS lists them while Command is held.
-  A new shortcut is a line there, its title in the catalog and a case in `HardwareShortcuts.run`.
+  A new shortcut is a line there, its title in the catalog and a case in `HardwareShortcuts.run`. A chat's files,
+  terminal and changes (Command-Shift-F, T and R) are offered on the chat's own screen when its header offers them.
 
 ### The terminal
 
@@ -1071,10 +1073,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Remote screens**: a tab handed over by a machine behind the Hub shows still pictures one after the other, not
   the live stream (the Hub's connection has no `openHandoffFrameSource`). Only a desktop app hands tabs over, so
   that path has core tests and no UI test. The app is portrait only, so a turned device is drawn small.
-- **A project's tools**: a script's output is plain text; `ScriptOutputSheet` is to lead to the terminal
-  screen. The keyboard has no Command-Shift-F, T and R for a chat's files, terminal and review, and no command
-  palette, which the Expo app has on an iPad only. What a move or copy says about a refusal comes from
-  `packages/client-runtime` in English.
+- **A project's tools**: the keyboard has no command palette, which the Expo app has on an iPad only. What a
+  move or copy says about a refusal comes from `packages/client-runtime` in English.
 - **Hub**: email and password sign-in without the browser is only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Live Activity and widgets**: never tried against the Hub's push, which takes a real iPhone. It needs the
@@ -1092,8 +1092,7 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   in `apps/mobile`): every start begins empty until the machines answer, a machine that is off lists nothing,
   and after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
-  the archive; other screens that archive or pin should share it. Command-1 to 9 on a hardware keyboard do not
-  open the first chats, as in the Expo app.
+  the archive; other screens that archive or pin should share it.
 - **Work groups** ([work-groups.md](work-groups.md)): the list folds delegated chats under their parent and shows no
   groups. `features/chats/model/inboxWorkGroupModel.ts` holds them; `model/homeListModel.ts` lists every chat of a group
   on its own or under its parent.
@@ -1132,9 +1131,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   the prompt cache note of the model picker are missing.
 - **Terminal** (`App/Terminal`): characters that need composing (Chinese, Japanese, Korean) cannot be typed, taps
   do not reach a program as mouse clicks, scrolling a full-screen program has no momentum, links in the output
-  are plain text, terminals cannot be renamed, and running a project's scripts is a placeholder
-  (`ThreadScriptsRoute`). What is typed in the first moment after coming back to the app, before the machine
-  was asked again, is dropped, as in the Expo app. VoiceOver reads what is on screen but does not announce new output.
+  are plain text, and terminals cannot be renamed. What is typed in the first moment after coming back to the
+  app, before the machine was asked again, is dropped, as in the Expo app. VoiceOver reads what is on screen but does not announce new output.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

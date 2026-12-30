@@ -3,8 +3,8 @@ import { expect, it } from "vite-plus/test";
 import { shortcutsAt, type Place } from "./model.ts";
 
 const at = (place: Partial<Place>) =>
-  shortcutsAt({ tab: "Chats", screen: null, front: null, inSheet: false, ...place })
-    .map(({ key }) => key)
+  shortcutsAt({ tab: "Chats", screen: null, front: null, inSheet: false, tools: null, ...place })
+    .map(({ key, shift }) => (shift ? key.toUpperCase() : key))
     .join("");
 const DIGITS = "123456789";
 
@@ -25,8 +25,22 @@ it("jumps from a sheet, but neither searches in it nor opens New Task twice", ()
   expect(at({ screen: "no such screen", front: "no such screen" })).toBe("nk[");
 });
 
+it("opens a chat's tools from its own screen, as far as it has them", () => {
+  const tools = { filesVisible: true, reviewVisible: true, terminalVisible: true };
+  const chat = { screen: "Thread", front: "Thread", tools };
+  expect(at(chat)).toBe(`nk[FTR${DIGITS}`);
+  expect(at({ ...chat, tools: { ...tools, reviewVisible: false } })).toBe(`nk[FT${DIGITS}`);
+  expect(at({ ...chat, inSheet: true })).toBe(`n[${DIGITS}`);
+});
+
 it("gives every shortcut its own id and key", () => {
-  const all = shortcutsAt({ tab: "Chats", screen: null, front: null, inSheet: false });
+  const all = shortcutsAt({
+    tab: "Chats",
+    screen: null,
+    front: null,
+    inSheet: false,
+    tools: { filesVisible: true, reviewVisible: true, terminalVisible: true },
+  });
   expect(new Set(all.map(({ id }) => id)).size).toBe(all.length);
-  expect(new Set(all.map(({ key }) => key)).size).toBe(all.length);
+  expect(new Set(all.map(({ key, shift }) => `${key} ${shift}`)).size).toBe(all.length);
 });

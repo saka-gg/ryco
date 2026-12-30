@@ -7,15 +7,23 @@ export interface Place {
   readonly screen: string | null;
   readonly front: string | null;
   readonly inSheet: boolean;
+  /** What the chat in front has to open; null where no chat is. */
+  readonly tools: {
+    readonly filesVisible: boolean;
+    readonly reviewVisible: boolean;
+    readonly terminalVisible: boolean;
+  } | null;
 }
 
-export type ShortcutTitle = "newTask" | "search" | "back" | "chat";
+type Tool = "files" | "terminal" | "review";
+export type ShortcutTitle = "newTask" | "search" | "back" | "chat" | Tool;
 
 export interface ShortcutRule {
   readonly id: string;
   readonly key: string;
+  readonly shift: boolean;
   readonly title: ShortcutTitle;
-  readonly action: "new-task" | "search" | "back" | "chat";
+  readonly action: "new-task" | "search" | "back" | "chat" | Tool;
   readonly position: number | null;
   readonly applies: (place: Place) => boolean;
 }
@@ -44,7 +52,13 @@ const rule = (
   title: ShortcutTitle,
   applies: ShortcutRule["applies"],
   position: number | null = null,
-): ShortcutRule => ({ id, key, action, title, applies, position });
+): ShortcutRule => ({ id, key, shift: false, action, title, applies, position });
+
+/** Together with Shift, on the chat's own screen. */
+const tool = (id: Tool, key: string, isThere: `${Tool}Visible`): ShortcutRule => ({
+  ...rule(id, key, id, id, ({ inSheet, tools }) => !inSheet && tools?.[isThere] === true),
+  shift: true,
+});
 
 /**
  * Every shortcut, in the order iOS lists them. The keys are the Expo app's on an iPhone, and
@@ -55,6 +69,9 @@ const SHORTCUTS: ReadonlyArray<ShortcutRule> = [
   rule("search", "k", "search", "search", canSearch),
   rule("find", "f", "search", "search", (place) => canSearch(place) && place.front === null),
   rule("back", "[", "back", "back", ({ front }) => front !== null),
+  tool("files", "f", "filesVisible"),
+  tool("terminal", "t", "terminalVisible"),
+  tool("review", "r", "reviewVisible"),
   // Over a sheet too: a jump closes it.
   ...Array.from({ length: 9 }, (_, position) =>
     rule(`chat-${position + 1}`, `${position + 1}`, "chat", "chat", isAmongChats, position),

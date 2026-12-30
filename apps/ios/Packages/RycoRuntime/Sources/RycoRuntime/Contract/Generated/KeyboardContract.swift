@@ -6,12 +6,14 @@ public struct KeyboardShortcutsTopic: BridgeTopic, Codable, Hashable {
   public var screen: String?
   public var front: String?
   public var inSheet: Bool
+  public var chat: KeyboardChat?
 
-  public init(tab: String, screen: String?, front: String?, inSheet: Bool) {
+  public init(tab: String, screen: String?, front: String?, inSheet: Bool, chat: KeyboardChat?) {
     self.tab = tab
     self.screen = screen
     self.front = front
     self.inSheet = inSheet
+    self.chat = chat
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -19,6 +21,7 @@ public struct KeyboardShortcutsTopic: BridgeTopic, Codable, Hashable {
     case screen
     case front
     case inSheet
+    case chat
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -27,6 +30,7 @@ public struct KeyboardShortcutsTopic: BridgeTopic, Codable, Hashable {
     try container.encode(self.screen, forKey: .screen)
     try container.encode(self.front, forKey: .front)
     try container.encode(self.inSheet, forKey: .inSheet)
+    try container.encode(self.chat, forKey: .chat)
   }
 
   public static func == (left: KeyboardShortcutsTopic, right: KeyboardShortcutsTopic) -> Bool {
@@ -34,6 +38,7 @@ public struct KeyboardShortcutsTopic: BridgeTopic, Codable, Hashable {
     guard ExactText.equal(left.screen, right.screen) else { return false }
     guard ExactText.equal(left.front, right.front) else { return false }
     guard left.inSheet == right.inSheet else { return false }
+    guard left.chat == right.chat else { return false }
     return true
   }
 
@@ -71,18 +76,23 @@ public enum KeyboardAction: String, Codable, Hashable, Sendable, CaseIterable {
   case search
   case back
   case chat
+  case files
+  case terminal
+  case review
 }
 
 public struct KeyboardKeyCommand: Codable, Hashable, Sendable {
   public var id: String
   public var key: String
+  public var shift: Bool
   public var title: String
   public var action: KeyboardAction
   public var position: Int?
 
-  public init(id: String, key: String, title: String, action: KeyboardAction, position: Int?) {
+  public init(id: String, key: String, shift: Bool, title: String, action: KeyboardAction, position: Int?) {
     self.id = id
     self.key = key
+    self.shift = shift
     self.title = title
     self.action = action
     self.position = position
@@ -91,6 +101,7 @@ public struct KeyboardKeyCommand: Codable, Hashable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case key
+    case shift
     case title
     case action
     case position
@@ -100,6 +111,7 @@ public struct KeyboardKeyCommand: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.key, forKey: .key)
+    try container.encode(self.shift, forKey: .shift)
     try container.encode(self.title, forKey: .title)
     try container.encode(self.action, forKey: .action)
     try container.encode(self.position, forKey: .position)
@@ -108,6 +120,7 @@ public struct KeyboardKeyCommand: Codable, Hashable, Sendable {
   public static func == (left: KeyboardKeyCommand, right: KeyboardKeyCommand) -> Bool {
     guard ExactText.equal(left.id, right.id) else { return false }
     guard ExactText.equal(left.key, right.key) else { return false }
+    guard left.shift == right.shift else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard left.action == right.action else { return false }
     guard left.position == right.position else { return false }
@@ -117,6 +130,22 @@ public struct KeyboardKeyCommand: Codable, Hashable, Sendable {
 
 extension KeyboardKeyCommand: BridgeRow {}
 
+public struct KeyboardChat: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static func == (left: KeyboardChat, right: KeyboardChat) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+}
+
 public enum KeyboardContract {
-  public static let fingerprint = "92dcfd003d5edb9f"
+  public static let fingerprint = "0103182ae89ce4ea"
 }

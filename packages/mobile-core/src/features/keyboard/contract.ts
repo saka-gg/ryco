@@ -2,14 +2,26 @@ import * as Schema from "effect/Schema";
 
 import { defineFeature, list, topic } from "../../bridge/define.ts";
 
-const Action = Schema.Literals(["new-task", "search", "back", "chat"]).annotate({
-  identifier: "Action",
+const Action = Schema.Literals([
+  "new-task",
+  "search",
+  "back",
+  "chat",
+  "files",
+  "terminal",
+  "review",
+]).annotate({ identifier: "Action" });
+
+const Chat = Schema.Struct({ environmentId: Schema.String, threadId: Schema.String }).annotate({
+  identifier: "Chat",
 });
 
 const Shortcut = Schema.Struct({
   id: Schema.String,
   /** The key pressed together with Command. */
   key: Schema.String,
+  /** Shift as well. */
+  shift: Schema.Boolean,
   /** What iOS lists while Command is held. */
   title: Schema.String,
   action: Action,
@@ -30,6 +42,8 @@ export const keyboardContract = defineFeature("keyboard", {
         front: Schema.NullOr(Schema.String),
         /** A sheet covers the tab. */
         inSheet: Schema.Boolean,
+        /** The chat in front; its files, terminal and changes are opened from its own screen only. */
+        chat: Schema.NullOr(Chat),
       }),
       state: Schema.Struct({}),
       lists: { shortcuts: list(Shortcut) },

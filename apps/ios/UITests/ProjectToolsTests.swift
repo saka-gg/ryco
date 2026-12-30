@@ -48,6 +48,38 @@ import XCTest
     screenshot("scripts with runs")
   }
 
+  func testFollowsAScriptInItsTerminal() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Serving", "Say hello")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try openTool("Run script", of: chat)
+    let serve = app.buttons["scripts.script.Serve"]
+    try require(serve, "The project's scripts are missing.")
+    try waitUntil(serve, "cannot be run") { $0.isEnabled }
+    serve.tap()
+    try require(line("listening on port 4000"), "The server printed nothing.")
+    screenshotInBothAppearances("script running with terminal")
+
+    app.buttons["scripts.output.terminal"].tap()
+    let output = app.descendants(matching: .any)["terminal.output"].firstMatch
+    try require(output, "The script's terminal did not open.")
+    try waitUntil(output, "is not the script's", within: 30) {
+      ($0.value as? String)?.contains("listening on port 4000") == true
+    }
+    screenshot("script in its terminal")
+    app.buttons["terminal.key.interrupt"].tap()
+    try waitUntil(output, "did not stop the script", within: 30) {
+      ($0.value as? String)?.contains("^C") == true
+    }
+
+    // What was stopped there is known here.
+    app.navigationBars.buttons.firstMatch.tap()
+    try openTool("Run script", of: chat)
+    let run = app.buttons["scripts.run.Serve"]
+    try require(run, "The run is not listed.")
+    try waitUntil(run, "does not say that it ended") { $0.label.contains("Finished") }
+  }
+
   func testWritesNotesAndKeepsThemWithoutTheMachine() async throws {
     let node = try ScratchNode()
     let chat = try await node.startChat("Notes", "Say hello")
@@ -89,6 +121,15 @@ import XCTest
     app.typeKey("1", modifierFlags: .command)
     let menu = app.buttons["thread.menu"].firstMatch
     try require(menu, "Command-1 opened no chat.")
+    app.typeKey("t", modifierFlags: [.command, .shift])
+    try require(app.buttons["Start terminal"], "Command-Shift-T opened no terminal.")
+    app.navigationBars.buttons.firstMatch.tap()
+    try require(menu, "Back from the terminal is not the chat.")
+    app.typeKey("f", modifierFlags: [.command, .shift])
+    let files = app.descendants(matching: .any)["files.list"].firstMatch
+    try require(files, "Command-Shift-F opened no files.")
+    app.navigationBars.buttons.firstMatch.tap()
+    try require(menu, "Back from the files is not the chat.")
     app.typeKey("[", modifierFlags: .command)
     // A German keyboard has no such key: iOS moves the shortcut to the one in its place.
     if menu.exists { app.typeKey("ö", modifierFlags: .command) }

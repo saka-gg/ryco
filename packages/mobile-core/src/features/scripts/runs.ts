@@ -88,6 +88,7 @@ function createScriptRuns(core: PhoneCore) {
   const { apis, newId } = core.composer.services;
   const environments = homeEnvironmentsSource(core);
   const { supervisor } = core.registry.driver;
+  const terminals = core.terminals.store;
   const runs = new Map<string, ReturnType<typeof startRun>>();
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -371,27 +372,46 @@ function createScriptRuns(core: PhoneCore) {
     }
   }
 
+  /** Closed on the terminal's own screen, a machine says nothing: the phone's list tells. */
+  const forgetClosed = (
+    state: ReturnType<typeof terminals.getState>,
+    previous: ReturnType<typeof terminals.getState>,
+  ) => {
+    if (state.terminalStateByThreadKey === previous.terminalStateByThreadKey) return;
+    for (const run of [...runs.values()]) {
+      const { id, environmentId, threadId } = run.read();
+      const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+      const has = ({ terminalStateByThreadKey }: typeof state) =>
+        terminalStateByThreadKey[key]?.terminalIds.includes(id) === true;
+      if (has(previous) && !has(state)) run.forget();
+    }
+  };
+
   let stopWatching: (() => void) | null = null;
   /** Follows the connections for as long as there is a run. */
   const watch = () => {
-    stopWatching ??= subscribeAll([environments.subscribe, supervisor.subscribe], () => {
-      if (runs.size === 0) {
-        stopWatching?.();
-        stopWatching = null;
-        return;
-      }
-      const ready = new Set(
-        environments
-          .read()
-          .filter(
-            (machine) => isMachineOnline(machine.connectionState) && takesTerminals(core, machine),
-          )
-          .map(({ environmentId }) => environmentId),
-      );
-      for (const run of [...runs.values()]) {
-        run.connectionChanged(ready.has(run.read().environmentId));
-      }
-    });
+    stopWatching ??= subscribeAll(
+      [environments.subscribe, supervisor.subscribe, () => terminals.subscribe(forgetClosed)],
+      () => {
+        if (runs.size === 0) {
+          stopWatching?.();
+          stopWatching = null;
+          return;
+        }
+        const ready = new Set(
+          environments
+            .read()
+            .filter(
+              (machine) =>
+                isMachineOnline(machine.connectionState) && takesTerminals(core, machine),
+            )
+            .map(({ environmentId }) => environmentId),
+        );
+        for (const run of [...runs.values()]) {
+          run.connectionChanged(ready.has(run.read().environmentId));
+        }
+      },
+    );
   };
 
   registerEnvironmentDevicePurge((environmentId) => {

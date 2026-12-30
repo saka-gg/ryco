@@ -60,6 +60,7 @@ export default {
   "scripts.copy": "Ausgabe kopieren",
   "scripts.copied": "Ausgabe kopiert",
   "scripts.more": "Mehr",
+  "scripts.openTerminal": "Im Terminal öffnen",
   "scripts.newest": "Neueste Zeilen zeigen",
   "scripts.done": "Fertig",
   "notes.title": "Notizen",
@@ -219,4 +220,7 @@ export default {
   "keyboard.search": "Suchen",
   "keyboard.back": "Zurück",
   "keyboard.chat": "Chat {number} öffnen",
+  "keyboard.files": "Dateien",
+  "keyboard.terminal": "Terminal",
+  "keyboard.review": "Änderungen",
 } as const satisfies TranslationCatalog<typeof mobileProjectToolsMessages.source>;

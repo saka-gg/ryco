@@ -219,6 +219,7 @@ export function scriptsFeature(core: PhoneCore): Feature {
               canStop: run?.phase === "running" && !run.stopping && isReady,
               canForce: run?.phase === "running" && run.stopping && isReady,
               canClose: run !== null && !isAlive,
+              terminalId: run?.phase === "running" || run?.phase === "finished" ? run.id : null,
               texts: {
                 stop: t("scripts.stop"),
                 force: t("scripts.force"),
@@ -227,6 +228,7 @@ export function scriptsFeature(core: PhoneCore): Feature {
                 copied: t("scripts.copied"),
                 more: t("scripts.more"),
                 newest: t("scripts.newest"),
+                openTerminal: t("scripts.openTerminal"),
                 done: t("scripts.done"),
               },
             },
