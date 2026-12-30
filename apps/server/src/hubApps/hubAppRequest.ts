@@ -41,7 +41,7 @@ export interface HubAppDeps {
   readonly projectPlans: Pick<AgentControlProjectPlansShape, "prepareCreate" | "prepareUpdate">;
   readonly proposals: Pick<
     AgentControlProposalServiceShape,
-    "submit" | "findByRequest" | "getProposal"
+    "submit" | "findByRequest" | "getProposal" | "findCompletedRequest"
   >;
   readonly proposalEvents: Pick<AgentControlProposalEventsShape, "subscribe">;
   readonly projections: ProjectionSnapshotQueryShape;

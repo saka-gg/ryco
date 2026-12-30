@@ -1,3 +1,4 @@
+import { operationSlug } from "../operationSlug.ts";
 import { resolveProjectPreferences } from "../../project/projectPreferences.ts";
 import { ProjectSetupScriptRunner } from "../../project/Services/ProjectSetupScriptRunner.ts";
 import { CompletionReturnRepository } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
@@ -208,9 +209,6 @@ const deviceRevalidationErrorCode = (cause: Cause.Cause<unknown>): AgentControlE
   }
   return AGENT_CONTROL_ERROR_CODES.deviceStaleState;
 };
-
-const operationSlug = (operationId: AgentControlOperationId): string =>
-  operationId.replaceAll(/[^a-zA-Z0-9-]/g, "-").slice(0, 24);
 
 const commandIdFor = (operationId: AgentControlOperationId, step: string): CommandId =>
   CommandId.make(`agent-control:${operationId}:${step}`);

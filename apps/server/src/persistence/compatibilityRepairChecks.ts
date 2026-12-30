@@ -294,6 +294,7 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   "projection-thread-work-group": (c) =>
     columnsUnlessAbsent(c, "projection_threads", ["work_group_json"]),
   // The column only; no backfill.
+  "projection-turn-release": (c) => columnsUnlessAbsent(c, "projection_turns", ["release_json"]),
   "projection-thread-temporary": (c) =>
     columnsUnlessAbsent(c, "projection_threads", ["temporary_json"]),
   "agent-control-hub-connection": (c) =>

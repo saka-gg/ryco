@@ -131,6 +131,13 @@ const speedOf = (selection: ModelSelection): Pick<HubAppThread, "speed"> => {
   return speed === undefined ? {} : { speed };
 };
 
+const turnReference = (thread: OrchestrationThreadShell): Pick<HubAppThread, "latestTurnId"> => {
+  const id = thread.session?.activeTurnId ?? thread.latestTurn?.turnId;
+  if (!id) return {};
+  const reference = /^(message|turn):/u.test(id) ? `turn:${id}` : id;
+  return /^[A-Za-z0-9._:-]{1,256}$/u.test(reference) ? { latestTurnId: reference } : {};
+};
+
 export const toHubAppThread = (
   thread: OrchestrationThreadShell,
   context: {
@@ -148,6 +155,7 @@ export const toHubAppThread = (
         : context.project.title,
   },
   ...threadStatus(thread),
+  ...turnReference(thread),
   model: modelName(context.providers, thread.modelSelection),
   ...speedOf(thread.modelSelection),
   branch: thread.branch,

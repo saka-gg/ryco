@@ -86,6 +86,7 @@ import {
   toPersistenceSqlError,
   type ProjectionRepositoryError,
 } from "../../persistence/Errors.ts";
+import { readThreadRun } from "../../persistence/exactThreadRun.ts";
 import { ProjectionCheckpoint } from "../../persistence/Services/ProjectionCheckpoints.ts";
 import { ProjectionProject } from "../../persistence/Services/ProjectionProjects.ts";
 import { ProjectionState } from "../../persistence/Services/ProjectionState.ts";
@@ -5665,6 +5666,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     getCompletedSideQuestionContext,
     getThreadTitleMessages,
     getThreadHistoryPage,
+    getThreadRun: (input) => readThreadRun(sql, input),
     getThreadMessageById,
     getThreadAssistantTextWithin,
     listThreadArtifactMessages,
