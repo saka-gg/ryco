@@ -302,6 +302,8 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
               ? (defaultScheduleModel(data.providersOf(picked.environmentId)) ??
                 emptyModelSelection())
               : draft.modelSelection,
+            // And its own default for them.
+            tokenMode: isMoving ? null : draft.tokenMode,
           },
         };
       }

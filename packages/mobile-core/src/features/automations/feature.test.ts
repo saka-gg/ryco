@@ -834,6 +834,41 @@ describe("the form", () => {
     });
   });
 
+  it("takes the other machine's own token mode when it moves there", async () => {
+    const { host, add } = current;
+    for (const [id, label, mode] of [
+      [STUDIO, "Studio", "balanced"],
+      [LAPTOP, "Laptop", "off"],
+    ] as const) {
+      add(id, label);
+      host.addMachine(id, label, "owner", (config) => ({
+        ...config,
+        settings: {
+          ...config.settings,
+          agentControl: { ...config.settings.agentControl, enabled: true },
+          tokenSaving: true,
+          defaultAgentTokenMode: mode,
+        },
+      }));
+    }
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    const selected = () =>
+      topic.read().state.form?.tokenMode?.choices.find((each) => each.isSelected)?.id;
+    await edit({ kind: "token-mode", id: "aggressive" });
+    await settle();
+    expect(selected()).toBe("aggressive");
+    const pick = async (label: string) => {
+      const { id } = topic.read().lists.projects.find(({ detail }) => detail === label)!;
+      await edit({ kind: "project", id });
+      await settle();
+    };
+    await pick("Laptop");
+    expect(selected()).toBe("off");
+    await pick("Studio");
+    expect(selected()).toBe("balanced");
+  });
+
   it("offers none for runs of a chat, which use that chat's", async () => {
     const { host, add } = current;
     add(STUDIO, "Studio");

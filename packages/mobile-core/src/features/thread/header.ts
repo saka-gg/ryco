@@ -348,13 +348,13 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
     ];
   }
 
-  const temporaryOf = ({ summary, connected, refusal, cached }: ThreadView) =>
+  const temporaryOf = ({ summary, online, connected, refusal, cached }: ThreadView) =>
     summary &&
     temporaryBanner({
       summary,
       connected: connected && !cached.actionsDisabled,
       refusal,
-      outdated: !connected || cached.headerForcedOffline,
+      outdated: !online || cached.headerForcedOffline,
       pending: pendingOn("temporary", TEMPORARY_SUBJECT),
       nowMs: Date.now(),
     });

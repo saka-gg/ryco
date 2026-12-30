@@ -265,6 +265,8 @@ export function createDrafts({
     whenLoaded,
     /** The stored drafts stay unreadable: what is typed now ends with this launch. */
     isUnreadable: storedDrafts.hasGivenUp,
+    /** It is not known yet whether this chat is a temporary one, so nothing new of it is stored. */
+    isWithheld: (key: string): boolean => isTemporary(key) === null && !storage.allows(key),
     read: (key: string): ChatDraft => entryOf(key),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);

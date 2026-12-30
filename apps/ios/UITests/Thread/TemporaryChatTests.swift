@@ -104,6 +104,7 @@ import XCTest
     try await whileAway(node) {
       try waitUntil(keep, "still promises something", within: 60) { $0.exists && !$0.isEnabled }
       XCTAssertTrue(says("decides alone"), "It does not say why.")
+      XCTAssertTrue(says("last heard"), "It still counts as if it knew.")
       screenshotInBothAppearances("away")
     }
     try waitUntil(keep, "did not come back", within: 90) { $0.exists && $0.isEnabled }

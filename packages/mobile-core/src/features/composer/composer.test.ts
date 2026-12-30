@@ -981,6 +981,21 @@ describe("the draft", () => {
     expect(view.draft().state.text).toBe("Half a secret");
   });
 
+  it("says that it is not saved while nobody knows yet whether the chat is temporary", async () => {
+    // As after a launch without a connection: the machine has not said what it has.
+    chat.dispose();
+    const view = await open();
+    const notices = () => view.chat().notices.filter(({ kind }) => kind === "storage");
+    expect(view.chat().phase).toBe("loading");
+    expect(notices()).toEqual([]);
+    await run("setDraft", { text: "Half a thought", revision: 0 });
+    await eventually(() =>
+      expect(notices()).toEqual([
+        { kind: "storage", text: expect.stringContaining("not saved on this iPhone yet") },
+      ]),
+    );
+  });
+
   it("is kept, and the chat says so, while the phone's storage does not answer", async () => {
     const { storage } = host;
     host.dispose();

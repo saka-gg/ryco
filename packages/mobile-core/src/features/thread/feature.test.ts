@@ -1105,6 +1105,43 @@ describe("the header", () => {
     expect(shown()).not.toContain("Secret");
   });
 
+  it("does not name what a chat was forked from while the screen is shared and that is private", async () => {
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: at(0),
+    };
+    const forked = activity(`${THREAD}:forked`, "thread.forked", {
+      schemaVersion: 1,
+      sourceThreadId: "source",
+      sourceMessageId: "reply",
+      sourceTurnId: "turn-0",
+      sourceTitle: "Secret plan",
+      inheritedMessageCount: 1,
+      providerContext: "native",
+      checkout: { kind: "current-checkout", worktreePath: null, branch: "main" },
+      notices: [],
+    });
+    const fork = { activities: [forked] };
+    host.sync(fork, { others: [{ id: "source", title: "Secret plan", temporary }] });
+    const timeline = host.open("timeline");
+    const marker = () =>
+      timeline.read().lists.rows.find(({ marker }) => marker?.kind === "fork-origin")?.marker;
+    expect(JSON.stringify(marker())).toContain("Secret plan");
+    expect(marker()?.link).not.toBeNull();
+    host.core.settings.sharingMode.setCaptured(true);
+    await host.settle();
+    expect(JSON.stringify(timeline.read())).not.toContain("Secret");
+    expect(marker()?.link).toBeNull();
+    // Of a source that is gone, or not known yet, nobody can tell.
+    host.sync(fork, { others: [] });
+    await host.settle();
+    expect(marker()).toBeDefined();
+    expect(JSON.stringify(timeline.read())).not.toContain("Secret");
+    host.sync(fork, { others: [{ id: "source", title: "Open plan" }] });
+    await host.settle();
+    expect(JSON.stringify(marker())).toContain("Secret plan");
+  });
+
   describe("of a temporary chat", () => {
     const rule = { afterMinutes: 60, onClose: false, onSettle: false };
     const minutes = (count: number) => vi.setSystemTime(Date.parse(at(9)) + count * 60_000);
@@ -1172,7 +1209,7 @@ describe("the header", () => {
       host.goOffline();
       const header = openHeader();
       expect(bannerOf(header)).toMatchObject({
-        text: "Deleted in 12 minutes",
+        text: "Due to go in 12 minutes, by what this iPhone last heard",
         hint: "Its machine is away and decides alone. You can keep the chat once it is back.",
         actions: [{ id: "keep", enabled: false }],
       });
@@ -1181,8 +1218,45 @@ describe("the header", () => {
       expect(host.commands()).toEqual([]);
       minutes(70);
       expect(openHeader().read().lists.banners[0]?.text).toBe(
-        "Its time is up. Its machine deletes it, also while it is away.",
+        "Its time is up, by what this iPhone last heard",
       );
+    });
+
+    it("says what was last heard of a chat that was held or goes when it is closed", () => {
+      const away = (fields: object = {}) => {
+        brief(fields);
+        host.goOffline();
+        return bannerOf(openHeader())?.text;
+      };
+      minutes(5);
+      expect(away({ latestTurn: turn("running"), session: session("running") })).toBe(
+        "Its agent was busy when its machine was last here",
+      );
+      expect(away({ hasPendingUserInput: true })).toBe(
+        "It was waiting for your answer when its machine was last here",
+      );
+      const closing = { temporary: { rule: { ...rule, onClose: true }, since: at(0) } };
+      const goes =
+        "Goes ten minutes after this iPhone lost its machine, unless another device shows it";
+      expect(away(closing)).toBe(goes);
+      expect(away({ ...closing, hasPendingUserInput: true })).toBe(goes);
+      minutes(55);
+      expect(away({ ...closing, hasPendingUserInput: undefined })).toBe(
+        "Due to go in 5 minutes, by what this iPhone last heard",
+      );
+      minutes(70);
+      expect(away(closing)).toBe("Its time is up, by what this iPhone last heard");
+    });
+
+    it("can be kept again when no answer ever comes", async () => {
+      brief();
+      const header = openHeader();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      host.machine.orchestration.dispatchCommand.mockReturnValueOnce(new Promise(() => undefined));
+      const asked = keep();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await asked).toEqual({ value: { delivered: false } });
+      expect(bannerOf(header)?.actions[0]?.enabled).toBe(true);
     });
 
     it("is an ordinary chat once it is kept, and asks only once", async () => {

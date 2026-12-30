@@ -329,11 +329,11 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
         },
       ],
       threads: [thread, ...others.map((other) => ({ ...thread, ...other }))].map((listed) => ({
-        ...listed,
         latestUserMessageAt: at(1),
         hasPendingApprovals: false,
         hasPendingUserInput: false,
         hasActionableProposedPlan: false,
+        ...listed,
       })),
     });
     machine.orchestration.getThreadWindow.mockResolvedValue({ thread: decodeThread(thread) });

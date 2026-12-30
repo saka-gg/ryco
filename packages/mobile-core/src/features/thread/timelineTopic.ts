@@ -8,6 +8,8 @@ import {
 } from "@ryco/client-runtime/state/session";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
+  isThreadHiddenWhileSharing,
+  selectSidebarThreadSummaryByRef,
   selectThreadAvailabilityByRef,
   useStore,
   type Thread,
@@ -16,7 +18,7 @@ import type { MessageId, ServerProvider } from "@ryco/contracts";
 import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 
 import type { TopicSource } from "../../bridge/implement.ts";
-import { derived } from "../../bridge/source.ts";
+import { derived, subscribeAll } from "../../bridge/source.ts";
 import {
   mergeOptimisticMessages,
   type OptimisticUserMessage,
@@ -157,17 +159,32 @@ export function timelineTopic(
 
   const forkable = createForkableReplies(services, reader);
 
-  const forkOrigin = (marker: ForkOriginTimelineEntry) =>
-    buildForkOriginRowModel({
+  const { sharingMode } = services.core.settings;
+
+  const forkOrigin = (marker: ForkOriginTimelineEntry) => {
+    const ref = scopeThreadRef(reader.environmentId, marker.sourceThreadId);
+    const model = buildForkOriginRowModel({
       marker,
-      source: selectThreadAvailabilityByRef(
-        useStore.getState(),
-        scopeThreadRef(reader.environmentId, marker.sourceThreadId),
-      ),
+      source: selectThreadAvailabilityByRef(useStore.getState(), ref),
       originConnected:
         marker.origin !== undefined &&
         services.readApi(marker.origin.sourceEnvironmentId) !== undefined,
     });
+    const privacy = sharingMode.privacy();
+    if (!privacy.active) return model;
+    const summary = selectSidebarThreadSummaryByRef(useStore.getState(), ref);
+    // Of a source that is not here (any more) nobody can say whether it is private.
+    if (summary && !isThreadHiddenWhileSharing(summary, privacy)) return model;
+    const withoutTitle = (text: string) =>
+      text.replace(`“${marker.sourceTitle}”`, () => threadTexts.read()("fork.privateSource"));
+    return {
+      ...model,
+      headline: withoutTitle(model.headline),
+      accessibilityLabel: withoutTitle(model.accessibilityLabel),
+      sourceThreadId: null,
+      sourceMessageId: null,
+    };
+  };
 
   /** Whether the chat was a temporary one when this screen last saw it. */
   let wasTemporary = false;
@@ -275,7 +292,7 @@ export function timelineTopic(
     },
     subscribe: (onChange) => {
       const release = reader.retain(true);
-      const stop = reader.subscribe(onChange);
+      const stop = subscribeAll([reader.subscribe, sharingMode.subscribe], onChange);
       return () => {
         stop();
         release();
