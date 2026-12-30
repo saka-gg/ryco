@@ -1491,17 +1491,20 @@ public struct ChatsRowContentGroupMore: Codable, Hashable, Sendable {
   public var groupId: String
   public var moreLabel: String?
   public var closeLabel: String
+  public var closeAccessibilityLabel: String
 
-  public init(groupId: String, moreLabel: String?, closeLabel: String) {
+  public init(groupId: String, moreLabel: String?, closeLabel: String, closeAccessibilityLabel: String) {
     self.groupId = groupId
     self.moreLabel = moreLabel
     self.closeLabel = closeLabel
+    self.closeAccessibilityLabel = closeAccessibilityLabel
   }
 
   private enum CodingKeys: String, CodingKey {
     case groupId
     case moreLabel
     case closeLabel
+    case closeAccessibilityLabel
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1509,12 +1512,14 @@ public struct ChatsRowContentGroupMore: Codable, Hashable, Sendable {
     try container.encode(self.groupId, forKey: .groupId)
     try container.encode(self.moreLabel, forKey: .moreLabel)
     try container.encode(self.closeLabel, forKey: .closeLabel)
+    try container.encode(self.closeAccessibilityLabel, forKey: .closeAccessibilityLabel)
   }
 
   public static func == (left: ChatsRowContentGroupMore, right: ChatsRowContentGroupMore) -> Bool {
     guard ExactText.equal(left.groupId, right.groupId) else { return false }
     guard ExactText.equal(left.moreLabel, right.moreLabel) else { return false }
     guard ExactText.equal(left.closeLabel, right.closeLabel) else { return false }
+    guard ExactText.equal(left.closeAccessibilityLabel, right.closeAccessibilityLabel) else { return false }
     return true
   }
 }
@@ -2852,5 +2857,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "27ecac12ad6de272"
+  public static let fingerprint = "76d1c7a009d68093"
 }

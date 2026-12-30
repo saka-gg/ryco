@@ -66,6 +66,7 @@ export const mobileHomeMessages = defineMessages("mobileHome", {
   "group.coordinator": "Coordinator",
   "group.showFinished": "Show {count} finished",
   "group.close": "Close",
+  "group.closeNamed": "Close {title}",
   "group.hint": "Shows its chats",
   "group.quoted": "“{title}”",
   "group.openWaiting": "Open {title}",
@@ -95,6 +96,7 @@ export const mobileHomeMessages = defineMessages("mobileHome", {
   "group.stayWaiting": { one: "{count} that waits for you", other: "{count} that wait for you" },
   "group.stayOther": { one: "{count} other", other: "{count} others" },
   "group.archiveStay": "{chats} stay in the group.",
+  "group.archiveApart": "{chats} stay, but no longer as one group.",
   "group.archiveLeft": "{title} stays as a chat of its own.",
   "group.archiveRestore": {
     one: "You can restore it under Archived.",

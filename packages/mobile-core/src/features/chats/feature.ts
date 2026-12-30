@@ -98,7 +98,7 @@ export function chatsFeature(core: PhoneCore): Feature {
       case "settle-finished":
         return outcome(await session.sendTogether("thread.settle", settleableChats(group)));
       case "archive-finished": {
-        const question = archiveQuestion(group, t);
+        const question = archiveQuestion(group, t, chats.areGroup);
         if (question === null) return outcome(changed());
         const { keys, ...words } = question;
         return { kind: "ask-archive", question: { ...words, chatIds: keys } };

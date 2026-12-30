@@ -363,6 +363,7 @@ export type HomeItem =
       readonly key: string;
       /** The group's row. */
       readonly groupId: string;
+      readonly title: string;
       readonly remaining: number;
       readonly place: HomePlace;
     }

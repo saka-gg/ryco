@@ -1,3 +1,4 @@
+import { ThreadId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { HomeChats } from "../homeChats.ts";
@@ -65,6 +66,22 @@ describe("what may be saved of the home", () => {
     expect(groupsOf(saved)).toEqual([]);
     expect(saved.chats[0]!.row).toMatchObject({ lineage: null, parentTitle: null });
     expect(JSON.stringify(saved)).not.toMatch(/private words|brief/u);
+  });
+
+  it("keeps the group of chats further down, which starts with the first of them", () => {
+    const below = startedBy("one");
+    const lineage = { ...below.lineage!, rootThreadId: ThreadId.make("brief") };
+    const home = homeOf([
+      secret(),
+      chat("one", {}, startedBy("brief")),
+      chat("two", {}, { ...below, lineage }),
+    ]);
+    const saved = savableHomeChats(home);
+    expect(groupsOf(saved).map(({ chats }) => chats.map(({ row }) => row.title))).toEqual([
+      ["one", "two"],
+    ]);
+    expect(saved.chats[1]!.row.lineage).toMatchObject({ rootThreadId: "one" });
+    expect(JSON.stringify([saved, [...saved.lineageByKey]])).not.toMatch(/private words|brief/u);
   });
 
   it("forgets that a chat of another machine was started by one, or wrote with one", () => {

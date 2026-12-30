@@ -271,17 +271,18 @@ export function rowParts(chat: HomeChat, facts: HomeRowFacts): ReadonlyArray<Row
   const { nowMs, layout, query, group, t } = facts;
   if (layout === "member") return memberParts(chat, facts);
   const parts: RowPart[] = [];
+  // The chat that gave the group its title would only say it twice.
+  const says = group?.named === true && group.title !== row.title;
   if (layout !== "project") {
     parts.push(
       part(chat.projectLabel, {
         hit: hitIn(chat.projectLabel, query),
-        icon: group !== null && !group.named ? "group" : null,
+        icon: group !== null && !says ? "group" : null,
       }),
     );
   }
-  if (group?.named === true) {
-    parts.push(part(group.title, { icon: "group" }), ...temporaryParts(chat, t));
-  }
+  if (says) parts.push(part(group.title, { icon: "group" }));
+  if (group?.named === true) parts.push(...temporaryParts(chat, t));
   const live = facts.away === null;
   if (layout !== "section") {
     // Without an end of its title's line, the row says here what happens.

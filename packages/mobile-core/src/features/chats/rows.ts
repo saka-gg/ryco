@@ -325,6 +325,7 @@ function otherContent(
         groupId: item.groupId,
         moreLabel: item.remaining > 0 ? t("group.showFinished", { count: item.remaining }) : null,
         closeLabel: t("group.close"),
+        closeAccessibilityLabel: t("group.closeNamed", { title: item.title }),
       };
     case "delegated": {
       const summary = delegatedLine(item.host.children, t);

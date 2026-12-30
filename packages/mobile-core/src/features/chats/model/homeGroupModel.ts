@@ -332,6 +332,33 @@ export function chatKeyOf(rowId: string): string {
   return prefix === undefined ? rowId : rowId.slice(prefix.length);
 }
 
+// A choice is kept for each chat of the group: its first one, which names the row, may leave it or
+// get an older one before it.
+const choiceIds = (rowId: string, { chats }: HomeGroup) =>
+  chats.map(({ key }) => `${isFoundGroupId(rowId) ? FOUND : LISTED}${key}`);
+export function groupChoice(
+  choices: ReadonlyMap<string, HomeGroupChoice>,
+  rowId: string,
+  group: HomeGroup,
+): HomeGroupChoice | undefined {
+  const ids = new Set(choiceIds(rowId, group));
+  // The last one made: a chat may come back that left with an older one.
+  return [...choices].findLast(([id]) => ids.has(id))?.[1];
+}
+export const withGroupChoice = (
+  choices: ReadonlyMap<string, HomeGroupChoice>,
+  rowId: string,
+  group: HomeGroup,
+  choice: Omit<HomeGroupChoice, "done">,
+): ReadonlyMap<string, HomeGroupChoice> => {
+  const next = new Map(choices);
+  for (const id of choiceIds(rowId, group)) {
+    next.delete(id);
+    next.set(id, { ...choice, done: isGroupDone(group) });
+  }
+  return next;
+};
+
 /** The rows of a chat on its own or of a group, with its chats while it is open. */
 export function entryRows(
   entry: HomeEntry,
@@ -352,7 +379,7 @@ export function entryRows(
     ];
   }
   const key = layout === "search" ? foundGroupId(entry) : listedGroupId(entry);
-  const choice = choices.get(key);
+  const choice = groupChoice(choices, key, entry);
   const expanded = isGroupOpen(entry, choice);
   const row = { kind: "group", key, group: entry, layout, expanded } as const;
   if (!expanded) return [row];
@@ -368,7 +395,17 @@ export function entryRows(
       group: entry,
       namesGroup: false,
     })),
-    ...(isLong ? [{ kind: "group-end" as const, key: `end:${key}`, groupId: key, remaining }] : []),
+    ...(isLong
+      ? [
+          {
+            kind: "group-end" as const,
+            key: `end:${key}`,
+            groupId: key,
+            title: entry.summary.title,
+            remaining,
+          },
+        ]
+      : []),
   ];
 }
 

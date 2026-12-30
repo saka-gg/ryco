@@ -28,7 +28,23 @@ export function savableHomeChats(home: HomeChats): HomeChats {
   // A link may name a machine by another id than this phone does; a chat's own id is unique.
   const ids = new Set([...temporary].map((key) => parseScopedThreadKey(key)?.threadId));
   const cameFrom = ({ lineage }: Pick<Thread, "lineage">) =>
-    lineage != null && (ids.has(lineage.parentThreadId) || ids.has(lineage.rootThreadId));
+    lineage != null && ids.has(lineage.parentThreadId);
+  const byId = new Map(workspace.threads.map((thread) => [thread.id, thread]));
+  /** Where one came from, whose chain may start at a temporary chat further up. */
+  const savableLineage = (lineage: Thread["lineage"]): Thread["lineage"] => {
+    if (lineage == null) return lineage;
+    if (ids.has(lineage.parentThreadId)) return null;
+    if (!ids.has(lineage.rootThreadId)) return lineage;
+    const seen = new Set<string>();
+    let root = lineage.parentThreadId;
+    for (;;) {
+      seen.add(root);
+      const above = byId.get(root)?.lineage?.parentThreadId;
+      if (above === undefined || ids.has(above) || seen.has(above)) break;
+      root = above;
+    }
+    return { ...lineage, rootThreadId: root };
+  };
 
   const savableThread = (thread: Thread): Thread => {
     const { workGroup } = thread;
@@ -36,11 +52,18 @@ export function savableHomeChats(home: HomeChats): HomeChats {
     const peers = workGroup?.peers?.filter(({ threadId }) => !ids.has(threadId));
     const isStartedByOne = startedBy !== undefined && ids.has(startedBy.threadId);
     const orphan = cameFrom(thread);
-    if (!orphan && !isStartedByOne && peers?.length === workGroup?.peers?.length) return thread;
+    const lineage = savableLineage(thread.lineage);
+    if (
+      lineage === thread.lineage &&
+      !orphan &&
+      !isStartedByOne &&
+      peers?.length === workGroup?.peers?.length
+    )
+      return thread;
     const { startedBy: _startedBy, peers: _peers, ...group } = workGroup ?? {};
     return {
       ...thread,
-      lineage: orphan ? null : (thread.lineage ?? null),
+      lineage: lineage ?? null,
       ...(workGroup === undefined
         ? {}
         : {
@@ -59,7 +82,9 @@ export function savableHomeChats(home: HomeChats): HomeChats {
   };
   const savableChat = (chat: HomeChat): HomeChat => ({
     ...chat,
-    row: startedByOne(chat) ? { ...chat.row, lineage: null, parentTitle: null } : chat.row,
+    row: startedByOne(chat)
+      ? { ...chat.row, lineage: null, parentTitle: null }
+      : { ...chat.row, lineage: savableLineage(chat.row.lineage) ?? null },
     children: chat.children.filter(({ key }) => !temporary.has(key)).map(savableChat),
   });
 

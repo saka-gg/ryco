@@ -63,6 +63,7 @@ export default {
   "group.coordinator": "Koordinator",
   "group.showFinished": "{count} fertige anzeigen",
   "group.close": "Schließen",
+  "group.closeNamed": "{title} schließen",
   "group.hint": "Zeigt ihre Chats",
   "group.quoted": "„{title}“",
   "group.openWaiting": "{title} öffnen",
@@ -92,6 +93,7 @@ export default {
   },
   "group.stayOther": { one: "{count} weiterer", other: "{count} weitere" },
   "group.archiveStay": "{chats} bleiben in der Gruppe.",
+  "group.archiveApart": "{chats} bleiben, aber nicht mehr als eine Gruppe.",
   "group.archiveLeft": "{title} bleibt als einzelner Chat.",
   "group.archiveRestore": {
     one: "Du kannst ihn unter „Archiviert“ wiederherstellen.",

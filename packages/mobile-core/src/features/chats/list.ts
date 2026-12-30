@@ -698,16 +698,37 @@ export function createChatsList(session: ChatsSession) {
     },
   );
 
-  /** The group behind a row as it is now; undefined once it is no longer listed. */
+  const everyGroup = () => {
+    const listed = home.read();
+    const { machines } = reach.read(listed.workspace.environments);
+    return allGroupsOf({ home: listed, away: machines.away });
+  };
+  /** The chats of the group a command last named. */
+  let named = { rowId: "", chatKeys: [] as ReadonlyArray<string> };
+  /**
+   * The group behind a row as it is now; undefined once it is none. A dialog may be open while its
+   * row folds away or gets another first chat, and with it another id: then any chat of it finds it.
+   */
   const groupOf = (rowId: string): HomeGroup | undefined => {
-    if (isFoundGroupId(rowId)) {
-      const listed = home.read();
-      const { machines } = reach.read(listed.workspace.environments);
-      const groups = allGroupsOf({ home: listed, away: machines.away });
-      return groups.byChatKey.get(chatKeyOf(rowId));
-    }
-    const row = read().items.find((item) => item.kind === "group" && item.key === rowId);
-    return row?.kind === "group" ? row.group : undefined;
+    const row = isFoundGroupId(rowId)
+      ? undefined
+      : read().items.find((item) => item.kind === "group" && item.key === rowId);
+    const groups = everyGroup().byChatKey;
+    const group =
+      row?.kind === "group"
+        ? row.group
+        : [chatKeyOf(rowId), ...(named.rowId === rowId ? named.chatKeys : [])].flatMap(
+            (key) => groups.get(key) ?? [],
+          )[0];
+    if (group !== undefined) named = { rowId, chatKeys: group.chats.map(({ key }) => key) };
+    return group;
+  };
+  /** Whether these chats alone are one group. */
+  const areGroup = (chats: ReadonlyArray<HomeChat>) => {
+    const listed = home.read();
+    const { machines } = reach.read(listed.workspace.environments);
+    const [group] = groupHomeChats(chats, sourceOf(listed, machines.away)).groups;
+    return group?.chats.length === chats.length;
   };
 
   return {
@@ -767,7 +788,9 @@ export function createChatsList(session: ChatsSession) {
                   ? t("words.searchHint")
                   : [
                       ...(groups.length > 0 ? [t("group.found", { count: groups.length })] : []),
-                      t("chats", { count: found.count }),
+                      ...(found.count > 0 || groups.length === 0
+                        ? [t("chats", { count: found.count })]
+                        : []),
                     ].join(", "),
               actionSets,
             },
@@ -788,8 +811,9 @@ export function createChatsList(session: ChatsSession) {
             t: homeTexts.read(),
           });
         },
-        subscribe: (onChange) =>
-          subscribeAll(
+        subscribe: (onChange) => {
+          session.searchFor(query);
+          return subscribeAll(
             [
               home.subscribe,
               reach.subscribe,
@@ -798,12 +822,14 @@ export function createChatsList(session: ChatsSession) {
               homeTexts.subscribe,
             ],
             onChange,
-          ),
+          );
+        },
       };
     },
     /** The row as it is now; undefined once its chat is archived or gone. */
     row: (id: string): InboxThreadRow | undefined => home.read().byKey.get(chatKeyOf(id))?.row,
     group: groupOf,
+    areGroup,
     takesTitle: (chat: HomeChat) => takesTitleBy(getEnvironmentServerConfigsSnapshot())(chat),
     details: (id: string) => {
       const listed = home.read();

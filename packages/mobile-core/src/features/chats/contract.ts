@@ -333,6 +333,7 @@ const RowContent = Schema.Union([
     /** "Show 15 finished"; null once they show. */
     moreLabel: Schema.NullOr(Schema.String),
     closeLabel: Schema.String,
+    closeAccessibilityLabel: Schema.String,
   }),
   /** The line under a chat that folds the ones it delegated. */
   Schema.Struct({

@@ -51,6 +51,8 @@ const busy = [
   child("d", {}, DONE),
 ];
 
+const together = () => true;
+
 describe("a group's row", () => {
   it("counts what its chats do, without zeros", () => {
     expect(line(groupOf(busy))).toBe("ryco · 6 chats · 3 working · 2 done");
@@ -166,7 +168,7 @@ describe("what a group offers", () => {
 
 describe("the question before archiving", () => {
   it("names what goes and what stays", () => {
-    expect(archiveQuestion(groupOf(busy), t)).toMatchObject({
+    expect(archiveQuestion(groupOf(busy), t, together)).toMatchObject({
       title: "Archive 2 finished chats?",
       message:
         "“c” and “d” go to the archive. 3 that work and 1 that waits for you stay in the group. You can restore them under Archived.",
@@ -176,17 +178,28 @@ describe("the question before archiving", () => {
 
   it("names the one chat that is left", () => {
     const group = groupOf([chat("host", working(1)), child("a", {}, DONE), child("b", {}, DONE)]);
-    expect(archiveQuestion(group, t)!.message).toBe(
+    expect(archiveQuestion(group, t, together)!.message).toBe(
       "“a” and “b” go to the archive. “host” stays as a chat of its own. You can restore them under Archived.",
+    );
+  });
+
+  it("does not promise a group that goes with the chat that held it", () => {
+    const { message } = archiveQuestion(groupOf(busy), t, () => false)!;
+    expect(message).toContain(
+      "3 that work and 1 that waits for you stay, but no longer as one group.",
     );
   });
 
   it("does not list a dozen names", () => {
     const many = [...busy, ...["e", "f", "g"].map((id) => child(id, {}, DONE))];
-    expect(archiveQuestion(groupOf(many), t)!.message).toMatch(/^“c”, “d” and 3 more go/u);
+    expect(archiveQuestion(groupOf(many), t, together)!.message).toMatch(
+      /^“c”, “d” and 3 more go/u,
+    );
   });
 
   it("asks nothing when nothing can go", () => {
-    expect(archiveQuestion(groupOf([chat("host"), child("a", working(1))]), t)).toBeNull();
+    expect(
+      archiveQuestion(groupOf([chat("host"), child("a", working(1))]), t, together),
+    ).toBeNull();
   });
 });

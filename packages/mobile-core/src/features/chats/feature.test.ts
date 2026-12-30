@@ -950,6 +950,19 @@ describe("a work group", () => {
     expect(members()).toEqual([]);
   });
 
+  it("stays open when its first chat is another one", async () => {
+    const below = { lineage: { ...lineage.lineage, parentThreadId: "one" } };
+    const rest = [child("one"), child("two", { ...below, ...running("two") })];
+    host.sync([thread("host"), ...rest]);
+    const list = openList();
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    host.sync([thread("host", { archivedAt: minutesAgo(1) }), ...rest]);
+    await eventually(() => expect(group(list, "one")).toMatchObject({ expanded: true }));
+    await host.run("toggleWorkGroup", { rowId: groupId("one") });
+    host.sync([thread("host"), ...rest]);
+    await eventually(() => expect(group(list, "host")).toMatchObject({ expanded: false }));
+  });
+
   it("writes again only the rows that a toggle changes", async () => {
     host.sync([...busy(), thread("a"), thread("b"), thread("c", running("c"))]);
     const list = openList();
@@ -982,6 +995,7 @@ describe("a work group", () => {
     const search = host.open("search", { query: "native" });
     const rows = () => search.read().lists.rows;
     expect(search.read().state.heading).toBe("1 group, 1 chat");
+    expect(host.open("search", { query: "native app" }).read().state.heading).toBe("1 group");
     expect(rows().map(({ id }) => id)).toEqual([`found:${rowId("host")}`, rowId("one")]);
     expect(rows()[0]!.content).toMatchObject({ titleHit: "Native", expanded: false });
     expect(rows()[1]!.content).toMatchObject({
@@ -989,6 +1003,29 @@ describe("a work group", () => {
     });
     await host.run("toggleWorkGroup", { rowId: `found:${rowId("host")}` });
     expect(rows()).toHaveLength(4);
+    // The next search has it closed again, and the list keeps it open.
+    const next = host.open("search", { query: "native a" });
+    expect(next.read().lists.rows.map(({ id }) => id)).toEqual([`found:${rowId("host")}`]);
+  });
+
+  it("still takes the name typed while its row moved", async () => {
+    const below = { lineage: { ...lineage.lineage, parentThreadId: "one" } };
+    const chain = (fields = {}) => [child("one", fields), child("two", { ...below, ...fields })];
+    host.sync([thread("host", running("host")), ...chain()]);
+    openList();
+    await actOnGroup("host", "rename");
+    const rename = async (name: string) =>
+      (await host.run("renameGroup", { rowId: groupId("host"), name })).value;
+    // Its first chat left, and with that its row has another id.
+    host.sync([thread("host", { archivedAt: minutesAgo(1) }), ...chain()]);
+    expect(await rename("From above")).toEqual({ failure: null });
+    // All of it settled: it stands on the closed shelf.
+    host.sync([thread("host", settled), ...chain(settled)]);
+    expect(await rename("From the shelf")).toEqual({ failure: null });
+    expect(sent("thread.work-group.rename")).toMatchObject([
+      { threadId: "one", title: "From above" },
+      { threadId: "host", title: "From the shelf" },
+    ]);
   });
 
   it("asks for a name and saves it where the shown one is", async () => {

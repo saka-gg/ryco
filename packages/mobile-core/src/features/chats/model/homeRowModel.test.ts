@@ -238,6 +238,9 @@ describe("a chat of a work group", () => {
       { text: "ryco", icon: "group" },
     ]);
     expect(line(asks, facts({ group: group({ named: true }) }))).toBe("ryco · Native app");
+    // The one that gave it its title does not say that twice.
+    const own = facts({ group: group({ named: true, title: "Fix login" }) });
+    expect(rowParts(asks, own)).toMatchObject([{ text: "ryco", icon: "group" }]);
   });
 
   it("says its group to VoiceOver, and in its open group no more than the row", () => {

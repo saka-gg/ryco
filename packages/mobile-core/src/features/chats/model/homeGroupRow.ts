@@ -108,7 +108,7 @@ const SAY_WAITING = {
   delivery: "group.say.delivery",
 } as const satisfies Record<WaitingStatus, string>;
 
-/** "1 needs approval, 3 working, 2 done": every chat of the group once. */
+/** "1 needs approval, 3 working, 2 done". One that rests with a message still queued is in none. */
 export function groupState(group: HomeGroup, t: HomeTexts): string {
   if (group.done === group.chats.length) return t("group.allDone");
   const waits = (Object.keys(SAY_WAITING) as WaitingStatus[]).flatMap((kind) => {
@@ -322,8 +322,16 @@ export interface ArchiveQuestion {
   readonly keys: ReadonlyArray<string>;
 }
 
-/** Names what goes and what stays. Null when nothing can go any more. */
-export function archiveQuestion(group: HomeGroup, t: HomeTexts): ArchiveQuestion | null {
+/**
+ * Names what goes and what stays. Null when nothing can go any more.
+ *
+ * @param holds Whether these chats are one group without the others: one of those may link them.
+ */
+export function archiveQuestion(
+  group: HomeGroup,
+  t: HomeTexts,
+  holds: (staying: ReadonlyArray<HomeChat>) => boolean,
+): ArchiveQuestion | null {
   const going = archivableChats(group);
   if (going.length === 0) return null;
   const count = going.length;
@@ -342,7 +350,13 @@ export function archiveQuestion(group: HomeGroup, t: HomeTexts): ArchiveQuestion
       t("group.archiveGo", { count, titles: titlesOf(going, t) }),
       // One chat alone is no group.
       ...(staying.length === 1 ? [t("group.archiveLeft", { title: titlesOf(staying, t) })] : []),
-      ...(staying.length > 1 ? [t("group.archiveStay", { chats: joined(stays, t) })] : []),
+      ...(staying.length > 1
+        ? [
+            t(holds(staying) ? "group.archiveStay" : "group.archiveApart", {
+              chats: joined(stays, t),
+            }),
+          ]
+        : []),
       t("group.archiveRestore", { count }),
     ].join(" "),
     confirmLabel: t("group.archiveShort", { count }),
