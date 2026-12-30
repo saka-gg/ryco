@@ -547,16 +547,14 @@ export const CursorSettings = makeProviderSettingsSchema(
     ),
     binaryPath: makeBinaryPathSetting("agent").pipe(
       Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Cursor agent binary.",
-        providerSettingsForm: { placeholder: "agent", clearWhenEmpty: "omit" },
+        providerSettingsForm: { hidden: true },
       }),
     ),
     apiEndpoint: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "API endpoint",
-        description: "Override the Cursor API endpoint for this instance.",
+        description: "Override the Grok Build SDK endpoint for this instance.",
         providerSettingsForm: {
           placeholder: "https://...",
           clearWhenEmpty: "omit",
@@ -634,6 +632,7 @@ export const CopilotSettings = makeProviderSettingsSchema(
 );
 export type CopilotSettings = typeof CopilotSettings.Type;
 
+/** Retired CLI settings, retained only to round-trip existing configurations. */
 export const GrokSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(

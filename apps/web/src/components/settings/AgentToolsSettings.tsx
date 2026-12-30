@@ -81,15 +81,7 @@ const SAMPLES = {
 } as const;
 
 /** Notes for the drivers `AGENT_TOOLS_DRIVER_SUPPORT` explains; others keep its English note. */
-const DRIVER_NOTES = [
-  "cursor",
-  "acpRegistry",
-  "opencode",
-  "grok",
-  "antigravity",
-  "devin",
-  "pi",
-] as const;
+const DRIVER_NOTES = ["cursor", "acpRegistry", "opencode", "antigravity", "devin", "pi"] as const;
 
 function driverNoteKey(driver: string) {
   const known = DRIVER_NOTES.find((entry) => entry === driver);

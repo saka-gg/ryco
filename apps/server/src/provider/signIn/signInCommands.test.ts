@@ -37,23 +37,14 @@ describe("planTerminalSignIn", () => {
       command: "claude",
       args: ["auth", "login"],
     });
-    expect(launch(instance("cursor", { enabled: true }))).toEqual({
-      command: "agent",
-      args: ["login"],
+    expect(launch(instance("cursor", { enabled: true, binaryPath: "/ignored/agent" }))).toEqual({
+      command: process.execPath,
+      args: [expect.stringMatching(/grokBuildWorker\.ts$/), "login"],
     });
     expect(
-      launch(
-        instance("cursor", {
-          enabled: true,
-          binaryPath: "/opt/cursor-agent",
-          apiEndpoint: "https://e.test",
-        }),
-      ),
-    ).toEqual({ command: "/opt/cursor-agent", args: ["-e", "https://e.test", "login"] });
-    expect(launch(instance("grok"))).toEqual({
-      command: "grok",
-      args: ["login", "--device-auth"],
-    });
+      launch(instance("cursor", { enabled: true }, { CURSOR_API_KEY: "fixture" })),
+    ).toMatchObject({ _tag: "refused" });
+    expect(launch(instance("grok"))).toBeUndefined();
     expect(launch(instance("antigravity", { enabled: true }))).toEqual({
       command: "agy",
       args: ["acp", "--login"],
@@ -88,13 +79,13 @@ describe("planTerminalSignIn", () => {
   });
 
   it("reports settings that do not decode, and a disabled instance", () => {
-    expect(planTerminalSignIn(instance("grok", { binaryPath: 42 }), NODE)).toEqual({
+    expect(planTerminalSignIn(instance("cursor", { binaryPath: 42 }), NODE)).toEqual({
       _tag: "invalid",
     });
-    expect(planTerminalSignIn(instance("grok", {}, {}, { enabled: false }), NODE)).toEqual({
+    expect(planTerminalSignIn(instance("cursor", {}, {}, { enabled: false }), NODE)).toEqual({
       _tag: "disabled",
     });
-    // Cursor is off unless enabled, as in the registry.
+    // Grok Build is off unless enabled, as in the registry.
     expect(planTerminalSignIn(instance("cursor"), NODE)).toEqual({ _tag: "disabled" });
     // So is Antigravity: a signed-out `agy acp` would open Google's sign-in page.
     expect(planTerminalSignIn(instance("antigravity"), NODE)).toEqual({ _tag: "disabled" });
@@ -180,7 +171,10 @@ describe("planTerminalSignIn", () => {
     expect(plan?._tag === "refused" && plan.reason).toContain("ANTHROPIC_API_KEY");
     // Other drivers ignore Claude's variables.
     expect(
-      planTerminalSignIn(instance("grok"), { ...NODE, ANTHROPIC_API_KEY: "sk-ambient" })?._tag,
+      planTerminalSignIn(instance("cursor", { enabled: true }), {
+        ...NODE,
+        ANTHROPIC_API_KEY: "sk-ambient",
+      })?._tag,
     ).toBe("ready");
   });
 

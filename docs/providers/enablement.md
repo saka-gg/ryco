@@ -3,7 +3,7 @@
 Each provider instance is enabled or disabled on its own, and the node enforces it. One rule
 decides, shared by the provider registry and the settings resolution below
 (`@ryco/shared/providerInstanceEnablement`): an explicit `providerInstances` entry uses its own
-`enabled` flag, else the flag in its config, else the driver's default (Cursor starts disabled,
+`enabled` flag, else the flag in its config, else the driver's default (Grok Build starts disabled,
 the other built-in drivers enabled). A default instance without an explicit entry follows its
 legacy `providers.<driver>.enabled` slot.
 

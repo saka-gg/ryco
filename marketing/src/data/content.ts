@@ -9,7 +9,7 @@ export const SITE = {
   name: "Ryco",
   tagline: "Every coding agent, one workspace.",
   oneLiner:
-    "Run Codex, Claude, Copilot, OpenCode, Cursor and Grok side by side, on every machine you own. Local-first, open source and fast.",
+    "Run Codex, Claude, Copilot, OpenCode and Grok Build side by side, on every machine you own. Local-first, open source and fast.",
   longDescription:
     "Ryco is a small, practical workspace for AI coding agents: a cross-platform desktop app and a local web CLI, with optional Cloud access to every machine you run it on and an iPhone app on the way.",
   repo: "https://github.com/saka-gg/ryco",
@@ -76,23 +76,13 @@ export const PROVIDERS: Provider[] = [
     detail: "OpenCode 1 and 2 with their own slash commands, or your own server.",
   },
   {
-    id: "cursor",
-    name: "Cursor",
-    vendor: "Anysphere",
-    brand: "cursor",
-    accent: "#e4e4e7",
-    via: "Cursor Agent over ACP",
-    detail: "Agent Client Protocol, with Cursor's own slash commands per project.",
-    earlyAccess: true,
-  },
-  {
     id: "grok",
-    name: "Grok",
+    name: "Grok Build",
     vendor: "xAI",
     brand: "grok",
     accent: "#c9c9cf",
-    via: "Grok CLI over ACP",
-    detail: "Sign in with an xAI key or OAuth; billing credits show on Limits.",
+    via: "@cursor/sdk",
+    detail: "Run locally with browser sign-in or a Grok Build API key.",
     earlyAccess: true,
   },
 ];
@@ -302,7 +292,7 @@ export const MOBILE: {
       title: "Every model in your pocket",
       body: "Switch provider, model, reasoning effort and fast mode per thread, the same picker as on desktop.",
       shot: "/shots/iphone-provider-picker.png",
-      alt: "Ryco for iPhone: the provider picker with Claude, Codex, Copilot, Grok and OpenCode.",
+      alt: "Ryco for iPhone: the provider picker with Claude, Codex, Copilot, Grok Build and OpenCode.",
     },
     {
       title: "Review and merge",
@@ -382,7 +372,7 @@ export const FAQ = [
   },
   {
     q: "Which agents are supported?",
-    a: "Codex, Claude, GitHub Copilot and OpenCode today, with Cursor and Grok in early access, plus any ACP agent you have installed. Each one runs through its own SDK or protocol, using the subscription you already have.",
+    a: "Codex, Claude, GitHub Copilot and OpenCode today, with Grok Build in early access, plus any ACP agent you have installed. Each one runs through its own SDK or protocol, using the subscription you already have.",
   },
   {
     q: "Can I run more than one of the same agent?",

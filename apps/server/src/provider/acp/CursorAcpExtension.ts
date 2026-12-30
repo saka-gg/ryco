@@ -83,7 +83,7 @@ export function extractAskQuestions(
 }
 
 export function extractPlanMarkdown(params: typeof CursorCreatePlanRequest.Type): string {
-  return params.plan || "# Plan\n\n(Cursor did not supply plan text.)";
+  return params.plan || "# Plan\n\n(Grok Build did not supply plan text.)";
 }
 
 export function extractTodosAsPlan(params: typeof CursorUpdateTodosRequest.Type): {

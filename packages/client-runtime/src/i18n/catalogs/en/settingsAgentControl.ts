@@ -348,12 +348,11 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "support.serversCommandsOnly": "Servers: {scope} (commands only)",
   "support.skills": "Skills: {scope}",
   "support.note.cursor":
-    "Cursor gets URL servers only when its agent advertises them, and has no way to hide one skill.",
+    "Grok Build gets URL servers only when its agent advertises them, and has no way to hide one skill.",
   "support.note.acpRegistry":
     "ACP agents get URL servers only when they advertise them, and have no way to hide one skill.",
   "support.note.opencode":
     "OpenCode's MCP servers and skills are configured per directory and shared by every thread there, so Ryco adds none.",
-  "support.note.grok": "Grok has no per-session MCP or skill configuration.",
   "support.note.antigravity": "Antigravity has no per-session MCP or skill configuration.",
   "support.note.devin": "Ryco does not pass MCP servers or skill switches to Devin sessions yet.",
   "support.note.pi": "Pi has no per-session MCP or skill configuration Ryco can use.",

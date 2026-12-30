@@ -19,7 +19,7 @@ export function computerUseSendBlocker(input: {
   readonly externalOpenCode: boolean;
 }): string | null {
   if (!COMPUTER_USE_PROVIDERS.has(input.provider))
-    return "This provider does not support Computer Use. Select Codex, Claude, Cursor, Copilot or managed OpenCode.";
+    return "This provider does not support Computer Use. Select Codex, Claude, Grok Build, Copilot or managed OpenCode.";
   if (!input.agentControlEnabled)
     return "Computer Use needs Agent Control. Turn on Computer Use in Settings → Computer Use.";
   if (input.externalOpenCode)

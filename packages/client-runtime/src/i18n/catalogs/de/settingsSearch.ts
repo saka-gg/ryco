@@ -254,7 +254,7 @@ export default {
     "Pull-Request-Beschreibungen aus der Vorlage des Repositorys füllen.",
   "pull-request-templates.keywords": "pr vorlage beschreibung github gitlab merge request",
   "provider-instances.title": "Anbieterinstanzen",
-  "provider-instances.description": "Codex, Claude, Copilot, OpenCode und Cursor einrichten.",
+  "provider-instances.description": "Codex, Claude, Copilot, OpenCode und Grok Build einrichten.",
   "provider-instances.keywords": "api modell treiber akzent anbieter",
   "where-each-provider-runs.title": "Wo welcher Anbieter läuft",
   "where-each-provider-runs.description":

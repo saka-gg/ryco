@@ -1,113 +1,25 @@
-# Grok
+# Grok Build
 
-Ryco supports Grok Build through the Grok CLI's native Agent Client Protocol (ACP) server. Ryco
-starts `grok agent stdio` for each active Grok session. Besides that, it reads only the credit
-usage of the CLI's own login (see [Credit usage](#credit-usage)); it never signs in, refreshes or
-rewrites that login.
+Grok Build runs local agents through `@cursor/sdk`, included with the Ryco server. No separate CLI is required. The provider is in Early Access and starts disabled.
 
-Grok support is currently marked Early Access.
+## Sign in
 
-Ryco can also manage user MCP servers through the configured `grok mcp` CLI and install the external
-Agent Control bridge for standalone Grok clients. Automatic Agent Control injection into
-Ryco-managed Grok ACP sessions remains disabled pending a separate isolation audit. See
-[Provider MCP management](./mcp.md) and [Agent Control](../agent-control.md).
+1. Open **Settings → Providers & models** on the node that will run your agent. Enable **Grok Build**.
+2. Choose **Sign in** and open the link shown in the terminal. Complete sign-in with an account that has Grok Build access. The same flow works on a remote node.
+3. Alternatively, add **CURSOR_API_KEY** to the instance's environment variables and mark it sensitive. The SDK accepts a `grok_` key with the `cli:session` scope or a legacy `crsr_` key. An API key takes precedence over browser sign-in.
+4. Refresh the provider and select a model from the account's catalog.
 
-## Install and authenticate
+Browser sign-in creates an SDK API key. Ryco keeps the SDK credential file under `~/.cursor/sdk/ryco/`, separately for each instance and backend. To revoke a key, delete it from the account dashboard. If the key expires, sign in again. Only configure an API endpoint you trust with your credentials.
 
-Install the Grok CLI on the machine running the Ryco server:
+## Upgrading from a CLI
 
-```bash
-curl -fsSL https://x.ai/cli/install.sh | bash
-```
+The provider ID remains `cursor` so named instances, environment variables, model preferences and MCP configuration keep their association. Ryco ignores the old agent binary path. The retired `grok` driver, `grok login` and `XAI_API_KEY` do not supply SDK credentials. Sign in again if you used a CLI login.
 
-Then authenticate interactively:
+You can still read earlier threads. The SDK cannot resume a CLI session. Choose Grok Build and start a fresh session with a [context handoff](../context-handoffs.md). New SDK sessions can resume using their own checkpoints.
 
-```bash
-grok login
-```
+## Running agents
 
-For a remote or headless server, use device authentication:
-
-```bash
-grok login --device-auth
-```
-
-You can also sign in from Ryco, on any node you own: when Grok cannot start on a node, its instance
-shows **Account sign-in** in **Settings → Providers & models**. **Sign in** runs `grok login --device-auth`
-on that node, with the instance's environment variables, in a terminal shown in Settings; open its
-sign-in link on the device you use and follow the steps there, so a remote or headless node needs no
-browser of its own. The login keeps running if you close Settings, and ends when it exits, after 15
-minutes, with **Cancel**, or when the node restarts. One sign-in runs per Grok store (`GROK_HOME`, by
-default `~/.grok`) at a time. Grok does not report which account it uses, so once the login finishes
-and Grok starts, Settings shows it as signed in.
-
-You can instead add `XAI_API_KEY` in the Grok provider instance's **Environment variables** section
-under **Settings → Providers & models**. Mark it sensitive so Ryco stores it as a server secret and does not
-send the value back to clients after saving.
-
-## Configure Ryco
-
-The built-in Grok instance is enabled by default and expects the binary to be named `grok`. Open
-**Settings → Providers & models → Grok** to set a different binary path or add another named Grok instance
-with its own environment and accent color.
-
-Ryco discovers Grok's available models during the provider health check. If discovery returns no
-catalog, the model picker falls back to `grok-build`. Changing the model on an active Grok thread
-applies the new model to the same Grok session on the next message; the conversation is kept.
-
-## Credit usage
-
-Once a Grok instance has started an ACP session, **Settings → Providers & models** shows it as signed in,
-with the email of the CLI login, or as signed in with an xAI API key when the instance sets
-`XAI_API_KEY`.
-
-For a `grok login` account, Ryco also shows the share of the current billing period's credits that
-is used, on **Statistics → Limits** and in the composer's usage popover, labelled **Weekly** or
-**Monthly** after the period Grok reports. It reads the login from `$GROK_HOME/auth.json` (default
-`~/.grok`, or the inline `GROK_AUTH` value) read-only and sends its token only to Grok's billing
-endpoint (`cli-chat-proxy.grok.com`). It never refreshes the token: while it is expired, no usage
-is shown until the Grok CLI has renewed it.
-
-Ryco skips the credit read, so the account shows no limits, when the usage could belong to another
-account or endpoint:
-
-- the instance sets `XAI_API_KEY`;
-- the instance environment sets another issuer, principal, auth command, config or endpoint
-  (`GROK_OIDC_*`, `GROK_OAUTH2_*`, `GROK_AUTH_PROVIDER_COMMAND`, `GROK_LOCAL_AUTH`,
-  `GROK_CLI_CHAT_PROXY_BASE_URL`, `GROK_MODELS_BASE_URL`, `GROK_CONFIG`, `GROK_CONFIG_PATH`);
-- `config.toml`, `managed_config.toml` or `requirements.toml` in the Grok home, or the managed
-  files in `/etc/grok`, configure `auth`, `endpoints` or `grok_com_config`;
-- the login file holds no standard `grok login` entry, or several logins Ryco cannot tell apart.
-
-See [Usage limits and pace](./usage-limits.md) for how windows, pace and throttled reads behave.
-
-## What is supported
-
-- New and resumed ACP sessions
-- Streamed assistant text, plans, tool calls, and token usage
-- Tool approval requests and Grok user questions
-- Image attachments
-- Turn cancellation
-- Grok's own slash commands in the composer's `/` menu: the built-in ones Grok lists when Ryco
-  checks the CLI, and a project's own once a Grok session has started there. `/always-approve` and
-  `/context` are not offered, and Ryco refuses to send `/always-approve`: change permissions with
-  the access selector instead.
-- Commit messages, pull-request content, branch names, issue content, and thread titles
-- Multiple named Grok provider instances
-
-## Troubleshooting
-
-If Grok is unavailable in Ryco:
-
-1. Run `grok --version` on the same machine and as the same user that runs Ryco.
-2. Run `grok` once to confirm authentication, or check that the provider instance receives
-   `XAI_API_KEY`.
-3. Run `grok agent stdio` to verify the installed CLI exposes its ACP server. Press `Ctrl+C` after it
-   starts; the command waits for JSON-RPC messages on standard input.
-4. If Ryco uses a custom binary path, confirm it points to the Grok executable rather than its
-   containing directory.
-5. Refresh the Grok provider in **Settings → Providers & models** after correcting the installation or
-   credentials.
-
-The current CLI reference is available in the
-[xAI Grok Build documentation](https://docs.x.ai/build/cli/reference).
+- Grok Build supports streamed text, reasoning, tool activity, plans, images, cancellation and model changes. Steering interrupts the current turn and sends the follow-up next.
+- Restricted sessions request the SDK command sandbox and route approval requests to Ryco. Full access disables the sandbox and allows project configuration. If the sandbox fails to start, check the host's sandbox support and permissions.
+- The SDK reads user MCP settings from `~/.cursor/mcp.json` and project settings from `.cursor/mcp.json` in Full access. See [MCP management](./mcp.md).
+- Ryco runs text generation in a separate worker with tools disabled. Side questions, native rollback and the old Grok CLI credit meter are unavailable.

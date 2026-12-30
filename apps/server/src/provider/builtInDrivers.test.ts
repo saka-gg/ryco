@@ -6,19 +6,15 @@ import { deriveProviderInstanceConfigMap } from "./Layers/ProviderInstanceRegist
 import { AGENT_CONTROL_PROVIDER_SUPPORT } from "../agentControl/ProviderInjection.ts";
 
 describe("BUILT_IN_DRIVERS", () => {
-  it("registers Grok with its default ACP CLI configuration", () => {
-    const grok = BUILT_IN_DRIVERS.find((driver) => driver.driverKind === "grok");
-
-    expect(grok?.metadata).toEqual({
-      displayName: "Grok",
+  it("registers only Grok Build under the existing cursor id", () => {
+    const build = BUILT_IN_DRIVERS.find((driver) => driver.driverKind === "cursor");
+    expect(build?.metadata).toMatchObject({
+      displayName: "Grok Build",
       supportsMultipleInstances: true,
-      agentControl: AGENT_CONTROL_PROVIDER_SUPPORT.grok,
+      agentControl: AGENT_CONTROL_PROVIDER_SUPPORT.cursor,
     });
-    expect(grok?.defaultConfig()).toEqual({
-      enabled: true,
-      binaryPath: "grok",
-      customModels: [],
-    });
+    expect(build?.defaultConfig()).toMatchObject({ enabled: false, apiEndpoint: "" });
+    expect(BUILT_IN_DRIVERS.some((driver) => driver.driverKind === "grok")).toBe(false);
   });
 
   it("advertises the audited Agent Control support matrix in driver metadata", () => {
@@ -48,16 +44,12 @@ describe("BUILT_IN_DRIVERS", () => {
     expect(pi?.defaultConfig()).toEqual({ enabled: false, binaryPath: "pi", customModels: [] });
   });
 
-  it("hydrates the default Grok instance from legacy provider settings", () => {
+  it("keeps cursor settings and skips the retired CLI when hydrating defaults", () => {
     const instances = deriveProviderInstanceConfigMap(DEFAULT_SERVER_SETTINGS);
-
-    expect(instances[ProviderInstanceId.make("grok")]).toEqual({
-      driver: "grok",
-      config: {
-        enabled: true,
-        binaryPath: "grok",
-        customModels: [],
-      },
+    expect(instances[ProviderInstanceId.make("cursor")]).toEqual({
+      driver: "cursor",
+      config: DEFAULT_SERVER_SETTINGS.providers.cursor,
     });
+    expect(instances[ProviderInstanceId.make("grok")]).toBeUndefined();
   });
 });

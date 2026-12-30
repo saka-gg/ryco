@@ -160,7 +160,6 @@ describe("listEnabledProviderInstances", () => {
     });
     expect(listEnabledProviderInstances(settings)).toEqual([
       { instanceId: id("copilot"), driver: driver("copilot") },
-      { instanceId: id("grok"), driver: driver("grok") },
       { instanceId: id("opencode"), driver: driver("opencode") },
       { instanceId: id("claude_hub"), driver: driver("claudeAgent") },
       { instanceId: id("codex_work"), driver: driver("codex") },

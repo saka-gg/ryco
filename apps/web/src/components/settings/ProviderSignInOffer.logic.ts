@@ -1,5 +1,5 @@
 import type { ProviderInstanceConfig } from "@ryco/contracts";
-import { claudeInstanceSkipsLogin, PROVIDER_SIGN_IN_DRIVERS } from "@ryco/shared/providerSignIn";
+import { providerInstanceSkipsLogin, PROVIDER_SIGN_IN_DRIVERS } from "@ryco/shared/providerSignIn";
 
 /**
  * Whether a surface offers to sign the instance in at all: its driver signs in from Ryco, and it
@@ -10,8 +10,5 @@ export function instanceOffersSignIn(
   driver: string,
   instance: ProviderInstanceConfig | undefined,
 ): boolean {
-  return (
-    PROVIDER_SIGN_IN_DRIVERS.has(driver) &&
-    !(driver === "claudeAgent" && claudeInstanceSkipsLogin(instance))
-  );
+  return PROVIDER_SIGN_IN_DRIVERS.has(driver) && !providerInstanceSkipsLogin(driver, instance);
 }

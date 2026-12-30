@@ -28,7 +28,6 @@ import {
   CopilotSettings,
   CursorSettings,
   DevinSettings,
-  GrokSettings,
   OpenCodeSettings,
   PiSettings,
   ProviderDriverKind,
@@ -40,7 +39,6 @@ import type { ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import type { CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import type { CopilotDriverEnv } from "./Drivers/CopilotDriver.ts";
 import type { CursorDriverEnv } from "./Drivers/CursorDriver.ts";
-import type { GrokDriverEnv } from "./Drivers/GrokDriver.ts";
 import type { AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
 import type { DevinDriverEnv } from "./Drivers/DevinDriver.ts";
 import type { OpenCodeDriverEnv } from "./Drivers/OpenCodeDriver.ts";
@@ -64,7 +62,6 @@ export type BuiltInDriversEnv =
   | CodexDriverEnv
   | CopilotDriverEnv
   | CursorDriverEnv
-  | GrokDriverEnv
   | AntigravityDriverEnv
   | DevinDriverEnv
   | OpenCodeDriverEnv
@@ -74,7 +71,6 @@ const codexDriverKind = ProviderDriverKind.make("codex");
 const claudeDriverKind = ProviderDriverKind.make("claudeAgent");
 const copilotDriverKind = ProviderDriverKind.make("copilot");
 const cursorDriverKind = ProviderDriverKind.make("cursor");
-const grokDriverKind = ProviderDriverKind.make("grok");
 const openCodeDriverKind = ProviderDriverKind.make("opencode");
 const antigravityDriverKind = ProviderDriverKind.make("antigravity");
 const devinDriverKind = ProviderDriverKind.make("devin");
@@ -143,7 +139,7 @@ const CopilotLazyDriver: ProviderDriver<CopilotSettings, CopilotDriverEnv> = {
 const CursorLazyDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
   driverKind: cursorDriverKind,
   metadata: {
-    displayName: "Cursor",
+    displayName: "Grok Build",
     supportsMultipleInstances: true,
     agentControl: agentControlSupportForDriver(cursorDriverKind),
   },
@@ -154,22 +150,6 @@ const CursorLazyDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       try: () => import("./Drivers/CursorDriver.ts"),
       catch: (cause) => driverImportError(cursorDriverKind, input, cause),
     }).pipe(Effect.flatMap(({ CursorDriver }) => CursorDriver.create(input))),
-};
-
-const GrokLazyDriver: ProviderDriver<GrokSettings, GrokDriverEnv> = {
-  driverKind: grokDriverKind,
-  metadata: {
-    displayName: "Grok",
-    supportsMultipleInstances: true,
-    agentControl: agentControlSupportForDriver(grokDriverKind),
-  },
-  configSchema: GrokSettings,
-  defaultConfig: (): GrokSettings => Schema.decodeSync(GrokSettings)({}),
-  create: (input) =>
-    Effect.tryPromise({
-      try: () => import("./Drivers/GrokDriver.ts"),
-      catch: (cause) => driverImportError(grokDriverKind, input, cause),
-    }).pipe(Effect.flatMap(({ GrokDriver }) => GrokDriver.create(input))),
 };
 
 const AntigravityLazyDriver: ProviderDriver<AntigravitySettings, AntigravityDriverEnv> = {
@@ -258,7 +238,6 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   ClaudeLazyDriver,
   CopilotLazyDriver,
   CursorLazyDriver,
-  GrokLazyDriver,
   AntigravityLazyDriver,
   DevinLazyDriver,
   OpenCodeLazyDriver,

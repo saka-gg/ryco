@@ -97,11 +97,14 @@ describe("provider settings fields", () => {
     ).toBeUndefined();
   });
 
-  it("exposes Grok as an early-access provider with a binary path field", () => {
-    const grok = getProviderDriverDefinition("grok");
+  it("exposes a single Grok Build SDK provider without a CLI path", () => {
+    expect(getProviderDriverDefinition("grok")).toBeUndefined();
+    const grok = getProviderDriverDefinition("cursor");
 
-    expect(grok).toMatchObject({ label: "Grok", badgeLabel: "Early Access" });
-    expect(deriveProviderSettingsFields(grok!).map((field) => field.key)).toEqual(["binaryPath"]);
+    expect(grok).toMatchObject({ label: "Grok Build", badgeLabel: "Early Access" });
+    expect(deriveProviderSettingsFields(grok!).map((field) => field.key)).not.toContain(
+      "binaryPath",
+    );
   });
 
   it("exposes ACP Registry without editable installation identity fields", () => {

@@ -25,7 +25,7 @@ import { ServerSettingsService, type ServerSettingsShape } from "../../serverSet
 import type { CursorAdapterShape } from "../Services/CursorAdapter.ts";
 import { assertTurnIdsOnly } from "../testUtils/adapterRetention.ts";
 import { waitForLiveProjectCommands } from "../testUtils/liveProjectCommands.ts";
-import { makeCursorAdapter } from "./CursorAdapter.ts";
+import { makeCursorAdapter as makeAdapter } from "./CursorAdapter.ts";
 
 // Test-local service tag so the rest of the file can keep using `yield* CursorAdapter`.
 class CursorAdapter extends Context.Service<CursorAdapter, CursorAdapterShape>()(
@@ -33,6 +33,14 @@ class CursorAdapter extends Context.Service<CursorAdapter, CursorAdapterShape>()
 ) {}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const makeCursorAdapter = (settings: CursorSettings, options?: Parameters<typeof makeAdapter>[1]) =>
+  makeAdapter(settings, {
+    ...options,
+    worker: ({ binaryPath, apiEndpoint }) => ({
+      command: binaryPath,
+      args: [...(apiEndpoint ? ["-e", apiEndpoint] : []), "acp"],
+    }),
+  });
 const mockAgentPath = path.join(__dirname, "../../../scripts/acp-mock-agent.ts");
 const bunExe = "bun";
 const runtimeAssistantItemIdPattern = /^assistant:mock-session-1:runtime:[0-9a-f-]{36}:segment:0$/;
@@ -1837,39 +1845,20 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
     }),
   );
 
-  it.effect("starts a fresh session when the resume cursor cannot be read", () =>
+  it.effect("rejects an unreadable resume cursor before starting a new session", () =>
     Effect.gen(function* () {
-      const threadId = ThreadId.make("cursor-unreadable-resume");
-      const tempDir = yield* Effect.promise(() => mkdtemp(path.join(os.tmpdir(), "cursor-acp-")));
-      const requestLogPath = path.join(tempDir, "requests.ndjson");
-      const argvLogPath = path.join(tempDir, "argv.txt");
-      yield* Effect.promise(() => writeFile(requestLogPath, "", "utf8"));
-      const wrapperPath = yield* Effect.promise(() =>
-        makeProbeWrapper(requestLogPath, argvLogPath),
-      );
-      const adapter = yield* makeCursorAdapter(
-        Schema.decodeSync(CursorSettings)({ binaryPath: wrapperPath }),
-      );
-
-      const session = yield* adapter.startSession({
-        runtimeSessionId: RuntimeSessionId.make("test-cursoradapter-unreadable-resume"),
-        threadId,
-        provider: ProviderDriverKind.make("cursor"),
-        cwd: process.cwd(),
-        runtimeMode: "full-access",
-        resumeCursor: { schemaVersion: 2, sessionId: "from-a-newer-build" },
-      });
-      yield* adapter.stopSession(threadId);
-
-      const methods = (yield* Effect.promise(() => readJsonLines(requestLogPath))).map(
-        (entry) => entry.method,
-      );
-      assert.include(methods, "session/new");
-      assert.notInclude(methods, "session/load");
-      assert.deepStrictEqual(session.resumeCursor, {
-        schemaVersion: 1,
-        sessionId: "mock-session-1",
-      });
+      const adapter = yield* CursorAdapter;
+      const failure = yield* adapter
+        .startSession({
+          runtimeSessionId: RuntimeSessionId.make("test-cursoradapter-unreadable-resume"),
+          threadId: ThreadId.make("cursor-unreadable-resume"),
+          provider: ProviderDriverKind.make("cursor"),
+          cwd: process.cwd(),
+          runtimeMode: "full-access",
+          resumeCursor: { schemaVersion: 2, sessionId: "from-a-newer-build" },
+        })
+        .pipe(Effect.flip);
+      assert.equal(failure._tag, "ProviderAdapterValidationError");
     }),
   );
 
@@ -2010,7 +1999,7 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
       const readyEvent = yield* Deferred.await(ready);
       yield* Fiber.interrupt(eventsFiber);
       if (readyEvent.type === "session.state.changed") {
-        assert.equal(readyEvent.payload.reason, "Cursor ACP session ready");
+        assert.equal(readyEvent.payload.reason, "Grok Build session ready");
       }
 
       const rollback = yield* Effect.flip(
@@ -2020,7 +2009,7 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
           droppedTurnIds: [],
         }),
       );
-      assert.include(rollback.message, "Cursor does not support conversation rollback.");
+      assert.include(rollback.message, "Grok Build does not support conversation rollback.");
       const unknownAnswer = yield* Effect.flip(
         adapter.respondToUserInput(threadId, ApprovalRequestId.make("unknown-question"), {}),
       );

@@ -68,7 +68,7 @@ next send on the same turn steers whatever the setting says.
 
 ## Steering providers without native steering
 
-Claude and Codex add a steer to the running turn. GitHub Copilot, OpenCode and Cursor cannot, so
+Claude and Codex add a steer to the running turn. GitHub Copilot, OpenCode and Grok Build cannot, so
 they report `turnSteeringMode: "interrupt-restart"` on their provider status (adapter capability
 `turnSteering: "interrupt-restart"`), and a steer stops the turn instead: `ProviderService` asks
 the adapter to interrupt it and defers the steer, so the message goes back to the follow-up queue

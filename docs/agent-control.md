@@ -915,7 +915,7 @@ runtime-scoped, and revoked with the session or turn that received it.
 
 A thread whose session started while Agent Control was off, or lost it when Agent Control was turned
 off, gets it from its next message once Agent Control is on again. A Claude session gets the server
-added while it runs (the SDK's `setMcpServers`), so it keeps its process and context. Codex, Cursor,
+added while it runs (the SDK's `setMcpServers`), so it keeps its process and context. Codex, Grok Build,
 Copilot, Devin and Pi take MCP servers only when a session starts, so Ryco restarts and resumes the session
 before that message, the same way a runtime-mode change does; a turn already running finishes
 without the tools. Idle threads are not touched until they are used. A session whose Agent Control
@@ -933,7 +933,7 @@ integration form starts with **Read only**. Existing integrations keep their gra
 
 ### Standalone provider clients
 
-A Codex, Claude Code, Copilot, Cursor, Grok, or supported OpenCode client started outside Ryco needs
+A Codex, Claude Code, Copilot, Grok Build, or supported OpenCode client started outside Ryco needs
 a durable external connection. Under **Standalone provider clients**, choose a detected provider
 profile and select **Connect**. Ryco will:
 

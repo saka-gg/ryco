@@ -92,7 +92,7 @@ Whether a server has a group of its own depends on how it was started:
 | Claude Code (Bash tool, also in background)                   | Yes: each command runs in a new session             |
 | Codex (shell tool)                                            | Yes: each command runs in a new session (`setsid`)  |
 | A thread terminal with job control (zsh, bash)                | Yes: each job                                       |
-| Copilot, Cursor, Grok, ACP agents                             | Not verified; a job in the agent's group is refused |
+| Copilot, Grok Build, ACP agents                               | Not verified; a job in the agent's group is refused |
 | `exec` in a terminal, a server in a shell without job control | No: refused as `shared-group`                       |
 
 A refused server can still be stopped where it runs (its terminal, or by asking the agent).

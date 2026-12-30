@@ -29,7 +29,7 @@ async function runAdapter<A>(
     providerInstances: {
       [ProviderInstanceId.make("cursor")]: {
         driver: "cursor",
-        displayName: "Cursor",
+        displayName: "Grok Build",
         enabled: true,
         environment: [{ name: "HOME", value: homePath, sensitive: false }],
         config: { binaryPath: "/test/cursor-agent" },
@@ -48,7 +48,7 @@ async function runAdapter<A>(
   );
 }
 
-describe("Cursor MCP config decoding", () => {
+describe("Grok Build MCP config decoding", () => {
   it("normalizes the documented stdio and remote shapes", () => {
     expect(
       decodeCursorMcpServer({

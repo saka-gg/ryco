@@ -1,29 +1,15 @@
-/**
- * CursorDriver — `ProviderDriver` for the Cursor Agent (`cursor-agent` / `agent`) runtime.
- *
- * Cursor exposes an ACP-based CLI. Model catalog and capability refreshes
- * happen during the managed provider status check via Cursor's
- * `list_available_models` extension method.
- *
- * Text generation is supported via the ACP runtime — `makeCursorTextGeneration`
- * drives `runtime.prompt` with a structured-output schema and collects the
- * agent's `agent_message_chunk` stream into a single JSON blob.
- *
- * @module provider/Drivers/CursorDriver
- */
+/** Grok Build keeps the cursor driver id for existing provider instances. */
 import { CursorSettings, ProviderDriverKind } from "@ryco/contracts";
-import { Effect, FileSystem, Option, Path, Schema, Stream } from "effect";
-import { HttpClient } from "effect/http";
+import { ServerConfig } from "../../config.ts";
+import { Effect, FileSystem, Path, Option, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-import { ServerConfig } from "../../config.ts";
 import { makeCursorTextGeneration } from "../../textGeneration/CursorTextGeneration.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { makeCursorAdapter } from "../Layers/CursorAdapter.ts";
 import {
   buildInitialCursorProviderSnapshot,
   checkCursorProviderStatus,
-  enrichCursorSnapshot,
 } from "../Layers/CursorProvider.ts";
 import { AgentProcessPriority } from "../agentProcessPriority.ts";
 import { ProviderEventLoggers } from "../Layers/ProviderEventLoggers.ts";
@@ -36,12 +22,8 @@ import {
 import { withInstanceIdentity } from "../providerSnapshot.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import { makeProviderProbeFingerprint } from "../providerProbeFingerprint.ts";
-import {
-  cursorAgentCommandCandidates,
-  resolveCursorAgentCommand,
-} from "../acp/CursorAgentCommand.ts";
-import { resolveCursorMaintenanceCapabilities } from "../acp/CursorAgentMaintenance.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
+import { grokBuildEnvironment } from "../grokBuildCommand.ts";
 import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 
 const DRIVER_KIND = ProviderDriverKind.make("cursor");
@@ -50,31 +32,28 @@ export type CursorDriverEnv =
   | AgentProcessPriority
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
-  | HttpClient.HttpClient
   | Path.Path
-  | ProviderEventLoggers
   | ServerConfig
-  | ServerSettingsService;
+  | ProviderEventLoggers;
 
 export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Cursor",
+    displayName: "Grok Build",
     supportsMultipleInstances: true,
   },
   configSchema: CursorSettings,
   defaultConfig: (): CursorSettings => Schema.decodeSync(CursorSettings)({}),
   create: ({ instanceId, displayName, accentColor, environment, enabled, config }) =>
     Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const httpClient = yield* HttpClient.HttpClient;
-      const serverSettings = yield* ServerSettingsService;
       const eventLoggers = yield* ProviderEventLoggers;
       const processPriority = yield* AgentProcessPriority;
       const agentControl = yield* Effect.serviceOption(AgentControlSessionRegistry);
-      const processEnv = mergeProviderInstanceEnvironment(environment);
+      const processEnv = grokBuildEnvironment(
+        instanceId,
+        config.apiEndpoint,
+        mergeProviderInstanceEnvironment(environment),
+      );
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
@@ -89,7 +68,7 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
       const effectiveConfig = { ...config, enabled } satisfies CursorSettings;
       const probeFingerprint = yield* makeProviderProbeFingerprint({
         driverKind: DRIVER_KIND,
-        binaryPaths: cursorAgentCommandCandidates(effectiveConfig.binaryPath),
+        binaryPaths: [process.execPath],
         env: processEnv,
         settings: { instanceId, displayName, accentColor, environment, config: effectiveConfig },
       });
@@ -102,28 +81,18 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
         instanceId,
       });
-      const textGeneration = yield* makeCursorTextGeneration(effectiveConfig, processEnv, {
+      const textGeneration = yield* makeCursorTextGeneration(processEnv, {
         processPriority,
       });
 
-      // Cursor updates itself with the command sessions and probes run, resolved on each read
-      // (cheap, and rare) so installing `cursor-agent` later is picked up.
-      const maintenanceCapabilities = resolveCursorAgentCommand(
-        effectiveConfig.binaryPath,
-        processEnv,
-        { fresh: true },
-      ).pipe(
-        Effect.flatMap((command) => resolveCursorMaintenanceCapabilities(command, processEnv)),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
+      const maintenanceCapabilities = Effect.succeed(
+        makeManualOnlyProviderMaintenanceCapabilities({
+          provider: DRIVER_KIND,
+          packageName: null,
+        }),
       );
-
       const checkProvider = checkCursorProviderStatus(effectiveConfig, processEnv).pipe(
         Effect.map(stampIdentity),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
       );
 
       const snapshot = yield* makeManagedServerProvider<CursorSettings>({
@@ -134,22 +103,6 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
         haveSettingsChanged: () => false,
         initialSnapshot: (settings) => stampIdentity(buildInitialCursorProviderSnapshot(settings)),
         checkProvider,
-        // Model catalog and capabilities come exclusively from Cursor's
-        // list_available_models extension method during provider checks.
-        enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
-          maintenanceCapabilities.pipe(
-            Effect.flatMap((capabilities) =>
-              enrichCursorSnapshot({
-                settings,
-                snapshot: currentSnapshot,
-                maintenanceCapabilities: capabilities,
-                publishSnapshot,
-                stampIdentity,
-                httpClient,
-                serverSettings,
-              }),
-            ),
-          ),
         refreshInterval: null,
       }).pipe(
         Effect.mapError(
@@ -157,7 +110,7 @@ export const CursorDriver: ProviderDriver<CursorSettings, CursorDriverEnv> = {
             new ProviderDriverError({
               driver: DRIVER_KIND,
               instanceId,
-              detail: `Failed to build Cursor snapshot: ${cause.message ?? String(cause)}`,
+              detail: `Failed to build Grok Build snapshot: ${cause.message ?? String(cause)}`,
               cause,
             }),
         ),

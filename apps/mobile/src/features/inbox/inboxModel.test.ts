@@ -201,7 +201,7 @@ describe("Inbox model", () => {
 
     expect(sections[0]?.rows[0]).toMatchObject({
       providerDriver: "cursor",
-      providerLabel: "Cursor",
+      providerLabel: "Grok Build",
     });
   });
 

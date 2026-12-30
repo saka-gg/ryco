@@ -125,8 +125,8 @@ export interface ProviderRollbackInput {
 
 /**
  * One turn of a provider thread snapshot. Codex and OpenCode read `items` from the provider's own
- * store on demand. Claude, Copilot, Cursor and ACP have no store to read, so they report only turn
- * ids, with empty `items` (`providerThreadSnapshotFromTurnIds`): completed turns for Claude, Cursor
+ * store on demand. Claude, Copilot, Grok Build and ACP have no store to read, so they report only turn
+ * ids, with empty `items` (`providerThreadSnapshotFromTurnIds`): completed turns for Claude, Grok Build
  * and ACP; one id per started assistant round for Copilot.
  *
  * An adapter session may keep ids, counters and working state that is bounded per item (or per
@@ -272,7 +272,7 @@ export interface ProviderAdapterShape<TError> {
    * The full command list a running session in `cwd` last pushed (Claude's
    * `commands_changed`, ACP's `available_commands_update`), or undefined when none did. While
    * present it supersedes the cached `readProjectCommands` read: it is the live CLI's own list,
-   * fresher than any probe. ACP adapters (Cursor, Grok, ACP Registry) keep serving the newest
+   * fresher than any probe. ACP adapters keep serving the newest
    * list per directory after its session ends, because ACP lists commands only inside a session.
    */
   readonly readLiveProjectCommands?: (

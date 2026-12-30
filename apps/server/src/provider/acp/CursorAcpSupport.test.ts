@@ -1,3 +1,4 @@
+import { grokBuildWorker } from "../grokBuildCommand.ts";
 import { Effect } from "effect";
 import * as PlatformError from "effect/PlatformError";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -9,11 +10,7 @@ import {
   makeAgentProcessPriority,
 } from "../agentProcessPriority.ts";
 
-import {
-  applyCursorAcpModelSelection,
-  buildCursorAcpSpawnInput,
-  makeCursorAcpRuntime,
-} from "./CursorAcpSupport.ts";
+import { applyCursorAcpModelSelection, makeCursorAcpRuntime } from "./CursorAcpSupport.ts";
 
 const parameterizedGpt54ConfigOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> = [
   {
@@ -60,32 +57,6 @@ const parameterizedGpt54ConfigOptions: ReadonlyArray<EffectAcpSchema.SessionConf
     ],
   },
 ];
-
-describe("buildCursorAcpSpawnInput", () => {
-  it("builds the default Cursor ACP command", () => {
-    expect(buildCursorAcpSpawnInput(undefined, "/tmp/project")).toEqual({
-      command: "agent",
-      args: ["acp"],
-      cwd: "/tmp/project",
-    });
-  });
-
-  it("includes the configured api endpoint when present", () => {
-    expect(
-      buildCursorAcpSpawnInput(
-        {
-          binaryPath: "/usr/local/bin/agent",
-          apiEndpoint: "http://localhost:3000",
-        },
-        "/tmp/project",
-      ),
-    ).toEqual({
-      command: "/usr/local/bin/agent",
-      args: ["-e", "http://localhost:3000", "acp"],
-      cwd: "/tmp/project",
-    });
-  });
-});
 
 describe("applyCursorAcpModelSelection", () => {
   it("sets the base model before applying separate config options", async () => {
@@ -159,7 +130,6 @@ describe("makeCursorAcpRuntime agent priority", () => {
     });
     const error = await Effect.runPromise(
       makeCursorAcpRuntime({
-        cursorSettings: { apiEndpoint: "", binaryPath: "/opt/cursor/agent" },
         childProcessSpawner: spawner,
         cwd: "/tmp",
         clientInfo: { name: "ryco-test", version: "0.0.0" },
@@ -172,12 +142,12 @@ describe("makeCursorAcpRuntime agent priority", () => {
 
   it("starts the Cursor agent through nice when a priority is given", async () => {
     expect(await spawnedArgv(linuxExecNice)).toEqual([
-      ["/usr/bin/nice", "-n", "5", "/opt/cursor/agent", "acp"],
+      ["/usr/bin/nice", "-n", "5", process.execPath, grokBuildWorker, "restricted"],
     ]);
   });
 
   it("starts it unchanged without one (provider probes)", async () => {
-    expect(await spawnedArgv()).toEqual([["/opt/cursor/agent", "acp"]]);
+    expect(await spawnedArgv()).toEqual([[process.execPath, grokBuildWorker, "restricted"]]);
   });
 
   it("marks a session's agent with its thread, and leaves probes unmarked", async () => {
@@ -196,7 +166,6 @@ describe("makeCursorAcpRuntime agent priority", () => {
       });
       await Effect.runPromise(
         makeCursorAcpRuntime({
-          cursorSettings: { apiEndpoint: "", binaryPath: "/opt/cursor/agent" },
           childProcessSpawner: spawner,
           cwd: "/tmp",
           clientInfo: { name: "ryco-test", version: "0.0.0" },
