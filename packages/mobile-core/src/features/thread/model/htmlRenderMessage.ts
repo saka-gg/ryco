@@ -1,4 +1,4 @@
-// How a page's `ryco.send` reaches a thread on mobile, once its WebView let the
+// How a page's `ryco.send` reaches a thread on a phone, once its WebView let the
 // request through (`createHtmlRenderMessageGate`, fed a tap): the app's own
 // confirmation with the exact text, then the thread's durable outbox, which
 // sends it as it sends a message typed while the thread was busy or offline
@@ -13,8 +13,29 @@ import {
   HTML_RENDER_MESSAGE_REFUSALS,
   htmlRenderMessageConfirmationTitle,
 } from "@ryco/client-runtime/state/session";
+import type { Thread } from "@ryco/client-runtime/state/threads";
 
-import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
+import type { QueuedThreadMessage } from "../../composer/model/threadOutboxModel.ts";
+
+/** The words of the confirmation; English unless a client brings its own. */
+export interface HtmlRenderMessageCopy {
+  readonly title: string;
+  /** What asks, by the page's title as `htmlRenderMessageConfirmationTitle` cuts it. */
+  readonly message: (page: string) => string;
+  /** How much text there is. */
+  readonly caption: (text: string) => string;
+  readonly cancelText: string;
+  readonly confirmText: string;
+}
+
+const ENGLISH: HtmlRenderMessageCopy = {
+  title: "Send this message?",
+  message: (page) =>
+    `The page “${page}” wants to send this to the thread as your message. The agent made the page, so check the text first.`,
+  caption: describeHtmlRenderMessageText,
+  cancelText: "Cancel",
+  confirmText: "Send",
+};
 
 /** The confirmation, shaped as `showConfirmDialog` takes it. */
 export interface HtmlRenderMessageConfirmRequest {
@@ -41,14 +62,16 @@ export function htmlRenderMessageConfirmation(input: {
   readonly text: string;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
+  readonly copy?: HtmlRenderMessageCopy;
 }): HtmlRenderMessageConfirmRequest {
+  const copy = input.copy ?? ENGLISH;
   return {
-    title: "Send this message?",
-    message: `The page “${htmlRenderMessageConfirmationTitle(input.pageTitle)}” wants to send this to the thread as your message. The agent made the page, so check the text first.`,
-    quote: { text: input.text, caption: describeHtmlRenderMessageText(input.text) },
+    title: copy.title,
+    message: copy.message(htmlRenderMessageConfirmationTitle(input.pageTitle)),
+    quote: { text: input.text, caption: copy.caption(input.text) },
     confirmDelayMs: HTML_RENDER_MESSAGE_CONFIRM_DELAY_MS,
-    cancelText: "Cancel",
-    confirmText: "Send",
+    cancelText: copy.cancelText,
+    confirmText: copy.confirmText,
     onConfirm: input.onConfirm,
     onCancel: input.onCancel,
   };
@@ -67,6 +90,8 @@ export function createHtmlRenderMessageDelivery(deps: {
   readonly confirm: (request: HtmlRenderMessageConfirmRequest) => void;
   readonly queue: (text: string) => void;
   readonly now?: () => number;
+  /** Read for every message: the language may change in between. */
+  readonly copy?: () => HtmlRenderMessageCopy;
 }): (text: string) => Promise<void> {
   const now = deps.now ?? Date.now;
   return (text) =>
@@ -78,6 +103,7 @@ export function createHtmlRenderMessageDelivery(deps: {
           htmlRenderMessageConfirmation({
             pageTitle: deps.pageTitle,
             text,
+            ...(deps.copy === undefined ? {} : { copy: deps.copy() }),
             onConfirm: () => {
               if (answered) return;
               answered = true;
@@ -105,8 +131,8 @@ export function createHtmlRenderMessageDelivery(deps: {
 }
 
 /**
- * A page's message as an outbox entry: the text alone. Without its own model
- * and modes, the outbox sends it with the thread's.
+ * A page's message as an outbox entry: the text, with the model and the modes
+ * the thread has. What the reader staged in the composer is for their own.
  */
 export function buildHtmlRenderOutboxMessage(input: {
   readonly environmentId: EnvironmentId;
@@ -114,6 +140,7 @@ export function buildHtmlRenderOutboxMessage(input: {
   readonly messageId: MessageId;
   readonly commandId: CommandId;
   readonly text: string;
+  readonly thread: Pick<Thread, "modelSelection" | "runtimeMode" | "interactionMode" | "tokenMode">;
   readonly createdAt: string;
 }): QueuedThreadMessage {
   return {
@@ -123,6 +150,10 @@ export function buildHtmlRenderOutboxMessage(input: {
     commandId: input.commandId,
     text: input.text,
     attachments: [],
+    modelSelection: input.thread.modelSelection,
+    runtimeMode: input.thread.runtimeMode,
+    interactionMode: input.thread.interactionMode,
+    ...(input.thread.tokenMode === undefined ? {} : { tokenMode: input.thread.tokenMode }),
     createdAt: input.createdAt,
   };
 }

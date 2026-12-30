@@ -4,11 +4,14 @@ import {
   appendReturnedComposerPrompt,
   type ReturnedSentMessage,
 } from "@ryco/client-runtime/state/composer";
+import { selectThreadByRef, useStore } from "@ryco/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@ryco/contracts";
 
 import { subscribeAll } from "../../bridge/source.ts";
 import type { ThreadComposerPort } from "../thread/composerPort.ts";
 import type { Composer } from "./composer.ts";
+import { buildHtmlRenderOutboxMessage } from "../thread/model/htmlRenderMessage.ts";
+import { blocksGoal } from "./model/composerGate.ts";
 import { optimisticUserMessagesStore } from "./delivery/optimisticUserMessages.ts";
 import type { Drafts } from "./drafts.ts";
 import type { DraftComposerAttachment } from "./model/draftAttachments.ts";
@@ -41,8 +44,9 @@ export function holdReturnedMessage(
 /** The composer as the conversation sees it (`features/thread/composerPort.ts`). */
 export function createThreadComposerPort({
   services,
+  chat,
 }: Composer): ThreadComposerPort<DraftComposerAttachment> {
-  const { sessions, drafts, uploads, files, apis, newId } = services;
+  const { sessions, drafts, uploads, files, apis, newId, outbox, drain } = services;
   return {
     subscribe: (listener) =>
       subscribeAll(
@@ -58,6 +62,25 @@ export function createThreadComposerPort({
       optimisticUserMessagesStore
         .getState()
         .byThreadKey[key]?.some(({ message }) => message.id === messageId) === true,
+    queueText: (key, text) => {
+      const ref = refOf(key);
+      const { block, unstarted } = chat(ref).read();
+      // What the person has in the field, and the model they picked for it, are no part of this.
+      const thread = selectThreadByRef(useStore.getState(), ref);
+      if (unstarted || blocksGoal(block) || thread === undefined) return false;
+      outbox.enqueueThreadOutboxMessage(
+        buildHtmlRenderOutboxMessage({
+          ...ref,
+          messageId: services.newMessageId(),
+          commandId: services.newCommandId(),
+          text,
+          thread,
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      drain.runOutboxDrain();
+      return true;
+    },
     stagedModelSelection: (key) => sessions.read(key).stagedModel,
     sendReview: {
       claudeCacheReview: services.claudeCacheReview,

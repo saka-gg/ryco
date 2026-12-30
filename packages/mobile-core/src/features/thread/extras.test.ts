@@ -1,6 +1,7 @@
 import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import { STOP_UNCONFIRMED_MS } from "@ryco/client-runtime/state/session/subagentStop";
 import { RuntimeSessionId } from "@ryco/contracts/base-schemas";
+import { HTML_RENDER_MAX_HEIGHT } from "@ryco/shared/htmlRender";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -14,7 +15,7 @@ import {
   turn,
 } from "../../../test/support/threadHost.ts";
 
-import type { WireAgent } from "./contract.ts";
+import type { WireAgent, WirePageAsk } from "./contract.ts";
 
 type Host = ReturnType<typeof startThreadHost>;
 let host: Host;
@@ -750,6 +751,30 @@ describe("artifacts", () => {
       ],
     });
 
+  /** What the page in the reply posts, right after a tap in it unless said otherwise. */
+  const say = (
+    posted: unknown,
+    {
+      tapped = true,
+      width = null,
+      messageId = "reply",
+      attachmentId = "page",
+    }: {
+      tapped?: boolean;
+      width?: number | null;
+      messageId?: string;
+      attachmentId?: string;
+    } = {},
+  ) =>
+    host.run("pageSaid", {
+      messageId,
+      attachmentId,
+      pageId: "view",
+      message: typeof posted === "string" ? posted : JSON.stringify(posted),
+      tapped,
+      width,
+    });
+
   it("lists what the agent published and not what the reader sent", () => {
     publish();
     expect(host.open("artifacts").read()).toMatchObject({
@@ -779,22 +804,195 @@ describe("artifacts", () => {
       messageId: "reply",
       attachmentId: "page",
       dark: true,
+      inPlace: false,
+      backgrounds: { dark: "#0a0a0a", light: "#f2f2f7" },
     });
     expect(JSON.stringify(answered)).toContain("allow-scripts allow-forms");
     expect(JSON.stringify(answered)).toContain("&lt;p&gt;&quot;Hi&quot;&lt;/p&gt;");
+    // In the conversation the frame is the same; only the reader's zoom is off.
+    const inPlace = await host.run("readPage", {
+      messageId: "reply",
+      attachmentId: "page",
+      dark: true,
+      inPlace: true,
+      backgrounds: { dark: "#0a0a0a", light: "#f2f2f7" },
+    });
+    const html = (answer: unknown) => (answer as { value: { html: string } }).value.html;
+    const frameOf = (answer: unknown) => html(answer).slice(html(answer).indexOf("<iframe"));
+    expect(frameOf(inPlace)).toBe(frameOf(answered));
+    expect(html(inPlace)).toContain("user-scalable=no");
+    expect(html(answered)).not.toContain("user-scalable=no");
+    // The page lies on the app's own background, in both appearances.
+    expect(html(answered)).toContain("#0a0a0a");
+    expect((answered as { value: { lightTheme: string } }).value.lightTheme).toContain("#f2f2f7");
   });
 
   it("opens only the web addresses a page asks for", async () => {
     const ask = async (url: string) =>
-      host.run("pageLink", {
-        message: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ui/open-link", params: { url } }),
-      });
+      say({ jsonrpc: "2.0", id: 1, method: "ui/open-link", params: { url } });
     expect(await ask("https://example.com/a")).toMatchObject({
       value: { url: "https://example.com/a" },
     });
     expect(await ask("ryco://pair")).toMatchObject({ value: { url: null } });
-    expect(await host.run("pageLink", { message: "nonsense" })).toMatchObject({
+    const link = { method: "ui/open-link", params: { url: "https://example.com/a" } };
+    expect(await say({ jsonrpc: "2.0", id: 1, ...link }, { tapped: false })).toMatchObject({
       value: { url: null },
+    });
+    expect(await say("nonsense")).toEqual(await say({ jsonrpc: "2.0", method: "ui/else" }));
+  });
+
+  it("lists the pages of a turn under its reply only when there are several", () => {
+    const carrier = (id: string) =>
+      message(id, "assistant", " ", { attachments: [{ ...PAGE, id: `page-${id}` }] });
+    const listed = (...pages: string[]) => {
+      host.sync({
+        latestTurn: turn("completed"),
+        messages: [
+          message("mine", "user", "Here"),
+          ...pages.map(carrier),
+          message("reply", "assistant", "Done"),
+        ],
+      });
+      const rows = host.open("timeline").read().lists.rows;
+      return rows
+        .find((row) => row.message?.messageId === "reply")
+        ?.message?.attachments.map(({ messageId, id, frames }) => [messageId, id, frames]);
+    };
+    expect(listed("one")).toEqual([]);
+    // Each is read from the message that brought it.
+    expect(listed("one", "two")).toEqual([
+      ["one", "page-one", null],
+      ["two", "page-two", null],
+    ]);
+  });
+
+  it("gives a page its frame in the conversation before and after it is read", async () => {
+    const heights = [
+      [320, 700],
+      [390, 500],
+    ];
+    const sized = { ...PAGE, htmlRender: { title: "Report", height: 900, heights } };
+    host.sync({
+      latestTurn: turn("completed"),
+      messages: [
+        message("mine", "user", "Here", { attachments: [sized] }),
+        message("reply", "assistant", "Done", { attachments: [sized] }),
+      ],
+    });
+    const rows = host.open("timeline").read().lists.rows;
+    const frames = rows.map((row) => row.message?.attachments[0]?.frames);
+    expect(frames).toEqual([
+      null,
+      [
+        { maxWidth: 319, height: 700 },
+        { maxWidth: 320, height: 700 },
+        { maxWidth: 389, height: 700 },
+        { maxWidth: 390, height: 500 },
+        { maxWidth: 100_000, height: 700 },
+      ],
+    ]);
+    const size = (height: number) => ({
+      jsonrpc: "2.0",
+      method: "ui/notifications/size-changed",
+      params: { height },
+    });
+    expect(await say(size(200), { tapped: false, width: 361 })).toMatchObject({
+      value: { frame: { height: 200, scrolls: false } },
+    });
+    expect(await say(size(9000), { tapped: false, width: 361 })).toMatchObject({
+      value: { frame: { height: HTML_RENDER_MAX_HEIGHT, scrolls: true } },
+    });
+    expect(await say(size(200), { tapped: false })).toMatchObject({ value: { frame: null } });
+  });
+
+  describe("a page's message to the chat", () => {
+    const send = (text: string, id = "m1") => ({
+      jsonrpc: "2.0",
+      id,
+      method: "ui/message",
+      params: { role: "user", content: [{ type: "text", text }] },
+    });
+    type Answer = { value: { reply: string | null; ask: WirePageAsk | null } };
+    const valueOf = async (answer: Promise<unknown>) => ((await answer) as Answer).value;
+    const answer = (askId: string, yes: boolean, pageId = "view") =>
+      valueOf(host.run("answerPage", { pageId, askId, send: yes }));
+    const queued: string[] = [];
+    let takes = true;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+      queued.length = 0;
+      takes = true;
+      host.connectComposer({
+        queueText: (_key, text) => takes && queued.push(text) > 0,
+      });
+      publish();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("goes only after the reader saw the exact text and said yes", async () => {
+      const { ask, reply } = await valueOf(say(send("Option B\nwith notes")));
+      expect(reply).toBeNull();
+      expect(ask).toMatchObject({
+        title: "Send this message?",
+        text: "Option B\nwith notes",
+        caption: "2 lines, 19 characters",
+        delayMs: 1000,
+      });
+      expect(ask!.detail).toContain("“Report”");
+      expect(queued).toEqual([]);
+      // A yes in the first second is the tap that asked, not an answer.
+      const again = await answer(ask!.id, true);
+      expect(again.ask).toMatchObject({ text: "Option B\nwith notes" });
+      expect(queued).toEqual([]);
+      vi.setSystemTime(Date.now() + 1500);
+      expect(await answer(ask!.id, true)).toEqual({ reply: null, ask: null, problem: null });
+      expect(await answer(again.ask!.id, true, "another view")).toMatchObject({ reply: null });
+      const sent = await answer(again.ask!.id, true);
+      expect(queued).toEqual(["Option B\nwith notes"]);
+      expect(sent).toMatchObject({ ask: null });
+      expect(sent.reply).toContain('"id":"m1"');
+      expect(sent.reply).not.toContain("error");
+      await answer(again.ask!.id, true);
+      expect(queued).toHaveLength(1);
+    });
+
+    it("asks nothing without a tap, for another message, or right after a no", async () => {
+      expect(await valueOf(say(send("A"), { tapped: false }))).toMatchObject({
+        ask: null,
+        reply: expect.stringContaining("Messages send only from a click"),
+      });
+      const { ask } = await valueOf(say(send("A")));
+      expect(await valueOf(say(send("B", "m2")))).toMatchObject({
+        ask: null,
+        reply: expect.stringContaining("Another message is waiting"),
+      });
+      expect((await answer(ask!.id, false)).reply).toContain("You cancelled the message.");
+      vi.setSystemTime(Date.now() + 2000);
+      expect(await valueOf(say(send("A")))).toMatchObject({
+        ask: null,
+        reply: expect.stringContaining("Try again in a moment"),
+      });
+      expect(queued).toEqual([]);
+    });
+
+    it("is refused for a page the agent did not make here, and by a chat that takes none", async () => {
+      expect(
+        await valueOf(say(send("A"), { messageId: "mine", attachmentId: "own" })),
+      ).toMatchObject({
+        ask: null,
+        reply: expect.stringContaining("not available here"),
+      });
+      const { ask } = await valueOf(say(send("A")));
+      takes = false;
+      vi.setSystemTime(Date.now() + 1500);
+      expect(await answer(ask!.id, true)).toMatchObject({
+        reply: expect.stringContaining("The message was not sent."),
+        problem: "This chat takes no messages right now.",
+      });
+      expect(queued).toEqual([]);
     });
   });
 });

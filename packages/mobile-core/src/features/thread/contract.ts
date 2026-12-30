@@ -26,6 +26,8 @@ const StatusTone = Schema.Literals(["working", "attention", "ready", "muted"]).a
 
 const Attachment = Schema.Struct({
   id: Schema.String,
+  /** The message that brought it: a reply also lists the pages of its turn, which came before it. */
+  messageId: Schema.String,
   /** `page` is an HTML page the agent made; `unknown` a kind this build cannot show. */
   kind: Schema.Literals(["image", "video", "audio", "file", "page", "unknown"]).annotate({
     identifier: "AttachmentKind",
@@ -40,7 +42,34 @@ const Attachment = Schema.Struct({
   height: Schema.NullOr(Schema.Number),
   /** Small enough to load without asking. */
   autoLoad: Schema.Boolean,
+  /**
+   * How tall a page's frame in the conversation is, by its width in points: the first step whose
+   * `maxWidth` is not below it. Null for what is not shown in place.
+   */
+  frames: Schema.NullOr(
+    Schema.Array(
+      Schema.Struct({ maxWidth: Schema.Int, height: Schema.Number }).annotate({
+        identifier: "PageFrame",
+      }),
+    ),
+  ),
 }).annotate({ identifier: "Attachment" });
+
+/** A page wants to write to the chat. The reader sees all of the text before they can send it. */
+const PageAsk = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  /** Which page asks, and that an agent made it. */
+  detail: Schema.String,
+  /** Exactly what is sent. */
+  text: Schema.String,
+  /** "3 lines, 42 characters". */
+  caption: Schema.String,
+  cancelLabel: Schema.String,
+  sendLabel: Schema.String,
+  /** How long after the question appears a yes begins to count. */
+  delayMs: Schema.Int,
+}).annotate({ identifier: "PageAsk" });
 
 const MessageContext = Schema.Struct({
   id: Schema.String,
@@ -672,6 +701,8 @@ export const threadContract = defineFeature("thread", {
         accessibilityLabel: Schema.String,
         /** The chat is the last saved copy: it can be read, not changed. A banner says why. */
         cached: Schema.Boolean,
+        /** The machine answers: what could not be read before can be tried again. */
+        online: Schema.Boolean,
         /** The pull request or issue the chat works on. */
         badge: Schema.NullOr(
           Schema.Struct({
@@ -1103,21 +1134,75 @@ export const threadContract = defineFeature("thread", {
     /**
      * A page an agent made, as the document its web view shows. The page itself runs in a frame
      * with no origin inside it. The web view must have no cookies, no storage and no bridge but
-     * the one `pageLink` reads.
+     * those `pageSaid` reads.
      */
     readPage: command({
       payload: inThread({
         messageId: Schema.String,
         attachmentId: Schema.String,
         dark: Schema.Boolean,
+        /** In the conversation, where it does not zoom, instead of over the screen. */
+        inPlace: Schema.Boolean,
+        /** What the app has behind the page, as `#rrggbb`: the page's own background is the same. */
+        backgrounds: Schema.Struct({ dark: Schema.String, light: Schema.String }).annotate({
+          identifier: "PageBackgrounds",
+        }),
       }),
-      result: Schema.Struct({ html: Schema.String }),
+      result: Schema.Struct({
+        html: Schema.String,
+        /** Scripts for the page's view that change its colours while it runs. */
+        darkTheme: Schema.String,
+        lightTheme: Schema.String,
+      }),
       errors: ["failed"],
     }),
-    /** What a page posted: the web address it asks to open, or null for anything else. */
-    pageLink: command({
-      payload: Schema.Struct({ message: Schema.String }),
-      result: Schema.Struct({ url: Text }),
+    /**
+     * What a page posted, and all that comes of it: an address to open, the frame's height, a
+     * question for the reader, an answer for the page. Anything else it says is nothing.
+     */
+    pageSaid: command({
+      payload: inThread({
+        messageId: Schema.String,
+        attachmentId: Schema.String,
+        /** The view that shows the page, by a name no other view has. */
+        pageId: Schema.String,
+        message: Schema.String,
+        /** It came right after the reader's own tap in the page, and this is the tap's only use. */
+        tapped: Schema.Boolean,
+        /** How wide its frame in the conversation is; null over the screen. */
+        width: Schema.NullOr(Schema.Number),
+      }),
+      result: Schema.Struct({
+        url: Text,
+        frame: Schema.NullOr(
+          Schema.Struct({
+            height: Schema.Number,
+            /** The page is taller than its frame. */
+            scrolls: Schema.Boolean,
+          }).annotate({ identifier: "PageSize" }),
+        ),
+        /** A script for the page's view. */
+        reply: Text,
+        ask: Schema.NullOr(PageAsk),
+      }),
+      errors: ["failed"],
+    }),
+    /**
+     * The reader's answer to a page's question. Only `send` puts the text in the chat, as the
+     * reader's own message. A yes that comes before `delayMs` asks again.
+     */
+    answerPage: command({
+      payload: Schema.Struct({
+        pageId: Schema.String,
+        askId: Schema.String,
+        send: Schema.Boolean,
+      }),
+      result: Schema.Struct({
+        reply: Text,
+        ask: Schema.NullOr(PageAsk),
+        /** Why a text the reader said yes to did not go. */
+        problem: Text,
+      }),
     }),
     /** Changes the open fork form; null leaves a field as it is. */
     editFork: command({
@@ -1177,6 +1262,7 @@ export type WireStep = Topics["timeline"]["lists"]["steps"]["item"]["Type"];
 export type WireBanner = Topics["header"]["lists"]["banners"]["item"]["Type"];
 export type WireMenuSection = Topics["header"]["state"]["Type"]["menu"][number];
 export type WireAttachment = NonNullable<WireRow["message"]>["attachments"][number];
+export type WirePageAsk = typeof PageAsk.Type;
 export type WireAgent = Topics["agents"]["lists"]["agents"]["item"]["Type"];
 export type WireArtifact = Topics["artifacts"]["lists"]["artifacts"]["item"]["Type"];
 export type WireForkOption = Topics["fork"]["state"]["Type"]["destinations"][number];

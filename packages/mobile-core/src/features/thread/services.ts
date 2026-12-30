@@ -18,6 +18,7 @@ import { createOverlay } from "./overlay.ts";
 import type { ArtifactRead } from "./artifacts.ts";
 import type { FindSession } from "./find.ts";
 import type { ForkSession } from "./fork.ts";
+import { createPageMessages } from "./pageMessages.ts";
 import type { WatchChange } from "./pullRequestWatch.ts";
 
 /** The host installs it (`host/polyfills/crypto.ts`); this package compiles without DOM types. */
@@ -76,6 +77,7 @@ function createThreadServices(core: PhoneCore) {
         readApi(environmentId)?.orchestration.getActivityPayload,
     }).query,
     agentStops: createAgentStops(),
+    pages: createPageMessages(newId),
     overlays: {
       /** Answers by `requestKey`. */
       answers: createOverlay<PendingAnswer>(),

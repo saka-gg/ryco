@@ -424,6 +424,7 @@ export function startThreadHost(
         sendBusy: () => false,
         pendingMessages: () => undefined,
         isSending: () => false,
+        queueText: () => true,
         stagedModelSelection: () => null,
         returned: {
           heldAttachments: () => [],

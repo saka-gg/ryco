@@ -147,18 +147,24 @@ import XCTest
     let chat = try await node.startChat("A page", "[page]")
     launchFresh(pairingLink: try await node.pairingLink())
     try open(chat: chat)
-    let card = app.descendants(matching: .any).matching(identifier: "thread.attachment").firstMatch
-    try require(card, "The page is missing.")
-    card.tap()
     let web = app.webViews.firstMatch
-    try require(web.staticTexts["A page"], "The page did not open.")
-    // The tries take up to a second or two.
-    settle(4)
-    let verdicts = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'kept out'"))
-    XCTAssertEqual(verdicts.count, 6, web.debugDescription)
-    XCTAssertFalse(
-      web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'GOT IN'")).firstMatch.exists)
-    XCTAssertEqual(app.state, .runningForeground, "The page left the app by itself.")
+    func isKeptIn(_ place: String) throws {
+      try require(web.staticTexts["A page"], "The page is missing \(place).")
+      // The tries take up to a second or two.
+      settle(4)
+      let verdicts = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'kept out'"))
+      XCTAssertEqual(verdicts.count, 6, web.debugDescription)
+      XCTAssertFalse(
+        web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'GOT IN'")).firstMatch.exists)
+      XCTAssertEqual(app.state, .runningForeground, "The page left the app by itself.")
+    }
+    try isKeptIn("in the chat")
+    screenshotInBothAppearances("page in place")
+    let fullSize = app.buttons["thread.page.open"].firstMatch
+    try require(fullSize, "The page has no way to its full size.")
+    fullSize.tap()
+    try require(app.buttons["thread.page.share"], "The page did not open.")
+    try isKeptIn("over the chat")
     screenshotInBothAppearances("page")
 
     // An app's address does nothing.
@@ -179,30 +185,29 @@ import XCTest
     app.activate()
     XCTAssertTrue(web.staticTexts["A page"].waitForExistence(timeout: 10), "The page is gone.")
     app.buttons["Close"].firstMatch.tap()
-    XCTAssertTrue(web.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["thread.page.share"].waitForNonExistence(timeout: 10))
   }
 
   func testSaysWhenAPageCannotBeRead() async throws {
     let node = try ScratchNode()
-    let chat = try await node.startChat("An unread page", "[page]")
+    let chat = try await node.startChat("An unread page", "[page 5]")
     launchFresh(pairingLink: try await node.pairingLink())
     try open(chat: chat)
-    let card = app.descendants(matching: .any).matching(identifier: "thread.attachment").firstMatch
+    // So much is read only when it is asked for.
+    let card = app.buttons["thread.page.load"].firstMatch
     try require(card, "The page is missing.")
+    XCTAssertTrue(card.label.contains("Tap to load"), card.label)
+    screenshotInBothAppearances("page to load")
     try await node.setOnline(false)
     addTeardownBlock { try await node.setOnline(true) }
     card.tap()
-    try require(app.staticTexts["This page could not be opened"], "It says nothing.", within: 60)
-    screenshotInBothAppearances("page offline")
-    try await node.setOnline(true)
-    let web = app.webViews.firstMatch
-    let end = Date.now.addingTimeInterval(60)
-    while !web.exists, Date.now < end {
-      let again = app.buttons["Try again"].firstMatch
-      if again.exists { again.tap() }
-      _ = web.waitForExistence(timeout: 3)
+    try waitUntil(card, "says nothing", within: 60) {
+      $0.label.contains("This page could not be opened")
     }
-    try require(web.staticTexts["A page"], "Trying again did not help.")
+    screenshotInBothAppearances("page offline")
+    // By itself, once the machine is back.
+    try await node.setOnline(true)
+    try require(app.webViews.staticTexts["A page"], "The page did not come.", within: 90)
   }
 
   func testMovesThroughTheImages() async throws {

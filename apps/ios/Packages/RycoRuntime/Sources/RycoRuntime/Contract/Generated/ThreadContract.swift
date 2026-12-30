@@ -26,6 +26,12 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
     public var close: String
     public var tryAgain: String
     public var pageFailed: String
+    public var pageFullSize: String
+    public var pageNotSent: String
+    public var pageReadFirst: String
+    public var pageLoad: String
+    public var pageLoading: String
+    public var pageRetry: String
     public var imageFailed: String
     public var forkFromHere: String
     public var forkFailed: String
@@ -66,7 +72,7 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
     public var context: String
     public var compactFailed: String
 
-    public init(findInChat: String, previousMatch: String, nextMatch: String, closeSearch: String, searchFailed: String, matchFailed: String, agents: String, opensChat: String, expanded: String, collapsed: String, artifacts: String, noArtifacts: String, olderArtifactsFailed: String, shareOrSave: String, showInChat: String, openFailed: String, close: String, tryAgain: String, pageFailed: String, imageFailed: String, forkFromHere: String, forkFailed: String, forkEditFailed: String, forkOtherName: String, branchOrCommit: String, sideChat: String, sideHint: String, sideEmpty: String, sideEmptyDetail: String, sideAsk: String, sideSend: String, sideStop: String, sideNew: String, sideUnsent: String, sideUse: String, sideDiscard: String, sideAnswering: String, agentStop: String, agentMessage: String, agentSend: String, agentStopFailed: String, agentSendFailed: String, goal: String, goalEmpty: String, goalEmptyDetail: String, goalObjective: String, goalSet: String, goalEdit: String, goalSave: String, goalCancel: String, goalLastCheck: String, goalClearTitle: String, goalClearDetail: String, goalClear: String, goalFailed: String, watchFailed: String, context: String, compactFailed: String) {
+    public init(findInChat: String, previousMatch: String, nextMatch: String, closeSearch: String, searchFailed: String, matchFailed: String, agents: String, opensChat: String, expanded: String, collapsed: String, artifacts: String, noArtifacts: String, olderArtifactsFailed: String, shareOrSave: String, showInChat: String, openFailed: String, close: String, tryAgain: String, pageFailed: String, pageFullSize: String, pageNotSent: String, pageReadFirst: String, pageLoad: String, pageLoading: String, pageRetry: String, imageFailed: String, forkFromHere: String, forkFailed: String, forkEditFailed: String, forkOtherName: String, branchOrCommit: String, sideChat: String, sideHint: String, sideEmpty: String, sideEmptyDetail: String, sideAsk: String, sideSend: String, sideStop: String, sideNew: String, sideUnsent: String, sideUse: String, sideDiscard: String, sideAnswering: String, agentStop: String, agentMessage: String, agentSend: String, agentStopFailed: String, agentSendFailed: String, goal: String, goalEmpty: String, goalEmptyDetail: String, goalObjective: String, goalSet: String, goalEdit: String, goalSave: String, goalCancel: String, goalLastCheck: String, goalClearTitle: String, goalClearDetail: String, goalClear: String, goalFailed: String, watchFailed: String, context: String, compactFailed: String) {
       self.findInChat = findInChat
       self.previousMatch = previousMatch
       self.nextMatch = nextMatch
@@ -86,6 +92,12 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
       self.close = close
       self.tryAgain = tryAgain
       self.pageFailed = pageFailed
+      self.pageFullSize = pageFullSize
+      self.pageNotSent = pageNotSent
+      self.pageReadFirst = pageReadFirst
+      self.pageLoad = pageLoad
+      self.pageLoading = pageLoading
+      self.pageRetry = pageRetry
       self.imageFailed = imageFailed
       self.forkFromHere = forkFromHere
       self.forkFailed = forkFailed
@@ -147,6 +159,12 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.close, right.close) else { return false }
       guard ExactText.equal(left.tryAgain, right.tryAgain) else { return false }
       guard ExactText.equal(left.pageFailed, right.pageFailed) else { return false }
+      guard ExactText.equal(left.pageFullSize, right.pageFullSize) else { return false }
+      guard ExactText.equal(left.pageNotSent, right.pageNotSent) else { return false }
+      guard ExactText.equal(left.pageReadFirst, right.pageReadFirst) else { return false }
+      guard ExactText.equal(left.pageLoad, right.pageLoad) else { return false }
+      guard ExactText.equal(left.pageLoading, right.pageLoading) else { return false }
+      guard ExactText.equal(left.pageRetry, right.pageRetry) else { return false }
       guard ExactText.equal(left.imageFailed, right.imageFailed) else { return false }
       guard ExactText.equal(left.forkFromHere, right.forkFromHere) else { return false }
       guard ExactText.equal(left.forkFailed, right.forkFailed) else { return false }
@@ -476,6 +494,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var statusTone: ThreadStatusTone
     public var accessibilityLabel: String
     public var cached: Bool
+    public var online: Bool
     public var badge: ThreadBadge?
     public var filesAvailable: Bool
     public var reviewAvailable: Bool
@@ -490,7 +509,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, goal: ThreadGoalEntry?, watch: ThreadWatchEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, online: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, goal: ThreadGoalEntry?, watch: ThreadWatchEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
@@ -502,6 +521,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.statusTone = statusTone
       self.accessibilityLabel = accessibilityLabel
       self.cached = cached
+      self.online = online
       self.badge = badge
       self.filesAvailable = filesAvailable
       self.reviewAvailable = reviewAvailable
@@ -529,6 +549,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case statusTone
       case accessibilityLabel
       case cached
+      case online
       case badge
       case filesAvailable
       case reviewAvailable
@@ -557,6 +578,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.statusTone, forKey: .statusTone)
       try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
       try container.encode(self.cached, forKey: .cached)
+      try container.encode(self.online, forKey: .online)
       try container.encode(self.badge, forKey: .badge)
       try container.encode(self.filesAvailable, forKey: .filesAvailable)
       try container.encode(self.reviewAvailable, forKey: .reviewAvailable)
@@ -584,6 +606,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       guard left.statusTone == right.statusTone else { return false }
       guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
       guard left.cached == right.cached else { return false }
+      guard left.online == right.online else { return false }
       guard left.badge == right.badge else { return false }
       guard left.filesAvailable == right.filesAvailable else { return false }
       guard left.reviewAvailable == right.reviewAvailable else { return false }
@@ -2171,13 +2194,17 @@ public struct ThreadReadPageCommand: BridgeCommand, Codable, Hashable {
   public var messageId: String
   public var attachmentId: String
   public var dark: Bool
+  public var inPlace: Bool
+  public var backgrounds: ThreadPageBackgrounds
 
-  public init(environmentId: String, threadId: String, messageId: String, attachmentId: String, dark: Bool) {
+  public init(environmentId: String, threadId: String, messageId: String, attachmentId: String, dark: Bool, inPlace: Bool, backgrounds: ThreadPageBackgrounds) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.messageId = messageId
     self.attachmentId = attachmentId
     self.dark = dark
+    self.inPlace = inPlace
+    self.backgrounds = backgrounds
   }
 
   public static func == (left: ThreadReadPageCommand, right: ThreadReadPageCommand) -> Bool {
@@ -2186,6 +2213,8 @@ public struct ThreadReadPageCommand: BridgeCommand, Codable, Hashable {
     guard ExactText.equal(left.messageId, right.messageId) else { return false }
     guard ExactText.equal(left.attachmentId, right.attachmentId) else { return false }
     guard left.dark == right.dark else { return false }
+    guard left.inPlace == right.inPlace else { return false }
+    guard left.backgrounds == right.backgrounds else { return false }
     return true
   }
 
@@ -2193,13 +2222,19 @@ public struct ThreadReadPageCommand: BridgeCommand, Codable, Hashable {
 
   public struct Result: Codable, Hashable, Sendable {
     public var html: String
+    public var darkTheme: String
+    public var lightTheme: String
 
-    public init(html: String) {
+    public init(html: String, darkTheme: String, lightTheme: String) {
       self.html = html
+      self.darkTheme = darkTheme
+      self.lightTheme = lightTheme
     }
 
     public static func == (left: Result, right: Result) -> Bool {
       guard ExactText.equal(left.html, right.html) else { return false }
+      guard ExactText.equal(left.darkTheme, right.darkTheme) else { return false }
+      guard ExactText.equal(left.lightTheme, right.lightTheme) else { return false }
       return true
     }
   }
@@ -2209,38 +2244,154 @@ public struct ThreadReadPageCommand: BridgeCommand, Codable, Hashable {
   }
 }
 
-public struct ThreadPageLinkCommand: BridgeCommand, Codable, Hashable {
+public struct ThreadPageSaidCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+  public var attachmentId: String
+  public var pageId: String
   public var message: String
+  public var tapped: Bool
+  public var width: Double?
 
-  public init(message: String) {
+  public init(environmentId: String, threadId: String, messageId: String, attachmentId: String, pageId: String, message: String, tapped: Bool, width: Double?) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.attachmentId = attachmentId
+    self.pageId = pageId
     self.message = message
+    self.tapped = tapped
+    self.width = width
   }
 
-  public static func == (left: ThreadPageLinkCommand, right: ThreadPageLinkCommand) -> Bool {
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case threadId
+    case messageId
+    case attachmentId
+    case pageId
+    case message
+    case tapped
+    case width
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.messageId, forKey: .messageId)
+    try container.encode(self.attachmentId, forKey: .attachmentId)
+    try container.encode(self.pageId, forKey: .pageId)
+    try container.encode(self.message, forKey: .message)
+    try container.encode(self.tapped, forKey: .tapped)
+    try container.encode(self.width, forKey: .width)
+  }
+
+  public static func == (left: ThreadPageSaidCommand, right: ThreadPageSaidCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.messageId, right.messageId) else { return false }
+    guard ExactText.equal(left.attachmentId, right.attachmentId) else { return false }
+    guard ExactText.equal(left.pageId, right.pageId) else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
+    guard left.tapped == right.tapped else { return false }
+    guard left.width == right.width else { return false }
     return true
   }
 
-  public static let name = "thread.pageLink"
+  public static let name = "thread.pageSaid"
 
   public struct Result: Codable, Hashable, Sendable {
     public var url: String?
+    public var frame: ThreadPageSize?
+    public var reply: String?
+    public var ask: ThreadPageAsk?
 
-    public init(url: String?) {
+    public init(url: String?, frame: ThreadPageSize?, reply: String?, ask: ThreadPageAsk?) {
       self.url = url
+      self.frame = frame
+      self.reply = reply
+      self.ask = ask
     }
 
     private enum CodingKeys: String, CodingKey {
       case url
+      case frame
+      case reply
+      case ask
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.url, forKey: .url)
+      try container.encode(self.frame, forKey: .frame)
+      try container.encode(self.reply, forKey: .reply)
+      try container.encode(self.ask, forKey: .ask)
     }
 
     public static func == (left: Result, right: Result) -> Bool {
       guard ExactText.equal(left.url, right.url) else { return false }
+      guard left.frame == right.frame else { return false }
+      guard ExactText.equal(left.reply, right.reply) else { return false }
+      guard left.ask == right.ask else { return false }
+      return true
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ThreadAnswerPageCommand: BridgeCommand, Codable, Hashable {
+  public var pageId: String
+  public var askId: String
+  public var send: Bool
+
+  public init(pageId: String, askId: String, send: Bool) {
+    self.pageId = pageId
+    self.askId = askId
+    self.send = send
+  }
+
+  public static func == (left: ThreadAnswerPageCommand, right: ThreadAnswerPageCommand) -> Bool {
+    guard ExactText.equal(left.pageId, right.pageId) else { return false }
+    guard ExactText.equal(left.askId, right.askId) else { return false }
+    guard left.send == right.send else { return false }
+    return true
+  }
+
+  public static let name = "thread.answerPage"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var reply: String?
+    public var ask: ThreadPageAsk?
+    public var problem: String?
+
+    public init(reply: String?, ask: ThreadPageAsk?, problem: String?) {
+      self.reply = reply
+      self.ask = ask
+      self.problem = problem
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case reply
+      case ask
+      case problem
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.reply, forKey: .reply)
+      try container.encode(self.ask, forKey: .ask)
+      try container.encode(self.problem, forKey: .problem)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.reply, right.reply) else { return false }
+      guard left.ask == right.ask else { return false }
+      guard ExactText.equal(left.problem, right.problem) else { return false }
       return true
     }
   }
@@ -2609,8 +2760,19 @@ public enum ThreadAttachmentKind: String, Codable, Hashable, Sendable, CaseItera
   case unknown
 }
 
+public struct ThreadPageFrame: Codable, Hashable, Sendable {
+  public var maxWidth: Int
+  public var height: Double
+
+  public init(maxWidth: Int, height: Double) {
+    self.maxWidth = maxWidth
+    self.height = height
+  }
+}
+
 public struct ThreadAttachment: Codable, Hashable, Sendable {
   public var id: String
+  public var messageId: String
   public var kind: ThreadAttachmentKind
   public var name: String
   public var mimeType: String
@@ -2619,9 +2781,11 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
   public var width: Double?
   public var height: Double?
   public var autoLoad: Bool
+  public var frames: [ThreadPageFrame]?
 
-  public init(id: String, kind: ThreadAttachmentKind, name: String, mimeType: String, detail: String, sizeBytes: Int, width: Double?, height: Double?, autoLoad: Bool) {
+  public init(id: String, messageId: String, kind: ThreadAttachmentKind, name: String, mimeType: String, detail: String, sizeBytes: Int, width: Double?, height: Double?, autoLoad: Bool, frames: [ThreadPageFrame]?) {
     self.id = id
+    self.messageId = messageId
     self.kind = kind
     self.name = name
     self.mimeType = mimeType
@@ -2630,10 +2794,12 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
     self.width = width
     self.height = height
     self.autoLoad = autoLoad
+    self.frames = frames
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
+    case messageId
     case kind
     case name
     case mimeType
@@ -2642,11 +2808,13 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
     case width
     case height
     case autoLoad
+    case frames
   }
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
+    try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.name, forKey: .name)
     try container.encode(self.mimeType, forKey: .mimeType)
@@ -2655,10 +2823,12 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
     try container.encode(self.width, forKey: .width)
     try container.encode(self.height, forKey: .height)
     try container.encode(self.autoLoad, forKey: .autoLoad)
+    try container.encode(self.frames, forKey: .frames)
   }
 
   public static func == (left: ThreadAttachment, right: ThreadAttachment) -> Bool {
     guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.messageId, right.messageId) else { return false }
     guard left.kind == right.kind else { return false }
     guard ExactText.equal(left.name, right.name) else { return false }
     guard ExactText.equal(left.mimeType, right.mimeType) else { return false }
@@ -2667,6 +2837,7 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
     guard left.width == right.width else { return false }
     guard left.height == right.height else { return false }
     guard left.autoLoad == right.autoLoad else { return false }
+    guard left.frames == right.frames else { return false }
     return true
   }
 }
@@ -4963,6 +5134,66 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
   case newer
 }
 
+public struct ThreadPageBackgrounds: Codable, Hashable, Sendable {
+  public var dark: String
+  public var light: String
+
+  public init(dark: String, light: String) {
+    self.dark = dark
+    self.light = light
+  }
+
+  public static func == (left: ThreadPageBackgrounds, right: ThreadPageBackgrounds) -> Bool {
+    guard ExactText.equal(left.dark, right.dark) else { return false }
+    guard ExactText.equal(left.light, right.light) else { return false }
+    return true
+  }
+}
+
+public struct ThreadPageSize: Codable, Hashable, Sendable {
+  public var height: Double
+  public var scrolls: Bool
+
+  public init(height: Double, scrolls: Bool) {
+    self.height = height
+    self.scrolls = scrolls
+  }
+}
+
+public struct ThreadPageAsk: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var detail: String
+  public var text: String
+  public var caption: String
+  public var cancelLabel: String
+  public var sendLabel: String
+  public var delayMs: Int
+
+  public init(id: String, title: String, detail: String, text: String, caption: String, cancelLabel: String, sendLabel: String, delayMs: Int) {
+    self.id = id
+    self.title = title
+    self.detail = detail
+    self.text = text
+    self.caption = caption
+    self.cancelLabel = cancelLabel
+    self.sendLabel = sendLabel
+    self.delayMs = delayMs
+  }
+
+  public static func == (left: ThreadPageAsk, right: ThreadPageAsk) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard ExactText.equal(left.caption, right.caption) else { return false }
+    guard ExactText.equal(left.cancelLabel, right.cancelLabel) else { return false }
+    guard ExactText.equal(left.sendLabel, right.sendLabel) else { return false }
+    guard left.delayMs == right.delayMs else { return false }
+    return true
+  }
+}
+
 public enum ThreadContract {
-  public static let fingerprint = "2184510b36005673"
+  public static let fingerprint = "2461133c840959f9"
 }

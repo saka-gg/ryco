@@ -8,15 +8,12 @@ import {
 } from "@ryco/client-runtime/state/session";
 import type { ChatMessage } from "@ryco/client-runtime/state/threads";
 import { formatAttachmentBytes } from "@ryco/shared/attachmentPreview";
-import { defaultHtmlRenderTheme } from "@ryco/shared/htmlRender";
+import { defaultHtmlRenderTheme, htmlRenderThemeMessage } from "@ryco/shared/htmlRender";
 
 import type { TopicSource } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import type { threadContract, ThreadParams, WireArtifact } from "./contract.ts";
-import {
-  buildHtmlRenderDocument,
-  parseHtmlRenderBridgeMessage,
-} from "./model/htmlRenderDocument.ts";
+import { buildHtmlRenderDocument, htmlRenderPostScript } from "./model/htmlRenderDocument.ts";
 import {
   acquireHtmlRenderSource,
   htmlRenderSourceKey,
@@ -100,7 +97,7 @@ export const earlierArtifactMessage = (
 const pictureOf = (url: string | undefined) => url?.slice(url.indexOf(",") + 1) ?? null;
 
 function wireArtifact(artifact: ThreadArtifact, t: ThreadTexts): WireArtifact {
-  const attachment = wireAttachment(artifact.attachment);
+  const attachment = wireAttachment(artifact.attachment, artifact.messageId);
   const thumbnails = artifact.kind === "page" ? artifact.htmlRender.thumbnails : undefined;
   return {
     id: artifact.key,
@@ -180,27 +177,40 @@ export function artifactsTopic(
 export async function readPageDocument(
   environmentId: string,
   read: Omit<HtmlRenderSourceRequest, "key">,
-  title: string,
-  dark: boolean,
-): Promise<string> {
+  view: {
+    readonly title: string;
+    readonly dark: boolean;
+    readonly inPlace: boolean;
+    readonly backgrounds: { readonly dark: string; readonly light: string };
+    /** Tells the page that it may ask to write to the chat. */
+    readonly maySend: boolean;
+  },
+) {
   const source = acquireHtmlRenderSource({
     ...read,
     key: htmlRenderSourceKey(environmentId, read.reference),
   });
   try {
-    return buildHtmlRenderDocument({
-      html: await source.promise,
-      title,
-      theme: defaultHtmlRenderTheme(dark ? "dark" : "light"),
-      zoomable: true,
-    });
+    const theme = (appearance: "dark" | "light") => {
+      const { variables } = defaultHtmlRenderTheme(appearance);
+      return {
+        appearance,
+        variables: { ...variables, "--background": view.backgrounds[appearance] },
+      };
+    };
+    const [dark, light] = [theme("dark"), theme("light")];
+    return {
+      html: buildHtmlRenderDocument({
+        html: await source.promise,
+        title: view.title,
+        theme: view.dark ? dark : light,
+        zoomable: !view.inPlace,
+        sendMessages: view.maySend,
+      }),
+      darkTheme: htmlRenderPostScript(htmlRenderThemeMessage(dark)),
+      lightTheme: htmlRenderPostScript(htmlRenderThemeMessage(light)),
+    };
   } finally {
     source.release();
   }
-}
-
-/** A page may say anything here: only a well-formed request for a web address is one. */
-export function pageLinkOf(message: string): string | null {
-  const read = parseHtmlRenderBridgeMessage(message);
-  return read?.kind === "open-link" ? read.url : null;
 }

@@ -375,4 +375,64 @@ import XCTest
     }
     try await node.setProvider(.codex, isOn: false)
   }
+
+  func testAPageWritesOnlyWhatTheReaderConfirms() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("A page that asks", "[page]")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    let web = app.webViews.firstMatch
+    let short = web.buttons["Choose B"]
+    try require(short, "The page is missing.")
+    let written = any("page.ask.text")
+    let send = app.buttons["page.ask.send"].firstMatch
+
+    short.tap()
+    try require(written, "Nothing was asked.")
+    XCTAssertEqual(written.label, "Option B, with notes")
+    XCTAssertTrue(any("page.ask.caption").label.contains("20 characters"))
+    XCTAssertFalse(replies(containing: "Option B").firstMatch.exists)
+    settle(1)
+    screenshotInBothAppearances("page asks")
+    app.buttons["page.ask.cancel"].firstMatch.tap()
+    try require(
+      web.staticTexts["The page heard: You cancelled the message."], "The page was not told.")
+    // Asking again at once gets nothing.
+    short.tap()
+    try require(
+      web.staticTexts["The page heard: You cancelled the last message. Try again in a moment."],
+      "The page may ask again at once.")
+    XCTAssertFalse(written.exists)
+
+    // From the full size, all of a long text has to be seen first.
+    app.buttons["thread.page.open"].firstMatch.tap()
+    try require(app.buttons["thread.page.share"], "The page did not open.")
+    try require(web.buttons["Choose all"], "The page is missing over the chat.")
+    web.buttons["Choose all"].tap()
+    try require(written, "Nothing was asked over the page.")
+    settle(2)
+    XCTAssertFalse(send.isEnabled, "It can be sent unread.")
+    screenshotInBothAppearances("page asks long")
+    for _ in 0..<6 where !send.isEnabled { app.swipeUp() }
+    try waitUntil(send, "stays off after all was read") { $0.isEnabled }
+    send.tap()
+    try require(web.staticTexts["The page heard: sent"], "The page was not told that it went.")
+    app.buttons["Close"].firstMatch.tap()
+    let sent = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier == 'thread.user' AND label CONTAINS 'Option 20'"))
+    try require(sent.firstMatch, "The message is not in the chat.", within: 60)
+
+    app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + Self.largestText
+    relaunch()
+    try open(chat: chat)
+    try require(app.collectionViews["thread.timeline"], "The chat is missing in German.")
+    settle(2)
+    for _ in 0..<12 where !(short.exists && short.isHittable) { app.swipeDown() }
+    settle(1)
+    screenshot("page in place german largest text")
+    short.tap()
+    try require(written, "Nothing was asked in German.")
+    settle(1)
+    screenshotInBothAppearances("page asks german largest text")
+  }
 }

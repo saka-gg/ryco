@@ -48,6 +48,7 @@ private struct ThreadDialogs: ViewModifier {
       }
       .threadViewer($actions.opened)
       .threadShare($actions.sharedFile)
+      .pageQuestion(of: actions.askingPage)
       .sheet(item: $actions.sheet) { sheet in
         switch sheet {
         case .agents: ThreadAgentsSheet()

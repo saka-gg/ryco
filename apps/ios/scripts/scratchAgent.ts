@@ -15,7 +15,9 @@
  *   [paths]        a reply with tables, narrow and wide, and long paths
  *   [speech]       a German reply that quotes English, with an emoji, a table and long lines of code
  *   [needles]      a long reply with the word "needle" deep in its text, its code and its table
- *   [page]         publishes a page that tries to get out of its frame and says how that went
+ *   [page]         publishes a page that tries to get out of its frame and says how that went; its
+ *                  buttons write to the chat
+ *   [page 5]       the same with a picture of 4 MB in it, which makes it 5 MB
  *   [images 3]     delivers 3 images and a text file
  *   [agents]       two subagents, one done and one that works until the turn is stopped
  *   [agents 1]     the same, and both finish
@@ -146,6 +148,8 @@ const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <h1>A page</h1><ul id="log"></ul>
 <p><a href="http://127.0.0.1:9/ryco">A link to the web</a></p>
 <p><a href="ryco-native://machines">A link to the app</a></p>
+<p><button id="short">Choose B</button> <button id="long">Choose all</button></p><p id="sent">Nothing chosen</p>
+<style>button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--foreground)}</style>
 <script>
 const say = (what, isKept) => {
   const line = document.createElement("li");
@@ -159,6 +163,13 @@ say("the app around it", fails(() => parent.document.body));
 say("a new window", fails(() => window.open("http://127.0.0.1:9/window")));
 // Refused in a way no script can see: what is around the page would be gone.
 fails(() => { top.location.href = "http://127.0.0.1:9/top"; });
+const choose = (id, text) => {
+  document.getElementById(id).onclick = () => ryco.send(text).then(
+    () => { document.getElementById("sent").textContent = "The page heard: sent"; },
+    (error) => { document.getElementById("sent").textContent = "The page heard: " + error.message; });
+};
+choose("short", "Option B, with notes");
+choose("long", Array.from({ length: 20 }, (_, index) => "Option " + (index + 1)).join("\\n"));
 // Asks for a link without a tap, by the way of the page and past it.
 const ask = { jsonrpc: "2.0", id: 1, method: "ui/open-link", params: { url: "http://127.0.0.1:9/untapped" } };
 parent.postMessage(ask, "*");
@@ -248,8 +259,8 @@ async function callRyco(tool: string, input: Json): Promise<string> {
   return post(2, "tools/call", { name: tool, arguments: input });
 }
 
-/** A picture with a diagonal in it, so that a turn, a crop or a zoom shows. */
-function image(index: number): Buffer {
+/** A picture with a diagonal in it, so that a turn, a crop or a zoom shows; 4 MB with `level` 0. */
+function image(index: number, level = -1): Buffer {
   const [width, height] = index % 2 === 0 ? [900, 1600] : [1600, 900];
   const rows = Buffer.alloc((width * 3 + 1) * height);
   const base = [40 + index * 50, 90, 200 - index * 40];
@@ -275,7 +286,7 @@ function image(index: number): Buffer {
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     ...[
       chunk("IHDR", header),
-      chunk("IDAT", zlib.deflateSync(rows)),
+      chunk("IDAT", zlib.deflateSync(rows, { level })),
       chunk("IEND", Buffer.alloc(0)),
     ],
   ]);
@@ -512,10 +523,17 @@ async function answerPrompt(prompt: string): Promise<string> {
     case "needles":
       say(NEEDLES);
       break;
-    case "page":
-      await callRyco("ryco_html_render", { html: PAGE, title: "A curious page", height: 500 });
+    case "page": {
+      let html = PAGE;
+      if (count > 1) {
+        const picture = path.join(folder, "picture.png");
+        fs.writeFileSync(picture, image(1, 0));
+        html += `<img src="${picture}" width="40">`;
+      }
+      await callRyco("ryco_html_render", { html, title: "A curious page", height: 500 });
       say("Here is the page.");
       break;
+    }
     case "images":
       for (let index = 1; index <= count; index += 1)
         await deliver(`photo-${index}.png`, image(index));

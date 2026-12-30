@@ -111,7 +111,7 @@ import {
   showConfirmDialog,
   type ConfirmDialogRequest,
 } from "./ConfirmDialogHost";
-import { createHtmlRenderMessageDelivery } from "../features/threads/htmlRenderMessage";
+import { createHtmlRenderMessageDelivery } from "@ryco/mobile-core/features/thread/model/htmlRenderMessage";
 
 function isElement(value: unknown): value is ReactElement {
   return typeof value === "object" && value !== null && "type" in value && "props" in value;

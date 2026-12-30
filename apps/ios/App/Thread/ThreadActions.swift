@@ -50,6 +50,13 @@ enum ThreadSheet: Identifiable, Hashable {
   var planFile: PlanFile?
   /// The attachment open over the screen.
   var opened: ThreadOpened?
+  /// The pages in the conversation, last looked at last: a row that scrolls back finds its page
+  /// as it was, and read.
+  @ObservationIgnored private var pages: [(id: String, model: PageModel)] = []
+  /// A page in the conversation that wants to write to the chat.
+  var askingPage: PageModel?
+  /// The machine answers: what could not be read before is tried again then.
+  var isOnline = false
   /// What is open beside the conversation.
   var sheet: ThreadSheet?
   /// Whether the reader is looking for a text in the chat.
@@ -82,6 +89,16 @@ enum ThreadSheet: Identifiable, Hashable {
     self.environmentId = environmentId
     self.threadId = threadId
     files = ThreadFiles()
+  }
+
+  func page(_ attachment: ThreadAttachment) -> PageModel {
+    let id = "\(attachment.messageId) \(attachment.id)"
+    let known = pages.firstIndex { $0.id == id }.map { pages.remove(at: $0).model }
+    let model = known ?? PageModel(isInPlace: true)
+    pages.append((id, model))
+    // More than are ever near the screen; one that was let go is read again.
+    if pages.count > 12 { pages.removeFirst() }
+    return model
   }
 
   /// Runs an answer. One the machine did not take is no failure here: its card says so.

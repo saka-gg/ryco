@@ -484,6 +484,7 @@ export function headerTopic(
       const common = {
         machineLabel,
         cached: view.cached.headerForcedOffline,
+        online: view.online && !view.cached.headerForcedOffline,
         taskId: reader.threadId,
       };
       return {
