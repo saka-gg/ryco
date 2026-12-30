@@ -22,6 +22,7 @@ import { selectEnvironmentState, useStore } from "../../store";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { ComputerInstructionsSettings } from "./ComputerInstructionsSettings";
 import { ColorSwatchPicker } from "./ColorSwatchPicker";
 import { PermissionStatusBadge } from "./PermissionStatusBadge";
 import { SettingsBlock, SettingsNotice, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -377,6 +378,27 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
           }
         />
       )}
+      {on ? (
+        <SettingsRow
+          title={t("beta.codex.title")}
+          description={t.rich("beta.codex.description", {
+            command: (
+              <code key="command" className="font-mono text-foreground">
+                {COMPUTER_USE_COMMAND}
+              </code>
+            ),
+          })}
+          control={
+            <Switch
+              aria-label={t("beta.codex.title")}
+              disabled={busy}
+              checked={state?.preferences.codexDefaultEnabled ?? false}
+              onCheckedChange={(value) => change({ codexDefaultEnabled: Boolean(value) })}
+            />
+          }
+        />
+      ) : null}
+      <ComputerInstructionsSettings />
       {setup?.movedToHelper ? (
         <SettingsBlock>
           <SettingsNotice

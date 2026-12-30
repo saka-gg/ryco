@@ -5,71 +5,38 @@ import {
   COMPUTER_HELP_INDEX,
   COMPUTER_HELP_SECTIONS,
   COMPUTER_HELP_TOPICS,
-  computerToolInstructions,
 } from "./computerGuidance.ts";
+import { DEFAULT_COMPUTER_INSTRUCTIONS } from "@ryco/shared/computerInstructions";
 
 describe("computer guidance", () => {
-  it("uses the original tool names and keeps consent guidance in original mode", () => {
-    const notes = computerToolInstructions(true);
-    expect(notes).toContain("list_windows");
-    expect(notes).toContain("get_window_state");
-    expect(notes).not.toContain("computer_get_state");
-    expect(notes).toContain("Hand authentication");
-    expect(notes).toContain("macOS security prompts");
-  });
-  it("keeps core guidance concise and explains the callable batch route", () => {
-    const notes = computerToolInstructions();
-    expect(notes.startsWith("## Ryco Computer Use\n")).toBe(true);
-    for (const heading of [
-      "### Working loop",
-      "### Background first",
-      "### Verdicts and refusals",
-      "### Browser",
-      "### More",
-    ]) {
-      expect(notes, heading).toContain(heading);
-    }
-    expect(notes).toContain("press_key takes one key or a chord");
-    expect(notes).toContain("repeated_unverified_action");
-    expect(notes).toContain("Use computer_run to batch known desktop steps in one call");
-    expect(notes).toContain('computer_help({tool:"computer_invoke_menu"})');
-    expect(notes).toContain("computer_inspect route");
-    expect(notes).toContain("does not add it to your provider catalog");
-    expect(notes.length).toBeLessThanOrEqual(3_800);
-    for (const retired of [
-      "computer_recording",
-      "computer_replay",
-      "computer_double_click",
-      "computer_hotkey",
-      "computer_triple_click",
-      "computer_right_click",
-    ]) {
-      expect(notes, retired).not.toContain(retired);
-    }
+  it("teaches the working loop and the batch route in the workflow chapter", () => {
+    const workflow = COMPUTER_HELP_SECTIONS.workflow;
+    expect(workflow.length).toBeLessThanOrEqual(1_000);
+    expect(workflow).toContain("Act by ref (or exact label plus role)");
+    expect(workflow).toContain("press_key takes one key or a chord");
+    expect(workflow).toContain("Use computer_run to batch known desktop steps in one call");
+    expect(workflow).toContain("never list the whole catalog");
   });
 
-  it("maps every refusal the guidance teaches to a next step", () => {
-    const notes = computerToolInstructions();
+  it("maps every verdict and refusal to a next step", () => {
+    const refusals = COMPUTER_HELP_SECTIONS.refusals;
+    expect(refusals.length).toBeLessThanOrEqual(1_100);
     for (const code of [
+      '"verified"',
+      '"dispatched-unknown"',
+      '"not-dispatched"',
+      "never replay it",
       "foreground_not_requested",
       "foreground_user_interaction",
       "same_pid_keyboard_ambiguity",
+      "computer_controlled_by_other_thread",
       "element_outside_target_window",
       "input_target_unavailable",
       "repeated_unverified_action",
+      "repeated_computer_refusal",
     ]) {
-      expect(notes, code).toContain(code);
+      expect(refusals, code).toContain(code);
     }
-  });
-
-  it("separates nonactivating launch from hiding and switches to the foreground on its own", () => {
-    const notes = computerToolInstructions();
-    expect(notes).toContain("launch_app opens without activation");
-    expect(notes).toContain("hidden:true explicitly hides the app");
-    expect(notes).toContain("switch to the foreground on your own");
-    expect(notes).toContain("never ask the user for it");
-    expect(notes).not.toContain("pixel fallback can briefly take keyboard focus");
-    expect(notes).not.toContain("launch_app hidden:false");
     expect(COMPUTER_HELP_SECTIONS.foreground).toContain("repeat that call with delivery_mode");
   });
 
@@ -103,7 +70,7 @@ describe("computer guidance", () => {
     expect(attachments).toContain("Never substitute");
     expect(COMPUTER_HELP_INDEX).toContain("attachments —");
     // On demand only: the active prompt stays inside its budget.
-    expect(computerToolInstructions()).not.toContain("image_path");
+    expect(DEFAULT_COMPUTER_INSTRUCTIONS.guarded).not.toContain("image_path");
   });
 
   it("keeps the visibility chapter about explicit user-requested controls", () => {
@@ -150,7 +117,7 @@ describe("computer guidance", () => {
   });
 
   it("keeps application playbooks on demand without expanding the active prompt", () => {
-    const notes = computerToolInstructions();
+    const notes = DEFAULT_COMPUTER_INSTRUCTIONS.guarded;
     for (const app of [
       "finder",
       "editors",
@@ -173,6 +140,6 @@ describe("computer guidance", () => {
     expect(spaces).toContain("Use Space ID 42 for this task");
     expect(spaces).toContain("Native create, switch, move and follow are unsupported");
     expect(spaces).toContain("not OS ownership or continuous isolation");
-    expect(computerToolInstructions()).not.toContain(spaces);
+    expect(DEFAULT_COMPUTER_INSTRUCTIONS.guarded).not.toContain(spaces);
   });
 });

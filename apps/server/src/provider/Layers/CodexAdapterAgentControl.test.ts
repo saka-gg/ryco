@@ -38,6 +38,7 @@ import type {
   IssueAgentControlLeaseInput,
   RetireAgentControlTurnAuthorityInput,
 } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
+import { stageComputerTurn } from "../../computer/computerTurnLifecycle.ts";
 import type { CodexAdapterShape } from "../Services/CodexAdapter.ts";
 import { ProviderSessionDirectory } from "../Services/ProviderSessionDirectory.ts";
 import {
@@ -264,6 +265,29 @@ const startInput = {
   threadId,
   runtimeMode: "full-access",
 } as const;
+
+it.effect("adds a Computer turn's instructions to Codex's developer instructions", () => {
+  const runtimeFactory = makeRuntimeFactory();
+  return Effect.gen(function* () {
+    stageComputerTurn(threadId, {
+      text: "Inspect Calculator",
+      intent: { mode: "request", generation: "test:0" },
+      runtimeMode: "full-access",
+      label: "Calculator",
+      instructions: "Ask before purchases.",
+    });
+    const adapter = yield* CodexAdapter;
+    yield* adapter.startSession(startInput);
+    assert.strictEqual(
+      runtimeFactory.lastRuntime?.options.agentControl?.instructions,
+      `${CODEX_AGENT_CONTROL_INSTRUCTIONS}\n\nAsk before purchases.`,
+    );
+    yield* adapter.stopSession(threadId);
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => stageComputerTurn(threadId, undefined))),
+    Effect.provide(makeAdapterLayer({ bridge: makeBridge().bridge, runtimeFactory })),
+  );
+});
 
 it.effect("injects the MCP connection into runtime options, never the environment", () =>
   Effect.gen(function* () {

@@ -10,6 +10,8 @@ import {
   type DesktopBridge,
   type EnvironmentApi,
 } from "@ryco/contracts";
+import type { ServerSettingsPatch } from "@ryco/contracts/settings";
+import { DEFAULT_COMPUTER_INSTRUCTIONS } from "@ryco/shared/computerInstructions";
 
 const LOCAL = EnvironmentId.make("local-mac");
 vi.mock("../../computerUse/localComputer", () => ({
@@ -133,13 +135,16 @@ function fixture(options: {
     },
   } as unknown as DesktopBridge;
   let agentControl = options.agentControl ?? true;
-  const updateSettings = vi.fn(async (patch: { agentControl?: { enabled?: boolean } }) => {
+  let computerInstructions = { enabled: true, cua: "", guarded: "" };
+  const settings = () => ({ agentControl: { enabled: agentControl }, computerInstructions });
+  const updateSettings = vi.fn(async (patch: ServerSettingsPatch) => {
     if (patch.agentControl?.enabled !== undefined) agentControl = patch.agentControl.enabled;
-    return { agentControl: { enabled: agentControl } };
+    computerInstructions = { ...computerInstructions, ...patch.computerInstructions };
+    return settings();
   });
   __setEnvironmentApiOverrideForTests(LOCAL, {
     server: {
-      getSettings: async () => ({ agentControl: { enabled: agentControl } }),
+      getSettings: async () => settings(),
       updateSettings,
     },
   } as unknown as EnvironmentApi);
@@ -224,6 +229,36 @@ it("shows Computer Use on with live permission badges and a per-app list to revo
   expect(f.getHistory).not.toHaveBeenCalled();
   await view.getByRole("button", { name: "Load recent actions" }).click();
   expect(f.getHistory).toHaveBeenCalledOnce();
+});
+
+it("edits, resets and turns off the instructions agents get", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  await view.getByText("Edit instructions").click();
+  const text = view.getByRole("textbox", { name: "Full Access and Auto chats" });
+  await expect.element(text).toHaveValue(DEFAULT_COMPUTER_INSTRUCTIONS.cua);
+  await text.fill("Only use Safari.");
+  await view.getByRole("button", { name: "Save: Full Access and Auto chats" }).click();
+  expect(f.updateSettings).toHaveBeenLastCalledWith({
+    computerInstructions: { cua: "Only use Safari." },
+  });
+  await view.getByRole("button", { name: "Reset to default: Full Access and Auto chats" }).click();
+  expect(f.updateSettings).toHaveBeenLastCalledWith({ computerInstructions: { cua: "" } });
+  await expect.element(text).toHaveValue(DEFAULT_COMPUTER_INSTRUCTIONS.cua);
+  await view.getByRole("switch", { name: "Instructions for agents" }).click();
+  expect(f.updateSettings).toHaveBeenLastCalledWith({ computerInstructions: { enabled: false } });
+  await expect.element(view.getByText("Edit instructions")).not.toBeInTheDocument();
+});
+
+it("keeps Codex on its own Computer Use until switched on", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  const codex = view.getByRole("switch", { name: "Also in every Codex chat" });
+  await expect.element(codex).not.toBeChecked();
+  await codex.click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ defaultEnabled: true, codexDefaultEnabled: true }),
+  );
 });
 
 it("removes Auto approvals by local chat, even if a title is unavailable", async () => {

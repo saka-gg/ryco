@@ -11,6 +11,7 @@ import type { SessionConfig } from "@github/copilot-sdk";
 
 import { ServerConfig } from "../../config.ts";
 import type { AgentControlProviderBridge } from "../../agentControl/ProviderInjection.ts";
+import { stageComputerTurn } from "../../computer/computerTurnLifecycle.ts";
 import { installProcessDeviceToolGateway } from "../../providerTools/deviceToolGateway.ts";
 import { makeCopilotAdapter } from "./CopilotAdapter.ts";
 
@@ -82,6 +83,13 @@ it.effect("installs Copilot's native per-session HTTP MCP config and revokes it 
   const configs: Array<SessionConfig> = [];
   const state = makeBridge();
   return Effect.gen(function* () {
+    stageComputerTurn(threadId, {
+      text: "Inspect Calculator",
+      intent: { mode: "request", generation: "test:0" },
+      runtimeMode: "full-access",
+      label: "Calculator",
+      instructions: "Ask before purchases.",
+    });
     installProcessDeviceToolGateway({
       createBinding: () => ({
         url: "http://127.0.0.1:46000/device",
@@ -119,6 +127,8 @@ it.effect("installs Copilot's native per-session HTTP MCP config and revokes it 
       ),
       "Ryco Agent Control tools",
     );
+    // A Computer turn's instructions ride the system message too.
+    assert.include(JSON.stringify(configs[0]?.systemMessage), "Ask before purchases.");
     yield* adapter.stopSession(threadId);
     assert.isAtLeast(state.revokeLease.mock.calls.length, 1);
     assert.strictEqual(
@@ -126,7 +136,12 @@ it.effect("installs Copilot's native per-session HTTP MCP config and revokes it 
       "copilot-agent-control-session",
     );
   }).pipe(
-    Effect.ensuring(Effect.sync(() => installProcessDeviceToolGateway(null))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        installProcessDeviceToolGateway(null);
+        stageComputerTurn(threadId, undefined);
+      }),
+    ),
     Effect.provide(testLayer),
   );
 });

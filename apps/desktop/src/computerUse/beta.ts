@@ -56,6 +56,7 @@ const PERMISSIONS = ["accessibility", "inputMonitoring", "screenRecording"] as c
 const SETUP_FILE = "computer-setup.json";
 const preferencesSchema = Schema.Struct({
   defaultEnabled: Schema.Boolean,
+  codexDefaultEnabled: Schema.optionalKey(Schema.Boolean),
   autoPreview: Schema.Boolean,
   backgroundOnly: Schema.optionalKey(Schema.Boolean),
   previewSize: Schema.Literals(["compact", "large"]),

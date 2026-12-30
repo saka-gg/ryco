@@ -117,6 +117,7 @@ const SERVER_SETTING_HOMES = {
   statisticsOutsideSessions: "usage",
   observability: "diagnostics",
   agentControl: "agent-control",
+  computerInstructions: "device",
   hubApps: "apps",
   localNetworkConnections: "device",
   nearbyDiscovery: "device",
