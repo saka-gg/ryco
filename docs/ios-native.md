@@ -1214,19 +1214,22 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   took a share loses it as it loses any task that was not sent, with the files it still showed as arriving. The app
   is also declared in German, so the system's own buttons and dates are German on a German phone while much of
   the app is still English.
-- **Tasks** (`App/Tasks`): a task's file only shows its name, as in the Expo app.
+- In **Tasks** (`App/Tasks`), swiping back up from the bottom of a long list can return it to
+  the last row. Compare `testScrollsBackUpALongList` with and without scheduled rows.
+  A task attachment shows only its file name.
 - **Automations** (`App/Schedules`): a machine on the Hub that is asleep is not woken up to be asked. A webhook's
   ready-made snippets are only on the web.
-- **Thread**: a side chat cannot be continued as a chat of its own, which only the web offers. The text of a page does not
-  follow the phone's text size, as on the web. Why a machine refused a pull request watch, and the rows of the
-  automatic fixes, are in English.
+- In a **thread**, two inline pages asking at once can compete for the same confirmation.
+  A failed side chat question can overwrite text typed while the failure was on its way.
+  There is no way to continue a side chat as a separate chat. Page text ignores the phone's
+  text size. Watch refusals and automatic fixes appear in English.
 - **Pull requests** (`App/PullRequests`): moving an unsent review between devices is only in `apps/mobile`. A copy kept from a machine on the Hub cannot be read after a start at which the Hub does not
   answer, as in the Expo app.
-- **Files** (`App/Files`): editing a file, find in all files (`ThreadFileSearchRoute`), and SVG and HTML as
-  they look instead of as source. A machine reads out texts up to 512 KB; larger ones say so.
-- **Projects** (`App/Projects`): a project's settings, its scripts, cloning a repository and copying a project
-  to another machine. `ProjectExplorerRoute` shows the files; its issues, workflow runs and work items are
-  missing.
+- **Files** (`App/Files`) still needs editing, search across file contents in the workspace
+  (`ThreadFileSearchRoute`) and previews of SVG and HTML files. The machine
+  limits text reads to 512 KB.
+- **Projects** (`App/Projects`) still needs screens for project settings, cloning a repository,
+  issues, workflow runs and work items.
 - **Terminal** (`App/Terminal`): characters that need composing (Chinese, Japanese, Korean) cannot be typed, taps
   do not reach a program as mouse clicks, scrolling a full-screen program has no momentum, links in the output
   are plain text, and terminals cannot be renamed. What is typed in the first moment after coming back to the
@@ -1246,7 +1249,7 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **The privacy manifest names no collected data** (`App/PrivacyInfo.xcprivacy`). What the Hub keeps about an
   account has to be declared there and in App Store Connect first.
 - **English text in Swift** that says a state or a failure, and so belongs in the core: `App/Thread/ThreadActions.swift`
-  (titles of failures, "It is no longer in this chat."), `App/Thread/ThreadScreen.swift` (a deleted chat),
+  (titles of failures, "It is no longer in this chat."),
   `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Requests` ("More below", "Submit", "Decline"),
   `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
   `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
@@ -1260,12 +1263,10 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`).
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- **Languages**: only Settings, the chats list, Tasks, Pull requests, the sources of a new task, Automations, Review,
-  source control, find, agents, artifacts, forks, read aloud and dictation have text catalogs, so with the phone in
-  German the rest is English, and a chat's menu mixes both: the tabs and their names for VoiceOver, a chat, Statistics, Search, Machines, the Hub account, pairing and
-  access, a machine's own page, node verification and the title of the licenses. In Settings the
-  defaults for new tasks (`newTaskDefaults.ts`) and the provider sign-in sheet are English too.
-  What the Expo app shares of the Pull requests screens is English too.
-- **Review and source control**: staging single files, comparing branches, publishing a repository and notes have no
-  screen yet. Find in a diff skips unchanged stretches that are not opened.
+- With **German** selected, parts of chat, Statistics, Search, Machines, pairing,
+  account access, verification, licenses and the tabs still appear in English. New task defaults
+  (`newTaskDefaults.ts`) and provider sign-in still need translations. Expo still shows English
+  text in Pull requests.
+- **Review and source control** still needs screens for staging individual files, comparing
+  branches and publishing a repository. Find in a diff skips unchanged stretches that are still folded.
 - **Largest text sizes**: the machine picker lists about three machines before it has to be scrolled.
