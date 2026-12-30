@@ -897,6 +897,22 @@ export const WorktreeRoot = TrimmedString.check(Schema.isMaxLength(4096));
 /** Free-form guidance appended to a generated Git text prompt. Empty adds nothing. */
 export const GitWritingInstructions = TrimmedString.check(Schema.isMaxLength(4_000));
 
+/** The user's own Computer Use instructions; empty uses the built-in text. */
+export const ComputerInstructionsText = TrimmedString.check(Schema.isMaxLength(20_000));
+
+/**
+ * What Ryco adds to the system prompt of a Computer Use session (built-in text:
+ * `@ryco/shared/computerInstructions`). Off sends nothing.
+ */
+export const ComputerInstructionsSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** With Cua's own tools: Full Access and Auto. */
+  cua: ComputerInstructionsText.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** With Ryco's guarded `computer_*` tools: the other modes, and Background only. */
+  guarded: ComputerInstructionsText.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type ComputerInstructionsSettings = typeof ComputerInstructionsSettings.Type;
+
 /**
  * How generated commit messages and pull request text are written: like the repository's
  * recent history, as Conventional Commits, or in Ryco's standard style.
@@ -1371,6 +1387,10 @@ export const ServerSettings = Schema.Struct({
   statisticsOutsideSessions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Computer Use drives the machine this node runs on, so its instructions stay per device.
+  computerInstructions: ComputerInstructionsSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Whether the account's own devices may reach this node over its local network, encrypted
   // (docs/environment-routes.md). The node opens its addresses only once one of them asks.
@@ -1581,6 +1601,13 @@ export const ServerSettingsPatch = Schema.Struct({
           maxConcurrentTasks: DelegationMaxConcurrentTasks,
         }),
       ),
+    }),
+  ),
+  computerInstructions: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      cua: Schema.optionalKey(ComputerInstructionsText),
+      guarded: Schema.optionalKey(ComputerInstructionsText),
     }),
   ),
   localNetworkConnections: Schema.optionalKey(Schema.Boolean),

@@ -102,7 +102,6 @@ import {
   collectComputerApprovalTargets,
   type ComputerApprovalTargets,
 } from "../computerApprovalTargets.ts";
-export { computerToolInstructions } from "./computerGuidance.ts";
 import {
   COMPUTER_HELP_INDEX,
   COMPUTER_HELP_SECTIONS,

@@ -6058,6 +6058,7 @@ export default function ChatView(props: ChatViewProps) {
         const resolution = await resolveComputerSendIntent({
           threadId: activeThread.id,
           explicit: computerInvocation !== null,
+          provider: ctxSelectedProvider,
           computer,
           readBlocker: async () => {
             if (!api?.server)

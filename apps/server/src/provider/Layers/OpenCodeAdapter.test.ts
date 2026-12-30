@@ -3569,6 +3569,7 @@ it.effect(
       intent: { mode: "request", generation: "test:0" },
       runtimeMode: "full-access",
       label: "Calculator",
+      instructions: "Ask before purchases.",
     });
     return Effect.gen(function* () {
       const adapter = yield* OpenCodeAdapter;
@@ -3588,6 +3589,15 @@ it.effect(
         ),
       });
       assert.ok(lifecycle.includes("bound"));
+      const prompt = runtimeMock.state.promptCalls.at(-1) as {
+        system?: string;
+        parts: ReadonlyArray<{ text?: string }>;
+      };
+      assert.equal(prompt.system, "Ask before purchases.");
+      assert.deepEqual(
+        prompt.parts.map((part) => part.text),
+        ["Inspect Calculator"],
+      );
       yield* adapter.interruptTurn(threadId);
       assert.ok(lifecycle.includes("retired"));
       yield* adapter.stopSession(threadId);

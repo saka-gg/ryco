@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { createModelSelection } from "@ryco/shared/model";
 
 import {
@@ -19,6 +19,7 @@ import {
 } from "@ryco/contracts";
 
 import type { AgentControlProviderBridge } from "../../agentControl/ProviderInjection.ts";
+import { stageComputerTurn } from "../../computer/computerTurnLifecycle.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService, type ServerSettingsShape } from "../../serverSettings.ts";
@@ -1844,6 +1845,62 @@ cursorAdapterTestLayer("CursorAdapterLive", (it) => {
       assert.deepStrictEqual(text, { type: "text", text: "and now explain" });
     }),
   );
+
+  it.effect("sends a Computer turn's instructions once, beside the message", () => {
+    const threadId = ThreadId.make("cursor-computer-instructions");
+    return Effect.gen(function* () {
+      const tempDir = yield* Effect.promise(() => mkdtemp(path.join(os.tmpdir(), "cursor-acp-")));
+      const requestLogPath = path.join(tempDir, "requests.ndjson");
+      yield* Effect.promise(() => writeFile(requestLogPath, "", "utf8"));
+      const wrapperPath = yield* Effect.promise(() =>
+        makeProbeWrapper(requestLogPath, path.join(tempDir, "argv.txt")),
+      );
+      stageComputerTurn(threadId, {
+        text: "Inspect Calculator",
+        intent: { mode: "request", generation: "test:0" },
+        runtimeMode: "full-access",
+        label: "Calculator",
+        instructions: "Ask before purchases.",
+      });
+      const adapter = yield* makeCursorAdapter(
+        Schema.decodeSync(CursorSettings)({ binaryPath: wrapperPath }),
+        {
+          agentControl: {
+            ...agentControlWithoutLease,
+            issueStdioBootstrap: () =>
+              Effect.succeed(
+                Option.some({
+                  sessionId: "cursor-computer",
+                  endpointUrl: "http://127.0.0.1:45000/mcp",
+                  bootstrapToken: Redacted.make("bootstrap"),
+                  expiresAt: Date.now() + 30_000,
+                }),
+              ),
+            bindTurnAuthority: ({ sessionId, turnId }) =>
+              Effect.succeed({ sessionId, threadId, turnId, boundAt: new Date().toISOString() }),
+          },
+        },
+      );
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-cursoradapter-computer"),
+        threadId,
+        provider: ProviderDriverKind.make("cursor"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({ threadId, input: "one", attachments: [] });
+      yield* adapter.sendTurn({ threadId, input: "two", attachments: [] });
+      yield* adapter.stopSession(threadId);
+      const prompts = (yield* Effect.promise(() => readJsonLines(requestLogPath)))
+        .filter((entry) => entry.method === "session/prompt")
+        .map((entry) => (entry.params as { prompt: Array<{ text?: string }> }).prompt);
+      assert.include(prompts[0]?.[0]?.text ?? "", "Ask before purchases.");
+      assert.deepStrictEqual(
+        [prompts[0]?.[1]?.text, prompts[1]?.map((part) => part.text)],
+        ["one", ["two"]],
+      );
+    }).pipe(Effect.ensuring(Effect.sync(() => stageComputerTurn(threadId, undefined))));
+  });
 
   it.effect("rejects an unreadable resume cursor before starting a new session", () =>
     Effect.gen(function* () {

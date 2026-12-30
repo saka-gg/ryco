@@ -39,6 +39,7 @@ import type * as EffectAcpSchema from "effect-acp/schema";
 import { appendAttachmentPathLines } from "@ryco/shared/attachmentPrompt";
 import { makeKeyedSerialExecutor } from "@ryco/shared/KeyedSerialExecutor";
 
+import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { attachmentPathLines, resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { createProcessDeviceToolBinding } from "../../providerTools/deviceToolGateway.ts";
@@ -962,9 +963,14 @@ export function makeAcpAdapter(options: AcpAdapterLiveOptions) {
             scope: sessionScope,
             acp,
             agentControl,
-            agentControlHostContext:
+            // ACP has no system prompt: the first prompt's host context carries the instructions.
+            agentControlHostContext: [
               agentControl?.hostContext ??
-              (agentControlOptions?.bridge ? agentControlHostContext(false) : ""),
+                (agentControlOptions?.bridge ? agentControlHostContext(false) : ""),
+              agentControl ? computerTurnPlan(input.threadId)?.instructions : undefined,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
             agentControlHostContextDelivered: false,
             notificationFiber: undefined,
             pendingApprovals,

@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import { computerTurnPlan, usesOriginalCua } from "../../computer/computerTurnLifecycle.ts";
+import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { createHash } from "node:crypto";
 
 import {
@@ -2769,13 +2769,21 @@ export function makeOpenCodeAdapter(
             });
           }
           // A command reaches OpenCode as itself: the context waits for the next ordinary turn.
-          if (command === undefined && !context.agentControlHostContextDelivered) {
-            text = `<ryco_host_context>${context.computerLease ? (usesOriginalCua(computerTurnPlan(input.threadId)) ? "Use the private ryco_computer MCP server. Start with list_windows and get_window_state." : "Computer Use tools are available through the private ryco_computer MCP server for this task. Start with computer_help and computer_inspect.") : agentControlHostContext(false)}</ryco_host_context>${text ? `\n\n${text}` : ""}`;
+          // A Computer session has only the Computer tools; its instructions are the system prompt.
+          if (
+            command === undefined &&
+            !context.computerLease &&
+            !context.agentControlHostContextDelivered
+          ) {
+            text = `<ryco_host_context>${agentControlHostContext(false)}</ryco_host_context>${text ? `\n\n${text}` : ""}`;
             context.agentControlHostContextDelivered = true;
           }
 
           const agent = getModelSelectionStringOptionValue(modelSelection, "agent");
           const variant = getModelSelectionStringOptionValue(modelSelection, "variant");
+          const system = context.computerLease
+            ? computerTurnPlan(input.threadId)?.instructions
+            : undefined;
 
           if (context.computerLease) yield* context.computerLease.bindTurn(turnId);
           context.activeTurnId = turnId;
@@ -2836,6 +2844,7 @@ export function makeOpenCodeAdapter(
                       model: parsedModel,
                       ...(context.activeAgent ? { agent: context.activeAgent } : {}),
                       ...(context.activeVariant ? { variant: context.activeVariant } : {}),
+                      ...(system ? { system } : {}),
                       parts: [...(text ? [{ type: "text" as const, text }] : []), ...fileParts],
                     },
                     { signal },
