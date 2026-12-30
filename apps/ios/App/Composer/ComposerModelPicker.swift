@@ -7,7 +7,7 @@ import SwiftUI
 struct ComposerModelPicker: View {
   static let width: CGFloat = 320
 
-  let model: ComposerModel
+  let choice: ComposerModelChoice
 
   @Environment(\.dismiss) private var dismiss
   @Environment(Router.self) private var router
@@ -20,8 +20,8 @@ struct ComposerModelPicker: View {
 
   private var topic: ComposerModelsTopic {
     ComposerModelsTopic(
-      environmentId: model.environmentId, threadId: model.threadId, tab: tab, query: query,
-      expandedLegacy: expandedLegacy)
+      environmentId: choice.environmentId, threadId: choice.threadId, place: choice.place,
+      tab: tab, query: query, expandedLegacy: expandedLegacy)
   }
 
   var body: some View {
@@ -50,15 +50,17 @@ struct ComposerModelPicker: View {
           .padding(.horizontal, .ryco.x3)
           .padding(.vertical, .ryco.x2)
       }
-      if let control = model.chat.state?.model, let dial = control.dial {
+      if let control = choice.control(), let dial = control.dial {
         divider
-        ComposerTuningDial(model: model, dial: dial, modelLabel: control.label) { reveal(control.tab) }
+        ComposerTuningDial(choice: choice, dial: dial, modelLabel: control.label) {
+          reveal(control.tab)
+        }
       }
     }
     .onChange(of: topic, initial: true) {
       guard store?.topic != topic else { return }
       if store?.state != nil { shown = store }
-      store = model.core.subscribe(to: topic)
+      store = choice.core.subscribe(to: topic)
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("composer.models")
@@ -98,7 +100,7 @@ struct ComposerModelPicker: View {
       .padding(.vertical, -.ryco.x1)
       TabButton(label: "Add providers", isSelected: false) {
         dismiss()
-        router.open(SettingsMachineProvidersRoute(environmentId: model.environmentId))
+        router.open(SettingsMachineProvidersRoute(environmentId: choice.environmentId))
       } icon: {
         RycoSymbol("plus", size: 13).foregroundStyle(.ryco.icon)
       }
@@ -139,9 +141,9 @@ struct ComposerModelPicker: View {
           switch row.value.kind {
           case .model:
             ModelRow(row: row.value) {
-              model.pickModel(row.value.id)
+              choice.pick(row.value.id)
             } onStar: {
-              model.toggleFavorite(row.value.id)
+              choice.toggleFavorite(row.value.id)
             }
           case .legacy: legacy(row.value)
           }

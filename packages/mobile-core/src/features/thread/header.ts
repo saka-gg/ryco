@@ -37,6 +37,7 @@ import { buildThreadHeaderModel, type ThreadHeaderModel } from "./model/threadHe
 import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
 import type { PendingBannerAction, ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 import { TEMPORARY_SUBJECT, temporaryBanner, temporaryTexts } from "./temporary.ts";
 
 type HeaderTopic = (typeof threadContract)["topics"]["header"];
@@ -86,6 +87,7 @@ function menuItemId(
   switch (action.id) {
     case "find":
     case "artifacts":
+    case "side-chat":
     case "fork":
     case "rename":
     case "copy-reference":
@@ -115,7 +117,7 @@ function menuItems(
       : [
           {
             id,
-            title: action.title,
+            title: action.id === "side-chat" ? threadTexts.read()("side.title") : action.title,
             subtitle: action.subtitle ?? null,
             icon: action.icon,
             destructive: action.destructive === true,
@@ -390,7 +392,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             model,
             sourceControlAvailable: false,
             deviceAvailable: false,
-            sideChatAvailable: false,
+            sideChatAvailable: view.detailLoaded,
             forkAvailable: forkMessageId !== null,
             findAvailable: view.detailLoaded,
             addTaskAvailable: false,

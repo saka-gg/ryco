@@ -26,6 +26,7 @@ import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 
 import type { TopicSource } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { agentControls } from "./agentActions.ts";
 import type { threadContract, ThreadParams, WireAgent } from "./contract.ts";
 import {
   buildThreadAgentsSheetModel,
@@ -35,7 +36,7 @@ import {
 } from "./model/threadAgentsSheetModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
-import { threadTexts } from "./texts.ts";
+import { threadTexts, type ThreadTexts } from "./texts.ts";
 
 type AgentsTopic = (typeof threadContract)["topics"]["agents"];
 type Activities = Thread["activities"];
@@ -92,9 +93,8 @@ export function createThreadAgents({ core }: Pick<ThreadServices, "core">, reade
         privacy: sharingMode.privacy(),
       }),
       environment: view.environment ?? undefined,
-      // Stopping an agent and writing to one are not in this app yet.
-      runtimeSessionId: null,
-      stopReady: false,
+      runtimeSessionId: chrome?.session?.runtimeSessionId ?? null,
+      stopReady: view.connected && view.mutationReady && !view.cached.actionsDisabled,
       offline: view.cached.headerForcedOffline,
       completionReturns: returnsOf({
         queue: useAgentControlStore.getState().queueByEnvironmentId[reader.environmentId],
@@ -129,7 +129,12 @@ export function parentOf(
   };
 }
 
-const wireAgent = (sectionId: string, row: ThreadAgentRow): WireAgent => ({
+const wireAgent = (
+  sectionId: string,
+  row: ThreadAgentRow,
+  controls: ReturnType<typeof agentControls>,
+): WireAgent => ({
+  ...controls,
   id: row.key,
   sectionId,
   label: row.label,
@@ -145,12 +150,14 @@ const wireAgent = (sectionId: string, row: ThreadAgentRow): WireAgent => ({
   details: row.details && {
     title: row.details.title,
     facts: row.details.facts,
-    // Its result ends the list below, and a step can be reported twice.
+    // Its row says the last one and its result ends the list; a step can be reported twice.
     recent: row.details.recentActivity
       .map(({ summary }) => summary)
       .filter(
         (summary, index, all) =>
-          summary !== all[index - 1] && summary !== row.details?.outcome?.text,
+          summary !== all[index - 1] &&
+          summary !== row.details?.outcome?.text &&
+          summary !== row.activity,
       ),
     outcome: row.details.outcome?.text ?? null,
     outcomeFailed: row.details.outcome?.failed === true,
@@ -163,22 +170,43 @@ export function agentsTopic(
 ): TopicSource<AgentsTopic> {
   const reader = createThreadReader(services, params);
   const readAgents = createThreadAgents(services, reader);
-  const wire = derived(({ model }: { readonly model: ReturnType<typeof readAgents> }) => ({
-    state: {
-      summary: threadAgentsSheetSummary(model),
-      sections: model.sections.map(({ key, title, status }) => ({ id: key, title, status })),
-    },
-    lists: {
-      agents: model.sections.flatMap(({ key, rows }) => rows.map((row) => wireAgent(key, row))),
-    },
-  }));
+  const { agentStops } = services;
+  const wire = derived(
+    ({
+      model,
+      t,
+    }: {
+      readonly model: ReturnType<typeof readAgents>;
+      readonly t: ThreadTexts;
+      readonly stops: number;
+    }) => ({
+      state: {
+        summary: threadAgentsSheetSummary(model),
+        stoppingLabel: t("agent.stopping"),
+        messageHint: t("agent.messageHint"),
+        sections: model.sections.map(({ key, title, status }) => ({ id: key, title, status })),
+      },
+      lists: {
+        agents: model.sections.flatMap(({ key, rows }) =>
+          rows.map((row) => wireAgent(key, row, agentControls(agentStops, reader, row))),
+        ),
+      },
+    }),
+  );
   return {
-    read: () => wire({ model: readAgents(reader.read()) }),
+    read: () =>
+      wire({
+        model: readAgents(reader.read()),
+        t: threadTexts.read(),
+        stops: agentStops.revision(),
+      }),
     subscribe: (onChange) => {
       const release = reader.retain(false);
       const stop = subscribeAll(
         [
           reader.subscribe,
+          agentStops.subscribe,
+          threadTexts.subscribe,
           (listener) => useAgentControlStore.subscribe(listener),
           services.core.settings.sharingMode.subscribe,
         ],

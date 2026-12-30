@@ -122,6 +122,7 @@ private struct ThreadHeader: ViewModifier {
     case .rename: renames = true
     case .find: actions.isFinding = true
     case .artifacts: actions.sheet = .artifacts
+    case .sideChat: actions.openSideChat()
     case .fork:
       if let messageId = header.forkMessageId { actions.sheet = .fork(messageId: messageId) }
     case .copyReference: copy(header.copyReference)

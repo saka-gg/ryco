@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The controls inside the card, on one line at its bottom.
 struct ComposerFooter: View {
-  let model: ComposerModel
+  @Bindable var model: ComposerModel
 
   var body: some View {
     if let dictation = model.dictation.store.state, model.dictation.isActive {
@@ -19,7 +19,12 @@ struct ComposerFooter: View {
     HStack(alignment: .bottom, spacing: .ryco.x1_5) {
       HStack(spacing: .ryco.x0_5) {
         ComposerAttachButton(model: model)
-        if let control = state?.model { ComposerModelPill(model: model, control: control) }
+        if let control = state?.model {
+          ComposerModelPill(
+            choice: model.modelChoice, control: control, isOpen: $model.showsModels
+          )
+          .accessibilityIdentifier("composer.model")
+        }
         if state?.access != nil || state?.model?.options.isEmpty == false {
           ComposerMoreControls(model: model)
         }
@@ -28,7 +33,7 @@ struct ComposerFooter: View {
       HStack(spacing: .ryco.x2) {
         if !model.startsChat, let use = state?.contextUse { ComposerContextRing(use: use) }
         ComposerDictateButton(dictation: model.dictation)
-        ComposerRoundButton(model: model)
+        ComposerSendButton(model: model)
       }
       // Without the ring the touch area of the menu would reach into that of the microphone.
       .padding(.leading, model.startsChat ? .ryco.x6 : 0)
@@ -73,14 +78,15 @@ extension ComposerEffortTone {
 }
 
 /// What the next message runs on. Opens the model picker.
-private struct ComposerModelPill: View {
-  @Bindable var model: ComposerModel
+struct ComposerModelPill: View {
+  let choice: ComposerModelChoice
   let control: ComposerModelControl
+  @Binding var isOpen: Bool
 
   var body: some View {
-    let isEnabled = model.chat.state?.controlsEnabled ?? false
+    let isEnabled = choice.isEnabled()
     Button {
-      model.showsModels = true
+      isOpen = true
     } label: {
       // A narrow phone has room for the name and little else; the picker says the rest.
       ViewThatFits(in: .horizontal) {
@@ -97,9 +103,8 @@ private struct ComposerModelPill: View {
     .disabled(!isEnabled)
     .opacity(isEnabled ? 1 : 0.5)
     .accessibilityLabel(control.accessibilityLabel)
-    .accessibilityIdentifier("composer.model")
-    .rycoPopover(isPresented: $model.showsModels, width: ComposerModelPicker.width, arrowEdge: .bottom) {
-      ComposerModelPicker(model: model)
+    .rycoPopover(isPresented: $isOpen, width: ComposerModelPicker.width, arrowEdge: .bottom) {
+      ComposerModelPicker(choice: choice)
     }
   }
 
@@ -311,16 +316,36 @@ private struct ComposerContextRing: View {
 }
 
 /// Sends, queues or stops, whichever applies.
-private struct ComposerRoundButton: View {
-  private static let size: CGFloat = 32
-
+private struct ComposerSendButton: View {
   let model: ComposerModel
 
   var body: some View {
     let isStop = model.button == .stop
-    Button {
-      model.press()
-    } label: {
+    ComposerRoundButton(isStop: isStop, label: label, action: model.press)
+      .disabled(!model.canPress)
+      .accessibilityIdentifier("composer.\(isStop ? "stop" : "send")")
+  }
+
+  private var label: String {
+    switch model.button {
+    case .stop: "Stop generation"
+    case .queue: "Queue follow-up"
+    case .send, .steer: model.chat.state?.sending == true ? "Sending" : "Send message"
+    }
+  }
+}
+
+/// The round button at the end of a field that asks an agent something.
+struct ComposerRoundButton: View {
+  private static let size: CGFloat = 32
+
+  let isStop: Bool
+  let label: String
+  let action: () -> Void
+  @Environment(\.isEnabled) private var isEnabled
+
+  var body: some View {
+    Button(action: action) {
       Group {
         if isStop {
           RoundedRectangle(cornerRadius: 1.5).fill(.white).frame(width: 8, height: 8)
@@ -336,17 +361,7 @@ private struct ComposerRoundButton: View {
       .contentShape(.interaction, Circle().inset(by: -6))
     }
     .buttonStyle(.rycoPress)
-    .disabled(!model.canPress)
-    .opacity(model.canPress ? 1 : 0.3)
+    .opacity(isEnabled ? 1 : 0.3)
     .accessibilityLabel(label)
-    .accessibilityIdentifier("composer.\(isStop ? "stop" : "send")")
-  }
-
-  private var label: String {
-    switch model.button {
-    case .stop: "Stop generation"
-    case .queue: "Queue follow-up"
-    case .send, .steer: model.chat.state?.sending == true ? "Sending" : "Send message"
-    }
   }
 }

@@ -10,7 +10,7 @@ import {
 } from "@ryco/client-runtime/state/message-queue";
 import { FORK_ORIGIN_COPY } from "@ryco/client-runtime/state/session";
 import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
-import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 
@@ -233,7 +233,7 @@ const outOfDate = failureOf(composerContract.commands.acceptSuggestion);
 
 export function composerFeature(core: PhoneCore): Feature {
   const { composer } = core;
-  const { services, questions, models, queue, suggestions, attachments } = composer;
+  const { services, questions, models, queue, suggestions, attachments, sideChats } = composer;
   const { drafts, sessions, uploads, preferences } = services;
   threadComposerSeat(core).connect(createThreadComposerPort(composer));
   const { supervisor } = core.registry.driver;
@@ -243,6 +243,18 @@ export function composerFeature(core: PhoneCore): Feature {
     const facts = composer.chat(refOf(params));
     return { read: () => read(facts.read()), subscribe: facts.subscribe };
   };
+
+  /** One that changes with the side chat as well. */
+  const besideChat = <Value>({ read, subscribe }: ReturnType<typeof chatTopic<Value>>) => ({
+    read,
+    subscribe: (onChange: () => void) => subscribeAll([subscribe, sideChats.subscribe], onChange),
+  });
+
+  /** The facts a model picker changes, by whose model it shows. */
+  const pickerFacts = (payload: ChatParams & { readonly place: "chat" | "side-chat" }) =>
+    payload.place === "side-chat"
+      ? sideChats.readModel(refOf(payload))
+      : composer.chat(refOf(payload)).read();
 
   return implementFeature(composerContract, {
     topics: {
@@ -292,7 +304,12 @@ export function composerFeature(core: PhoneCore): Feature {
           (input: Pick<ChatFacts, "modelPicker" | "selectedModel" | "favorites">) =>
             modelListOf(input, params),
         );
-        return chatTopic(params, ({ modelPicker, selectedModel, favorites }) => {
+        const ref = refOf(params);
+        const isSide = params.place === "side-chat";
+        const source = chatTopic(params, (chat) => {
+          const { modelPicker, selectedModel, favorites } = isSide
+            ? sideChats.readModel(ref)
+            : chat;
           const shown = list({ modelPicker, selectedModel, favorites });
           return {
             state: {
@@ -310,7 +327,9 @@ export function composerFeature(core: PhoneCore): Feature {
             lists: { rows: (shown?.rows ?? []).map(modelRowOf) },
           };
         });
+        return isSide ? besideChat(source) : source;
       },
+      sideChat: (params) => besideChat(chatTopic(params, sideChats.state)),
       suggestions: (params) => {
         const source = chatTopic(params, (chat) => {
           const { items, ...state } = suggestions.read(chat);
@@ -358,13 +377,31 @@ export function composerFeature(core: PhoneCore): Feature {
         done(await queue.run(refOf(payload), payload.messageId, payload.action)),
       pauseQueue: async (payload) => done(await queue.setPaused(refOf(payload), payload.paused)),
       cancelEdit: async (payload) => done(queue.cancelEdit(refOf(payload))),
-      pickModel: async (payload) => done(await models.pick(refOf(payload), payload.rowId)),
+      pickModel: async (payload) => {
+        const picks = payload.place === "side-chat" ? sideChats.pickModel : models.pick;
+        return done(await picks(refOf(payload), payload.rowId));
+      },
       toggleFavoriteModel: async (payload) =>
-        done(models.toggleFavorite(refOf(payload), payload.rowId)),
+        done(models.toggleFavorite(pickerFacts(payload), payload.rowId)),
       setTuning: async (payload) => {
-        const ref = refOf(payload);
-        const change = tuningChangeOf(composer.chat(ref).read(), payload);
-        return done(change !== null && (await models.tune(ref, change)));
+        const change = tuningChangeOf(pickerFacts(payload), payload);
+        const tune = payload.place === "side-chat" ? sideChats.tune : models.tune;
+        return done(change !== null && (await tune(refOf(payload), change)));
+      },
+      openSideChat: async (payload) => done(sideChats.open(refOf(payload))),
+      setSideDraft: async (payload) => sideChats.setDraft(scopedThreadKey(refOf(payload)), payload),
+      askSideQuestion: async (payload) => done(sideChats.ask(refOf(payload), payload)),
+      stopSideQuestion: async (payload) => {
+        sideChats.stop(scopedThreadKey(refOf(payload)));
+        return {};
+      },
+      clearSideChat: async (payload) => {
+        sideChats.clear(scopedThreadKey(refOf(payload)));
+        return {};
+      },
+      settleUnsentQuestion: async (payload) => {
+        sideChats.settleUnsent(scopedThreadKey(refOf(payload)), payload.restore);
+        return {};
       },
       setModelOption: async (payload) => {
         const ref = refOf(payload);
@@ -396,7 +433,12 @@ export function composerFeature(core: PhoneCore): Feature {
         const { text, cursor, action } = picked;
         // Not awaited: the field takes its new text now, and a failure shows in the chat's error.
         if (action?.kind === "interaction-mode") void models.setPolicy(ref, "mode", action.mode);
-        return { text, cursor, opensModelPicker: action?.kind === "open-model-picker" };
+        return {
+          text,
+          cursor,
+          opensModelPicker: action?.kind === "open-model-picker",
+          opensSideChat: action?.kind === "open-side-chat" && sideChats.open(ref),
+        };
       },
       beginAttachments: (payload) => ({
         ids: attachments.begin(refOf(payload), payload.files),

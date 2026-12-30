@@ -5,7 +5,7 @@ import RycoRuntime
 import SwiftUI
 
 enum ThreadSheet: Identifiable, Hashable {
-  case agents, artifacts
+  case agents, artifacts, sideChat
   /// A new chat from the reply with this id.
   case fork(messageId: String)
 
@@ -54,6 +54,10 @@ enum ThreadSheet: Identifiable, Hashable {
   var sheet: ThreadSheet?
   /// Whether the reader is looking for a text in the chat.
   var isFinding = false
+  /// What is being written to agents, by agent: closing their list keeps it.
+  var agentMessages: [String: String] = [:]
+  /// Those a message is on its way to.
+  private(set) var messagedAgents: Set<String> = []
   /// A plan on its way to the share sheet.
   var sharedFile: URL?
 
@@ -364,6 +368,36 @@ enum ThreadSheet: Identifiable, Hashable {
     await core.attempt(
       ThreadDeleteChatCommand(environmentId: environmentId, threadId: threadId),
       orSay: "Could not delete the chat") != nil
+  }
+
+  func openSideChat() {
+    Task {
+      let opened = await core.attempt(
+        ComposerOpenSideChatCommand(environmentId: environmentId, threadId: threadId))
+      if opened?.done == true { sheet = .sideChat }
+    }
+  }
+
+  func stopAgent(_ agentId: String) {
+    // Its row says how that goes.
+    core.send(
+      ThreadStopAgentCommand(environmentId: environmentId, threadId: threadId, agentId: agentId),
+      orSay: words.agentStopFailed)
+  }
+
+  /// Answers with what happens to the message now, or nil once it was said why it did not go.
+  func messageAgent(_ agentId: String) async -> String? {
+    guard let text = agentMessages[agentId], messagedAgents.insert(agentId).inserted else {
+      return nil
+    }
+    defer { messagedAgents.remove(agentId) }
+    let result = await core.attempt(
+      ThreadMessageAgentCommand(
+        environmentId: environmentId, threadId: threadId, agentId: agentId, text: text),
+      orSay: words.agentSendFailed)
+    guard let result else { return nil }
+    agentMessages[agentId] = nil
+    return result.note
   }
 
   func compact() {

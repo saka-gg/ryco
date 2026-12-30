@@ -264,6 +264,23 @@ function modelRow(chat: ChatFacts, id: string): ModelPickerModelRow | null {
   return null;
 }
 
+/** The model a tap on a row chooses, or null when it chooses none. */
+export function pickedModel(chat: ChatFacts, rowId: string): ModelSelection | null {
+  const { selectedModel: selection, policyBlocked: disabled } = chat;
+  const row = modelRow(chat, rowId);
+  return row && selection ? resolveModelPickerRowSelection({ row, selection, disabled }) : null;
+}
+
+/** The model as the dial changes it, or null when that changes nothing. */
+export function tunedModel(chat: ChatFacts, change: ComposerTuningChange): ModelSelection | null {
+  const { modelPicker: model, selectedModel: selection } = chat;
+  const tuning = tuningOf(chat);
+  if (!model || !selection || !tuning) return null;
+  if (change.kind === "effort" && tuning.ultrathinkInBodyText) return null;
+  const next = applyComposerTuningChange({ model, selection, tuning, change });
+  return next === selection ? null : next;
+}
+
 export function createModelActions(
   services: ComposerServices,
   read: (ref: ScopedThreadRef) => ChatFacts,
@@ -352,19 +369,10 @@ export function createModelActions(
       mobileThreadModelSelectionSync.serverChanged(scopedThreadKey(ref)),
     pick: async (ref: ScopedThreadRef, rowId: string): Promise<boolean> => {
       const chat = read(ref);
-      const row = modelRow(chat, rowId);
-      const selection =
-        row && chat.selectedModel
-          ? resolveModelPickerRowSelection({
-              row,
-              selection: chat.selectedModel,
-              disabled: chat.policyBlocked,
-            })
-          : null;
+      const selection = pickedModel(chat, rowId);
       return selection !== null && stage(chat, selection);
     },
-    toggleFavorite: (ref: ScopedThreadRef, rowId: string): boolean => {
-      const chat = read(ref);
+    toggleFavorite: (chat: ChatFacts, rowId: string): boolean => {
       const row = modelRow(chat, rowId);
       if (!row) return false;
       preferences.updatePreferences({
@@ -374,12 +382,8 @@ export function createModelActions(
     },
     tune: async (ref: ScopedThreadRef, tuningChange: ComposerTuningChange): Promise<boolean> => {
       const chat = read(ref);
-      const { modelPicker: model, selectedModel: selection } = chat;
-      const tuning = tuningOf(chat);
-      if (!model || !selection || !tuning) return false;
-      if (tuningChange.kind === "effort" && tuning.ultrathinkInBodyText) return false;
-      const next = applyComposerTuningChange({ model, selection, tuning, change: tuningChange });
-      return next !== selection && stage(chat, next);
+      const selection = tunedModel(chat, tuningChange);
+      return selection !== null && stage(chat, selection);
     },
     setOption: async (
       ref: ScopedThreadRef,

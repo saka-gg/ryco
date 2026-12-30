@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
 
 import type { TopicDefinition } from "../../src/bridge/define.ts";
+import type { Feature } from "../../src/bridge/implement.ts";
 import { createBridgeServer } from "../../src/bridge/server.ts";
 import {
   threadComposerSeat,
@@ -37,7 +38,7 @@ import { reviewFeature } from "../../src/features/review/feature.ts";
 import { sourceControlFeature } from "../../src/features/sourceControl/feature.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import type { NotificationDevice } from "../../src/host/notificationDevice.ts";
-import { createPhoneCore } from "../../src/runtime.ts";
+import { createPhoneCore, type PhoneCore } from "../../src/runtime.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
@@ -160,7 +161,10 @@ function createMachine() {
       getActivityPayload: vi.fn(),
       searchThreadMessages: vi.fn(async (): Promise<ReadonlyArray<Fields>> => []),
       getThreadHistoryPage: vi.fn(),
+      stopBackgroundTask: vi.fn(async () => ({})),
+      messageBackgroundTask: vi.fn(async () => ({})),
     },
+    textGeneration: { askSideQuestion: vi.fn(), cancelSideQuestion: vi.fn(async () => ({})) },
     chatAttachments: { readChunk: vi.fn() },
     threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn(), fork: vi.fn() },
     vcs: { refreshStatus: vi.fn(), onStatus: vi.fn(() => () => undefined) },
@@ -182,7 +186,11 @@ function createMachine() {
 }
 
 /** The thread feature over the real bridge, stores and rules, with one machine in memory. */
-export function startThreadHost(notifications: NotificationDevice = createFakeNotifications()) {
+export function startThreadHost(
+  notifications: NotificationDevice = createFakeNotifications(),
+  /** More of the core than the conversation, over the same bridge. */
+  moreFeatures: (core: PhoneCore) => ReadonlyArray<Feature> = () => [],
+) {
   resetWsConnectionStateForTests();
   useStore.setState(useStore.getInitialState(), true);
   useAgentControlStore.setState({ queueByEnvironmentId: {} });
@@ -265,7 +273,12 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
   const bridge = createBridgeClient();
   const logged: unknown[] = [];
   const server = createBridgeServer({
-    features: [threadFeature(core), reviewFeature(core), sourceControlFeature(core)],
+    features: [
+      threadFeature(core),
+      reviewFeature(core),
+      sourceControlFeature(core),
+      ...moreFeatures(core),
+    ],
     send: bridge.send,
     scheduleFrame,
     onSignal: () => undefined,

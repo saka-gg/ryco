@@ -52,6 +52,7 @@ private struct ThreadDialogs: ViewModifier {
         switch sheet {
         case .agents: ThreadAgentsSheet()
         case .artifacts: ThreadArtifactsSheet()
+        case .sideChat: ThreadSideChatSheet()
         case .fork(let messageId): ThreadForkSheet(messageId: messageId)
         }
       }

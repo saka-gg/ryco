@@ -1,4 +1,6 @@
 import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
+import { STOP_UNCONFIRMED_MS } from "@ryco/client-runtime/state/session/subagentStop";
+import { RuntimeSessionId } from "@ryco/contracts/base-schemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -11,6 +13,8 @@ import {
   THREAD,
   turn,
 } from "../../../test/support/threadHost.ts";
+
+import type { WireAgent } from "./contract.ts";
 
 type Host = ReturnType<typeof startThreadHost>;
 let host: Host;
@@ -307,6 +311,103 @@ describe("agents", () => {
       agents: { label: "1 agent active", live: true },
       parent: null,
     });
+  });
+
+  const work = (more: Record<string, unknown> = {}) =>
+    host.sync({
+      latestTurn: turn("running"),
+      session: { ...session("running"), runtimeSessionId: RuntimeSessionId.make("runtime-1") },
+      messages: [said("a", "user", "Look into it", 1)],
+      activities: [
+        activity("t1", "task.started", {
+          taskId: "task-1",
+          agentKind: "agent",
+          title: "Read the logs",
+          runtimeSessionId: "runtime-1",
+          canStop: true,
+          canMessage: true,
+          ...more,
+        }),
+      ],
+    });
+  const row = (agents: ReturnType<typeof host.open>) =>
+    (agents.read().lists.agents as ReadonlyArray<WireAgent>)[0]!;
+
+  it("stops one agent, and says so until it settled", async () => {
+    work();
+    const agents = host.open("agents");
+    const { id, stopLabel } = row(agents);
+    expect(stopLabel).toBe("Stop Read the logs");
+    const refusal = Promise.withResolvers<never>();
+    host.machine.orchestration.stopBackgroundTask.mockReturnValueOnce(refusal.promise);
+    await host.run("stopAgent", { agentId: id });
+    // A second tap sends nothing.
+    await host.run("stopAgent", { agentId: id });
+    expect(host.machine.orchestration.stopBackgroundTask).toHaveBeenCalledTimes(1);
+    expect(host.machine.orchestration.stopBackgroundTask).toHaveBeenCalledWith({
+      threadId: HERE.threadId,
+      taskId: "task-1",
+      expected: { runtimeSessionId: "runtime-1", attempt: 0 },
+    });
+    expect(row(agents)).toMatchObject({ stopping: true, note: null });
+
+    refusal.reject({ reason: "session-not-found" });
+    await vi.waitFor(() =>
+      expect(row(agents)).toMatchObject({
+        stopping: false,
+        note: "This agent's session has ended.",
+      }),
+    );
+  });
+
+  it("says when an agent did not confirm that it stopped", async () => {
+    work();
+    const agents = host.open("agents");
+    vi.useFakeTimers();
+    try {
+      await host.run("stopAgent", { agentId: row(agents).id });
+      expect(row(agents).stopping).toBe(true);
+      await vi.advanceTimersByTimeAsync(STOP_UNCONFIRMED_MS);
+      expect(row(agents)).toMatchObject({
+        stopping: false,
+        note: "The agent has not confirmed that it stopped. You can try again.",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves an agent a message, or says why it did not go", async () => {
+    work();
+    const { id, takesMessages } = row(host.open("agents"));
+    expect(takesMessages).toBe(true);
+    await expect(
+      host.run("messageAgent", { agentId: id, text: " Skip the old ones " }),
+    ).resolves.toEqual({ value: { note: "Sent. The agent reads it at its next step." } });
+    expect(host.machine.orchestration.messageBackgroundTask).toHaveBeenCalledWith({
+      threadId: HERE.threadId,
+      taskId: "task-1",
+      text: "Skip the old ones",
+      expected: { runtimeSessionId: "runtime-1", attempt: 0 },
+    });
+    host.machine.orchestration.messageBackgroundTask.mockRejectedValueOnce({
+      reason: "task-ended",
+    });
+    await expect(host.run("messageAgent", { agentId: id, text: "Hi" })).resolves.toMatchObject({
+      error: { message: "This agent no longer runs." },
+    });
+    await expect(
+      host.run("messageAgent", { agentId: id, text: "x".repeat(8001) }),
+    ).resolves.toMatchObject({
+      error: { message: "This message is too long for an agent." },
+    });
+  });
+
+  it("offers neither for an agent of an earlier session, nor one its provider does not let", () => {
+    for (const more of [{ runtimeSessionId: "runtime-0" }, { canStop: false, canMessage: false }]) {
+      work(more);
+      expect(row(host.open("agents"))).toMatchObject({ stopLabel: null, takesMessages: false });
+    }
   });
 
   it("offers no agents where there are none", () => {

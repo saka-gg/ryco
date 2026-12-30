@@ -392,6 +392,13 @@ const Agent = Schema.Struct({
   /** A delegated task's own chat, which the row opens; the others unfold `details`. */
   threadId: Text,
   details: Schema.NullOr(AgentDetails),
+  /** What its Stop says to VoiceOver; null while the agent cannot be stopped by itself. */
+  stopLabel: Text,
+  stopping: Schema.Boolean,
+  /** What went wrong with the last Stop. */
+  note: Text,
+  /** It reads messages at its next step. */
+  takesMessages: Schema.Boolean,
 }).annotate({ identifier: "Agent" });
 
 const AgentSection = Schema.Struct({
@@ -471,6 +478,7 @@ const MenuItem = Schema.Struct({
   id: Schema.Literals([
     "find",
     "artifacts",
+    "side-chat",
     "fork",
     "rename",
     "copy-reference",
@@ -706,7 +714,12 @@ export const threadContract = defineFeature("thread", {
     /** Every agent and delegated chat this one set working. */
     agents: topic({
       params: ThreadReference,
-      state: Schema.Struct({ summary: Schema.String, sections: Schema.Array(AgentSection) }),
+      state: Schema.Struct({
+        summary: Schema.String,
+        sections: Schema.Array(AgentSection),
+        stoppingLabel: Schema.String,
+        messageHint: Schema.String,
+      }),
       lists: { agents: list(Agent) },
     }),
     /**
@@ -845,6 +858,19 @@ export const threadContract = defineFeature("thread", {
       errors: ["failed"],
     }),
     retryStep: command({ payload: inThread({ stepId: Schema.String }), result: Empty }),
+
+    /** Stops one agent; its chat goes on. The agent's row says how that goes. */
+    stopAgent: command({
+      payload: inThread({ agentId: Schema.String }),
+      result: Empty,
+      errors: ["not-ready"],
+    }),
+    /** Leaves an agent a message for its next step. The note says that, or the error why not. */
+    messageAgent: command({
+      payload: inThread({ agentId: Schema.String, text: Schema.String }),
+      result: Schema.Struct({ note: Schema.String }),
+      errors: ["not-ready", "failed"],
+    }),
 
     answerApproval: command({
       payload: inThread({ requestId: Schema.String, allow: Schema.Boolean }),

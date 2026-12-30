@@ -4,7 +4,7 @@ import SwiftUI
 
 /// How the model in use works: its speed, how hard it thinks, and how much it can read.
 struct ComposerTuningDial: View {
-  let model: ComposerModel
+  let choice: ComposerModelChoice
   let dial: ComposerDial
   let modelLabel: String
   let onReveal: () -> Void
@@ -20,13 +20,13 @@ struct ComposerTuningDial: View {
   }
 
   var body: some View {
-    let isEnabled = model.chat.state?.controlsEnabled ?? false
+    let isEnabled = choice.isEnabled()
     VStack(alignment: .leading, spacing: 0) {
       controls.frame(height: 28)
       if let scale = dial.scale, scale.stops.count > 1 {
         let isLocked = !isEnabled || scale.lockedReason != nil
         DialTrack(scale: scale, color: tone.color, isDisabled: isLocked) { stop in
-          await model.tune(.scale, stop.id)
+          await choice.tune(.scale, stop.id)
         }
         .padding(.top, .ryco.x2)
         if let reason = scale.lockedReason {
@@ -107,7 +107,7 @@ struct ComposerTuningDial: View {
   }
 
   private func change(_ change: ComposerTuningChange, _ value: String = "") {
-    Task { await model.tune(change, value) }
+    Task { await choice.tune(change, value) }
   }
 }
 

@@ -40,6 +40,10 @@ export function sideChatThreadSeed(
   return `From a side chat about this thread:\n\n${pairs.join("\n\n")}\n\n`;
 }
 
+/** The errors the store writes itself, for clients that say them in another language. */
+export const SIDE_QUESTION_CANCELLED = "Side question cancelled.";
+export const SIDE_QUESTION_CONNECTION_LOST = "Connection lost. Ask again after reconnecting.";
+
 export interface SideChatApi {
   askSideQuestion(input: SideQuestionInput): Promise<SideQuestionResult>;
   cancelSideQuestion(input: { requestId: string }): Promise<unknown>;
@@ -176,10 +180,10 @@ export function createSideChatStore() {
           if (requests.get(key) === request) requests.delete(key);
         }
       },
-      cancel: (key) => interrupt(key, "Side question cancelled."),
+      cancel: (key) => interrupt(key, SIDE_QUESTION_CANCELLED),
       // A disconnected transport may queue requests onto a new socket. The server owns
       // socket-close cleanup, so fence locally without sending cancellation across generations.
-      disconnect: (key) => interrupt(key, "Connection lost. Ask again after reconnecting.", false),
+      disconnect: (key) => interrupt(key, SIDE_QUESTION_CONNECTION_LOST, false),
       clear: (key) => {
         interrupt(key, null);
         update(key, { exchanges: [], pending: null, error: null, draft: "", failedQuestion: null });

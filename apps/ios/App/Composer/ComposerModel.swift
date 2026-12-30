@@ -16,12 +16,17 @@ import SwiftUI
   let chat: TopicStore<ComposerChatTopic>
   let queue: TopicStore<ComposerQueueTopic>
   let suggestions: TopicStore<ComposerSuggestionsTopic>
+  /// None for a chat that does not exist yet.
+  let sideChat: TopicStore<ComposerSideChatTopic>?
 
   let dictation: ComposerDictation
 
   var showsModels = false
   /// The reader sent something: the conversation goes to its end.
   @ObservationIgnored var onSend: () -> Void = {}
+
+  /// The side chat was opened.
+  @ObservationIgnored var onSideChat: () -> Void = {}
 
   @ObservationIgnored let core: RycoCore
   @ObservationIgnored private let sync: ComposerDraftSync
@@ -43,6 +48,9 @@ import SwiftUI
     chat = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     queue = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     suggestions = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
+    sideChat =
+      startsChat
+      ? nil : core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     dictation = ComposerDictation(
       core: core, field: field, environmentId: environmentId, threadId: threadId)
     sync = ComposerDraftSync(core: core, store: draft, field: field)
@@ -152,6 +160,7 @@ import SwiftUI
       guard let picked, field.text == text else { return }
       field.show(picked.text, cursor: picked.cursor)
       if picked.opensModelPicker { showsModels = true }
+      if picked.opensSideChat { onSideChat() }
     }
   }
 
@@ -196,6 +205,7 @@ import SwiftUI
       isSending = false
       switch sent?.outcome {
       case .sent, .queued, .steered, .saved: onSend()
+      case .sideChat: onSideChat()
       case .edited, .goalChanged, .showGoal, .kept: break
       case nil: sync.didNotSend()
       }
@@ -229,20 +239,11 @@ import SwiftUI
 
   // MARK: Model and access
 
-  func pickModel(_ rowId: String) {
-    act(ComposerPickModelCommand(environmentId: environmentId, threadId: threadId, rowId: rowId))
-  }
-
-  func toggleFavorite(_ rowId: String) {
-    act(
-      ComposerToggleFavoriteModelCommand(
-        environmentId: environmentId, threadId: threadId, rowId: rowId))
-  }
-
-  func tune(_ change: ComposerTuningChange, _ value: String = "") async {
-    await run(
-      ComposerSetTuningCommand(
-        environmentId: environmentId, threadId: threadId, change: change, value: value))
+  var modelChoice: ComposerModelChoice {
+    ComposerModelChoice(
+      core: core, environmentId: environmentId, threadId: threadId, place: .chat,
+      control: { [chat] in chat.state?.model },
+      isEnabled: { [chat] in chat.state?.controlsEnabled ?? false })
   }
 
   func setOption(_ optionId: String, _ value: String) {

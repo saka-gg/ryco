@@ -21,7 +21,7 @@ struct ThreadAgentsSheet: View {
             ForEach(state.sections, id: \.id) { section in
               RycoListSection(section.title, footer: section.status) {
                 ForEach(store.lists.agents.rows.filter { $0.value.sectionId == section.id }) {
-                  AgentRow(agent: $0.value, open: open)
+                  AgentRow(agent: $0.value, texts: state, open: open)
                 }
               }
             }
@@ -46,6 +46,7 @@ struct ThreadAgentsSheet: View {
 
 private struct AgentRow: View {
   let agent: ThreadAgent
+  let texts: ThreadAgentsTopic.State
   let open: (String) -> Void
   @Environment(ThreadActions.self) private var actions
   @State private var isOpen = false
@@ -53,29 +54,48 @@ private struct AgentRow: View {
   var body: some View {
     let canPress = agent.threadId != nil || agent.details != nil
     VStack(alignment: .leading, spacing: 0) {
-      Button {
-        if let threadId = agent.threadId { open(threadId) } else { isOpen.toggle() }
-      } label: {
-        line
+      HStack(alignment: .top, spacing: 0) {
+        opener(canPress: canPress)
+        if let label = agent.stopLabel { StopAgent(agent: agent, label: label) }
       }
-      .buttonStyle(.rycoPress)
-      // Not `.disabled`, which would dim an agent that has nothing more to show.
-      .allowsHitTesting(canPress)
-      .accessibilityElement(children: .combine)
-      .accessibilityRemoveTraits(canPress ? [] : .isButton)
-      .accessibilityValue(
-        agent.threadId == nil && canPress
-          ? (isOpen ? actions.words.expanded : actions.words.collapsed) : ""
-      )
-      .accessibilityHint(agent.threadId == nil ? "" : actions.words.opensChat)
-      .accessibilityIdentifier("thread.agent")
+      if let note = agent.note {
+        Text(note).rycoFont(.label).foregroundStyle(.ryco.dangerForeground)
+          .padding(.leading, 36)
+          .padding(.trailing, .ryco.x4)
+          .padding(.bottom, .ryco.x3)
+          .accessibilityIdentifier("thread.agent.note")
+      }
       if isOpen, let details = agent.details { AgentDetails(details: details) }
+      if isOpen, agent.takesMessages {
+        AgentMessage(agent: agent, hint: texts.messageHint)
+      }
     }
+  }
+
+  private func opener(canPress: Bool) -> some View {
+    Button {
+      if let threadId = agent.threadId { open(threadId) } else { isOpen.toggle() }
+    } label: {
+      line
+    }
+    .buttonStyle(.rycoPress)
+    // Not `.disabled`, which would dim an agent that has nothing more to show.
+    .allowsHitTesting(canPress)
+    .accessibilityElement(children: .combine)
+    .accessibilityRemoveTraits(canPress ? [] : .isButton)
+    .accessibilityValue(
+      agent.threadId == nil && canPress
+        ? (isOpen ? actions.words.expanded : actions.words.collapsed) : ""
+    )
+    .accessibilityHint(agent.threadId == nil ? "" : actions.words.opensChat)
+    .accessibilityIdentifier("thread.agent")
   }
 
   /// One text, so that it wraps as one at large sizes.
   private var status: Text {
-    let state = [agent.statusLabel, agent.role].compactMap(\.self).joined(separator: " · ")
+    let state = [agent.stopping ? texts.stoppingLabel : agent.statusLabel, agent.role].compactMap(
+      \.self
+    ).joined(separator: " · ")
     if let since = agent.runningSince.flatMap(ThreadDate.parse) {
       return Text(
         "\(state) · \(Text(timerInterval: since...Date.distantFuture, countsDown: false).monospacedDigit())"
@@ -92,7 +112,8 @@ private struct AgentRow: View {
         status
           .rycoFont(.label)
           .foregroundStyle(.ryco.foregroundMuted)
-        if let activity = agent.activity {
+        // Open, its result says the same below, whole.
+        if let activity = agent.activity, !isOpen || activity != agent.details?.outcome {
           Text(activity).rycoFont(.label).lineLimit(2)
             .foregroundStyle(
               agent.activityFailed ? .ryco.dangerForeground : .ryco.foregroundTertiary)
@@ -121,6 +142,100 @@ private struct AgentRow: View {
     case .done: .ryco.success
     case .failed: .ryco.dangerForeground
     case .muted: .ryco.iconSubtle
+    }
+  }
+}
+
+/// Stops this agent alone: its chat goes on.
+private struct StopAgent: View {
+  let agent: ThreadAgent
+  let label: String
+  @Environment(ThreadActions.self) private var actions
+
+  var body: some View {
+    Button {
+      actions.stopAgent(agent.id)
+    } label: {
+      ZStack {
+        if agent.stopping {
+          ProgressView().controlSize(.small)
+        } else {
+          RoundedRectangle(cornerRadius: 2).fill(.ryco.foregroundSecondary)
+            .frame(width: 10, height: 10)
+            .frame(width: 30, height: 30)
+            .background(.ryco.subtle, in: .circle)
+        }
+      }
+      .frame(width: 44, height: 44)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.rycoPress)
+    .disabled(agent.stopping)
+    .padding(.top, .ryco.x1)
+    .padding(.trailing, .ryco.x2)
+    .accessibilityLabel(label)
+    .accessibilityIdentifier("thread.agent.stop")
+  }
+}
+
+/// A message the agent reads at its next step.
+private struct AgentMessage: View {
+  let agent: ThreadAgent
+  let hint: String
+  @Environment(ThreadActions.self) private var actions
+  @State private var sent: String?
+  @FocusState private var isFocused: Bool
+
+  private var text: String { actions.agentMessages[agent.id] ?? "" }
+  private var isSending: Bool { actions.messagedAgents.contains(agent.id) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .ryco.x1_5) {
+      HStack(alignment: .bottom, spacing: .ryco.x2) {
+        TextField(
+          actions.words.agentMessage,
+          text: Binding {
+            text
+          } set: {
+            actions.agentMessages[agent.id] = $0
+          }, axis: .vertical
+        )
+        .lineLimit(1...5)
+        .rycoFont(.body)
+        .focused($isFocused)
+        .disabled(isSending)
+        .padding(.vertical, .ryco.x1_5)
+        .accessibilityIdentifier("thread.agent.message")
+        ComposerRoundButton(isStop: false, label: actions.words.agentSend, action: send)
+          .disabled(
+            isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          )
+          .accessibilityIdentifier("thread.agent.send")
+      }
+      .padding(.leading, .ryco.x3)
+      .padding(.trailing, 6)
+      .padding(.vertical, 6)
+      .background(.ryco.subtle, in: .rect(cornerRadius: 22))
+      Text(sent ?? hint).rycoFont(.caption)
+        .foregroundStyle(sent == nil ? .ryco.foregroundTertiary : .ryco.foregroundSecondary)
+        .accessibilityIdentifier("thread.agent.messageNote")
+    }
+    .padding(.leading, 36)
+    .padding(.trailing, .ryco.x4)
+    .padding(.bottom, .ryco.x3)
+    .task(id: sent) {
+      guard sent != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+      sent = nil
+    }
+  }
+
+  private func send() {
+    Task {
+      if let note = await actions.messageAgent(agent.id) {
+        sent = note
+        isFocused = false
+        AccessibilityNotification.Announcement(note).post()
+      }
     }
   }
 }

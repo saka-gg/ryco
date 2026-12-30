@@ -52,6 +52,8 @@ import {
   readOlderArtifacts,
   readPageDocument,
 } from "./artifacts.ts";
+import { messageAgent, stopAgent } from "./agentActions.ts";
+import { createThreadAgents } from "./agents.ts";
 import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
 import { find, findStep } from "./find.ts";
 import { editFork, submitFork } from "./fork.ts";
@@ -228,6 +230,19 @@ export function createThreadCommands(services: ThreadServices): Commands {
     const pending = overlays.answers.get(key);
     if (pending?.outcome !== undefined) throw notReady(GONE);
     if (pending && pending.sending !== null) throw notReady(ON_ITS_WAY);
+  };
+
+  /** The agent as its row shows it now: what it no longer offers is refused. */
+  const openAgent = (payload: ThreadParams & { readonly agentId: string }) => {
+    const { reader, view } = open(payload);
+    if (!view.connected) throw notConnected(view);
+    const row = createThreadAgents(
+      services,
+      reader,
+    )(view)
+      .sections.flatMap(({ rows }) => rows)
+      .find(({ key }) => key === payload.agentId);
+    return { reader, row };
   };
 
   // --- Questions -----------------------------------------------------------
@@ -555,6 +570,21 @@ export function createThreadCommands(services: ThreadServices): Commands {
     retryStep: (payload) => {
       retryStep(services, payload);
       return {};
+    },
+    stopAgent: (payload) => {
+      const { reader, row } = openAgent(payload);
+      // Done since it was tapped, or on its way: nothing to say.
+      if (row?.stop) stopAgent(services, reader, row.stop);
+      return {};
+    },
+    messageAgent: async (payload) => {
+      const { reader, row } = openAgent(payload);
+      const t = threadTexts.read();
+      if (!row?.message) throw notReady(t("agent.gone"));
+      if (payload.text.trim() === "") throw notReady(t("agent.messageHint"));
+      const problem = await messageAgent(services, reader, row.message, payload.text);
+      if (problem !== null) throw failed(problem);
+      return { note: t("agent.messageSent") };
     },
 
     answerApproval: async (payload) => {

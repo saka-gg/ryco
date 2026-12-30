@@ -31,7 +31,7 @@ struct ThreadComposerSlot: View {
   var body: some View {
     ComposerView(
       core: core, environmentId: chat.environmentId, threadId: chat.threadId, shrink: shrink,
-      onJumpToLatest: feed.jumpToLatest
+      onSideChat: { chat.sheet = .sideChat }, onJumpToLatest: feed.jumpToLatest
     )
     .onAppear {
       feed.onScroll = { [shrink] scroll in

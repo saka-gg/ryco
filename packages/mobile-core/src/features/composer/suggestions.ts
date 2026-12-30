@@ -197,7 +197,7 @@ export function createSuggestions(
       offers: {
         model: chat.modelPicker !== null,
         interactionMode: (accessControlOf(chat)?.mode.length ?? 0) > 0,
-        sideChat: false,
+        sideChat: chat.thread !== undefined && !chat.unstarted && chat.selectedModel !== null,
         goal: chat.thread !== undefined && !chat.unstarted,
       },
       threads: trigger.kind === "path" ? threadsOf(chat) : [],

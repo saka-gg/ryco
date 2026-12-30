@@ -1,5 +1,6 @@
 import { createMessageQueueStore } from "@ryco/client-runtime/state/message-queue";
-import { CommandId, MessageId } from "@ryco/contracts/base-schemas";
+import type { SideChatApi } from "@ryco/client-runtime/state/side-chat";
+import { CommandId, MessageId, type EnvironmentId } from "@ryco/contracts/base-schemas";
 
 import { createEnvironmentApis } from "../../connection/environmentApis.ts";
 import type { PhoneConnectionRegistry } from "../../connection/environmentActions.ts";
@@ -20,6 +21,7 @@ import {
   stopBackgroundWorkQuestion,
 } from "./questions.ts";
 import { createSessions } from "./sessions.ts";
+import { createSideDrafts } from "./sideDrafts.ts";
 import { createUnstartedChats } from "./unstartedChats.ts";
 import { createUploads } from "./uploads.ts";
 
@@ -93,6 +95,10 @@ export function createComposerContext({
     followUps,
     drain,
     sessions: createSessions(),
+    sideDrafts: createSideDrafts(),
+    /** Side questions are no part of the machine API the other commands go through. */
+    readSideQuestions: (environmentId: EnvironmentId): SideChatApi | null =>
+      supervisor.read(environmentId)?.client.textGeneration ?? null,
     sharingMode: settings.sharingMode,
     unstartedChats: createUnstartedChats(),
     actions: createThreadSessionActions({ newCommandId, newId }),
