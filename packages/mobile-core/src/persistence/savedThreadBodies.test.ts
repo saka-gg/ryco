@@ -10,7 +10,7 @@ import {
   replaceSavedThreadBodyKeys,
   requestSavedThreadBody,
   setEnvironmentSavedThreadBodyKeys,
-} from "./savedThreadBodies";
+} from "./savedThreadBodies.ts";
 
 const envA = "env-a" as EnvironmentId;
 const envB = "env-b" as EnvironmentId;

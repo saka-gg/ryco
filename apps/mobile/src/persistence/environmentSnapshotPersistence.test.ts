@@ -66,7 +66,7 @@ import {
   decodeStoredEnvironmentEnvelope,
   decodeStoredThreadBody,
   ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
-} from "./environmentSnapshotCodec";
+} from "@ryco/mobile-core/persistence/environmentSnapshotCodec";
 import { resetPreferencesStoreForTests, updatePreferences } from "../state/preferencesStore";
 import {
   clearEnvironmentSnapshotCache,
@@ -80,7 +80,10 @@ import {
   SNAPSHOT_WRITE_MAX_WAIT_MS,
   type ThreadContentCacheSetting,
 } from "./environmentSnapshotPersistence";
-import { hasSavedThreadBody, requestSavedThreadBody } from "./savedThreadBodies";
+import {
+  hasSavedThreadBody,
+  requestSavedThreadBody,
+} from "@ryco/mobile-core/persistence/savedThreadBodies";
 import { payloadByteLength, payloadHash, type SnapshotDb } from "./snapshotDb";
 import { createTestSnapshotDb } from "./snapshotDb.testSupport";
 import { onTaskCachePurge, TASK_CACHE_KEY_PREFIX } from "../features/tasks/taskCacheKeys";

@@ -8,7 +8,7 @@ import {
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 
 import { retainSpeculativeThreadDetailSubscription } from "../../connection/threadDetail";
-import { requestSavedThreadBody } from "../../persistence/savedThreadBodies";
+import { requestSavedThreadBody } from "@ryco/mobile-core/persistence/savedThreadBodies";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import { useStore } from "../../state/threadsRuntime";

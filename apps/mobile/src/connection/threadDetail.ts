@@ -10,7 +10,7 @@ import type {
   ThreadId,
 } from "@ryco/contracts";
 
-import { requestSavedThreadBody } from "../persistence/savedThreadBodies";
+import { requestSavedThreadBody } from "@ryco/mobile-core/persistence/savedThreadBodies";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
 import { retainThreadDetailScopes } from "@ryco/mobile-core/connection/threadDetailScopes";
 

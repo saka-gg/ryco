@@ -18,7 +18,7 @@ import type {
   SidebarThreadSummary,
   ThreadShell,
   ThreadSession,
-} from "../state/threadsRuntime";
+} from "@ryco/client-runtime/state/threads";
 import {
   createEnvironmentRowSerializer,
   decodeStoredEnvironmentEnvelope,
@@ -32,8 +32,8 @@ import {
   MAX_SNAPSHOT_PAYLOAD_BYTES_PER_ENVIRONMENT,
   toWorkspaceMetadataSnapshot,
   type StoredEnvironmentSnapshot,
-} from "./environmentSnapshotCodec";
-import { payloadHash } from "./snapshotDb";
+} from "./environmentSnapshotCodec.ts";
+import { payloadHash } from "./snapshotDb.ts";
 
 const ENV = "env-codec" as EnvironmentId;
 

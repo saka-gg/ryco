@@ -52,7 +52,6 @@ export const MOBILE_PURE_TEST_FILES = [
   "src/navigation/lazyScreen.test.ts",
   "src/navigation/mvpRouteConfig.test.ts",
   "src/perf/mobileStartupImports.test.ts",
-  "src/persistence/environmentSnapshotCodec.test.ts",
   "src/platform/ecdsa.fuzz.test.ts",
   "src/platform/ecdsa.test.ts",
   "src/platform/hostedSignInPreview.test.ts",

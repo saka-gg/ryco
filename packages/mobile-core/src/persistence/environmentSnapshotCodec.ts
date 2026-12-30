@@ -27,7 +27,7 @@ import {
 } from "@ryco/client-runtime/state/workspace";
 import type { OrchestrationThreadActivity } from "@ryco/contracts";
 
-import { payloadByteLength, payloadHash } from "./snapshotDb";
+import { payloadByteLength, payloadHash } from "./snapshotDb.ts";
 import type {
   ArchivedThreadStub,
   EnvironmentState,
@@ -35,7 +35,7 @@ import type {
   SidebarThreadOrStub,
   SidebarWorktreeSummary,
   ThreadShellOrStub,
-} from "../state/threadsRuntime";
+} from "@ryco/client-runtime/state/threads";
 import { isObjectLike, isRecord } from "@ryco/shared/unknownValue";
 
 /**
