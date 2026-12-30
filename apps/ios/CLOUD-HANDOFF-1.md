@@ -1,6 +1,6 @@
 # Native iPhone merge train
 
-Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `686481fb86`.
+Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `82e185f743`.
 This report follows it. Remove this file before merging into main.
 
 Git confirmed all six remote tips. The Linux checkout has Bun 1.4.3 and no Xcode, so no Swift
@@ -19,6 +19,7 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 | temporary                    | 35acb1592 | 3683 + 1 retry, 1 skipped    | 6362    | 1810, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 | saved-lists                  | dddadd3d0 | 3729 + 4 on rerun, 1 skipped | 6362    | 1784, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 | hide-temporary-while-sharing | 686481fb8 | 3735, 1 skipped              | 6366    | 1785, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| pr-diff                      | 3a3e6efac | 3802, 1 skipped              | 6366    | 1762, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 
 ## Integration decisions
 
@@ -80,14 +81,30 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
   25 tests and the four changed web unit files passed 46 with the web package's
   `test:browser` and `test` scripts.
 
+### Pull request diffs
+
+- Combined the saved-list runtime with offline reviews. Expo keeps a thin adapter around
+  the core's persistence and review authority. The PR atoms stay in mobile-core.
+  Review and PRs share one `createSourceControlReads` instance. Pairing again purges
+  saved patches. Snapshot removal now carries the reason through the serialized purge.
+  The test uses the real clear and forget entry points to prove the native draft survives
+  Clear cache and disappears when the machine is forgotten.
+- Took the diff branch's `ForgeTestCase.reach`. The diff frame uses the single ShareSheet
+  and removes the shared patch on dismissal and on relaunch. Both scratch shell and
+  forge support are present.
+- Expo imports offline review and viewed-file helpers from the core and gets translated
+  offline hints. Shared catalogs and review-guide export changed. No web behaviour change.
+
 ## Unbuilt Swift
 
 Start with the composer height at the largest text size, Keep from the banner and menu,
 and the title and draft checks in TemporaryChatTests.
 For saved lists, check that the tabs appear independently of list loading and the first
 rows show up without a second subscription. Verify the offline and deleted-chat messages.
+For diffs, share a patch, cancel, then share again. Check the file is removed after
+dismissal, including a relaunch after interruption. Check a line comment remains a draft.
 
-These 33 files include imported changes, manually resolved files and generated contracts.
+These 57 files include imported changes, manually resolved files and generated contracts.
 
 ```text
 apps/ios/App/Chats/ChatsList.swift
@@ -97,7 +114,24 @@ apps/ios/App/Composer/Editor/ComposerEditor.swift
 apps/ios/App/Connection/MachineAccessScreen.swift
 apps/ios/App/Navigation/RootTabs.swift
 apps/ios/App/Platform/BuildConfiguration.swift
+apps/ios/App/PullRequests/PullRequestActionBar.swift
+apps/ios/App/PullRequests/PullRequestCards.swift
+apps/ios/App/PullRequests/PullRequestDetailRow.swift
+apps/ios/App/PullRequests/PullRequestFileScreen.swift
+apps/ios/App/PullRequests/PullRequestList.swift
+apps/ios/App/PullRequests/PullRequestParts.swift
+apps/ios/App/PullRequests/PullRequestRoutes.swift
+apps/ios/App/PullRequests/PullRequestScreen.swift
+apps/ios/App/PullRequests/PullRequestSheet.swift
+apps/ios/App/Review/ChangesScreen.swift
+apps/ios/App/Review/DiffCards.swift
+apps/ios/App/Review/DiffCommentSheet.swift
+apps/ios/App/Review/DiffContent.swift
+apps/ios/App/Review/DiffFrame.swift
+apps/ios/App/Review/DiffRows.swift
 apps/ios/App/Review/DiffScreen.swift
+apps/ios/App/Review/DiffSearch.swift
+apps/ios/App/Review/DiffView.swift
 apps/ios/App/RycoApp.swift
 apps/ios/App/Schedules/ScheduleEditorScreen.swift
 apps/ios/App/Search/SearchScreen.swift
@@ -113,12 +147,19 @@ apps/ios/Packages/RycoPlatform/Sources/RycoPlatform/Storage/SQLiteDatabase.swift
 apps/ios/Packages/RycoPlatform/Tests/RycoPlatformTests/StorageTests.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/AutomationsContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ComposerContract.swift
+apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/PullRequestsContract.swift
+apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ReviewContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/SearchContract.swift
+apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/SettingsContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ThreadContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Core/RycoCore.swift
+apps/ios/Tests/DiffViewTests.swift
 apps/ios/UITests/AutomationsTests.swift
+apps/ios/UITests/ForgeTestCase.swift
 apps/ios/UITests/HomeTestCase.swift
+apps/ios/UITests/PullRequestDiffTests.swift
 apps/ios/UITests/PullRequestsTests.swift
+apps/ios/UITests/ReviewTests.swift
 apps/ios/UITests/SavedListsTests.swift
 apps/ios/UITests/ScratchNode.swift
 apps/ios/UITests/Thread/TemporaryChatTests.swift
@@ -168,3 +209,12 @@ per build, reachable and offline. Record both workspace and chats. Use the same 
 on both builds. LaunchMark measures from process start, while the old notes timed from
 the first app code. Their first list medians were 793 ms for one machine, 1012 ms for
 all machines with the wait, and 941 ms offline with the wait. No new times yet.
+
+### Reviews
+
+```bash
+node apps/ios/scripts/e2e.ts --only RycoUITests/PullRequestDiffTests --only RycoTests/DiffViewTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/PullRequestsTests --only RycoUITests/ReviewTests --only RycoUITests/SourceControlTests
+```
+
+Keep unsent reviews when clearing cache. They are user-authored drafts.
