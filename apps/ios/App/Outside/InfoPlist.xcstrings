@@ -68,6 +68,57 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Ryco to use the microphone while you dictate a message. The sound stays on this iPhone and is not saved."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube Ryco, das Mikrofon zu verwenden, wenn du eine Nachricht diktierst. Der Ton bleibt auf diesem iPhone und wird nicht gespeichert."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Ryco to turn what you dictate into text. This happens on your iPhone; nothing is sent to a server."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube Ryco, dein Diktat in Text umzuwandeln. Das geschieht auf deinem iPhone. Es wird nichts an einen Server gesendet."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Ryco to save images from a chat to your photo library."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube Ryco, Bilder aus einem Chat in deiner Fotomediathek zu sichern."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

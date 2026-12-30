@@ -63,9 +63,9 @@ extension AgentGlance {
       state: AgentActivityState(
         counts: .init(running: 2, needsYou: 1, failed: 0, done: 0),
         rows: [
-          row("Fix the login race", "web", "Opus", "approval", 95),
-          row("Migrate the queue", "server", "GPT", "running", 640),
-          row("Tidy the docs", "docs", "Sonnet", "running", 60),
+          row(String(localized: "Fix the login race"), "web", "Opus", "approval", 95),
+          row(String(localized: "Migrate the queue"), "server", "GPT", "running", 640),
+          row(String(localized: "Tidy the docs"), "docs", "Sonnet", "running", 60),
         ],
         url: "", updatedAt: Date.now.timeIntervalSince1970 * 1000),
       stale: false)

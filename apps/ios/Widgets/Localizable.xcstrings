@@ -263,6 +263,23 @@
         }
       }
     },
+    "Cloud session credits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud session credits"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guthaben für Cloud-Sitzungen"
+          }
+        }
+      }
+    },
     "Codex": {
       "extractionState": "manual",
       "localizations": {
@@ -348,6 +365,23 @@
         }
       }
     },
+    "Fix the login race": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix the login race"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehler bei der Anmeldung beheben"
+          }
+        }
+      }
+    },
     "How much of your subscriptions is left.": {
       "extractionState": "manual",
       "localizations": {
@@ -378,6 +412,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limits"
+          }
+        }
+      }
+    },
+    "Migrate the queue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrate the queue"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warteschlange migrieren"
           }
         }
       }
@@ -603,6 +654,23 @@
         }
       }
     },
+    "Short window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short window"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzer Zeitraum"
+          }
+        }
+      }
+    },
     "Subscription": {
       "extractionState": "manual",
       "localizations": {
@@ -667,6 +735,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aufgaben"
+          }
+        }
+      }
+    },
+    "Tidy the docs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidy the docs"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doku aufräumen"
           }
         }
       }

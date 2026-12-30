@@ -199,6 +199,8 @@ extension UsageGlance.Row {
   /// The words the limits come with; every other one is somebody's name.
   private static func translated(_ word: String) -> String {
     switch word {
+    case "Short window": return String(localized: "Short window")
+    case "Cloud session credits": return String(localized: "Cloud session credits")
     case "Weekly": return String(localized: "Weekly")
     case "Monthly": return String(localized: "Monthly")
     case "Window": return String(localized: "Window")
