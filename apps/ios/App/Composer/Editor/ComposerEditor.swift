@@ -2,14 +2,15 @@ import RycoDesign
 import SwiftUI
 
 /// The composer's text field: as tall as its text between three and seven lines, then it scrolls.
+/// Four lines of the accessibility text sizes: seven would leave nothing of the screen above it.
 struct ComposerEditor: UIViewRepresentable {
   private static let minimumHeight: CGFloat = 70
-  private static let maximumLines: CGFloat = 7
 
   let model: ComposerModel
   let placeholder: String
 
   @Environment(\.rycoTypography) private var typography
+  @Environment(\.dynamicTypeSize) private var textSize
 
   func makeUIView(context: Context) -> ComposerTextView {
     let view = ComposerTextView()
@@ -30,7 +31,7 @@ struct ComposerEditor: UIViewRepresentable {
   ) -> CGSize? {
     guard let width = proposal.width, width > 0, width < .infinity else { return nil }
     let content = uiView.sizeThatFits(CGSize(width: width, height: .infinity)).height
-    let maximum = uiView.fonts.lineHeight * Self.maximumLines
+    let maximum = uiView.fonts.lineHeight * (textSize.isAccessibilitySize ? 4 : 7)
     return CGSize(width: width, height: min(maximum, max(Self.minimumHeight, ceil(content))))
   }
 }

@@ -154,6 +154,12 @@ import XCTest
     note.tap()
     note.typeText("A note")
     screenshotOfScreen("share largest text keyboard")
+
+    element("share.start", in: safari).tap()
+    try requireTask(holding: "A note", node.pageURL.absoluteString)
+    screenshotInBothAppearances("share taken largest text")
+    app.swipeUp()
+    screenshotInBothAppearances("share taken largest text end")
   }
 
   // MARK: The icon
