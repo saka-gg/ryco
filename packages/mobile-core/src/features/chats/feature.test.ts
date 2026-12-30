@@ -971,6 +971,15 @@ describe("a work group", () => {
     expect(members()).toEqual([]);
   });
 
+  it("is passed over by Command-1 while it is closed", async () => {
+    host.sync([thread("host", running("host")), child("one"), thread("other")]);
+    openList();
+    const first = async () => (await host.run("openAt", { position: 0 })).value;
+    expect(await first()).toMatchObject({ chat: { threadId: "other" } });
+    await host.run("toggleWorkGroup", { rowId: groupId("host") });
+    expect(await first()).toMatchObject({ chat: { threadId: "host" } });
+  });
+
   it("stays open when its first chat is another one", async () => {
     const below = { lineage: { ...lineage.lineage, parentThreadId: "one" } };
     const rest = [child("one"), child("two", { ...below, ...running("two") })];

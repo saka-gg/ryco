@@ -708,7 +708,8 @@ its target, which the screen opens through the router.
   while no machine is connected; the card starts again once one is. A machine that is only out of reach or
   switched off keeps them until they go out of date.
 - **Temporary chats** are in none of it, nor the chats their agents started (`chats/model/lastingThreads.ts`):
-  what is written outside the app outlives them.
+  what is written outside the app outlives them. What is left names none of them either, by the rule of what may be
+  saved (`savableThreads`), so nothing a work group says of one gets out.
 - **Offline** the last timeline stays and goes out of date on its own. The limits go at once when their machine
   leaves the list or this phone loses owner access to it.
 - **To see them**: `WidgetRenderTests` draws the card and every family in every state, light and dark, at the
