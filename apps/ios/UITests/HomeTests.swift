@@ -310,6 +310,21 @@ import XCTest
     screenshot("largest details")
   }
 
+  func testAddsAProjectOnOneOfSeveralMachines() async throws {
+    let node = try ScratchNode()
+    try await launch(.busy, on: node, machines: 3)
+    for name in ["add project", "largest add project"] {
+      openLink("projects/new")
+      let machine = app.buttons["addProject.machine"]
+      try require(machine, "The machine cannot be chosen.")
+      screenshotInBothAppearances(name)
+      machine.tap()
+      settle(1)
+      screenshotInBothAppearances("\(name) machines")
+      useLargestText()
+    }
+  }
+
   func testScrollsThroughHundredsOfChats() async throws {
     let node = try ScratchNode()
     try await launch(.many, on: node, machines: 1)
@@ -385,9 +400,7 @@ import XCTest
       }
     }
     if largestText {
-      app.launchArguments += [
-        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-      ]
+      app.launchArguments += Self.largestText
       relaunch()
       try require(control, "The list did not come back.", within: 30)
     }
