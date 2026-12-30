@@ -5,6 +5,7 @@ import {
   createSidebarUndoHistory,
   createSidebarUndoLocalContextReader,
   selectProjectByRef,
+  selectSidebarThreadsAcrossEnvironments,
   selectSidebarThreadSummaryByRef,
   selectThreadLiveDetailLoaded,
   useStore,
@@ -45,6 +46,8 @@ import { homeTexts } from "./texts.ts";
 declare const crypto: { readonly randomUUID: () => string };
 
 export const newCommandId = () => CommandId.make(crypto.randomUUID());
+
+const listedThreads = () => selectSidebarThreadsAcrossEnvironments(useStore.getState());
 
 export type ChatsShelf = "snoozed" | "settled" | "hidden";
 
@@ -248,10 +251,10 @@ export function createChatsSession(core: PhoneCore) {
     toggleGroup: (rowId: string, group: HomeGroup) => {
       const known = groupChoices.read();
       const open = !isGroupOpen(group, groupChoice(known, rowId, group));
-      groupChoices.choose(rowId, group, { open, showsAll: false });
+      groupChoices.choose(rowId, group, { open, showsAll: false }, listedThreads);
     },
     showWholeGroup: (rowId: string, group: HomeGroup) =>
-      groupChoices.choose(rowId, group, { open: true, showsAll: true }),
+      groupChoices.choose(rowId, group, { open: true, showsAll: true }, listedThreads),
     /** Another search lists its groups closed again. */
     searchFor: (query: string) => {
       if (query === searchedFor) return;

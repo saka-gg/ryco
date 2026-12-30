@@ -1,5 +1,6 @@
 import type { KVService } from "@ryco/client-runtime/platform";
 import { parseScopedThreadKey } from "@ryco/client-runtime/scoped";
+import type { SidebarThreadOrStub } from "@ryco/client-runtime/state/threads";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -7,6 +8,7 @@ import { createCell } from "../../../bridge/source.ts";
 import { registerEnvironmentDevicePurge } from "../../../persistence/environmentDevicePurge.ts";
 import {
   chatKeyOf,
+  doneWithoutTemporary,
   isFoundGroupId,
   withGroupChoice,
   type HomeGroup,
@@ -91,16 +93,20 @@ export function createGroupChoices(kv: KVService) {
     subscribe: choices.subscribe,
     /** Resolves once the saved ones are read. */
     ready: read,
-    choose: (rowId: string, group: HomeGroup, choice: Omit<HomeGroupChoice, "done">) => {
+    choose: (
+      rowId: string,
+      group: HomeGroup,
+      choice: Omit<HomeGroupChoice, "done">,
+      threads: () => ReadonlyArray<SidebarThreadOrStub>,
+    ) => {
       const before = choices.read();
       const next = withGroupChoice(before, rowId, group, choice);
-      const lasting = group.chats.filter(({ row }) => row.temporary !== true);
-      const keys = new Set(lasting.map(({ key }) => key));
-      const done = !group.summary.unfinishedKeys.some((key) => keys.has(key));
+      const lasting = doneWithoutTemporary(group, threads());
       for (const [id, made] of next) {
         if (before.get(id) === made) continue;
-        if (keys.size === group.chats.length) savedAs.delete(id);
-        else savedAs.set(id, keys.size > 1 && keys.has(chatKeyOf(id)) ? { ...made, done } : null);
+        const done = lasting?.get(chatKeyOf(id));
+        if (lasting === null) savedAs.delete(id);
+        else savedAs.set(id, done === undefined ? null : { ...made, done });
       }
       choices.write(next);
       void read.then(save);
