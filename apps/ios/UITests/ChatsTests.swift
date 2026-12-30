@@ -37,7 +37,7 @@ import XCTest
     try await Task.sleep(for: .seconds(2))
     screenshotInBothAppearances("by project")
     project.firstMatch.tap()
-    try require(app.navigationBars["Project"], "The project did not open.")
+    try require(app.scrollViews["project.page"].firstMatch, "The project did not open.")
     app.navigationBars.buttons.firstMatch.tap()
     chip("All").tap()
     try require(row(asking), "The whole list did not come back.")
