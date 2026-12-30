@@ -33,6 +33,8 @@ export default {
   "find.noneLoaded": "Keine Treffer in den geladenen Nachrichten",
   "find.searching": "Suche läuft…",
   "find.none": "Keine Treffer",
+  "conversation.unread":
+    "Dieser Chat wurde auf diesem iPhone noch nicht geöffnet. Er lädt, sobald {machine} wieder da ist.",
   "artifacts.empty":
     "Hier erscheinen Seiten und Dateien, die der Agent in diesem Chat veröffentlicht.",
   "artifacts.older": "Frühere Artefakte laden",

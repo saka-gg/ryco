@@ -35,6 +35,8 @@ export const mobileThreadExtrasMessages = defineMessages("mobileThreadExtras", {
   "find.noneLoaded": "No results in the loaded messages",
   "find.searching": "Searching…",
   "find.none": "No results",
+  "conversation.unread":
+    "This chat was not opened on this iPhone yet. It loads when {machine} is back.",
   "artifacts.empty": "Pages and files the agent publishes in this chat show up here.",
   "artifacts.older": "Load earlier artifacts",
   "artifacts.loading": "Looking further back…",

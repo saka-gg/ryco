@@ -39,6 +39,7 @@ import { createThreadListRowAnnotator } from "./model/threadTimelineList.ts";
 import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 import { createRowWire } from "./timelineRows.ts";
 
 type WireMessage = NonNullable<WireRow["message"]>;
@@ -204,6 +205,8 @@ export function timelineTopic(
       });
       const phase =
         view.availability === "missing" ? "missing" : view.detailLoaded ? "ready" : "loading";
+      // Tried, and out of reach. While it connects the chat may yet arrive.
+      const isAway = view.environment?.connectionState === "offline";
       const load = view.environmentState?.threadHistoryLoadByThreadId?.[reader.threadId]?.messages;
       const loading = load?.status === "loading";
       const failed = load?.status === "error";
@@ -212,15 +215,16 @@ export function timelineTopic(
         state: {
           phase,
           emptyState:
-            lists.rows.length > 0 || phase === "missing"
+            lists.rows.length > 0 || phase === "missing" || (phase === "loading" && !isAway)
               ? null
               : {
                   title: thread?.title.trim() || "Loading task",
                   detail:
-                    cached.emptyStateDetail ??
-                    (phase === "ready"
-                      ? "No messages yet. Send one to get started."
-                      : "Syncing the conversation from the node."),
+                    phase === "loading"
+                      ? threadTexts.read()("conversation.unread", {
+                          machine: view.environment?.label ?? "",
+                        })
+                      : (cached.emptyStateDetail ?? "No messages yet. Send one to get started."),
                 },
           older: {
             available: view.hasOlderMessages,

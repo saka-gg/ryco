@@ -128,7 +128,13 @@ private struct ThreadConversation: View {
       case .missing:
         RycoEmptyState(
           "This chat no longer exists", detail: "It was deleted on its machine.", variant: .plain)
-      case .loading: ProgressView().tint(.ryco.spinner)
+      case .loading:
+        if let empty = state.emptyState {
+          RycoEmptyState(empty.title, detail: empty.detail, variant: .plain)
+            .padding(.horizontal, .ryco.x4)
+        } else {
+          ProgressView().tint(.ryco.spinner)
+        }
       }
     }
   }

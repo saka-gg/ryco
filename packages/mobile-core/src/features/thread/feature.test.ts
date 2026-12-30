@@ -90,6 +90,35 @@ describe("the conversation", () => {
     });
   });
 
+  it("says why a chat that was never read stays empty while its machine is away", async () => {
+    // Known from the saved list alone, as after a start without its machine.
+    useStore.setState((state) => ({
+      environmentStateById: Object.fromEntries(
+        Object.entries(state.environmentStateById).map(([id, environment]) => [
+          id,
+          { ...environment, threadHistoryByThreadId: {}, messageIdsByThreadId: {} },
+        ]),
+      ),
+    }));
+    const timeline = host.open("timeline");
+    expect(timeline.read().state).toMatchObject({ phase: "loading", emptyState: null });
+    host.setConnected(false);
+    const connectionState = (state: "connecting" | "error") =>
+      host.core.registry.catalog.runtimeStore
+        .getState()
+        .patch(HERE.environmentId, { connectionState: state });
+    connectionState("connecting");
+    await host.settle();
+    expect(timeline.read().state).toMatchObject({ phase: "loading", emptyState: null });
+    connectionState("error");
+    await vi.waitFor(() =>
+      expect(timeline.read().state).toMatchObject({
+        phase: "loading",
+        emptyState: { title: "Fix the build", detail: expect.stringContaining("Studio") },
+      }),
+    );
+  });
+
   it("shows a chat the machine no longer has as missing", () => {
     expect(host.open("timeline", { threadId: "gone" }).read().state.phase).not.toBe("ready");
   });
