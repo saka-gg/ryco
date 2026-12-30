@@ -22,18 +22,18 @@ const take = (wanted?: string) => takeSimulator(wanted, { locks, pollMs: 10 });
 
 it("lends each simulator once and waits for a free one", async () => {
   const first = await take();
-  const second = await take("Ryco Native B");
-  expect(second.udid).not.toBe(first.udid);
+  const others = [await take("Ryco Native B"), await take("Ryco Native C")];
+  expect(new Set([first, ...others].map(({ udid }) => udid)).size).toBe(3);
 
   const waits = Promise.withResolvers<void>();
-  const third = takeSimulator(undefined, { locks, pollMs: 10, onWait: waits.resolve });
+  const next = takeSimulator(undefined, { locks, pollMs: 10, onWait: waits.resolve });
   await waits.promise;
 
   first.release();
-  const held = await third;
+  const held = await next;
   expect(held.udid).toBe(first.udid);
   held.release();
-  second.release();
+  for (const other of others) other.release();
   expect(fs.readdirSync(locks)).toEqual([]);
 });
 
