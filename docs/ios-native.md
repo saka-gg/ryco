@@ -914,7 +914,8 @@ starts with `launchFresh()`. For what no node can bring about, such as a storage
 A test asks `ScratchNode` for a pairing link, a chat of its own, a second node with the
 same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, `[todo]`, …) are listed at the top of
-`scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
+`scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen. That agent
+runs in place of the server's Grok Build worker, which `scripts/scratchAgentHook.ts` swaps in the scratch node's processes.
 `resetAutomations()` puts the automations of `scripts/scratchAutomations.ts` on the node, which restarts it: call
 it before the app starts, and take them away again after the test.
 `ScratchNode.addRepository` adds a project with a history and a remote on disk (`scripts/scratchRepository.ts`),

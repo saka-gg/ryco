@@ -9,6 +9,7 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { writeScratchFiles } from "./scratchFiles.ts";
@@ -131,18 +132,6 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Cursor's CLI, with `scratchAgent.ts` for a model. */
-function agentScript(): string {
-  return `#!/bin/sh
-if [ "$1" = about ]; then
-  echo "CLI Version  2026.04.08"
-  echo "User Email   test@example.com"
-  exit 0
-fi
-exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "scratchAgent.ts"))}
-`;
-}
-
 /** As much of Codex' app server as it takes to say who is signed in and what is left. */
 function codexScript(resetsAt: Date): string {
   const answers = {
@@ -198,18 +187,18 @@ function writeHubIdentity(file: string): void {
   fs.writeFileSync(file, JSON.stringify(identity), { mode: 0o600 });
 }
 
-function settings(agent: string, codex: string | null, icon: string | null) {
+function settings(codex: string | null, icon: string | null) {
   const off = (driver: string) => [driver, { driver, enabled: false, config: {} }] as const;
   return {
     // Cards for secrets, sign-ins and proposals come from its tools.
     agentControl: { enabled: true },
     ...(icon === null ? {} : { environmentIcon: icon }),
     providerInstances: {
-      ...Object.fromEntries(["codex", "claudeAgent", "copilot", "opencode", "grok"].map(off)),
+      ...Object.fromEntries(["codex", "claudeAgent", "copilot", "opencode"].map(off)),
       ...(codex === null
         ? {}
         : { codex: { driver: "codex", enabled: true, config: { binaryPath: codex } } }),
-      cursor: { driver: "cursor", enabled: true, config: { binaryPath: agent } },
+      cursor: { driver: "cursor", enabled: true, config: {} },
     },
   };
 }
@@ -285,7 +274,6 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
   const project = path.join(root, "project");
-  const agent = path.join(root, "cursor");
   const log = path.join(root, "server.log");
   const database = path.join(home, "userdata/state.sqlite");
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
@@ -295,7 +283,6 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     path.join(root, ".gitconfig"),
     "[user]\n\tname = Test\n\temail = test@example.com\n",
   );
-  fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   // Before the system's in the path: the node asks `scutil` what this Mac is called.
   const tools = path.join(root, "bin");
   fs.mkdirSync(tools);
@@ -315,7 +302,7 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   fs.writeFileSync(
     path.join(home, "userdata/settings.json"),
     JSON.stringify({
-      ...settings(agent, codex, machine?.icon ?? null),
+      ...settings(codex, machine?.icon ?? null),
       ...usageHub.settings,
     }),
   );
@@ -330,6 +317,8 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     CLAUDE_CONFIG_DIR: undefined,
     CODEX_HOME: undefined,
     PATH: `${tools}${path.delimiter}${process.env["PATH"] ?? ""}`,
+    // The worker of its agent becomes `scratchAgent.ts`.
+    NODE_OPTIONS: `--import=${pathToFileURL(path.join(import.meta.dirname, "scratchAgentHook.ts"))}`,
     ...(forge ? writeScratchForge(path.join(root, "forge")) : {}),
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };

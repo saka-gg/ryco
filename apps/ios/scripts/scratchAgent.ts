@@ -1,7 +1,7 @@
 /**
- * The agent on a scratch node: it speaks Cursor's side of the Agent Client Protocol over stdio and
- * does what words in the prompt ask for, so a test can put anything a chat can show on screen
- * without a model.
+ * The agent on a scratch node. It takes the place of the server's Grok Build worker
+ * (`scratchAgentHook.ts`), speaks the Agent Client Protocol over stdio as that does, and does what
+ * words in the prompt ask for, so a test can put anything a chat can show on screen without a model.
  *
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
@@ -622,8 +622,6 @@ async function handle(method: string, params: Json): Promise<unknown> {
     case "session/set_config_option":
       chosen.set(String(params.configId), params.value);
       return { configOptions: configOptions() };
-    case "cursor/list_available_models":
-      return { models: MODELS };
     case "session/prompt": {
       cancelled = false;
       const prompt = params.prompt as ReadonlyArray<{ readonly text?: string }>;
@@ -637,7 +635,10 @@ async function handle(method: string, params: Json): Promise<unknown> {
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "probe") {
+  const answer = { status: "ready", catalog: { models: MODELS }, email: "test@example.com" };
+  process.stdout.write(JSON.stringify(answer));
+} else if (import.meta.main) {
   readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (line.trim() === "") return;
     const message = JSON.parse(line) as Json & { readonly id?: number };

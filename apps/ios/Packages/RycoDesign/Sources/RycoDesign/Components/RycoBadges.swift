@@ -293,6 +293,9 @@ public struct RycoProviderIcon: View {
     case antigravity
     case devin
     case opencode
+
+    /// Grok Build kept the id of the driver it replaced.
+    var mark: String { self == .cursor ? Provider.grok.rawValue : rawValue }
   }
 
   private let provider: Provider?
@@ -312,7 +315,7 @@ public struct RycoProviderIcon: View {
   }
 
   public var body: some View {
-    Image("Provider/\(provider?.rawValue ?? "unknown")", bundle: .module)
+    Image("Provider/\(provider?.mark ?? "unknown")", bundle: .module)
       .resizable()
       .scaledToFit()
       .frame(height: size)

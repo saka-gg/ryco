@@ -273,7 +273,7 @@ import XCTest
     openLink("settings/machines/\(node.environmentID)")
     try await photograph("machine page")
     for (path, title) in [
-      ("providers", "Providers"), ("providers/cursor", "Cursor"), ("agents", "Agents"),
+      ("providers", "Providers"), ("providers/cursor", "Grok Build"), ("agents", "Agents"),
       ("work", "Work"), ("machine", "System"),
     ] {
       openLink("settings/machines/\(node.environmentID)/\(path)")

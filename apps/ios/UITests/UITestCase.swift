@@ -284,7 +284,7 @@ import XCTest
     try waitUntil(pill, "is not enabled", within: 40) { $0.exists && $0.isEnabled }
     pill.tap()
     let tab = app.buttons.matching(identifier: "composer.models.tab")
-      .matching(NSPredicate(format: "label CONTAINS 'Cursor'")).firstMatch
+      .matching(NSPredicate(format: "label CONTAINS 'Grok Build'")).firstMatch
     try require(tab, "The picker does not offer the node's agent.")
     tab.tap()
     let row = app.buttons.matching(identifier: "composer.models.row")
