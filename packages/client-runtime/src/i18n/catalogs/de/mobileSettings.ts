@@ -326,4 +326,107 @@ export default {
     "Entfernt die aufgelisteten Checkouts und Daten. Das lässt sich nicht rückgängig machen. Branches, Nachrichten und Nutzungsverlauf bleiben.",
   "nodeStorage.deleteConfirm": "Löschen",
   "nodeStorage.cancel": "Aufräumen abbrechen",
+  "storageLabel.history": "Datenbank des Rechners und Sitzungsverlauf",
+  "storageLabel.databaseBackups": "Sicherungen der Datenbank",
+  "storageLabel.attachments": "Dauerhafte Anhänge",
+  "storageLabel.taskFiles": "Dateien von Aufgaben",
+  "storageLabel.logs": "Protokolle des Rechners",
+  "storageLabel.protected": "Archive der Anbieter, Zugangsdaten und anderes",
+  "storageText.failed": "Das hat nicht geklappt. Scanne neu und versuche es noch einmal.",
+  "storageText.unavailable":
+    "Der Pfad fehlt oder ist nicht lesbar. Größe und Sicherheit sind unbekannt.",
+  "storageText.incomplete":
+    "Die Prüfung ist unvollständig, weil ihr Limit erreicht ist oder ein symbolischer Link, ein Laufwerk oder ein nicht lesbarer Eintrag im Weg ist.",
+  "storageText.providerUnverified":
+    "Die Ordner der Anbieter für Verlauf und Export ließen sich auf diesem Rechner nicht prüfen. Hier wird nichts gelöscht.",
+  "storageText.providerOverlap":
+    "Überschneidet sich mit einem Ordner eines Anbieters für Archiv, Export, Daten oder Zugangsdaten. Geschützt.",
+  "storageText.inventoryBounds":
+    "Zu viele Einträge. Wem das gehört und ob es benutzt wird, lässt sich nicht sicher feststellen.",
+  "storageText.projectMissing": "Das zugehörige Projekt fehlt oder ist nicht eindeutig. Geschützt.",
+  "storageText.unverified":
+    "Wurde angelegt, aber die Zugehörigkeit ließ sich nicht prüfen. Sieh selbst nach, hier wird nichts gelöscht.",
+  "storageText.stagingInUse": "Die temporären Daten werden noch benutzt.",
+  "storageText.cachesPurging": "Entfernt. Die Cache-Ordner werden im Hintergrund gelöscht.",
+  "storageText.interrupted":
+    "Das Aufräumen wurde unterbrochen oder der Checkout ist schon weg. Sieh auf der Festplatte nach, bevor du es noch einmal versuchst. Von selbst passiert nichts.",
+  "storageText.repositoryRoot": "Der Hauptordner eines Repositorys ist immer geschützt.",
+  "storageText.manualWorktree": "Selbst angelegte und übernommene Worktrees sind geschützt.",
+  "storageText.worktreeOverlap":
+    "Der Checkout überschneidet sich mit einem anderen Worktree. Geschützt.",
+  "storageText.sharedWorktree": "Mehrfach eingetragene Worktrees sind geschützt.",
+  "storageText.turnPending": "Eine Antwort soll gleich beginnen und wartet noch auf den Anbieter.",
+  "storageText.goalPending": "Ein Ziel wird noch mit dem Anbieter abgeglichen.",
+  "storageText.sharedHistory":
+    "Worktrees, in denen mehrere Sitzungen gearbeitet haben, sind geschützt.",
+  "storageText.sessionActive":
+    "Die Sitzung muss archiviert und beendet sein, ohne offene Arbeit oder Arbeit im Hintergrund.",
+  "storageText.runtimeActive": "Der Anbieter läuft noch oder lässt sich nicht sicher zuordnen.",
+  "storageText.terminalActive":
+    "Ein Terminal oder ein anderer Prozess benutzt diesen Checkout noch.",
+  "storageText.stagingUnfinished": "Die temporären Daten wurden noch nicht als fertig gemeldet.",
+  "storageText.gracePeriod": "Neue verlassene Checkouts bleiben zur Sicherheit 24 Stunden.",
+  "storageText.repositoryMissing": "Das zugehörige Repository fehlt.",
+  "storageText.identityChanged": "Die Zugehörigkeit des Worktrees hat sich geändert.",
+  "storageText.notRegistered": "Git kennt genau diesen Checkout nicht mehr.",
+  "storageText.branchMoved":
+    "Der Branch hat sich geändert, nachdem sein Merge geprüft wurde. Prüfe noch einmal.",
+  "storageText.outsideStaging":
+    "Die temporären Daten liegen außerhalb des Ordners, den Ryco dafür hat.",
+  "storageText.stagingRepository": "Der temporäre Ordner enthält ein Repository. Geschützt.",
+  "storageText.stagingChanged":
+    "Die fertigen temporären Daten haben sich geändert. Fremde oder unfertige Arbeit ist geschützt.",
+  "storageText.cacheLimits":
+    "Die Cache-Ordner sind zu groß, um sie ganz zu prüfen (2.000.000 Einträge, 30 Sekunden).",
+  "storageText.eligibleSession":
+    "Die Sitzung ist archiviert und beendet, der Checkout gehört Ryco und hat keine Änderungen.",
+  "storageText.eligibleAbandoned": "Verlassene Daten von Ryco, die keine Sitzung mehr benutzt.",
+  "storageText.repositoryNote":
+    "Das Repository und seine Git-Daten sind geschützt. Checkouts von Ryco darin zählen extra.",
+  "storageText.repositoryBounds":
+    "Es gibt zu viele Checkouts darin, um die Größe des Repositorys zu bestimmen.",
+  "storageText.noRecord":
+    "Ryco hat nicht vermerkt, dass es ihn angelegt hat. Vorhandene und übernommene Checkouts sind geschützt.",
+  "storageText.history": "Verlauf, Nutzungszahlen und die Archive der Anbieter bleiben.",
+  "storageText.backups": "Damit lässt sich ein Update zurücknehmen. Die neuesten drei bleiben.",
+  "storageText.attachments": "Dauerhafte Anhänge von Nachrichten sind geschützt.",
+  "storageText.taskFiles": "Dateien von Aufgaben sind geschützt.",
+  "storageText.logs": "Protokolle können Sitzungsverlauf enthalten. Geschützt.",
+  "storageText.outside": "Gehört nicht zu Rycos Daten und wird nie gescannt oder entfernt.",
+  "storageText.selectionSize": "Wähle einen bis zwanzig Einträge.",
+  "storageText.selectionChanged":
+    "Die Auswahl hat sich geändert oder enthält Geschütztes. Scanne neu und prüfe noch einmal.",
+  "storageText.noLongerOwned":
+    "Der Eintrag gehört nicht mehr Ryco oder das Aufräumen wurde unterbrochen.",
+  "storageText.configurationChanged":
+    "Die Ordner der Anbieter haben sich geändert. Prüfe noch einmal.",
+  "storageText.settingsBusy": "Die Einstellungen werden gerade geändert. Prüfe danach noch einmal.",
+  "storageText.relocating": "Der Checkout wird oder wurde verschoben. Prüfe seinen jetzigen Pfad.",
+  "storageText.lifecycleChanged": "Während der Prüfung hat sich etwas geändert. Prüfe noch einmal.",
+  "storageText.policyChanged": "Die Aufbewahrung wurde geändert. Prüfe noch einmal.",
+  "storageText.ownershipChanged": "Die Zugehörigkeit hat sich während der Prüfung geändert.",
+  "storageText.retention": "Die Aufbewahrungsfrist ist noch nicht vorbei.",
+  "storageText.changedBeforeRemoval":
+    "Die Aufbewahrung oder die Ordner der Anbieter haben sich vor dem Entfernen geändert.",
+  "storageText.providerProtects": "Die Ordner der Anbieter schützen diese Daten.",
+  "storageText.providerIdentity": "Ein Ordner eines Anbieters hat sich vor dem Entfernen geändert.",
+  "storageText.cachesChanged":
+    "Die Cache-Ordner haben sich nach der Prüfung geändert. Prüfe noch einmal.",
+  "storageText.removedWithCaches":
+    "Der geprüfte Checkout ist entfernt. Seine Cache-Ordner (node_modules und ähnliche) werden im Hintergrund gelöscht. Eintrag in Git, Branches, Nachrichten und Nutzung bleiben. „Arbeitsbereich wiederherstellen“ legt den Checkout wieder an.",
+  "storageText.removed":
+    "Die geprüften Daten sind entfernt. Eintrag in Git, Branches, Nachrichten und Nutzung bleiben. „Arbeitsbereich wiederherstellen“ legt einen Checkout wieder an.",
+  "storageText.previewMissing":
+    "Die Vorschau fehlt oder gehört zu einer anderen Verbindung. Prüfe noch einmal.",
+  "storageText.batchInterrupted":
+    "Das Löschen wurde unterbrochen, bevor dieses Ergebnis feststand. Es wird nichts erneut gelöscht. Scanne neu und sieh nach.",
+  "storageText.previewInterrupted":
+    "Die Vorschau ist abgelaufen oder das Löschen wurde unterbrochen. Scanne neu.",
+  "storageText.previewExpired":
+    "Die Vorschau ist vor diesem Eintrag abgelaufen. Prüfe noch einmal.",
+  "storageText.mergedPullRequest": "Sein Branch ist über den Pull Request #{number} gemergt.",
+  "storageText.mergedInto": "Sein Branch ist in {ref} enthalten.",
+  "storageText.cachesToo": "Seine Cache-Ordner ({names}) werden mit gelöscht.",
+  "storageText.cachesTooMore":
+    "Seine Cache-Ordner ({names} und {count} weitere) werden mit gelöscht.",
 } as const satisfies TranslationCatalog<typeof mobileSettingsMessages.source>;

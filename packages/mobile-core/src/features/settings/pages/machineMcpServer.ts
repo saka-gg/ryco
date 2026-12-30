@@ -71,6 +71,11 @@ export function machineMcpServerPage(
     if (chosen === null) throw new Error(machineText()("agents.editor.workspaceGone"));
     await agents.controller().selectWorkspace(chosen.id);
   };
+  /** A new connection starts with the machine's first agent: nothing is written to that one. */
+  const checkSelected = () => {
+    if (mcp().selectedWorkspaceId !== workspaceId)
+      throw new Error(machineText()("agents.editor.workspaceGone"));
+  };
   const view = () =>
     buildMcpSectionView(
       {
@@ -115,10 +120,13 @@ export function machineMcpServerPage(
         // Saving over a server of that name would replace it and keep its secrets, so the names
         // have to be known as they are now.
         await mustWork(agents.controller().refreshServers());
-        if (servers()?.servers.some(({ name }) => name === form.name.trim()) !== false) {
+        const known = servers();
+        if (known === null) throw new Error(t("agents.editor.workspaceGone"));
+        if (known.servers.some(({ name }) => name === form.name.trim())) {
           throw new Error(t("agents.editor.problem.taken", { provider: view().providerName }));
         }
       }
+      checkSelected();
       await mustWork(agents.controller().saveServer(form));
     } finally {
       isSaving.write(false);
@@ -285,6 +293,7 @@ export function machineMcpServerPage(
                 title: TRANSPORTS.http,
                 rows: [
                   field(form, "url", words("field.url"), {
+                    // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                     placeholder: "https://mcp.example.com/mcp",
                     keyboard: "url",
                   }),
@@ -308,6 +317,7 @@ export function machineMcpServerPage(
                   field(form, "command", words("field.command"), { placeholder: "npx" }),
                   field(form, "argsText", words("field.args"), {
                     hint: onePerLine,
+                    // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                     placeholder: "-y\n@modelcontextprotocol/server-filesystem",
                     isMultiline: true,
                   }),
@@ -332,6 +342,7 @@ export function machineMcpServerPage(
             rows: [
               field(form, "envVarsText", t("agents.editor.passedThrough"), {
                 hint: oneName,
+                // oxlint-disable-next-line ryco/no-untranslated-text -- an example value, not prose
                 placeholder: "GITHUB_TOKEN\nSENTRY_AUTH_TOKEN",
                 isMultiline: true,
               }),

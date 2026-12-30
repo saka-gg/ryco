@@ -65,6 +65,7 @@ extension ConnectionMachinePage {
       },
       connectionFooter: page.connectionFooter, providersSummary: page.providersSummary,
       agentsSummary: page.agentsSummary, systemSummary: page.systemSummary,
+      importLabel: page.importLabel,
       settingsFooter: page.settingsFooter, accessFooter: "",
       renameEnabled: page.renameEnabled, icon: page.icon.map { .init($0) },
       iconLabel: page.iconLabel, iconEditable: page.iconEditable, iconFooter: page.iconFooter,

@@ -6,7 +6,7 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@ryco/contracts";
-import type { ProviderDriverKind } from "@ryco/contracts/provider-instance";
+import { ProviderDriverKind } from "@ryco/contracts/provider-instance";
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import {
@@ -66,6 +66,9 @@ export interface AddProviderChoice {
   /** An early-access marker, shown under the label. */
   readonly badge: string | undefined;
 }
+
+/** The driver of an agent that speaks ACP: one of the registry, or a command on the machine. */
+export const ACP_DRIVER = ProviderDriverKind.make("acpRegistry");
 
 export const ADD_PROVIDER_CHOICES: ReadonlyArray<AddProviderChoice> =
   PROVIDER_DRIVER_DEFINITIONS.map((definition) => ({
@@ -377,7 +380,7 @@ export function buildProviderInstanceDetail(
     customModels,
   });
   const environment = row.instance.environment ?? EMPTY_ENVIRONMENT;
-  const isAcp = row.driver === "acpRegistry";
+  const isAcp = row.driver === ACP_DRIVER;
   return {
     row,
     definition,

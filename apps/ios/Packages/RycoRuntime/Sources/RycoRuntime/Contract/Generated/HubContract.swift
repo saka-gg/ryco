@@ -2393,6 +2393,7 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
   public var providersSummary: String
   public var agentsSummary: String
   public var systemSummary: String
+  public var importLabel: String
   public var settingsFooter: String?
   public var renameEnabled: Bool
   public var icon: HubMachineKind?
@@ -2403,7 +2404,7 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
   public var blocker: HubMachineBlocker?
   public var securityEnabled: Bool
 
-  public init(label: String, kind: HubMachineKind, tone: HubMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [HubMachineAction], connection: [HubMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, systemSummary: String, settingsFooter: String?, renameEnabled: Bool, icon: HubMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, enrollment: HubEnrollment, blocker: HubMachineBlocker?, securityEnabled: Bool) {
+  public init(label: String, kind: HubMachineKind, tone: HubMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [HubMachineAction], connection: [HubMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, systemSummary: String, importLabel: String, settingsFooter: String?, renameEnabled: Bool, icon: HubMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, enrollment: HubEnrollment, blocker: HubMachineBlocker?, securityEnabled: Bool) {
     self.label = label
     self.kind = kind
     self.tone = tone
@@ -2417,6 +2418,7 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     self.providersSummary = providersSummary
     self.agentsSummary = agentsSummary
     self.systemSummary = systemSummary
+    self.importLabel = importLabel
     self.settingsFooter = settingsFooter
     self.renameEnabled = renameEnabled
     self.icon = icon
@@ -2442,6 +2444,7 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     case providersSummary
     case agentsSummary
     case systemSummary
+    case importLabel
     case settingsFooter
     case renameEnabled
     case icon
@@ -2468,6 +2471,7 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     try container.encode(self.providersSummary, forKey: .providersSummary)
     try container.encode(self.agentsSummary, forKey: .agentsSummary)
     try container.encode(self.systemSummary, forKey: .systemSummary)
+    try container.encode(self.importLabel, forKey: .importLabel)
     try container.encode(self.settingsFooter, forKey: .settingsFooter)
     try container.encode(self.renameEnabled, forKey: .renameEnabled)
     try container.encode(self.icon, forKey: .icon)
@@ -2493,6 +2497,7 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     guard ExactText.equal(left.providersSummary, right.providersSummary) else { return false }
     guard ExactText.equal(left.agentsSummary, right.agentsSummary) else { return false }
     guard ExactText.equal(left.systemSummary, right.systemSummary) else { return false }
+    guard ExactText.equal(left.importLabel, right.importLabel) else { return false }
     guard ExactText.equal(left.settingsFooter, right.settingsFooter) else { return false }
     guard left.renameEnabled == right.renameEnabled else { return false }
     guard left.icon == right.icon else { return false }
@@ -2833,5 +2838,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "850236f64ef5f4ec"
+  public static let fingerprint = "a79b5c88faaaad78"
 }

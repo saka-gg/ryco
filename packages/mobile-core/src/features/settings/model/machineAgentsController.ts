@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import {
   applyMcpInstallationList,
   applyMcpInstallationMutation,
@@ -33,6 +35,10 @@ import type {
  * same `EnvironmentApi` calls the web's settings pages make. A plain store, so the screen
  * reads it with `useSyncExternalStore` and the async work stays out of React components.
  */
+
+const words = (
+  key: "agents.editor.workspaceGone" | `agents.editor.${"list" | "save" | "remove"}Failed`,
+) => i18n.translator(i18n.getSnapshot(), mobileMachineMessages)(key);
 
 type AgentControlApi = NonNullable<EnvironmentApi["agentControl"]>;
 
@@ -206,7 +212,7 @@ export function createMachineAgentsController(
       if (current()) {
         patchMcp({
           serversLoading: false,
-          serversError: errorMessage(cause, "The servers could not be read."),
+          serversError: errorMessage(cause, words("agents.editor.listFailed")),
         });
       }
     }
@@ -293,7 +299,7 @@ export function createMachineAgentsController(
   ): Promise<AgentsActionResult> => {
     const mcp = api?.mcp;
     const workspaceId = state.mcp.selectedWorkspaceId;
-    if (!mcp || !workspaceId) return { ok: false, error: "No MCP configuration is selected." };
+    if (!mcp || !workspaceId) return { ok: false, error: words("agents.editor.workspaceGone") };
     patchMcp({ busyServer: name });
     try {
       applyServers(workspaceId, await change(mcp, workspaceId));
@@ -361,12 +367,12 @@ export function createMachineAgentsController(
         selectedWorkspaceId === workspaceId &&
         serversError === null
         ? { ok: true }
-        : { ok: false, error: serversError ?? "The servers could not be read." };
+        : { ok: false, error: serversError ?? words("agents.editor.listFailed") };
     },
     reloadServers: async () => {
       const mcp = api?.mcp;
       const workspaceId = state.mcp.selectedWorkspaceId;
-      if (!mcp || !workspaceId) return { ok: false, error: "No MCP configuration is selected." };
+      if (!mcp || !workspaceId) return { ok: false, error: words("agents.editor.workspaceGone") };
       patchMcp({ reloading: true });
       try {
         applyServers(workspaceId, await mcp.reloadServers({ workspaceId }));
@@ -388,7 +394,7 @@ export function createMachineAgentsController(
             config: configFromMcpServerForm(form),
             secretMutations: secretMutationsFromMcpServerForm(form),
           }),
-        "The server could not be saved.",
+        words("agents.editor.saveFailed"),
       ),
     setServerEnabled: (name, enabled) =>
       mcpChange(
@@ -400,7 +406,7 @@ export function createMachineAgentsController(
       mcpChange(
         name,
         (mcp, workspaceId) => mcp.removeServer({ workspaceId, name }),
-        "The server could not be removed.",
+        words("agents.editor.removeFailed"),
       ),
     installPlugin: async (status) => {
       const server = api?.server;

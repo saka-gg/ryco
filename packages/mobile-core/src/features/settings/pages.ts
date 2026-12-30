@@ -20,11 +20,14 @@ import { appearancePage } from "./pages/appearance.ts";
 import { diagnosticsPage } from "./pages/diagnostics.ts";
 import { hubPage } from "./pages/hub.ts";
 import { inboxPage } from "./pages/inbox.ts";
+import { machineAcpAgentPage } from "./pages/machineAcpAgent.ts";
 import { machineAgentsPage } from "./pages/machineAgents.ts";
+import { machineImportPage } from "./pages/machineImport.ts";
 import { machineMcpServerPage } from "./pages/machineMcpServer.ts";
 import { machineProviderPage } from "./pages/machineProvider.ts";
 import { machineProvidersPage } from "./pages/machineProviders.ts";
 import { machineSystemPage } from "./pages/machineSystem.ts";
+import { machineUsagePricePage, machineUsagePricesPage } from "./pages/machineUsagePrices.ts";
 import { machineWorkPage } from "./pages/machineWork.ts";
 import { notificationsPage } from "./pages/notifications.ts";
 import { voicesPage } from "./pages/readAloud.ts";
@@ -60,6 +63,10 @@ export function createSettingsPages(core: PhoneCore) {
     "machine-provider": (reference) => machineProviderPage(core, reference),
     "machine-agents": (reference) => machineAgentsPage(machineAgents(reference)),
     "machine-mcp-server": (reference) => machineMcpServerPage(machineAgents(reference), reference),
+    "machine-acp-agent": (reference) => machineAcpAgentPage(core, reference),
+    "machine-usage-prices": (reference) => machineUsagePricesPage(core, reference),
+    "machine-usage-price": (reference) => machineUsagePricePage(core, reference),
+    "machine-import": (reference) => machineImportPage(core, reference),
     "machine-work": (reference) => machineWorkPage(core, reference),
     "machine-system": (reference) => machineSystemPage(core, reference),
     updates: () => updatesPage(core),

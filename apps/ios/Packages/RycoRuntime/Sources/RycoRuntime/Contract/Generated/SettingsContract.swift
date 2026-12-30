@@ -788,7 +788,11 @@ public enum SettingsPageId: String, Codable, Hashable, Sendable, CaseIterable {
   case machineProvider = "machine-provider"
   case machineAgents = "machine-agents"
   case machineMcpServer = "machine-mcp-server"
+  case machineAcpAgent = "machine-acp-agent"
   case machineWork = "machine-work"
+  case machineUsagePrices = "machine-usage-prices"
+  case machineUsagePrice = "machine-usage-price"
+  case machineImport = "machine-import"
   case machineSystem = "machine-system"
   case updates
   case hub
@@ -868,6 +872,19 @@ public struct SettingsTargetProvider: Codable, Hashable, Sendable {
   }
 }
 
+public struct SettingsTargetUsagePrices: Codable, Hashable, Sendable {
+  public var environmentId: String
+
+  public init(environmentId: String) {
+    self.environmentId = environmentId
+  }
+
+  public static func == (left: SettingsTargetUsagePrices, right: SettingsTargetUsagePrices) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+}
+
 public struct SettingsTargetWeb: Codable, Hashable, Sendable {
   public var url: String
 
@@ -890,6 +907,7 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
   case sheet(SettingsTargetSheet)
   case signIn(SettingsTargetSignIn)
   case provider(SettingsTargetProvider)
+  case usagePrices(SettingsTargetUsagePrices)
   case web(SettingsTargetWeb)
   case systemNotifications(SettingsTargetSystemNotifications)
 
@@ -898,6 +916,7 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
     case sheet = "sheet"
     case signIn = "sign-in"
     case provider = "provider"
+    case usagePrices = "usage-prices"
     case web = "web"
     case systemNotifications = "system-notifications"
   }
@@ -912,6 +931,7 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
     case .sheet: self = .sheet(try SettingsTargetSheet(from: decoder))
     case .signIn: self = .signIn(try SettingsTargetSignIn(from: decoder))
     case .provider: self = .provider(try SettingsTargetProvider(from: decoder))
+    case .usagePrices: self = .usagePrices(try SettingsTargetUsagePrices(from: decoder))
     case .web: self = .web(try SettingsTargetWeb(from: decoder))
     case .systemNotifications: self = .systemNotifications(try SettingsTargetSystemNotifications(from: decoder))
     }
@@ -931,6 +951,9 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
       try value.encode(to: encoder)
     case .provider(let value):
       try container.encode(Tag.provider, forKey: .tag)
+      try value.encode(to: encoder)
+    case .usagePrices(let value):
+      try container.encode(Tag.usagePrices, forKey: .tag)
       try value.encode(to: encoder)
     case .web(let value):
       try container.encode(Tag.web, forKey: .tag)
@@ -1793,5 +1816,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "b6c2b57d92163c0b"
+  public static let fingerprint = "2f3737d0e9ed2eed"
 }

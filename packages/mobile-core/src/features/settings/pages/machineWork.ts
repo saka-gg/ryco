@@ -18,6 +18,7 @@ import {
 import { machinePageValue, machineSettings, machineText } from "../machineSettings.ts";
 import {
   menuRow,
+  openRow,
   promptField,
   promptRow,
   switchRow,
@@ -31,6 +32,13 @@ interface Option<Value> {
   readonly value: Value;
   readonly label: string;
   readonly description?: string;
+}
+
+function usagePriceCount(count: number): string {
+  const t = machineText();
+  return count === 0
+    ? t("work.limits.usagePricesProvider")
+    : t("work.limits.usagePricesCustom", { count });
 }
 
 /**
@@ -377,6 +385,16 @@ export function machineWorkPage(core: SettingsCore, reference: PageReference): S
                     ...(settings.newThreadsProviderFallback === "off"
                       ? []
                       : fallbackRows(config, now.editable)),
+                  ]
+                : []),
+              ...(capabilities.usagePriceOverrides === true
+                ? [
+                    openRow({
+                      id: "usage-prices",
+                      label: t("work.limits.usagePrices"),
+                      value: usagePriceCount(Object.keys(settings.usagePriceOverrides).length),
+                      target: { kind: "usage-prices", environmentId: machine.environmentId },
+                    }),
                   ]
                 : []),
             ],

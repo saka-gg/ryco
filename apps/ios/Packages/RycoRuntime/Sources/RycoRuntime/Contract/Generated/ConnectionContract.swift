@@ -1427,6 +1427,7 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
   public var providersSummary: String
   public var agentsSummary: String
   public var systemSummary: String
+  public var importLabel: String
   public var settingsFooter: String?
   public var accessFooter: String
   public var renameEnabled: Bool
@@ -1437,7 +1438,7 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
   public var forget: ConnectionConfirmation?
   public var forgetFooter: String
 
-  public init(label: String, kind: ConnectionMachineKind, tone: ConnectionMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [ConnectionMachineAction], connection: [ConnectionMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, systemSummary: String, settingsFooter: String?, accessFooter: String, renameEnabled: Bool, icon: ConnectionMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, forget: ConnectionConfirmation?, forgetFooter: String) {
+  public init(label: String, kind: ConnectionMachineKind, tone: ConnectionMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [ConnectionMachineAction], connection: [ConnectionMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, systemSummary: String, importLabel: String, settingsFooter: String?, accessFooter: String, renameEnabled: Bool, icon: ConnectionMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, forget: ConnectionConfirmation?, forgetFooter: String) {
     self.label = label
     self.kind = kind
     self.tone = tone
@@ -1451,6 +1452,7 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
     self.providersSummary = providersSummary
     self.agentsSummary = agentsSummary
     self.systemSummary = systemSummary
+    self.importLabel = importLabel
     self.settingsFooter = settingsFooter
     self.accessFooter = accessFooter
     self.renameEnabled = renameEnabled
@@ -1476,6 +1478,7 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
     case providersSummary
     case agentsSummary
     case systemSummary
+    case importLabel
     case settingsFooter
     case accessFooter
     case renameEnabled
@@ -1502,6 +1505,7 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
     try container.encode(self.providersSummary, forKey: .providersSummary)
     try container.encode(self.agentsSummary, forKey: .agentsSummary)
     try container.encode(self.systemSummary, forKey: .systemSummary)
+    try container.encode(self.importLabel, forKey: .importLabel)
     try container.encode(self.settingsFooter, forKey: .settingsFooter)
     try container.encode(self.accessFooter, forKey: .accessFooter)
     try container.encode(self.renameEnabled, forKey: .renameEnabled)
@@ -1527,6 +1531,7 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
     guard ExactText.equal(left.providersSummary, right.providersSummary) else { return false }
     guard ExactText.equal(left.agentsSummary, right.agentsSummary) else { return false }
     guard ExactText.equal(left.systemSummary, right.systemSummary) else { return false }
+    guard ExactText.equal(left.importLabel, right.importLabel) else { return false }
     guard ExactText.equal(left.settingsFooter, right.settingsFooter) else { return false }
     guard ExactText.equal(left.accessFooter, right.accessFooter) else { return false }
     guard left.renameEnabled == right.renameEnabled else { return false }
@@ -1711,5 +1716,5 @@ public enum ConnectionPairingSource: String, Codable, Hashable, Sendable, CaseIt
 }
 
 public enum ConnectionContract {
-  public static let fingerprint = "fc5009718c1f1661"
+  public static let fingerprint = "624a5829ee30e71e"
 }

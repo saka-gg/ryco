@@ -13,15 +13,22 @@ struct SettingsPageView: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(Stage.self) private var stage
   @State private var sheet: SettingsSheet?
   @State private var question: Question?
   @State private var query = ""
   @State private var form = PageForm()
-  @State private var asksToLeave: SettingsLeaving?
+  @State private var asksToLeave: Leaving?
   /// Why the form was not saved.
   @State private var refusal: String?
   /// Counts the saves that were turned down, to be felt.
   @State private var refusals = 0
+
+  private struct Leaving {
+    let words: SettingsLeaving
+    /// Where a link leads that would close this sheet.
+    var goOn: Stage.Leave = {}
+  }
 
   private struct Question {
     let words: SettingsConfirmation
@@ -76,12 +83,18 @@ struct SettingsPageView: View {
         RycoDismissButton {
           // What is being saved can no longer be taken back.
           if form.isBusy { return }
-          if let leaving = form.leaving { asksToLeave = leaving } else { onClose() }
+          if let words = form.leaving {
+            asksToLeave = Leaving(words: words)
+          } else {
+            onClose()
+          }
         }
       }
     }
+    .onAppear { answerLinks() }
+    .onDisappear { if onClose != nil { stage.asksBeforeClosing = nil } }
     .rycoAlert(
-      asksToLeave?.title ?? "",
+      asksToLeave?.words.title ?? "",
       isPresented: Binding {
         asksToLeave != nil
       } set: {
@@ -89,10 +102,13 @@ struct SettingsPageView: View {
       },
       presenting: asksToLeave
     ) { leaving in
-      Button(leaving.stayLabel, role: .cancel) {}
-      Button(leaving.leaveLabel, role: .destructive) { onClose?() }
+      Button(leaving.words.stayLabel, role: .cancel) {}
+      Button(leaving.words.leaveLabel, role: .destructive) {
+        onClose?()
+        leaving.goOn()
+      }
     } message: { leaving in
-      Text(leaving.message)
+      Text(leaving.words.message)
     }
     // The core names the page in the chosen language. The route's English name would show before.
     .navigationTitle("")
@@ -189,6 +205,25 @@ struct SettingsPageView: View {
 
   // MARK: Actions
 
+  /// A link or a notification leads elsewhere, which closes this sheet. The router does not know
+  /// it, as the page under it opened it.
+  private func answerLinks() {
+    guard let onClose else { return }
+    // The bindings alone: the view holds the stage, which would hold the view.
+    let (form, sheet, question) = (form, $sheet, $asksToLeave)
+    stage.asksBeforeClosing = { goOn in
+      if form.isBusy { return }
+      // Above the question nobody would see it.
+      sheet.wrappedValue = nil
+      if let words = form.leaving {
+        question.wrappedValue = Leaving(words: words, goOn: goOn)
+      } else {
+        onClose()
+        goOn()
+      }
+    }
+  }
+
   private func save() {
     refusal = nil
     Task {
@@ -260,6 +295,8 @@ struct SettingsPageView: View {
       router.open(
         SettingsMachineProviderRoute(
           environmentId: provider.environmentId, instanceId: provider.instanceId))
+    case .usagePrices(let machine):
+      router.open(SettingsMachineUsagePricesRoute(environmentId: machine.environmentId))
     case .web(let page):
       if let url = URL(string: page.url), url.scheme == "https" { UIApplication.shared.open(url) }
     case .systemNotifications:

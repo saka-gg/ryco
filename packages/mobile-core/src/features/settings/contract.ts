@@ -28,7 +28,18 @@ export const SETTINGS_PAGES = [
    * without one it adds a server.
    */
   "machine-mcp-server",
+  /**
+   * A sheet: the ACP registry of a machine. What is picked becomes the agent of the provider
+   * `instanceId`, or a new provider without one.
+   */
+  "machine-acp-agent",
   "machine-work",
+  /** The prices a machine counts usage with. */
+  "machine-usage-prices",
+  /** A sheet: the price of the model `itemId`, or a new one without it. */
+  "machine-usage-price",
+  /** Brings conversations of Codex, Claude Code and Pi on a machine into Ryco. */
+  "machine-import",
   "machine-system",
   /** A sheet: "Update everything", for every machine. */
   "updates",
@@ -82,6 +93,8 @@ const Target = Schema.Union([
     environmentId: Schema.String,
     instanceId: Schema.String,
   }),
+  /** Pushes a machine's usage prices. */
+  Schema.Struct({ kind: Schema.Literal("usage-prices"), environmentId: Schema.String }),
   /** Opens a web page, `https:` only. */
   Schema.Struct({ kind: Schema.Literal("web"), url: Schema.String }),
   /** Opens what the system lets this app notify about, in its own settings. */

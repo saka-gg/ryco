@@ -73,11 +73,36 @@ const MODEL_ID_MAX_LENGTH = 256;
 const MAX_USD_PER_MILLION = 1_000_000;
 const PRICE_PATTERN = /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
-const ISSUE_MESSAGES: Readonly<Record<UsagePriceOverrideIssueKind, string>> = {
-  duplicate: "This model is already listed.",
-  "self-map": "Map to a different model.",
-  loop: "These mappings form a loop, so none of them applies.",
-  synthetic: "Placeholder models are never priced.",
+/** What stops a price from being saved, in the words of the editor that shows it. */
+export interface UsagePriceWords {
+  readonly modelMissing: string;
+  readonly modelTooLong: string;
+  readonly mapToMissing: string;
+  readonly pricesMissing: string;
+  readonly priceInvalid: string;
+  readonly tooMany: string;
+  readonly issues: Readonly<Record<UsagePriceOverrideIssueKind, string>>;
+}
+
+/** The longest model ID, and the most models, a node takes. */
+export const USAGE_PRICE_LIMITS = {
+  modelIdLength: MODEL_ID_MAX_LENGTH,
+  models: USAGE_PRICE_OVERRIDE_LIMIT,
+} as const;
+
+const ENGLISH: UsagePriceWords = {
+  modelMissing: "Enter a model ID.",
+  modelTooLong: `Model IDs have at most ${MODEL_ID_MAX_LENGTH} characters.`,
+  mapToMissing: "Enter the model to count it as.",
+  pricesMissing: "Enter input and output prices.",
+  priceInvalid: "Enter prices as numbers from 0 to 1,000,000.",
+  tooMany: `A node keeps at most ${USAGE_PRICE_OVERRIDE_LIMIT} models. Remove some to save.`,
+  issues: {
+    duplicate: "This model is already listed.",
+    "self-map": "Map to a different model.",
+    loop: "These mappings form a loop, so none of them applies.",
+    synthetic: "Placeholder models are never priced.",
+  },
 };
 
 /** A saved entry, or a new row, as the editor shows it. */
@@ -117,16 +142,15 @@ function isBlankNewRow(row: UsagePriceRow): boolean {
 export function parseUsagePriceForm(
   model: string,
   form: UsagePriceForm,
+  words: UsagePriceWords = ENGLISH,
 ): { readonly override: UsagePriceOverride } | { readonly error: string } {
   const id = model.trim();
-  if (id === "") return { error: "Enter a model ID." };
-  if (id.length > MODEL_ID_MAX_LENGTH)
-    return { error: `Model IDs have at most ${MODEL_ID_MAX_LENGTH} characters.` };
+  if (id === "") return { error: words.modelMissing };
+  if (id.length > MODEL_ID_MAX_LENGTH) return { error: words.modelTooLong };
   if (form.mode === "map") {
     const mapTo = form.mapTo.trim();
-    if (mapTo === "") return { error: "Enter the model to count it as." };
-    if (mapTo.length > MODEL_ID_MAX_LENGTH)
-      return { error: `Model IDs have at most ${MODEL_ID_MAX_LENGTH} characters.` };
+    if (mapTo === "") return { error: words.mapToMissing };
+    if (mapTo.length > MODEL_ID_MAX_LENGTH) return { error: words.modelTooLong };
     return { override: { mapTo } };
   }
   const price: Partial<Record<UsagePriceField, number>> = {};
@@ -134,16 +158,16 @@ export function parseUsagePriceForm(
     const raw = form.prices[field.key].trim();
     if (raw === "") {
       if (field.optional) continue;
-      return { error: "Enter input and output prices." };
+      return { error: words.pricesMissing };
     }
     const value = PRICE_PATTERN.test(raw) ? Number(raw) : Number.NaN;
     if (!Number.isFinite(value) || value > MAX_USD_PER_MILLION)
-      return { error: "Enter prices as numbers from 0 to 1,000,000." };
+      return { error: words.priceInvalid };
     price[field.key] = value;
   }
   const { inputUsdPerMillion, outputUsdPerMillion, ...cache } = price;
   if (inputUsdPerMillion === undefined || outputUsdPerMillion === undefined)
-    return { error: "Enter input and output prices." };
+    return { error: words.pricesMissing };
   return {
     override: {
       price: { inputUsdPerMillion, outputUsdPerMillion, ...cache } satisfies UsageModelPrice,
@@ -170,6 +194,7 @@ function sameOverride(left: UsagePriceOverride, right: UsagePriceOverride): bool
 export function resolveUsagePriceDrafts(
   saved: UsagePriceOverrides,
   drafts: readonly UsagePriceDraft[],
+  words: UsagePriceWords = ENGLISH,
 ): UsagePriceDraftResult {
   const edits = new Map(
     drafts.filter((draft) => !draft.isNew).map((draft) => [draft.model, draft]),
@@ -211,7 +236,7 @@ export function resolveUsagePriceDrafts(
       continue;
     }
     if (isBlankNewRow(row)) continue;
-    const parsed = parseUsagePriceForm(row.model, row.form);
+    const parsed = parseUsagePriceForm(row.model, row.form, words);
     if ("error" in parsed) {
       errors.set(row.id, parsed.error);
       continue;
@@ -237,14 +262,11 @@ export function resolveUsagePriceDrafts(
     const key = normalizeUsageModelKey(row.model);
     const issue = seen.has(key) ? "duplicate" : issueByKey.get(key);
     seen.add(key);
-    if (issue !== undefined) errors.set(row.id, ISSUE_MESSAGES[issue]);
+    if (issue !== undefined) errors.set(row.id, words.issues[issue]);
   }
 
   const entryCount = rows.filter((row) => !row.removed && !isBlankNewRow(row)).length;
-  const limitError =
-    entryCount > USAGE_PRICE_OVERRIDE_LIMIT
-      ? `A node keeps at most ${USAGE_PRICE_OVERRIDE_LIMIT} models. Remove some to save.`
-      : null;
+  const limitError = entryCount > USAGE_PRICE_OVERRIDE_LIMIT ? words.tooMany : null;
   const blocked =
     limitError !== null || rows.some((row) => row.edited && !row.removed && errors.has(row.id));
   return { rows, patch: blocked ? {} : patch, errors, limitError, blocked };

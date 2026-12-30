@@ -7,6 +7,7 @@ import {
 
 import { machinePageValue, machineSettings, machineText } from "../machineSettings.ts";
 import {
+  ACP_DRIVER,
   ADD_PROVIDER_CHOICES,
   buildAddProviderInstance,
   buildProviderInstancesList,
@@ -19,8 +20,6 @@ import {
   type SettingsCore,
   type SettingsPage,
 } from "../page.ts";
-
-const ACP_DRIVER = "acpRegistry";
 
 /** One machine's providers with the state of each; its owner adds another account of one. */
 export function machineProvidersPage(core: SettingsCore, reference: PageReference): SettingsPage {
@@ -59,13 +58,14 @@ export function machineProvidersPage(core: SettingsCore, reference: PageReferenc
             {
               id: "add",
               title: t("providers.addMenuTitle"),
-              rows: ADD_PROVIDER_CHOICES.map(({ driver, label, badge }) => {
+              rows: ADD_PROVIDER_CHOICES.flatMap(({ driver, label, badge }) => {
                 const isAcp = driver === ACP_DRIVER;
-                return promptRow({
+                const words = i18n.translator(i18n.getSnapshot(), settingsProvidersMessages);
+                const entered = promptRow({
                   id: `add.${driver}`,
                   symbol: "plus",
                   label,
-                  detail: badge,
+                  detail: isAcp ? words("acp.localCommand") : badge,
                   isEnabled: now.editable,
                   title: t("providers.addTitle", { driver: label }),
                   message: isAcp
@@ -78,16 +78,13 @@ export function machineProvidersPage(core: SettingsCore, reference: PageReferenc
                       ? [
                           promptField({
                             id: "command",
-                            label: i18n.translator(
-                              i18n.getSnapshot(),
-                              settingsProvidersMessages,
-                            )("acpLocal.executable"),
+                            label: words("acpLocal.executable"),
                           }),
                         ]
                       : []),
                   ],
-                  submit: async ([name = "", entered = ""]) => {
-                    const command = entered.trim();
+                  submit: async ([name = "", executable = ""]) => {
+                    const command = executable.trim();
                     if (isAcp) {
                       const problem =
                         command.length === 0
@@ -105,6 +102,23 @@ export function machineProvidersPage(core: SettingsCore, reference: PageReferenc
                     await machine.write(patch);
                   },
                 });
+                if (!isAcp) return [entered];
+                return [
+                  openRow({
+                    id: "add.registry-agent",
+                    symbol: "plus",
+                    label,
+                    detail: words("acp.registryAgent"),
+                    isEnabled: now.editable,
+                    target: {
+                      kind: "sheet",
+                      page: "machine-acp-agent",
+                      environmentId,
+                      projectId: null,
+                    },
+                  }),
+                  entered,
+                ];
               }),
             },
           ];
