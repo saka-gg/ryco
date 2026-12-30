@@ -998,7 +998,7 @@ describe("the header", () => {
       state: { cached: true, statusLabel: "Offline", statusTone: "muted" },
       lists: { banners: [{ id: "cached", placement: "top", tone: "info" }] },
     });
-    const readable = ["copy-reference", "copy-task-id", "find", "artifacts"];
+    const readable = ["add-task", "copy-reference", "copy-task-id", "find", "artifacts"];
     expect(items(header).every(({ id, enabled }) => enabled === readable.includes(id))).toBe(true);
     for (const [command, payload] of [
       ["rename", { title: "Other" }],

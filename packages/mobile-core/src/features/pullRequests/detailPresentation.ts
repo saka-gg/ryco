@@ -265,6 +265,7 @@ export function detailHeader(input: {
       ? { label: t("detail.webLink"), accessibilityLabel: t("detail.webLinkLabel") }
       : null,
     startChatLabel: detail?.state === "open" ? shortcuts("pull.startChat") : null,
+    addTaskLabel: t("detail.addTask"),
     copyBranchLabel: shortcuts("pull.copyBranch"),
     copyLinkLabel: shortcuts("pull.copyLink"),
     copiedLabel: shortcuts("pull.copied"),

@@ -314,6 +314,8 @@ const Header = Schema.Struct({
   ),
   /** Opens New task with this pull request chosen; null when it is not open any more. */
   startChatLabel: Text,
+  /** Opens the task capture, linked to this pull request. */
+  addTaskLabel: Schema.String,
   copyBranchLabel: Schema.String,
   copyLinkLabel: Schema.String,
   copiedLabel: Schema.String,

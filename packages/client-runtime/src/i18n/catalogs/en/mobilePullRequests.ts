@@ -104,4 +104,5 @@ export const mobilePullRequestsMessages = defineMessages("mobilePullRequests", {
     "{path} can be read on the host, or in Ryco on the web. The conversation, checks and actions of the pull request are here.",
   "file.open": "Open pull request",
   insert: "Insert {name}",
+  "detail.addTask": "Add to Tasks",
 });

@@ -60,4 +60,5 @@ export const TASKS_WORDS = [
   "attach",
   "addFiles",
   "notAttached",
+  "dropLink",
 ] as const;

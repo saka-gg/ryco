@@ -156,6 +156,7 @@ struct PullRequestHeaderView: View {
 struct PullRequestMenu: ToolbarContent {
   let header: PullRequestsHeader
   let viewId: String
+  let onAddTask: () -> Void
 
   @Environment(RycoCore.self) private var core
   @Environment(\.openURL) private var openURL
@@ -175,6 +176,8 @@ struct PullRequestMenu: ToolbarContent {
           Button(webLink.label, systemImage: "globe", action: copyWebLink)
             .accessibilityLabel(webLink.accessibilityLabel)
         }
+        Button(header.addTaskLabel, systemImage: "checklist", action: onAddTask)
+          .accessibilityIdentifier("pullrequest.add-task")
       } label: {
         RycoSymbol("ellipsis", size: 17, weight: .medium)
           .frame(width: 36, height: 36)

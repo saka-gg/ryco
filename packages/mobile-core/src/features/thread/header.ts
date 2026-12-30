@@ -87,6 +87,7 @@ function menuItemId(
     case "artifacts":
     case "fork":
     case "rename":
+    case "add-task":
     case "copy-reference":
     case "copy-task-id":
     case "compact":
@@ -375,7 +376,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             sideChatAvailable: false,
             forkAvailable: forkMessageId !== null,
             findAvailable: view.detailLoaded,
-            addTaskAvailable: false,
+            addTaskAvailable: true,
             // The live thread, not its list row: the row's session lags a Stop.
             sessionStoppable:
               view.summary !== null &&

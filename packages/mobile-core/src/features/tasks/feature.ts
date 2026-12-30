@@ -24,7 +24,7 @@ export function tasksFeature(core: PhoneCore): Feature {
       }),
       list: () => list.source,
       detail: sheets.source,
-      capture: ({ captureId }) => captures.source(captureId),
+      capture: ({ captureId, origin }) => captures.source(captureId, origin),
       undo: () => ({
         read: () => {
           const notice = taskUndoNotices.read();
@@ -104,6 +104,7 @@ export function tasksFeature(core: PhoneCore): Feature {
       captureDue: ({ captureId, id }) => done(captures.read(captureId)?.setDue(id)),
       capturePriority: ({ captureId, priority }) =>
         done(captures.read(captureId)?.setPriority(priority)),
+      captureDropLink: ({ captureId }) => done(captures.read(captureId)?.dropLink()),
       captureAdd: ({ captureId, text, openDetails }) =>
         captures.read(captureId)?.add(text, openDetails) ?? {
           added: false,

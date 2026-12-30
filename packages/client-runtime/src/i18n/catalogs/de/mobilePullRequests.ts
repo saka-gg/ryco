@@ -109,4 +109,5 @@ export default {
     "{path} lässt sich beim Host lesen oder in Ryco im Web. Unterhaltung, Checks und Aktionen des Pull Requests sind hier.",
   "file.open": "Pull Request öffnen",
   insert: "{name} einfügen",
+  "detail.addTask": "Zu Aufgaben hinzufügen",
 } as const satisfies TranslationCatalog<typeof mobilePullRequestsMessages.source>;

@@ -264,4 +264,10 @@ export default {
   "capture.noMachine": "Kein Rechner für die Aufgabe",
   "capture.noMachineDetail":
     "Aufgaben liegen auf deinen Rechnern. Verbinde einen eigenen Rechner, um eine Aufgabe hinzuzufügen.",
+  "words.dropLink": "Nicht verknüpfen",
+  "capture.chat": "Chat: {title}",
+  "capture.pullRequest": "Pull Request #{number}: {title}",
+  "capture.away": "{machine} nimmt gerade keine Aufgaben an",
+  "capture.awayDetail":
+    "Eine Aufgabe von hier gehört auf den Rechner des Chats oder Pull Requests. Er ist offline oder gehört dir nicht. Versuche es noch einmal, sobald er verbunden ist.",
 } as const satisfies TranslationCatalog<typeof mobileTasksMessages.source>;

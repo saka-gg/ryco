@@ -249,4 +249,10 @@ export const mobileTasksMessages = defineMessages("mobileTasks", {
   "failed.undone": "The node didn’t confirm the change. It was undone.",
   "capture.noMachine": "No machine to add it to",
   "capture.noMachineDetail": "Tasks live on your machines. Connect one you own to add a task.",
+  "words.dropLink": "Don’t link it",
+  "capture.chat": "Chat: {title}",
+  "capture.pullRequest": "Pull request #{number}: {title}",
+  "capture.away": "{machine} can’t take tasks right now",
+  "capture.awayDetail":
+    "A task made here belongs on the chat’s or pull request’s machine, which is offline or isn’t yours. Try again once it’s connected.",
 });

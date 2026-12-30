@@ -2497,13 +2497,14 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
   public var menuLabel: String
   public var copyWebLink: PullRequestsCopyWebLink?
   public var startChatLabel: String?
+  public var addTaskLabel: String
   public var copyBranchLabel: String
   public var copyLinkLabel: String
   public var copiedLabel: String
   public var editLabel: String?
   public var nextStep: PullRequestsNextStep?
 
-  public init(repository: String?, reference: String, title: String, glyph: PullRequestsGlyph, branches: String, headBranch: String, baseBranch: String, diff: PullRequestsDiffStats?, files: String?, author: String?, url: String?, openLabel: String, menuLabel: String, copyWebLink: PullRequestsCopyWebLink?, startChatLabel: String?, copyBranchLabel: String, copyLinkLabel: String, copiedLabel: String, editLabel: String?, nextStep: PullRequestsNextStep?) {
+  public init(repository: String?, reference: String, title: String, glyph: PullRequestsGlyph, branches: String, headBranch: String, baseBranch: String, diff: PullRequestsDiffStats?, files: String?, author: String?, url: String?, openLabel: String, menuLabel: String, copyWebLink: PullRequestsCopyWebLink?, startChatLabel: String?, addTaskLabel: String, copyBranchLabel: String, copyLinkLabel: String, copiedLabel: String, editLabel: String?, nextStep: PullRequestsNextStep?) {
     self.repository = repository
     self.reference = reference
     self.title = title
@@ -2519,6 +2520,7 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     self.menuLabel = menuLabel
     self.copyWebLink = copyWebLink
     self.startChatLabel = startChatLabel
+    self.addTaskLabel = addTaskLabel
     self.copyBranchLabel = copyBranchLabel
     self.copyLinkLabel = copyLinkLabel
     self.copiedLabel = copiedLabel
@@ -2542,6 +2544,7 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     case menuLabel
     case copyWebLink
     case startChatLabel
+    case addTaskLabel
     case copyBranchLabel
     case copyLinkLabel
     case copiedLabel
@@ -2566,6 +2569,7 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     try container.encode(self.menuLabel, forKey: .menuLabel)
     try container.encode(self.copyWebLink, forKey: .copyWebLink)
     try container.encode(self.startChatLabel, forKey: .startChatLabel)
+    try container.encode(self.addTaskLabel, forKey: .addTaskLabel)
     try container.encode(self.copyBranchLabel, forKey: .copyBranchLabel)
     try container.encode(self.copyLinkLabel, forKey: .copyLinkLabel)
     try container.encode(self.copiedLabel, forKey: .copiedLabel)
@@ -2589,6 +2593,7 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     guard ExactText.equal(left.menuLabel, right.menuLabel) else { return false }
     guard left.copyWebLink == right.copyWebLink else { return false }
     guard ExactText.equal(left.startChatLabel, right.startChatLabel) else { return false }
+    guard ExactText.equal(left.addTaskLabel, right.addTaskLabel) else { return false }
     guard ExactText.equal(left.copyBranchLabel, right.copyBranchLabel) else { return false }
     guard ExactText.equal(left.copyLinkLabel, right.copyLinkLabel) else { return false }
     guard ExactText.equal(left.copiedLabel, right.copiedLabel) else { return false }
@@ -3446,5 +3451,5 @@ public struct PullRequestsSuggestion: Codable, Hashable, Sendable {
 }
 
 public enum PullRequestsContract {
-  public static let fingerprint = "865c1513e5e202e4"
+  public static let fingerprint = "a0a19904ad515fee"
 }

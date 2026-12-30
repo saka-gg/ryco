@@ -84,6 +84,29 @@ import XCTest
     try require(element("pullrequest.detail"), "The pull request did not come back.")
   }
 
+  func testCapturesATaskFromIt() async throws {
+    try await openList()
+    try open(51)
+    app.buttons["pullrequest.menu"].firstMatch.tap()
+    let add = app.buttons["pullrequest.add-task"].firstMatch
+    try require(add, "The menu does not offer it.")
+    add.tap()
+    let link = app.staticTexts["tasks.capture.link"]
+    try require(link, "It does not say what it links to.")
+    XCTAssertTrue(link.label.contains("#51"), link.label)
+    let task = unique("Read this again")
+    let title = app.descendants(matching: .any).matching(identifier: "tasks.capture.title").firstMatch
+    title.typeText(task)
+    screenshotInBothAppearances("capture a task")
+    app.buttons["tasks.capture.details"].tap()
+    let name = app.descendants(matching: .any).matching(identifier: "task.title").firstMatch
+    try waitUntil(name, "does not show the task") { $0.exists && $0.value as? String == task }
+    let linked = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS '#51'")).firstMatch
+    try require(linked, "The task does not link to it.")
+    screenshot("task of a pull request")
+  }
+
   func testCommentsAndAnswersAThread() async throws {
     try await openList()
     try open(51)

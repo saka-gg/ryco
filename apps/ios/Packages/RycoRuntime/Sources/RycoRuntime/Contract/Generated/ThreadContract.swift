@@ -3739,6 +3739,7 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case artifacts
   case fork
   case rename
+  case addTask = "add-task"
   case copyReference = "copy-reference"
   case copyTaskId = "copy-task-id"
   case compact
@@ -4303,5 +4304,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "bdfbf73e4da1503a"
+  public static let fingerprint = "6c7e93cbbe87cba6"
 }

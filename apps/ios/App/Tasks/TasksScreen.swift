@@ -16,12 +16,13 @@ private struct TasksTab: View {
   /// What is searched for; nil while nothing is.
   @State private var query: String?
   @State private var capture: TaskCapture?
-  /// Opens once the capture is gone: two presentations cannot overlap.
-  @State private var opensNext: TasksTaskTarget?
 
   var body: some View {
     TopicReader(TasksListTopic()) { tasks, state in
-      TasksList(tasks: tasks, state: state, isSearching: query != nil, onCapture: startCapture)
+      TasksList(
+        tasks: tasks, state: state, isSearching: query != nil, isInFront: isInFront,
+        onCapture: startCapture
+      )
         // Another filter's list is another list, which starts at its top.
         .id(state.listKey)
         .toolbar {
@@ -46,14 +47,7 @@ private struct TasksTab: View {
         .ignoresSafeArea(.keyboard)
     }
     .modifier(TasksUndoToast())
-    .rycoKeyboardCard(item: $capture, onDismiss: openNext) { capture in
-      TaskCaptureView(topic: TasksCaptureTopic(captureId: capture.id)) {
-        opensNext = $0
-        self.capture = nil
-      }
-      .environment(words)
-      .composerQuestionAlert(on: stage, isInCard: true)
-    }
+    .taskCapture($capture)
     .onChange(of: query) { core.send(TasksSearchCommand(query: query)) }
     .onChange(of: isInFront, initial: true) { _, isInFront in
       core.keep(TasksSetFocusedCommand(focused: isInFront))
@@ -64,17 +58,7 @@ private struct TasksTab: View {
     state.canAdd && state.mode != .groups
   }
 
-  private func startCapture() {
-    stage.hasCard = true
-    capture = TaskCapture()
-  }
-
-  private func openNext() {
-    stage.hasCard = false
-    guard let task = opensNext else { return }
-    opensNext = nil
-    router.open(TaskDetailRoute(environmentId: task.environmentId, taskId: task.taskId))
-  }
+  private func startCapture() { capture = TaskCapture(on: stage) }
 
   /// Nothing covers the list.
   private var isInFront: Bool { router.top === stage && stage.path.isEmpty }

@@ -1,5 +1,6 @@
-import type { EnvironmentId, ProjectId } from "@ryco/contracts";
-import { ProjectId as ProjectIdSchema } from "@ryco/contracts/base-schemas";
+import type { EnvironmentId, LocalTaskLink, ProjectId } from "@ryco/contracts";
+import { ProjectId as ProjectIdSchema, ThreadId } from "@ryco/contracts/base-schemas";
+import { LOCAL_TASK_LINK_TITLE_MAX_LENGTH } from "@ryco/contracts/local-tasks";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { createCell, derived, subscribeAll } from "../../bridge/source.ts";
@@ -24,6 +25,7 @@ import { dueChoiceText, dueDayText, taskTexts, type TaskTexts } from "./texts.ts
 
 type CaptureTopic = (typeof tasksContract)["topics"]["capture"];
 type CaptureValue = TopicValue<CaptureTopic>;
+type CaptureOrigin = NonNullable<CaptureTopic["params"]["Type"]["origin"]>;
 
 interface Draft {
   readonly environmentId: EnvironmentId | null;
@@ -31,6 +33,8 @@ interface Draft {
   readonly projectId: ProjectId | null;
   readonly dueAt: string | null;
   readonly priority: TaskPriority;
+  /** The person took the link off. */
+  readonly isUnlinked: boolean;
   readonly added: number;
 }
 
@@ -38,25 +42,44 @@ type CaptureAnswer = (typeof tasksContract)["commands"]["captureAdd"]["result"][
 
 const refused = (text: string): CaptureAnswer => ({ added: false, opens: null, restore: text });
 
-/** The quick capture opened from the list: it starts on the machine and project shown there. */
-function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
+function linkOf(link: CaptureOrigin["link"]): LocalTaskLink {
+  if (link.kind === "thread") return { kind: "thread", threadId: ThreadId.make(link.threadId) };
+  const title = link.title.trim().slice(0, LOCAL_TASK_LINK_TITLE_MAX_LENGTH).trim();
+  return {
+    kind: "pr",
+    number: link.number,
+    ...(link.url === null ? {} : { url: link.url }),
+    ...(title === "" ? {} : { title }),
+  };
+}
+
+/**
+ * The quick capture. Opened from the list it starts on the machine and project shown there; from
+ * a chat or a pull request it starts on its machine and project, with a link to it.
+ */
+function createCapture(
+  core: TasksCore,
+  list: Pick<TasksList, "readFilter">,
+  origin: CaptureOrigin | null,
+) {
   const { tasks } = core;
   const { machines, tabState, actions } = tasks;
   const projectsOf = createTaskProjects();
   const filter = list.readFilter();
-  const requested = filter.machine?.environmentId ?? null;
+  const requested = origin?.environmentId ?? filter.machine?.environmentId ?? null;
+  const requestedProject = origin === null ? filter.projectId : origin.projectId;
   const projectOn = (environmentId: EnvironmentId) =>
     resolveCaptureProject(
       tabState.read(),
       environmentId,
       projectsOf(environmentId),
-      requested === environmentId ? filter.projectId : undefined,
+      requested === environmentId ? requestedProject : undefined,
     );
-  const start = resolveCaptureMachine(machines.read(), [
-    requested,
-    tabState.read().environmentId,
-    tabState.read().captureEnvironmentId,
-  ]);
+  const start = resolveCaptureMachine(
+    machines.read(),
+    [requested, tabState.read().environmentId, tabState.read().captureEnvironmentId],
+    origin?.environmentId,
+  );
   const environmentId = start === null || start === "unavailable" ? null : start.environmentId;
   const draft = createCell<Draft>({
     environmentId,
@@ -64,8 +87,12 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
     projectId: environmentId === null ? null : projectOn(environmentId),
     dueAt: null,
     priority: "normal",
+    isUnlinked: false,
     added: 0,
   });
+  /** Goes with every task that is added; on another machine it would point at nothing. */
+  const linkIn = ({ isUnlinked, environmentId: chosen }: Draft) =>
+    origin === null || isUnlinked || chosen !== origin.environmentId ? null : origin.link;
   const change = (next: Partial<Draft>) => draft.write({ ...draft.read(), ...next });
   /** Its sheet opens in place of the capture: nothing more is added. */
   let closing = false;
@@ -88,6 +115,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
       const { t } = input;
       const current = captureDraft(input.draft);
       const choices = taskCaptureChoices(current, Date.now());
+      const link = linkIn(input.draft);
       const reachable = input.machines.filter((machine) => machine.reachable);
       return {
         state: {
@@ -134,12 +162,24 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
             priority,
             label: t(`priority.${priority}`),
           })),
+          link:
+            link === null
+              ? null
+              : link.kind === "thread"
+                ? t("capture.chat", { title: link.title })
+                : t("capture.pullRequest", {
+                    number: link.number,
+                    title: link.title,
+                  }),
           added: current.added === 0 ? null : t("capture.added", { count: current.added }),
         },
         lists: {},
       };
     },
   );
+
+  const machineNamed = (id: string | null) =>
+    tasks.environments.read().find((each) => each.environmentId === id)?.label;
 
   const source: TopicSource<CaptureTopic> = {
     read: () => {
@@ -154,7 +194,12 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
     subscribe: (onChange) => {
       if (environmentId === null) {
         const t = taskTexts.read();
-        tasks.reportFailure(t("capture.noMachine"), t("capture.noMachineDetail"));
+        if (start === "unavailable")
+          tasks.reportFailure(
+            t("capture.away", { machine: machineNamed(requested) ?? t("detail.itsMachine") }),
+            t("capture.awayDetail"),
+          );
+        else tasks.reportFailure(t("capture.noMachine"), t("capture.noMachineDetail"));
         return () => undefined;
       }
       const surface = tasks.openSurface();
@@ -192,6 +237,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
     setProject: (id: string) => change({ projectId: id === "" ? null : ProjectIdSchema.make(id) }),
     setDue: (id: string) => change({ dueAt: dueAtOfChoice(id, Date.now()) }),
     setPriority: (priority: TaskPriority) => change({ priority }),
+    dropLink: () => change({ isUnlinked: true }),
     /** `restore` is what could not be added, for the field to hold again. */
     add: async (text: string, openDetails: boolean): Promise<CaptureAnswer> => {
       const current = captureDraft({ ...draft.read(), text });
@@ -202,7 +248,9 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
         tasks.reportFailure(t("failed.create"), t("capture.offline"));
         return refused(text);
       }
-      const lines = readTaskCapture(current, { single: openDetails, links: [] }, Date.now());
+      const link = linkIn(draft.read());
+      const links = link === null ? [] : [linkOf(link)];
+      const lines = readTaskCapture(current, { single: openDetails, links }, Date.now());
       const inputs = lines.map(({ input }) => input);
       if (inputs.length === 0) return refused(text);
       const created = actions.createTasks(target, inputs);
@@ -247,8 +295,8 @@ type Capture = ReturnType<typeof createCapture>;
 export function createTaskCaptures(core: TasksCore, list: Pick<TasksList, "readFilter">) {
   const open = new Map<string, Capture>();
   return {
-    source: (captureId: string): TopicSource<CaptureTopic> => {
-      const capture = open.get(captureId) ?? createCapture(core, list);
+    source: (captureId: string, origin: CaptureOrigin | null): TopicSource<CaptureTopic> => {
+      const capture = open.get(captureId) ?? createCapture(core, list, origin);
       return {
         read: capture.source.read,
         subscribe: (onChange) => {

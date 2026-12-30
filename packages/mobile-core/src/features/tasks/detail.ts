@@ -7,6 +7,7 @@ import {
   groupMembers,
   hasTaskLink,
   isThreadGroup,
+  retainLocalTaskSnapshot,
   selectLocalTasksEnvironment,
   selectTaskView,
   taskProjectLocked,
@@ -225,7 +226,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         setTyped(field, { text: own.text, state: "failed" });
     }
   };
-  let wasReady = true;
+  let wasReady = readEnvironmentMutationReady(environmentId);
   /** What failed while the machine was away goes out once it is back. */
   const followMachine = () => {
     const ready = readEnvironmentMutationReady(environmentId);
@@ -534,6 +535,64 @@ function createSheet(core: TasksCore, target: TaskTarget) {
   });
 
   let nowMs = Date.now();
+  /** Text no machine has yet: it could not be saved, or its answer is still out. */
+  const isWaiting = (): boolean => {
+    // Gone with the task, or with its machine.
+    if (machineOf(machines.read()) === undefined) return false;
+    const task = readTask();
+    if (!task) return false;
+    return (["title", "notes"] as const).some((field) => {
+      const own = typed[field];
+      return own?.state === "failed" || (own?.state === "sent" && task.saving);
+    });
+  };
+  /**
+   * Saves what was typed on a sheet that is closed. What cannot be saved now is kept, only in
+   * memory, for the sheet to show again, and goes out when its machine is back; `onSettled` then.
+   */
+  const saveAfterClosing = (onSettled: () => void): (() => void) => {
+    // Without a connection only this keeps the machine's tasks as they were last read.
+    const releaseSnapshot = retainLocalTaskSnapshot(environmentId);
+    // Reads them once it is back; a Hub's machine is not asked for.
+    const surface = tasks.openSurface();
+    surface.show({ environmentIds: [environmentId], priority: null });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = () => {
+      timer = null;
+      if (isWaiting()) return;
+      stop();
+      onSettled();
+    };
+    // After whoever says that a write failed, which comes with the change that takes it back.
+    const checkSoon = () => {
+      timer ??= setTimeout(check, 0);
+    };
+    const stopListening = subscribeAll(
+      [
+        (changed) =>
+          tasks.runtime.onWriteFailed((...failure) => {
+            keepFailed(...failure);
+            changed();
+          }),
+        (changed) =>
+          machines.subscribe(() => {
+            followMachine();
+            changed();
+          }),
+      ],
+      checkSoon,
+    );
+    const stop = () => {
+      if (timer !== null) clearTimeout(timer);
+      stopListening();
+      surface.close();
+      releaseSnapshot();
+    };
+    flush();
+    checkSoon();
+    return stop;
+  };
+
   const source: TopicSource<DetailTopic> = {
     read: () => {
       const listed = machines.read();
@@ -556,6 +615,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       });
     },
     subscribe: (onChange) => {
+      const releaseSnapshot = retainLocalTaskSnapshot(environmentId);
       const surface = tasks.openSurface();
       // The sheet's machine comes first of the Hub's while it is open.
       surface.show({ environmentIds: [environmentId], priority: [environmentId] });
@@ -590,6 +650,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         stopClock();
         stopLifecycle();
         surface.close();
+        releaseSnapshot();
       };
     },
   };
@@ -614,6 +675,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
 
   return {
     source,
+    saveAfterClosing,
     write,
     endEditing: (field: Field): string => {
       save(field);
@@ -740,36 +802,60 @@ function createSheet(core: TasksCore, target: TaskTarget) {
 
 type Sheet = ReturnType<typeof createSheet>;
 
-/** The open sheets, one per task however often it is shown. */
+interface OpenSheet {
+  readonly sheet: Sheet;
+  subscribers: number;
+  /** While nobody shows it and its text is still to be saved. */
+  stopSaving: (() => void) | null;
+}
+
+/** The open sheets, one per task however often it is shown, and those with text to save. */
 export function createTaskSheets(core: TasksCore) {
-  const open = new Map<string, { readonly sheet: Sheet; subscribers: number }>();
+  const open = new Map<string, OpenSheet>();
   const keyOf = (target: TaskTarget) => JSON.stringify([target.environmentId, target.taskId]);
+  const newSheet = (target: TaskTarget): OpenSheet => ({
+    sheet: createSheet(core, target),
+    subscribers: 0,
+    stopSaving: null,
+  });
+  /** Nobody shows it any more: it lives until its text is saved. */
+  const close = (key: string, entry: OpenSheet): void => {
+    const last = entry.stopSaving;
+    open.set(key, entry);
+    entry.stopSaving = entry.sheet.saveAfterClosing(() => {
+      entry.stopSaving = null;
+      if (open.get(key) === entry) open.delete(key);
+    });
+    last?.();
+  };
   return {
     source: (target: TaskTarget): TopicSource<DetailTopic> => {
       const key = keyOf(target);
-      const entry = open.get(key) ?? { sheet: createSheet(core, target), subscribers: 0 };
+      const entry = open.get(key) ?? newSheet(target);
       const { source } = entry.sheet;
       return {
         read: source.read,
         subscribe: (onChange) => {
           entry.subscribers += 1;
           open.set(key, entry);
+          // Each takes over before the other lets go: a machine nobody reads is forgotten.
           const stop = source.subscribe(onChange);
+          entry.stopSaving?.();
+          entry.stopSaving = null;
           return () => {
-            stop();
             entry.subscribers -= 1;
-            if (entry.subscribers === 0 && open.get(key) === entry) open.delete(key);
+            if (entry.subscribers === 0 && open.get(key) === entry) close(key, entry);
+            stop();
           };
         },
       };
     },
     /** Runs a command on the task's sheet; one that comes after the sheet closed saves at once. */
     with: <Result>(target: TaskTarget, run: (sheet: Sheet) => Result): Result => {
-      const entry = open.get(keyOf(target));
-      if (entry) return run(entry.sheet);
-      const sheet = createSheet(core, target);
-      const result = run(sheet);
-      sheet.flush();
+      const key = keyOf(target);
+      const entry = open.get(key) ?? newSheet(target);
+      const result = run(entry.sheet);
+      if (entry.subscribers === 0) close(key, entry);
       return result;
     },
   };

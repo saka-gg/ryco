@@ -549,6 +549,36 @@ describe("a task's sheet", () => {
     await eventually(() => expect(node.read("a").notes).toBe("New"));
   });
 
+  it("keeps text its machine could not take after the sheet closed, and saves it later", async () => {
+    await begin([localTask("a", { notes: "Old", title: "Old title" })]);
+    const sheet = await openTask("a");
+    await sheet.run("write", { field: "notes", text: "Typed on the train" });
+    await sheet.run("write", { field: "title", text: "New title" });
+    host.goOffline(STUDIO);
+    sheet.topic.close();
+    expect(await answer("ok")).toMatchObject({ title: "Couldn’t save the task" });
+    await settle();
+    // It is there again when the sheet is.
+    const again = await openTask("a");
+    expect(again.task()).toMatchObject({ notes: "Typed on the train", title: "New title" });
+    expect(again.task().readOnly).not.toBeNull();
+    again.topic.close();
+    await settle();
+    expect(node.read("a")).toMatchObject({ notes: "Old", title: "Old title" });
+    // Nobody looks when the machine comes back.
+    host.setConnected(STUDIO, true);
+    host.sync([], PROJECTS);
+    await eventually(() =>
+      expect(node.read("a")).toMatchObject({ notes: "Typed on the train", title: "New title" }),
+    );
+    // From then on it is the machine's text that counts.
+    await settle();
+    const theirs = { ...node.read("a"), notes: "Theirs", revision: node.read("a").revision + 1 };
+    node.tasks.set("a", theirs);
+    useLocalTasksStore.getState().applyTask(STUDIO, theirs);
+    expect((await openTask("a")).task().notes).toBe("Theirs");
+  });
+
   it("does not hold on to newer text when only the text before it failed", async () => {
     await begin([localTask("a", { notes: "Old" })]);
     const sheet = await openTask("a");
@@ -859,8 +889,9 @@ describe("a task's sheet", () => {
 
 describe("the capture", () => {
   const captureId = "capture-1";
-  const openCapture = () => {
-    const topic = host.open("capture", { captureId });
+  type Origin = (typeof tasksContract)["topics"]["capture"]["params"]["Type"]["origin"];
+  const openCapture = (origin: Origin = null) => {
+    const topic = host.open("capture", { captureId, origin });
     return {
       topic,
       state: () => topic.read().state,
@@ -969,6 +1000,64 @@ describe("the capture", () => {
     expect(await answer("ok")).toMatchObject({
       message: "Its machine is offline. Your text is still here.",
     });
+  });
+
+  it("adds a task from a chat to its machine and project, linked to it", async () => {
+    await begin([]);
+    pair(host, LAPTOP, "Laptop");
+    host.sync([], { environmentId: LAPTOP, projects: [project("other", "other")] });
+    const capture = openCapture({
+      environmentId: STUDIO,
+      projectId: "site",
+      link: { kind: "thread", threadId: "t1", title: "Fix the login" },
+    });
+    expect(capture.state()).toMatchObject({
+      machine: "Mac Studio",
+      project: "site",
+      link: "Chat: Fix the login",
+    });
+    await capture.run("captureAdd", { text: "Write the notes", openDetails: false });
+    await eventually(() =>
+      expect(
+        [...node.tasks.values()].map(({ title, projectId, links }) => [title, projectId, links]),
+      ).toEqual([["Write the notes", "site", [{ kind: "thread", threadId: "t1" }]]]),
+    );
+    // The next one is linked to it as well, until the person says otherwise.
+    expect(capture.state().link).not.toBeNull();
+    await capture.run("captureDropLink", {});
+    expect(capture.state().link).toBeNull();
+    capture.topic.close();
+
+    // The link stays with the machine it points at.
+    const next = openCapture({
+      environmentId: STUDIO,
+      projectId: "ryco",
+      link: {
+        kind: "pull-request",
+        number: 7,
+        title: "Faster build",
+        url: "https://example.invalid/7",
+      },
+    });
+    expect(next.state().link).toBe("Pull request #7: Faster build");
+    await next.run("captureMachine", { id: LAPTOP });
+    expect(next.state()).toMatchObject({ machine: "Laptop", link: null });
+    await next.run("captureMachine", { id: STUDIO });
+    expect(next.state().link).toBe("Pull request #7: Faster build");
+  });
+
+  it("does not add a task of a chat to another machine than the chat's", async () => {
+    await begin([]);
+    pair(host, LAPTOP, "Laptop");
+    host.sync([], { environmentId: LAPTOP });
+    host.goOffline(STUDIO);
+    const capture = openCapture({
+      environmentId: STUDIO,
+      projectId: null,
+      link: { kind: "thread", threadId: "t1", title: "Fix the login" },
+    });
+    expect(capture.state().isUnavailable).toBe(true);
+    expect(await answer("ok")).toMatchObject({ title: "Mac Studio can’t take tasks right now" });
   });
 
   it("says when no machine takes a task", async () => {

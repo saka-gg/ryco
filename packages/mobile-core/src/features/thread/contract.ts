@@ -464,6 +464,7 @@ const MenuItem = Schema.Struct({
     "artifacts",
     "fork",
     "rename",
+    "add-task",
     "copy-reference",
     "copy-task-id",
     "compact",

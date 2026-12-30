@@ -7,6 +7,7 @@ struct TasksList: View {
   let tasks: TopicStore<TasksListTopic>
   let state: TasksListTopic.State
   let isSearching: Bool
+  let isInFront: Bool
   let onCapture: () -> Void
 
   @Environment(RycoCore.self) private var core
@@ -21,6 +22,9 @@ struct TasksList: View {
     ScrollView {
       LazyVStack(spacing: 0) {
         header
+        if let scheduled = state.scheduled {
+          ScheduledSection(scheduled: scheduled, isInFront: isInFront)
+        }
         let menu = TaskRowMenu(
           dueChoices: state.dueChoices.map(RycoMenuAction.init), priorities: state.priorities)
         ForEach(tasks.lists.rows.rows) { TasksRowView(row: $0, menu: menu) }

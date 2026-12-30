@@ -67,8 +67,9 @@ public struct TasksWordsTopic: BridgeTopic, Codable, Hashable {
     public var attach: String
     public var addFiles: String
     public var notAttached: String
+    public var dropLink: String
 
-    public init(tasks: String, task: String, newTask: String, searchTasks: String, loadingTasks: String, showTasksOf: String, allProjects: String, cancel: String, done: String, open: String, reopen: String, delete: String, deleteTask: String, due: String, priority: String, project: String, machine: String, openTask: String, openTaskHint: String, expanded: String, collapsed: String, startChat: String, startChatHint: String, start: String, chat: String, openChat: String, another: String, startAnotherChat: String, addTask: String, moreDetails: String, moreDetailsHint: String, taskTitle: String, captureHint: String, title: String, notes: String, saving: String, showDays: String, hideDays: String, assignee: String, edit: String, editAssignee: String, assigneePlaceholder: String, assigneeLabel: String, clear: String, clearAssignee: String, save: String, saveAssignee: String, threadGroup: String, searchThreads: String, findThread: String, links: String, link: String, addLink: String, add: String, aChat: String, files: String, addingFiles: String, attach: String, addFiles: String, notAttached: String) {
+    public init(tasks: String, task: String, newTask: String, searchTasks: String, loadingTasks: String, showTasksOf: String, allProjects: String, cancel: String, done: String, open: String, reopen: String, delete: String, deleteTask: String, due: String, priority: String, project: String, machine: String, openTask: String, openTaskHint: String, expanded: String, collapsed: String, startChat: String, startChatHint: String, start: String, chat: String, openChat: String, another: String, startAnotherChat: String, addTask: String, moreDetails: String, moreDetailsHint: String, taskTitle: String, captureHint: String, title: String, notes: String, saving: String, showDays: String, hideDays: String, assignee: String, edit: String, editAssignee: String, assigneePlaceholder: String, assigneeLabel: String, clear: String, clearAssignee: String, save: String, saveAssignee: String, threadGroup: String, searchThreads: String, findThread: String, links: String, link: String, addLink: String, add: String, aChat: String, files: String, addingFiles: String, attach: String, addFiles: String, notAttached: String, dropLink: String) {
       self.tasks = tasks
       self.task = task
       self.newTask = newTask
@@ -129,6 +130,7 @@ public struct TasksWordsTopic: BridgeTopic, Codable, Hashable {
       self.attach = attach
       self.addFiles = addFiles
       self.notAttached = notAttached
+      self.dropLink = dropLink
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -192,6 +194,7 @@ public struct TasksWordsTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.attach, right.attach) else { return false }
       guard ExactText.equal(left.addFiles, right.addFiles) else { return false }
       guard ExactText.equal(left.notAttached, right.notAttached) else { return false }
+      guard ExactText.equal(left.dropLink, right.dropLink) else { return false }
       return true
     }
   }
@@ -231,6 +234,7 @@ public struct TasksListTopic: BridgeTopic, Codable, Hashable {
     public var selectedProjectId: String?
     public var projectFilterLabel: String
     public var searchPlaceholder: String
+    public var scheduled: TasksScheduled?
     public var canAdd: Bool
     public var loading: Bool
     public var offlineNotice: String?
@@ -240,7 +244,7 @@ public struct TasksListTopic: BridgeTopic, Codable, Hashable {
     public var dueChoices: [TasksChoice]
     public var priorities: [TasksPriorityChoice]
 
-    public init(listKey: String, mode: TasksMode, modes: [TasksModeChoice], machines: [TasksMachine], selectedMachineId: String?, machinesStatus: String, machinesDetail: String, pickerTitle: String, projects: [TasksProjectChoice], selectedProjectId: String?, projectFilterLabel: String, searchPlaceholder: String, canAdd: Bool, loading: Bool, offlineNotice: String?, groupNotice: String?, readError: String?, empty: TasksEmptyState?, dueChoices: [TasksChoice], priorities: [TasksPriorityChoice]) {
+    public init(listKey: String, mode: TasksMode, modes: [TasksModeChoice], machines: [TasksMachine], selectedMachineId: String?, machinesStatus: String, machinesDetail: String, pickerTitle: String, projects: [TasksProjectChoice], selectedProjectId: String?, projectFilterLabel: String, searchPlaceholder: String, scheduled: TasksScheduled?, canAdd: Bool, loading: Bool, offlineNotice: String?, groupNotice: String?, readError: String?, empty: TasksEmptyState?, dueChoices: [TasksChoice], priorities: [TasksPriorityChoice]) {
       self.listKey = listKey
       self.mode = mode
       self.modes = modes
@@ -253,6 +257,7 @@ public struct TasksListTopic: BridgeTopic, Codable, Hashable {
       self.selectedProjectId = selectedProjectId
       self.projectFilterLabel = projectFilterLabel
       self.searchPlaceholder = searchPlaceholder
+      self.scheduled = scheduled
       self.canAdd = canAdd
       self.loading = loading
       self.offlineNotice = offlineNotice
@@ -276,6 +281,7 @@ public struct TasksListTopic: BridgeTopic, Codable, Hashable {
       case selectedProjectId
       case projectFilterLabel
       case searchPlaceholder
+      case scheduled
       case canAdd
       case loading
       case offlineNotice
@@ -300,6 +306,7 @@ public struct TasksListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.selectedProjectId, forKey: .selectedProjectId)
       try container.encode(self.projectFilterLabel, forKey: .projectFilterLabel)
       try container.encode(self.searchPlaceholder, forKey: .searchPlaceholder)
+      try container.encode(self.scheduled, forKey: .scheduled)
       try container.encode(self.canAdd, forKey: .canAdd)
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.offlineNotice, forKey: .offlineNotice)
@@ -323,6 +330,7 @@ public struct TasksListTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.selectedProjectId, right.selectedProjectId) else { return false }
       guard ExactText.equal(left.projectFilterLabel, right.projectFilterLabel) else { return false }
       guard ExactText.equal(left.searchPlaceholder, right.searchPlaceholder) else { return false }
+      guard left.scheduled == right.scheduled else { return false }
       guard left.canAdd == right.canAdd else { return false }
       guard left.loading == right.loading else { return false }
       guard ExactText.equal(left.offlineNotice, right.offlineNotice) else { return false }
@@ -441,13 +449,27 @@ public struct TasksDetailTopic: BridgeTopic, Codable, Hashable {
 
 public struct TasksCaptureTopic: BridgeTopic, Codable, Hashable {
   public var captureId: String
+  public var origin: TasksCaptureOrigin?
 
-  public init(captureId: String) {
+  public init(captureId: String, origin: TasksCaptureOrigin?) {
     self.captureId = captureId
+    self.origin = origin
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case captureId
+    case origin
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.captureId, forKey: .captureId)
+    try container.encode(self.origin, forKey: .origin)
   }
 
   public static func == (left: TasksCaptureTopic, right: TasksCaptureTopic) -> Bool {
     guard ExactText.equal(left.captureId, right.captureId) else { return false }
+    guard left.origin == right.origin else { return false }
     return true
   }
 
@@ -468,9 +490,10 @@ public struct TasksCaptureTopic: BridgeTopic, Codable, Hashable {
     public var priority: TasksPriority
     public var priorityLabel: String
     public var priorities: [TasksPriorityChoice]
+    public var link: String?
     public var added: String?
 
-    public init(isUnavailable: Bool, placeholder: String, maxLength: Int, canAdd: Bool, machine: String, machines: [TasksChoice], project: String?, projects: [TasksChoice], due: String, hasDue: Bool, dueChoices: [TasksChoice], priority: TasksPriority, priorityLabel: String, priorities: [TasksPriorityChoice], added: String?) {
+    public init(isUnavailable: Bool, placeholder: String, maxLength: Int, canAdd: Bool, machine: String, machines: [TasksChoice], project: String?, projects: [TasksChoice], due: String, hasDue: Bool, dueChoices: [TasksChoice], priority: TasksPriority, priorityLabel: String, priorities: [TasksPriorityChoice], link: String?, added: String?) {
       self.isUnavailable = isUnavailable
       self.placeholder = placeholder
       self.maxLength = maxLength
@@ -485,6 +508,7 @@ public struct TasksCaptureTopic: BridgeTopic, Codable, Hashable {
       self.priority = priority
       self.priorityLabel = priorityLabel
       self.priorities = priorities
+      self.link = link
       self.added = added
     }
 
@@ -503,6 +527,7 @@ public struct TasksCaptureTopic: BridgeTopic, Codable, Hashable {
       case priority
       case priorityLabel
       case priorities
+      case link
       case added
     }
 
@@ -522,6 +547,7 @@ public struct TasksCaptureTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.priority, forKey: .priority)
       try container.encode(self.priorityLabel, forKey: .priorityLabel)
       try container.encode(self.priorities, forKey: .priorities)
+      try container.encode(self.link, forKey: .link)
       try container.encode(self.added, forKey: .added)
     }
 
@@ -540,6 +566,7 @@ public struct TasksCaptureTopic: BridgeTopic, Codable, Hashable {
       guard left.priority == right.priority else { return false }
       guard ExactText.equal(left.priorityLabel, right.priorityLabel) else { return false }
       guard left.priorities == right.priorities else { return false }
+      guard ExactText.equal(left.link, right.link) else { return false }
       guard ExactText.equal(left.added, right.added) else { return false }
       return true
     }
@@ -1541,6 +1568,25 @@ public struct TasksCapturePriorityCommand: BridgeCommand, Codable, Hashable {
   public typealias Failure = NoFailure
 }
 
+public struct TasksCaptureDropLinkCommand: BridgeCommand, Codable, Hashable {
+  public var captureId: String
+
+  public init(captureId: String) {
+    self.captureId = captureId
+  }
+
+  public static func == (left: TasksCaptureDropLinkCommand, right: TasksCaptureDropLinkCommand) -> Bool {
+    guard ExactText.equal(left.captureId, right.captureId) else { return false }
+    return true
+  }
+
+  public static let name = "tasks.captureDropLink"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
 public struct TasksCaptureAddCommand: BridgeCommand, Codable, Hashable {
   public var captureId: String
   public var text: String
@@ -2183,6 +2229,33 @@ public struct TasksProjectChoice: Codable, Hashable, Sendable {
     guard ExactText.equal(left.id, right.id) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.machine, right.machine) else { return false }
+    return true
+  }
+}
+
+public struct TasksScheduled: Codable, Hashable, Sendable {
+  public var environmentId: String?
+  public var projectId: String?
+
+  public init(environmentId: String?, projectId: String?) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case projectId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectId, forKey: .projectId)
+  }
+
+  public static func == (left: TasksScheduled, right: TasksScheduled) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
     return true
   }
 }
@@ -2971,6 +3044,119 @@ public struct TasksMissingTask: Codable, Hashable, Sendable {
   }
 }
 
+public struct TasksCaptureLinkThread: Codable, Hashable, Sendable {
+  public var threadId: String
+  public var title: String
+
+  public init(threadId: String, title: String) {
+    self.threadId = threadId
+    self.title = title
+  }
+
+  public static func == (left: TasksCaptureLinkThread, right: TasksCaptureLinkThread) -> Bool {
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    return true
+  }
+}
+
+public struct TasksCaptureLinkPullRequest: Codable, Hashable, Sendable {
+  public var number: Int
+  public var title: String
+  public var url: String?
+
+  public init(number: Int, title: String, url: String?) {
+    self.number = number
+    self.title = title
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case number
+    case title
+    case url
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.number, forKey: .number)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.url, forKey: .url)
+  }
+
+  public static func == (left: TasksCaptureLinkPullRequest, right: TasksCaptureLinkPullRequest) -> Bool {
+    guard left.number == right.number else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.url, right.url) else { return false }
+    return true
+  }
+}
+
+public enum TasksCaptureLink: Codable, Hashable, Sendable {
+  case thread(TasksCaptureLinkThread)
+  case pullRequest(TasksCaptureLinkPullRequest)
+
+  private enum Tag: String, Codable {
+    case thread = "thread"
+    case pullRequest = "pull-request"
+  }
+
+  private enum TagKey: String, CodingKey {
+    case tag = "kind"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    switch try decoder.container(keyedBy: TagKey.self).decode(Tag.self, forKey: .tag) {
+    case .thread: self = .thread(try TasksCaptureLinkThread(from: decoder))
+    case .pullRequest: self = .pullRequest(try TasksCaptureLinkPullRequest(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: TagKey.self)
+    switch self {
+    case .thread(let value):
+      try container.encode(Tag.thread, forKey: .tag)
+      try value.encode(to: encoder)
+    case .pullRequest(let value):
+      try container.encode(Tag.pullRequest, forKey: .tag)
+      try value.encode(to: encoder)
+    }
+  }
+}
+
+public struct TasksCaptureOrigin: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var projectId: String?
+  public var link: TasksCaptureLink
+
+  public init(environmentId: String, projectId: String?, link: TasksCaptureLink) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.link = link
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case projectId
+    case link
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encode(self.link, forKey: .link)
+  }
+
+  public static func == (left: TasksCaptureOrigin, right: TasksCaptureOrigin) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard left.link == right.link else { return false }
+    return true
+  }
+}
+
 public struct TasksUndoNotice: Codable, Hashable, Sendable {
   public var id: Int
   public var message: String
@@ -3041,5 +3227,5 @@ public struct TasksTaskTarget: Codable, Hashable, Sendable {
 }
 
 public enum TasksContract {
-  public static let fingerprint = "6bf27b19daa91483"
+  public static let fingerprint = "2b37d00813db91ed"
 }

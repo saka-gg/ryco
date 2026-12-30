@@ -9,6 +9,26 @@ const Task = { environmentId: Schema.String, taskId: Schema.String };
 const Target = Schema.Struct(Task);
 const Capture = { captureId: Schema.String };
 
+/** What a capture was opened from. It starts on that machine, and only a task there has the link. */
+const CaptureOrigin = Schema.Struct({
+  environmentId: Schema.String,
+  projectId: Schema.NullOr(Schema.String),
+  link: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("thread"),
+      threadId: Schema.String,
+      /** The chat's, as it shows there. */
+      title: Schema.String,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("pull-request"),
+      number: Schema.Int,
+      title: Schema.String,
+      url: Schema.NullOr(Schema.String),
+    }),
+  ]).annotate({ identifier: "CaptureLink" }),
+}).annotate({ identifier: "CaptureOrigin" });
+
 const Machine = Schema.Struct({
   /** The machine's environment id. */
   id: Schema.String,
@@ -372,6 +392,13 @@ export const tasksContract = defineFeature("tasks", {
         selectedProjectId: Schema.NullOr(Schema.String),
         projectFilterLabel: Schema.String,
         searchPlaceholder: Schema.String,
+        /** Whose automations show over the tasks; null while they do not, as in a search. */
+        scheduled: Schema.NullOr(
+          Schema.Struct({
+            environmentId: Schema.NullOr(Schema.String),
+            projectId: Schema.NullOr(Schema.String),
+          }).annotate({ identifier: "Scheduled" }),
+        ),
         canAdd: Schema.Boolean,
         /** Nothing was read yet, and an answer is on its way. */
         loading: Schema.Boolean,
@@ -425,7 +452,11 @@ export const tasksContract = defineFeature("tasks", {
     }),
     /** The quick capture, named with a new UUID; it exists while this is subscribed. */
     capture: topic({
-      params: Schema.Struct(Capture),
+      params: Schema.Struct({
+        ...Capture,
+        /** Null for the list's own, which starts where the list is narrowed to. */
+        origin: Schema.NullOr(CaptureOrigin),
+      }),
       state: Schema.Struct({
         /** No machine takes a task (the app says why): close it. */
         isUnavailable: Schema.Boolean,
@@ -443,6 +474,8 @@ export const tasksContract = defineFeature("tasks", {
         priority: Priority,
         priorityLabel: Schema.String,
         priorities: Schema.Array(PriorityChoice),
+        /** What the tasks will be linked to: "Chat: Fix the login". */
+        link: Schema.NullOr(Schema.String),
         /** "2 tasks added". */
         added: Schema.NullOr(Schema.String),
       }),
@@ -611,6 +644,7 @@ export const tasksContract = defineFeature("tasks", {
       payload: Schema.Struct({ ...Capture, priority: Priority }),
       result: Empty,
     }),
+    captureDropLink: command({ payload: Schema.Struct(Capture), result: Empty }),
     /** Adds what the field says, one task per line of a pasted list. */
     captureAdd: command({
       payload: Schema.Struct({
