@@ -11,6 +11,7 @@ import {
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
+import { shownThreadTitle } from "../sharingMode";
 import {
   selectSidebarThreadsAcrossEnvironments,
   selectSidebarThreadSummaryByRef,
@@ -110,7 +111,9 @@ export function ThreadTagsDialog(props: {
           <DialogHeader>
             <DialogTitle>Tags</DialogTitle>
             <DialogDescription>
-              {summary ? `Group “${summary.title}” with other threads.` : "This thread is gone."}
+              {summary
+                ? `Group “${shownThreadTitle(summary)}” with other threads.`
+                : "This thread is gone."}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>

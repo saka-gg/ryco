@@ -15,6 +15,7 @@ import type { AutomationCentreRun } from "@ryco/contracts";
 import { ArrowUpRightIcon, RefreshCwIcon } from "lucide-react";
 import { useId } from "react";
 
+import { useThreadTitle } from "../../../hooks/useThreadTitle";
 import { useTranslation } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import { selectSidebarThreadSummaryByRef, useStore } from "../../../store";
@@ -113,12 +114,7 @@ function RunHistoryItem(props: {
   const { item, entry, actions } = props;
   const { run } = entry;
   const threadId = entry.threadIds[0] ?? null;
-  const threadTitle = useStore((state) =>
-    threadId
-      ? (selectSidebarThreadSummaryByRef(state, scopeThreadRef(item.environmentId, threadId))
-          ?.title ?? null)
-      : null,
-  );
+  const threadTitle = useThreadTitle(item.environmentId, threadId);
   const text = runHistoryText(entry, threadTitle, t);
   const tabIndex = props.tabStop ? 0 : -1;
   const id = useId();

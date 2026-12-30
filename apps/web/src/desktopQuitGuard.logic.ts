@@ -1,5 +1,7 @@
 import {
   isUnarchivedThreadEntry,
+  threadTitleWhileSharing,
+  type SharingPrivacy,
   type SidebarThreadOrStub,
   type SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
@@ -45,6 +47,7 @@ export function buildDesktopQuitRunningChatsReport(input: {
   readonly localEnvironmentId: EnvironmentId | null;
   readonly localEnvironmentLive: boolean;
   readonly continueThreadsAfterRestart: boolean | null;
+  readonly privacy: SharingPrivacy;
 }): DesktopQuitRunningChatsReport {
   const { localEnvironmentId } = input;
   if (localEnvironmentId === null || !input.localEnvironmentLive) return { status: "unknown" };
@@ -63,7 +66,10 @@ export function buildDesktopQuitRunningChatsReport(input: {
       continue;
     }
     if (status === "working") resumableCount += 1;
-    running.push({ thread, chat: { threadId: thread.id, title: thread.title, status } });
+    running.push({
+      thread,
+      chat: { threadId: thread.id, title: threadTitleWhileSharing(thread, input.privacy), status },
+    });
   }
   running.sort(
     (left, right) =>
@@ -87,6 +93,8 @@ export function createDesktopQuitGuardResponder(deps: {
     readonly id: EnvironmentId | null;
     readonly live: boolean;
   };
+  /** Sharing mode: the dialog names no private chat, but counts it. */
+  readonly readPrivacy: () => SharingPrivacy;
   readonly readContinueSetting: () => boolean | null;
   readonly writeContinueSetting: (enabled: boolean) => Promise<void>;
 }): DesktopQuitGuardResponder {
@@ -98,6 +106,7 @@ export function createDesktopQuitGuardResponder(deps: {
         localEnvironmentId: local.id,
         localEnvironmentLive: local.live,
         continueThreadsAfterRestart: deps.readContinueSetting(),
+        privacy: deps.readPrivacy(),
       });
     },
     setContinueAfterRestart: (enabled) => deps.writeContinueSetting(enabled),

@@ -1,4 +1,9 @@
-import type { ArchivedThreadStub, SidebarThreadOrStub } from "@ryco/client-runtime/state/threads";
+import {
+  createSharingPrivacy,
+  SHARING_PRIVACY_OFF,
+  type ArchivedThreadStub,
+  type SidebarThreadOrStub,
+} from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 import { i18n } from "@ryco/client-runtime/i18n";
 import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
@@ -48,7 +53,7 @@ const threads: SidebarThreadOrStub[] = [
 
 describe("a heartbeat's chat", () => {
   it("offers the project's open chats, the most recently active first", () => {
-    expect(heartbeatChatChoices(threads, t)).toEqual([
+    expect(heartbeatChatChoices(threads, t, SHARING_PRIVACY_OFF)).toEqual([
       { threadId: "thread-ci", title: "Fix CI flakes" },
       { threadId: "thread-blank", title: "Untitled chat" },
       { threadId: "thread-old", title: "Old idea" },
@@ -56,14 +61,38 @@ describe("a heartbeat's chat", () => {
   });
 
   it("names the chosen chat, an archived one as archived, and one it can't find", () => {
-    expect(heartbeatChatWords(threads, "thread-ci" as ThreadId, t)).toBe("Fix CI flakes");
-    expect(heartbeatChatWords(threads, "thread-gone" as ThreadId, t)).toBe("Shelved (archived)");
-    expect(heartbeatChatWords(threads, "thread-stub" as ThreadId, t)).toBe(
+    expect(heartbeatChatWords(threads, "thread-ci" as ThreadId, t, SHARING_PRIVACY_OFF)).toBe(
+      "Fix CI flakes",
+    );
+    expect(heartbeatChatWords(threads, "thread-gone" as ThreadId, t, SHARING_PRIVACY_OFF)).toBe(
+      "Shelved (archived)",
+    );
+    expect(heartbeatChatWords(threads, "thread-stub" as ThreadId, t, SHARING_PRIVACY_OFF)).toBe(
       "Archived long ago (archived)",
     );
-    expect(heartbeatChatWords(threads, "thread-deleted" as ThreadId, t)).toBe(
+    expect(heartbeatChatWords(threads, "thread-deleted" as ThreadId, t, SHARING_PRIVACY_OFF)).toBe(
       "an unavailable chat",
     );
+  });
+
+  it("offers no temporary chat while sharing, and does not name a chosen one", () => {
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: "2026-10-01T09:00:00.000Z",
+    };
+    const secret = {
+      ...chat("thread-secret", "Gift ideas", "2026-10-06T09:00:00.000Z"),
+      temporary,
+    };
+    const sharing = createSharingPrivacy({ active: true, privateTags: [] });
+    const offered = heartbeatChatChoices([secret, ...threads], t, sharing);
+    expect(offered.map(({ title }) => title)).toEqual([
+      "Fix CI flakes",
+      "Untitled chat",
+      "Old idea",
+    ]);
+    expect(heartbeatChatWords([secret], secret.id, t, sharing)).toBe("Private thread");
+    expect(heartbeatChatWords([secret], secret.id, t, SHARING_PRIVACY_OFF)).toBe("Gift ideas");
   });
 
   it("finds a chat by the words of its title, in any case and order", () => {

@@ -6,6 +6,7 @@ import type {
 } from "@ryco/contracts";
 import { resolveSnoozePresets } from "@ryco/shared/threadSnooze";
 
+import { shownThreadTitle } from "../../sharingMode";
 import { type CurrentThreadLifecycle, useCommandPaletteStore } from "../../commandPaletteStore";
 import { getClientSettings } from "../../hooks/useSettings";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -90,7 +91,8 @@ function readCurrentThreadLifecycle(
     nowMs: Date.now(),
   });
   if (lifecycle === null) return null;
-  const { target, title, availability } = lifecycle;
+  const { target, availability } = lifecycle;
+  const title = shownThreadTitle({ ...thread, title: lifecycle.title });
   const key = scopedThreadKey(target);
   const send = (dispatch: () => Promise<unknown>) => {
     if (pendingThreadKeys.has(key)) return;

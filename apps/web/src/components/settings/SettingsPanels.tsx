@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { useThreadsVisibleWhileSharing } from "../../sharingMode";
 import { confirmAction } from "../../confirmAction";
 import { useServerConfig } from "../../rpc/serverState";
 import { ProjectDefaultsSection } from "./ProjectDefaultsSection";
@@ -1129,7 +1130,9 @@ export function ArchivedThreadsPanel({
   const target = useSettingsTarget();
   const targetAllowsMutation = !target || (target.connected && target.canMutate !== false);
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
-  const threads = useStore(useShallow(selectThreadShellsAcrossEnvironments));
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(useShallow(selectThreadShellsAcrossEnvironments)),
+  );
   const { unarchiveThread, confirmAndDeleteThread } = useThreadActions();
   const archivedGroups = useMemo(
     () => selectArchivedThreadGroups(projects, threads, target?.environmentId),

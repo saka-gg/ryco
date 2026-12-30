@@ -1,9 +1,14 @@
+import {
+  isThreadHiddenWhileSharing,
+  PRIVATE_THREAD_TITLE,
+} from "@ryco/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@ryco/contracts";
 import { BanIcon, Columns2Icon, Rows2Icon, XIcon } from "lucide-react";
 import type { DragEvent as ReactDragEvent } from "react";
 
 import { paneKey, type PaneDropVerdict, type PaneRect, type PaneSide } from "../../chatPanes.logic";
 import { cn } from "../../lib/utils";
+import { useSharingModeStore, useSharingPrivacy } from "../../sharingMode";
 import { selectSidebarThreadSummaryByRef, useStore } from "../../store";
 import { isArchivedThreadStub } from "../../types";
 import { useUiStateStore } from "../../uiStateStore";
@@ -23,7 +28,13 @@ function usePaneStatus(threadRef: ScopedThreadRef, focused: boolean) {
   const lastVisitedAt = useUiStateStore(
     (state) => state.threadLastVisitedAtById[paneKey(threadRef)],
   );
+  // The strip sits above the pane's sharing-mode curtain (`ChatPanes`), and names what it covers
+  // only once the person shows it anyway.
+  const privacy = useSharingPrivacy();
+  const revealed = useSharingModeStore((state) => state.revealedThreadKeys.has(paneKey(threadRef)));
   if (!thread) return { title: "Thread", glyph: null };
+  if (!revealed && isThreadHiddenWhileSharing(thread, privacy))
+    return { title: PRIVATE_THREAD_TITLE, glyph: null };
   // An archived stub has no status to show until its full shell loads.
   if (isArchivedThreadStub(thread)) return { title: thread.title || "Untitled task", glyph: null };
   const status = resolveInboxThreadStatus(thread);

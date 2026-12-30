@@ -8,6 +8,7 @@ import {
 import { Schema } from "effect";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
+import { setSharingMode } from "../../sharingMode";
 import { removeEnvironmentState, syncServerShellSnapshot, useStore } from "../../store";
 import { AgentControlProposalCard } from "./AgentControlProposalCard";
 
@@ -151,7 +152,7 @@ it("shows separate completion return status and actionable child/origin links wi
   await expect.element(screen.getByRole("button", { name: "Approve" })).not.toBeInTheDocument();
 });
 
-function seedChild(environmentId: EnvironmentId, title: string) {
+function seedChild(environmentId: EnvironmentId, title: string, extra: object = {}) {
   const at = "2026-09-27T00:00:00.000Z";
   const snapshot = Schema.decodeUnknownSync(OrchestrationShellSnapshot)({
     snapshotSequence: 1,
@@ -173,6 +174,7 @@ function seedChild(environmentId: EnvironmentId, title: string) {
         hasPendingApprovals: false,
         hasPendingUserInput: false,
         hasActionableProposedPlan: false,
+        ...extra,
       },
     ],
     updatedAt: at,
@@ -232,6 +234,19 @@ it("resolves a returned child only on its linked node, even when the origin has 
       .toBeGreaterThan(0);
     expect(document.body.textContent).toContain("Remote worker");
     checkNoLocalFallback();
+
+    // A temporary child is not named while the screen is shared.
+    seedChild(remote, "Remote worker", {
+      temporary: {
+        rule: { afterMinutes: 60, onClose: false, onSettle: false },
+        since: "2026-09-27T00:00:00.000Z",
+      },
+    });
+    setSharingMode(true);
+    await expect.element(screen.getByText("Open Private thread on Node B").first()).toBeVisible();
+    expect(document.body.textContent).not.toContain("Remote worker");
+    setSharingMode(false);
+    await expect.element(screen.getByText("Open Remote worker on Node B").first()).toBeVisible();
     await expect.element(originLink).toHaveAttribute("href", "/node-a/parent");
 
     useStore.setState((state) => removeEnvironmentState(state, remote));
@@ -241,6 +256,7 @@ it("resolves a returned child only on its linked node, even when the origin has 
     await expect.element(originLink).toHaveAttribute("href", "/node-a/parent");
     await expect.element(screen.getByText("Completion return · uncertain")).toBeVisible();
   } finally {
+    setSharingMode(false);
     access.connected = true;
     access.allowed = true;
     await screen.unmount();

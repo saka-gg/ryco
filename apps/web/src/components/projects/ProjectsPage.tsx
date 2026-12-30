@@ -3,6 +3,7 @@ import "./projects.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useThreadsVisibleWhileSharing } from "../../sharingMode";
 import { usePrimaryEnvironmentId } from "../../environments/primary";
 import {
   CHECKOUT_WAIT_GRACE_MS,
@@ -70,7 +71,9 @@ export function ProjectsPage({ search, onSearchChange }: ProjectsPageProps) {
   // ── Projects and the checkout the URL names ─────────────────────────
   // Every project, archived ones included (last): this page is where they are found again.
   const { rankedSnapshots: snapshots } = useLogicalProjectSnapshots();
-  const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(useShallow(selectSidebarThreadsAcrossEnvironments)),
+  );
   // Activity comes from unarchived threads only (archived ones may be stubs).
   const rows = useMemo(
     () =>

@@ -5,6 +5,7 @@ import { ArrowRightIcon, CopyPlusIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useThreadsVisibleWhileSharing } from "../../../sharingMode";
 import { useSettings, useUpdateSettings } from "../../../hooks/useSettings";
 import { useNodeCatalog } from "../../../environments/nodeCatalog";
 import { usePresentationTier } from "../../../hooks/usePresentationTier";
@@ -76,9 +77,11 @@ function PresenceDot(props: { readonly status: EnvironmentPresenceStatus }) {
 
 /** Thread count and last activity of one checkout. */
 function useCheckoutActivity(member: SidebarProjectGroupMember) {
-  const threads = useStore(
-    useShallow((state) =>
-      selectSidebarThreadsForProjectRef(state, scopeProjectRef(member.environmentId, member.id)),
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow((state) =>
+        selectSidebarThreadsForProjectRef(state, scopeProjectRef(member.environmentId, member.id)),
+      ),
     ),
   );
   return useMemo(

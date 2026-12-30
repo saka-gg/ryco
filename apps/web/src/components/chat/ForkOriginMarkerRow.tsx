@@ -17,13 +17,20 @@ import {
   forkOriginSourceLink,
   type ForkOriginTimelineEntry,
 } from "@ryco/client-runtime/state/session";
+import { isKeptNameHiddenWhileSharing } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { GitForkIcon } from "lucide-react";
 import { memo, useMemo } from "react";
 
 import { usePrimaryEnvironmentId } from "../../environments/primary/context";
-import { selectThreadAvailabilityByRef, useStore, type AppState } from "../../store";
+import { useSharingPrivacy } from "../../sharingMode";
+import {
+  selectSidebarThreadSummaryByRef,
+  selectThreadAvailabilityByRef,
+  useStore,
+  type AppState,
+} from "../../store";
 import { buildThreadRouteParams } from "../../threadRoutes";
 
 export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
@@ -45,6 +52,12 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
       [sourceRef],
     ),
   );
+  // Sharing mode: a private source is neither named nor linked (docs/sharing-mode.md).
+  const privacy = useSharingPrivacy();
+  const sourceHidden = useStore((state) =>
+    isKeptNameHiddenWhileSharing(selectSidebarThreadSummaryByRef(state, sourceRef), privacy),
+  );
+  const privateSource = sourceHidden ? FORK_ORIGIN_COPY.privateSource : null;
   const source = availability === "missing" && !link.reportsMissing ? "unknown" : availability;
   const router = useRouter({ warn: false });
   const openSource = () => {
@@ -67,7 +80,7 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
     if (!router) return;
     void router.navigate({ to: "/tasks", search: { task: taskId } });
   };
-  const title = `“${marker.sourceTitle}”`;
+  const title = privateSource ?? `“${marker.sourceTitle}”`;
   const details = [
     ...(source === "missing" ? [FORK_ORIGIN_COPY.sourceUnavailable] : []),
     forkOriginProviderLine(marker),
@@ -78,7 +91,7 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
   return (
     <div
       role="group"
-      aria-label={forkOriginHeadline(marker)}
+      aria-label={forkOriginHeadline(marker, privateSource)}
       className="flex w-full min-w-0 max-w-full flex-col gap-1 overflow-hidden py-2"
       data-fork-origin-id={marker.activityId}
       data-fork-origin-provider-context={marker.providerContext}
@@ -93,7 +106,7 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
             {forkOriginLead(marker)}
             {forkOriginIsMove(marker) ? ":" : ""}
           </span>
-          {source === "available" && router ? (
+          {source === "available" && !sourceHidden && router ? (
             <button
               type="button"
               onClick={openSource}

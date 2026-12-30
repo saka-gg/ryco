@@ -1,6 +1,7 @@
 import {
   createSidebarUndoHistory,
   createSidebarUndoLocalContextReader,
+  undoNoticesWhileSharing,
   type SidebarUndoNotice,
 } from "@ryco/client-runtime/state/threads";
 import { type ScopedThreadRef } from "@ryco/contracts";
@@ -11,6 +12,7 @@ import { readHostedWorkspaceState } from "./hostedHub/hostedConnectionCoordinato
 import { isHostedHubMode } from "./env";
 import { selectSidebarThreadSummaryByRef, selectProjectByRef, useStore } from "./store";
 import { newCommandId } from "./lib/utils";
+import { readSharingPrivacy, useSharingModeStore } from "./sharingMode";
 import { stackedThreadToast } from "./components/ui/toastHelpers";
 import { toastManager } from "./components/ui/toastManager";
 import { errorMessage } from "~/lib/errorMessage";
@@ -29,16 +31,23 @@ const visible = new Map<
     pending: boolean;
     applying: boolean | undefined;
     count: number | undefined;
+    nameHidden: boolean;
   }
 >();
+let current: readonly SidebarUndoNotice[] = [];
 export function presentSidebarUndoNotices(notices: readonly SidebarUndoNotice[]) {
+  current = notices;
+  const shown = undoNoticesWhileSharing(notices, readSharingPrivacy(), (target) =>
+    selectSidebarThreadSummaryByRef(useStore.getState(), target),
+  );
   for (const [id, entry] of visible) {
     if (!notices.some((notice) => notice.id === id)) {
       visible.delete(id);
       toastManager.close(entry.toastId);
     }
   }
-  for (const notice of notices) {
+  for (const [index, notice] of shown.entries()) {
+    const nameHidden = notice !== notices[index];
     const previous = visible.get(notice.id);
     // A bulk notice brings its own copy.
     const options = stackedThreadToast({
@@ -72,19 +81,25 @@ export function presentSidebarUndoNotices(notices: readonly SidebarUndoNotice[])
         pending: notice.pending,
         applying: notice.applying,
         count: notice.count,
+        nameHidden,
       });
     else if (
       previous.pending !== notice.pending ||
       previous.applying !== notice.applying ||
-      previous.count !== notice.count
+      previous.count !== notice.count ||
+      previous.nameHidden !== nameHidden
     ) {
       toastManager.update(previous.toastId, options);
       previous.pending = notice.pending;
       previous.applying = notice.applying;
       previous.count = notice.count;
+      previous.nameHidden = nameHidden;
     }
   }
 }
+
+// A notice already on screen loses its thread's name as sharing starts.
+useSharingModeStore.subscribe(() => presentSidebarUndoNotices(current));
 
 export const readSidebarUndoLocalContext = createSidebarUndoLocalContextReader({
   getState: () => useStore.getState(),

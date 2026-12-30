@@ -19,7 +19,7 @@ import type { ChatMessage } from "../../types";
 import { LazyExpandedImageDialog } from "../chat/chatViewLazySurfaces";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { MessageAttachments } from "../chat/MessageAttachments";
-import { useThreadTitle } from "../chat/ThreadMentionChip";
+import { useThreadTitle } from "../../hooks/useThreadTitle";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Spinner } from "../ui/spinner";

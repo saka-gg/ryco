@@ -3,6 +3,7 @@ import type {
   SidebarThreadOrStub,
   SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
+import { createSharingPrivacy, SHARING_PRIVACY_OFF } from "@ryco/client-runtime/state/threads";
 import { EnvironmentId, ProjectId, ThreadId, TurnId } from "@ryco/contracts";
 import { describe, expect, it } from "vitest";
 
@@ -84,6 +85,7 @@ function report(
     localEnvironmentId: LOCAL,
     localEnvironmentLive: true,
     continueThreadsAfterRestart: false,
+    privacy: SHARING_PRIVACY_OFF,
     ...overrides,
   });
 }
@@ -198,6 +200,17 @@ describe("buildDesktopQuitRunningChatsReport", () => {
     });
   });
 
+  it("counts a temporary chat while sharing, but does not name it", () => {
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: "2026-10-04T00:00:00.000Z",
+    };
+    const result = report([thread("a", { temporary, session: session("running") })], {
+      privacy: createSharingPrivacy({ active: true, privateTags: [] }),
+    });
+    expect(result).toMatchObject({ runningCount: 1, chats: [{ title: "Private thread" }] });
+  });
+
   it("passes raw titles through; Desktop main sanitizes them", () => {
     const result = report([thread("a", { title: "two\nlines", session: session("running") })]);
     expect(result.status === "known" && result.chats[0]?.title).toBe("two\nlines");
@@ -212,6 +225,7 @@ describe("createDesktopQuitGuardResponder", () => {
     const responder = createDesktopQuitGuardResponder({
       readThreads: () => threads,
       readLocalEnvironment: () => ({ id: LOCAL, live }),
+      readPrivacy: () => SHARING_PRIVACY_OFF,
       readContinueSetting: () => setting,
       writeContinueSetting: () => Promise.resolve(),
     });
@@ -232,6 +246,7 @@ describe("createDesktopQuitGuardResponder", () => {
     const responder = createDesktopQuitGuardResponder({
       readThreads: () => [],
       readLocalEnvironment: () => ({ id: LOCAL, live: true }),
+      readPrivacy: () => SHARING_PRIVACY_OFF,
       readContinueSetting: () => false,
       writeContinueSetting: async (enabled) => {
         writes.push(enabled);

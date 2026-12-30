@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { cn } from "~/lib/utils";
+import { useThreadsVisibleWhileSharing } from "../../../sharingMode";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
 import { isElectron } from "../../../env";
 import { useAccountIdentity, useAccountProfileRead } from "../../../hostedHub/accountIdentity";
@@ -65,7 +66,9 @@ const HOME_THREAD_ROWS = 5;
 export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
   const directory = useHostedDirectory();
   const { nodes, status, empty, isOwner } = directory;
-  const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(useShallow(selectSidebarThreadsAcrossEnvironments)),
+  );
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
   const apps = useHubApps(HOME_APPS_POLL_MS);
   const openNodeId = useHubHomeStore((state) =>

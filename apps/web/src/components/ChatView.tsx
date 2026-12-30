@@ -1,3 +1,4 @@
+import { useSharingPrivacy } from "../sharingMode";
 import { useAppKeybindings } from "../appKeybindings";
 import { notifyWorktreeSubmoduleSetup } from "./worktrees/worktreeCreationNotifications";
 import { closeThreadTerminal } from "../terminalClose";
@@ -1649,11 +1650,16 @@ export default function ChatView(props: ChatViewProps) {
     }
     return drafts;
   }, [draftThreadsByThreadKey, activeProjectRef]);
+  const sharingPrivacy = useSharingPrivacy();
   const activeWorktreeSessionTabs = useStore((state) => {
     if (!activeProjectRef || !activeThread) return EMPTY_SESSION_TABS;
     return sessionTabsSelector(
       selectSidebarThreadsForProjectRef(state, activeProjectRef),
-      { worktreeId: tabsWorktreeId ?? null, worktreePath: tabsWorktreePath ?? null },
+      {
+        worktreeId: tabsWorktreeId ?? null,
+        worktreePath: tabsWorktreePath ?? null,
+        sharing: { privacy: sharingPrivacy, openThreadId: activeThread.id },
+      },
       draftThreadSummariesForProject,
     );
   });

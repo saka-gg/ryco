@@ -82,6 +82,7 @@ import {
   readSidebarUndoLocalContext,
   sidebarUndo,
 } from "./sidebarUndo";
+import { setSharingMode } from "./sharingMode";
 import { requestThreadPinChange } from "./threadPinning";
 import { toastManager } from "./components/ui/toastManager";
 const target = { environmentId: EnvironmentId.make("node"), threadId: ThreadId.make("thread") };
@@ -106,6 +107,37 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("web sidebar undo readiness and ordering", () => {
+  it("takes a temporary chat's name off a notice on screen while sharing", () => {
+    state.thread = { title: "Gift ideas", projectId: "project", temporary: {} };
+    const shown = (call: unknown) => {
+      const { description, actionProps } = call as {
+        readonly description?: string;
+        readonly actionProps: { readonly "aria-label": string };
+      };
+      return [description, actionProps["aria-label"]];
+    };
+    try {
+      presentSidebarUndoNotices([
+        { id: 7, action: "archive", target, pending: false, threadTitle: "Gift ideas" },
+      ]);
+      expect(shown(vi.mocked(toastManager.add).mock.lastCall?.[0])).toEqual([
+        "Gift ideas",
+        "Undo archive Gift ideas",
+      ]);
+      expect(toastManager.update).not.toHaveBeenCalled();
+      setSharingMode(true);
+      expect(shown(vi.mocked(toastManager.update).mock.lastCall?.[1])).toEqual([
+        undefined,
+        "Undo archive",
+      ]);
+      setSharingMode(false);
+      expect(shown(vi.mocked(toastManager.update).mock.lastCall?.[1])[0]).toBe("Gift ideas");
+    } finally {
+      setSharingMode(false);
+      presentSidebarUndoNotices([]);
+    }
+  });
+
   it("settles on the current remote session once and discards Undo if it reconnects before acknowledgement", async () => {
     state.hosted = true;
     state.supported = false;

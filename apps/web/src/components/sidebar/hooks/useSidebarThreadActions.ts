@@ -7,6 +7,7 @@ import {
   type ThreadEnvMode,
   type ThreadId,
 } from "@ryco/contracts";
+import { shownThreadTitle } from "../../../sharingMode";
 import { isMacPlatform } from "../../../lib/utils";
 import { readLocalApi } from "../../../localApi";
 import { useComposerDraftStore, type DraftId } from "../../../composerDraftStore";
@@ -220,9 +221,10 @@ export function useSidebarThreadActions(params: {
       if (shouldConfirmDelete) {
         const confirmed = await api.dialogs.confirm(
           deleteConfirmationMessage(
-            threadKeys.map(
-              (threadKey) => sidebarThreadByKeyRef.current.get(threadKey)?.title ?? "",
-            ),
+            threadKeys.map((threadKey) => {
+              const thread = sidebarThreadByKeyRef.current.get(threadKey);
+              return thread ? shownThreadTitle(thread) : "";
+            }),
           ),
         );
         if (!confirmed) return;

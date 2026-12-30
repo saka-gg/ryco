@@ -21,6 +21,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 
+import { useThreadsVisibleWhileSharing } from "../../../sharingMode";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
 import { useComposerDraftStore } from "../../../composerDraftStore";
 import { usePrimaryEnvironmentId } from "../../../environments/primary";
@@ -111,7 +112,9 @@ const EMPTY_JIRA_PROJECT_LINKS: ReadonlyMap<string, string> = new Map();
  */
 export function PhoneHome() {
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
-  const sidebarThreads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
+  const sidebarThreads = useThreadsVisibleWhileSharing(
+    useStore(useShallow(selectSidebarThreadsAcrossEnvironments)),
+  );
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const projectFoldersById = useUiStateStore((store) => store.projectFoldersById);
   const projectFolderOrder = useUiStateStore((store) => store.projectFolderOrder);
@@ -353,12 +356,14 @@ function PhoneHomeProjectSection({
   readonly project: SidebarProjectSnapshot;
   readonly nested?: boolean;
 }) {
-  const threads = useStore(
-    useShallow(
-      useMemo(
-        () => (state: AppState) =>
-          selectSidebarThreadsForProjectRefs(state, project.memberProjectRefs),
-        [project.memberProjectRefs],
+  const threads = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow(
+        useMemo(
+          () => (state: AppState) =>
+            selectSidebarThreadsForProjectRefs(state, project.memberProjectRefs),
+          [project.memberProjectRefs],
+        ),
       ),
     ),
   );

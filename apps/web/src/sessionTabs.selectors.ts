@@ -1,4 +1,9 @@
 import { scopeThreadRef, scopedThreadKey } from "@ryco/client-runtime/scoped";
+import {
+  isThreadHiddenWhileSharing,
+  type SharingPrivacy,
+} from "@ryco/client-runtime/state/threads";
+import type { ThreadId } from "@ryco/contracts";
 import type { DraftThreadState } from "./composerDraftStore";
 import {
   deriveStatusBucket,
@@ -21,6 +26,8 @@ export interface SessionTabItem {
 export interface SessionTabsFilter {
   worktreeId: string | null | undefined;
   worktreePath: string | null | undefined;
+  /** Leaves out the chats sharing mode hides, but for the open one. */
+  sharing?: { readonly privacy: SharingPrivacy; readonly openThreadId: ThreadId };
 }
 
 // Adapt a composerDraftStore draft thread into the SidebarThreadSummary
@@ -102,16 +109,22 @@ export function createSessionTabsSelector(): (
     readonly drafts: ReadonlyArray<SidebarThreadSummary>;
     readonly worktreeId: string | null | undefined;
     readonly worktreePath: string | null | undefined;
+    readonly privacy: SharingPrivacy | undefined;
+    readonly openThreadId: ThreadId | undefined;
   } | null = null;
 
   return (threads, filter, drafts = NO_DRAFT_THREADS) => {
+    // Only matters, so only recomputes, while sharing.
+    const sharing = filter.sharing?.privacy.active ? filter.sharing : undefined;
     if (
       lastResult !== null &&
       lastInputs !== null &&
       lastInputs.threads === threads &&
       lastInputs.drafts === drafts &&
       lastInputs.worktreeId === filter.worktreeId &&
-      lastInputs.worktreePath === filter.worktreePath
+      lastInputs.worktreePath === filter.worktreePath &&
+      lastInputs.privacy === sharing?.privacy &&
+      lastInputs.openThreadId === sharing?.openThreadId
     ) {
       return lastResult;
     }
@@ -120,12 +133,20 @@ export function createSessionTabsSelector(): (
       drafts,
       worktreeId: filter.worktreeId,
       worktreePath: filter.worktreePath,
+      privacy: sharing?.privacy,
+      openThreadId: sharing?.openThreadId,
     };
     const matching: { readonly thread: SidebarThreadSummary; readonly recencyMs: number }[] = [];
     for (const list of [threads, drafts]) {
       for (const thread of list) {
         if (!isUnarchivedThreadEntry(thread)) continue;
         if (!threadBelongsToFilter(thread, filter)) continue;
+        if (
+          sharing &&
+          thread.id !== sharing.openThreadId &&
+          isThreadHiddenWhileSharing(thread, sharing.privacy)
+        )
+          continue;
         matching.push({ thread, recencyMs: threadRecencyMs(thread) });
       }
     }

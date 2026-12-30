@@ -1,3 +1,4 @@
+import { shownThreadTitle } from "../../sharingMode";
 import { useAppKeybindings } from "../../appKeybindings";
 import { Outlet, useParams } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
@@ -104,7 +105,7 @@ function ChatRouteGlobalShortcuts() {
       event.stopPropagation();
       void toggleThreadPin({
         threadKey: scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id)),
-        threadTitle: activeThread.title,
+        threadTitle: shownThreadTitle(activeThread),
         confirmUnpin: confirmThreadUnpin,
       });
       return;
