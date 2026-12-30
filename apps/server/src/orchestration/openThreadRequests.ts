@@ -2,7 +2,8 @@
  * The requests a thread still waits on the user for (approvals, questions, secret requests and
  * browser or terminal hand-offs), as the activities their cards are derived from. A thread window
  * holds only its newest activities, so an open request older than those rides along: without it
- * the thread list says the thread waits and the thread shows nothing to answer.
+ * the thread list says the thread waits and the thread shows nothing to answer. So does the newest
+ * report of how full its context window is, which a long stretch of subagent work leaves behind.
  *
  * Loaded on demand (`import()`), with the first thread window.
  *
@@ -14,7 +15,11 @@ import type {
   OrchestrationThreadActivity,
   ThreadId,
 } from "@ryco/contracts";
-import { compareThreadActivities, openRequestActivityIds } from "@ryco/shared/threadActivity";
+import {
+  compareThreadActivities,
+  isUsableContextUsage,
+  openRequestActivityIds,
+} from "@ryco/shared/threadActivity";
 import type { SqlClient } from "effect/sql/SqlClient";
 
 import { threadActivitiesByKind } from "../persistence/threadActivityKindReads.ts";
@@ -23,7 +28,7 @@ import { previewActivityPayload } from "./activityPayloadPreview.ts";
 /** More open requests than a person could work through; bounds what a window may gain. */
 const OPEN_REQUESTS_MAX = 50;
 
-interface OpenRequestRow {
+interface ActivityRow {
   readonly activityId: string;
   readonly turnId: string | null;
   readonly tone: OrchestrationThreadActivity["tone"];
@@ -41,7 +46,7 @@ interface OpenRequestRow {
  */
 export function readOpenThreadRequests(sql: SqlClient, threadId: ThreadId) {
   const activities = threadActivitiesByKind(sql, "a");
-  return sql<OpenRequestRow>`
+  return sql<ActivityRow>`
     WITH ledger AS MATERIALIZED (
       SELECT request_id, json_extract(identity_json, '$.requestEventId') AS event_id,
         'approval.requested' AS kind
@@ -93,20 +98,33 @@ export function readOpenThreadRequests(sql: SqlClient, threadId: ThreadId) {
   `;
 }
 
+/** The newest usable one: a seek on the kind index, whose rows of a thread are few. */
+export function readLatestContextUsage(sql: SqlClient, threadId: ThreadId) {
+  return sql<ActivityRow>`
+    SELECT a.activity_id AS "activityId", a.turn_id AS "turnId", a.tone, a.kind, a.summary,
+      a.payload_json AS "payload", a.sequence, a.created_at AS "createdAt"
+    FROM ${threadActivitiesByKind(sql, "a")}
+    WHERE a.kind = 'context-window.updated' AND a.thread_id = ${threadId}
+      AND json_extract(a.payload_json, '$.usedTokens') >= 0
+    ORDER BY a.sequence DESC, a.created_at DESC, a.activity_id DESC
+    LIMIT 1
+  `;
+}
+
 /**
- * The window with the open requests it does not hold, in display order. History paging continues
- * from the window's own rows, so it can read one of these again.
+ * The window with the open requests and the context report it does not hold, in display order.
+ * History paging continues from the window's own rows, so it can read one of these again.
  */
-export function withOpenThreadRequests<
+export function withOlderThreadState<
   T extends { readonly activities: ReadonlyArray<OrchestrationThreadActivity> },
 >(
   thread: T,
-  rows: ReadonlyArray<OpenRequestRow>,
+  rows: ReadonlyArray<ActivityRow>,
   payloads: OrchestrationActivityPayloadMode | undefined,
 ): T {
   if (rows.length === 0) return thread;
   const held = new Set<string>(thread.activities.map((activity) => activity.id));
-  const requests = rows
+  const older = rows
     .map((row): OrchestrationThreadActivity => {
       const payload = JSON.parse(row.payload) as unknown;
       const payloadBytes = Buffer.byteLength(row.payload, "utf8");
@@ -127,8 +145,14 @@ export function withOpenThreadRequests<
       };
     })
     .toSorted(compareThreadActivities);
-  const open = openRequestActivityIds(requests);
-  const missing = requests.filter((activity) => open.has(activity.id) && !held.has(activity.id));
+  const open = openRequestActivityIds(older);
+  // A report in the window is newer than any before it.
+  const reported = thread.activities.some(isUsableContextUsage);
+  const missing = older.filter(
+    (activity) =>
+      !held.has(activity.id) &&
+      (open.has(activity.id) || (!reported && isUsableContextUsage(activity))),
+  );
   if (missing.length === 0) return thread;
   return {
     ...thread,

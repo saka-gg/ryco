@@ -166,6 +166,19 @@ describe("threadActivity", () => {
     ]);
   });
 
+  it("keeps the newest usable context window report, however much work came after it", () => {
+    const usage = (id: string, usedTokens?: number) =>
+      activity(id, "context-window.updated", { usedTokens });
+    const work = [
+      usage("older", 10_000),
+      usage("newest", 20_000),
+      usage("empty"),
+      ...["agent-1", "agent-2", "agent-3"].map((id) => activity(id, "subagent.updated")),
+    ];
+    const ids = capThreadActivitiesPreservingMilestones(work, 2).map(({ id }) => id);
+    expect(ids).toEqual(["newest", "agent-2", "agent-3"]);
+  });
+
   it("keeps an open request with its answer under way, past later requests and work", () => {
     const session = { runtimeSessionId: "now" };
     const identity = { requestEventId: "asked:open", ...session };

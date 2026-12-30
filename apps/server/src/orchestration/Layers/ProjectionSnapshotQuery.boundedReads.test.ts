@@ -447,6 +447,49 @@ layer("bounded long-thread reads", (it) => {
     }),
   );
 
+  it.effect("sends the newest context report with a window that no longer holds it", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("context-report");
+      const at = (second: number) => `2026-10-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+      yield* sql`INSERT INTO projection_threads
+        (thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode, created_at, updated_at)
+        VALUES (${threadId}, 'report-project', 'Worker', '{"instanceId":"codex","model":"gpt-5"}', 'full-access', 'default', ${at(0)}, ${at(0)})`;
+      const add = (id: string, second: number, kind: string, payload: object) =>
+        sql`INSERT INTO projection_thread_activities
+          (activity_id, thread_id, turn_id, tone, kind, summary, payload_json, sequence, created_at)
+          VALUES (${id}, ${threadId}, NULL, 'info', ${kind}, 'Ran', ${JSON.stringify(payload)}, NULL, ${at(second)})`;
+      const window = capturing(
+        /kind = 'context-window\.updated'/,
+        query.getThreadWindow!({
+          threadId,
+          limits: { messages: 1, proposedPlans: 1, activities: 3, checkpoints: 1 },
+        }),
+      );
+      const ids = Effect.map(window, ({ result }) =>
+        result.thread.activities.map((activity) => activity.id as string),
+      );
+      yield* add("older", 1, "context-window.updated", { usedTokens: 10 });
+      yield* add("newest", 2, "context-window.updated", { usedTokens: 20 });
+      yield* add("unusable", 3, "context-window.updated", {});
+      for (const n of [4, 5, 6, 7]) yield* add(`agent-${n}`, n, "subagent.updated", {});
+      assert.deepStrictEqual(yield* ids, ["newest", "agent-5", "agent-6", "agent-7"]);
+
+      const { statements } = yield* window;
+      assert.lengthOf(statements, 1);
+      const plan = yield* planOf(statements[0]!);
+      assert.isTrue(
+        plan.every((step) => /^SEARCH a USING INDEX \S+kind_order/.test(step)),
+        JSON.stringify(plan),
+      );
+
+      // One the window holds is newer than any before it.
+      yield* add("latest", 8, "context-window.updated", { usedTokens: 30 });
+      assert.deepStrictEqual(yield* ids, ["agent-6", "agent-7", "latest"]);
+    }),
+  );
+
   it.effect("reads the newest finished reply of a period with one backwards seek", () =>
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
