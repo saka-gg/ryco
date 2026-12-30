@@ -25,6 +25,7 @@ export function createFakeHubDevice(): HubDevice {
       platform: "ios",
       variant: "production",
       appVersion: "1.0.0",
+      buildNumber: "42",
       deviceLabel: "Test phone",
       hosted: null,
     }),

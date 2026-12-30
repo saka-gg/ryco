@@ -17,6 +17,7 @@ extension CoreConfiguration {
       hub: hub,
       variant: value("RycoVariant").flatMap(Variant.init(rawValue:)) ?? .production,
       appVersion: value("CFBundleShortVersionString") ?? "",
+      buildNumber: value("CFBundleVersion"),
       deviceLabel: DeviceLabel.current,
       push: push)
   }

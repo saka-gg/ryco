@@ -33,6 +33,8 @@ export const CoreConfig = Schema.Struct({
   /** Which of the app's builds this is: it decides the sign-in callback's scheme. */
   variant: Schema.Literals(["development", "preview", "production"]),
   appVersion: Schema.String,
+  /** Which build of that version this is; null for one that does not say. */
+  buildNumber: Schema.NullOr(Schema.String),
   /** The name the Hub's consent page shows for this device. */
   deviceLabel: Schema.String,
   /** The push this build is signed for; null for a build that can receive none. */

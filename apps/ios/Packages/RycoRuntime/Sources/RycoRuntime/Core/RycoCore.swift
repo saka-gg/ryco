@@ -66,6 +66,8 @@ public struct CoreConfiguration: Sendable {
   public var hub: Hub?
   public var variant: Variant
   public var appVersion: String
+  /// Which build of that version this is; nil when it is not known.
+  public var buildNumber: String?
   public var deviceLabel: String
   /// Nil for a build that can receive none.
   public var push: Push?
@@ -77,13 +79,14 @@ public struct CoreConfiguration: Sendable {
 
   public init(
     script: CoreScript, hostedAppURL: URL? = nil, hub: Hub? = nil, variant: Variant,
-    appVersion: String, deviceLabel: String, push: Push? = nil
+    appVersion: String, buildNumber: String? = nil, deviceLabel: String, push: Push? = nil
   ) {
     self.script = script
     self.hostedAppURL = hostedAppURL
     self.hub = hub
     self.variant = variant
     self.appVersion = appVersion
+    self.buildNumber = buildNumber
     self.deviceLabel = deviceLabel
     self.push = push
   }
@@ -492,12 +495,13 @@ private struct StartConfiguration: Encodable {
     try container.encode(configuration.hub, forKey: .hub)
     try container.encode(configuration.variant, forKey: .variant)
     try container.encode(configuration.appVersion, forKey: .appVersion)
+    try container.encode(configuration.buildNumber, forKey: .buildNumber)
     try container.encode(configuration.deviceLabel, forKey: .deviceLabel)
     try container.encode(configuration.push, forKey: .push)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case hostedAppUrl, hub, variant, appVersion, deviceLabel, push
+    case hostedAppUrl, hub, variant, appVersion, buildNumber, deviceLabel, push
   }
 }
 

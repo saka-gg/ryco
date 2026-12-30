@@ -20,6 +20,7 @@ export interface HubBuildConfig {
   readonly hub: { readonly baseUrl: string; readonly relyingParty: string } | null;
   readonly variant: MobileAppVariant;
   readonly appVersion: string;
+  readonly buildNumber: string | null;
   readonly deviceLabel: string;
 }
 
@@ -37,6 +38,7 @@ function hubBuild(config: HubBuildConfig): HubHostBuild {
     platform: "ios",
     variant: config.variant,
     appVersion: config.appVersion,
+    buildNumber: config.buildNumber,
     deviceLabel: config.deviceLabel,
     hosted: parseMobileHostedConfig(
       config.hub === null

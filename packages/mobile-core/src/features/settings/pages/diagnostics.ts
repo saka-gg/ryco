@@ -19,7 +19,7 @@ import {
 /** Recent crashes, kept on this phone and copied only on request. */
 export function diagnosticsPage({ platform, settings }: SettingsCore): SettingsPage {
   const { crashLog } = settings;
-  const { appVersion, variant } = platform.hub.build();
+  const { appVersion, buildNumber = null, variant } = platform.hub.build();
   return {
     read: () => {
       const snapshot = i18n.getSnapshot();
@@ -36,7 +36,7 @@ export function diagnosticsPage({ platform, settings }: SettingsCore): SettingsP
       const report = formatCrashReport(history, {
         version: appVersion,
         variant,
-        buildNumber: null,
+        buildNumber,
         // Nothing of this app updates itself between releases.
         updateId: null,
         channel: null,
