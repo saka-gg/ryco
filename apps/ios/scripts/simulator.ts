@@ -17,6 +17,8 @@ const SHARED = [
   { name: "Ryco Native A", udid: "55847D4B-079E-43ED-AFD4-35A0272700F8" },
   { name: "Ryco Native B", udid: "0A88A31E-9DAC-4293-94FD-35943984A4A1" },
   { name: "Ryco Native C", udid: "E4F8DC1A-CC93-4361-93F0-546F871457C1" },
+  { name: "Ryco Native D", udid: "63531514-377F-42B2-A8E1-5913B8CB7D32" },
+  { name: "Ryco Native E", udid: "4EAB9540-87F1-46BB-A723-DE68E022CF1B" },
 ] as const;
 const defaultLocks = path.join(os.homedir(), "Library/Caches/ryco-native/locks");
 
