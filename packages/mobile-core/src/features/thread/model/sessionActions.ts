@@ -164,6 +164,16 @@ export function createThreadSessionActions(ids: {
     );
   }
 
+  /** Makes a temporary chat an ordinary one, together with the chats its agent started. */
+  async function keepTemporaryThread(api: EnvironmentApi, threadId: ThreadId): Promise<void> {
+    await api.orchestration.dispatchCommand({
+      type: "thread.temporary.set",
+      commandId: newCommandId(),
+      threadId,
+      rule: null,
+    });
+  }
+
   /**
    * Sets or changes the thread's goal (web's `dispatchThreadGoalUpdate`). `startTurn` asks the node
    * to start the turn that pursues it, for a thread that is idle.
@@ -224,6 +234,7 @@ export function createThreadSessionActions(ids: {
     setThreadTokenMode,
     setThreadArchived,
     setThreadSettled,
+    keepTemporaryThread,
     setThreadGoal,
     clearThreadGoal,
     stopThreadSession,

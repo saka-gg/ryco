@@ -12,6 +12,8 @@ function setup(stored: Record<string, string> = {}) {
   const storage = new Map(Object.entries(stored));
   const onRestored = vi.fn();
   const borrowed = new Set<string>();
+  /** Whether a chat is temporary; one that is missing here is not known yet. */
+  const temporary = new Map<string, boolean | null>();
   /** Reading one of these fails, until it is taken out again. */
   const unreadable = new Set<string>();
   const drafts = createDrafts({
@@ -25,9 +27,10 @@ function setup(stored: Record<string, string> = {}) {
     },
     lifecycle: { subscribe: () => () => undefined },
     isBorrowed: (key) => borrowed.has(key),
+    isTemporary: (key) => (temporary.has(key) ? temporary.get(key)! : false),
     onRestored,
   });
-  return { drafts, storage, unreadable, onRestored, borrowed };
+  return { drafts, storage, unreadable, onRestored, borrowed, temporary };
 }
 
 describe("text typed while the core changes it", () => {
@@ -108,6 +111,42 @@ describe("stored drafts", () => {
     drafts.saveSoon();
     await vi.advanceTimersByTimeAsync(500);
     expect(storage.get(STORED)).toContain("from the queue");
+  });
+
+  it("never hold a temporary chat's, until it is kept", async () => {
+    const { drafts, storage, temporary } = setup();
+    drafts.start();
+    temporary.set(KEY, true);
+    drafts.push(KEY, "a secret", 0);
+    drafts.leave(KEY, "m1", { prompt: "sent secret", attachments: [] });
+    drafts.push("other", "ordinary", 0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(drafts.read(KEY).text).toBe("a secret");
+    expect(storage.get(STORED)).toContain("ordinary");
+    expect(storage.get(STORED)).not.toContain("secret");
+    // Its machine deleted it: nobody knows it any more, and it is still not written.
+    temporary.set(KEY, null);
+    drafts.push(KEY, "a secret still", 0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(storage.get(STORED)).not.toContain("secret");
+    temporary.set(KEY, false);
+    drafts.recheckStorage();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(storage.get(STORED)).toContain("a secret still");
+  });
+
+  it("lose one whose chat turns out to be temporary", async () => {
+    const { drafts, storage, temporary } = setup({
+      [STORED]: JSON.stringify({ [KEY]: { text: "a secret" } }),
+    });
+    temporary.set(KEY, null);
+    await drafts.whenLoaded();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(storage.get(STORED)).toContain("a secret");
+    temporary.set(KEY, true);
+    drafts.recheckStorage();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(storage.get(STORED) ?? "").not.toContain("secret");
   });
 
   it("bring back a message that was never handed over, and only that", async () => {

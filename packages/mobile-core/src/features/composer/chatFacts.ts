@@ -42,6 +42,7 @@ import { derived, subscribeAll } from "../../bridge/source.ts";
 import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 import { threadStopping } from "../thread/model/optimisticThreadActionsModel.ts";
 import { deriveThreadCachedView } from "../thread/model/threadCachedViewModel.ts";
+import { threadTexts } from "../thread/texts.ts";
 import type { createComposerContext } from "./context.ts";
 import { readServerFollowUpQueueSupported } from "./delivery/followUpQueue.ts";
 import { newTaskAttachmentSendBlock } from "../newTask/model/newTaskAttachments.ts";
@@ -327,10 +328,15 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       steerEligibility,
       redirectFor,
       block,
-      storageProblem: composerStorageProblem({
-        drafts: drafts.isUnreadable(),
-        messages: outbox.isStoredQueueUnreadable(),
-      }),
+      storageProblem:
+        composerStorageProblem({
+          drafts: drafts.isUnreadable(),
+          messages: outbox.isStoredQueueUnreadable(),
+        }) ??
+        // A chat that is gone says so itself.
+        (phase === "loading" && draft.text !== "" && drafts.isWithheld(key)
+          ? threadTexts.read()("draft.notSaved")
+          : null),
     };
   }
 

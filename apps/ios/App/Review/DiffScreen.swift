@@ -35,8 +35,9 @@ struct DiffScreen: View {
       }
     }
     .navigationTitle((file as NSString).lastPathComponent)
-    .sheet(item: $shared) {
-      PatchShareSheet(file: $0.url).presentationDetents([.medium, .large])
+    // The patch is somebody's source: it does not stay behind.
+    .sheet(item: $shared, onDismiss: SharedPatch.removeAll) {
+      ShareSheet(item: $0.url).presentationDetents([.medium, .large])
     }
   }
 
@@ -181,32 +182,20 @@ struct DiffScreen: View {
 }
 
 /// A patch as a file, which is what other apps take.
-private struct SharedPatch: Identifiable {
+struct SharedPatch: Identifiable {
   let url: URL
   var id: URL { url }
 
   @concurrent static func write(_ text: String, named name: String) async throws -> SharedPatch {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "patches")
-    // One that a sheet left behind goes with the next.
-    try? FileManager.default.removeItem(at: folder)
+    removeAll()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appending(path: (name as NSString).lastPathComponent)
     try Data(text.utf8).write(to: url)
     return SharedPatch(url: url)
   }
-}
 
-private struct PatchShareSheet: UIViewControllerRepresentable {
-  let file: URL
+  /// Also for the start of the app: one that was ended leaves its patch behind.
+  static func removeAll() { try? FileManager.default.removeItem(at: folder) }
 
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    // The patch is somebody's source: it does not stay behind.
-    controller.completionWithItemsHandler = { [file] _, _, _, _ in
-      try? FileManager.default.removeItem(at: file)
-    }
-    return controller
-  }
-
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+  private static let folder = FileManager.default.temporaryDirectory.appending(path: "patches")
 }

@@ -50,6 +50,7 @@ import {
   listModelPickerEntries,
   resolveModelPickerSelection,
 } from "../composer/model/modelPickerModel.ts";
+import { offeredTokenModes, tokenModeConfig } from "../composer/model/sessionPolicyPresentation.ts";
 import type { AutomationEdit, automationsContract } from "./contract.ts";
 import type { AutomationsData, AutomationsSnapshot } from "./data.ts";
 import {
@@ -58,6 +59,7 @@ import {
   schedulePolicyModel,
   scheduleRepeatOf,
   scheduleShowsModelPicker,
+  scheduleTokenMode,
   withRepeat,
   withScheduleModel,
   type ScheduleEditorMode,
@@ -221,6 +223,15 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
     };
   }
 
+  /** The token modes a run of its own can have, and which it has; null where none is offered. */
+  function tokenModeOf({ draft, environmentId, isChoosingChat }: OpenForm) {
+    const settings = data.settingsOf(environmentId);
+    const modes = offeredTokenModes(settings);
+    return settings === undefined || modes.length === 0 || isChoosingChat || draft.target !== null
+      ? null
+      : { modes, selected: scheduleTokenMode(draft, settings.defaultAgentTokenMode) };
+  }
+
   /** Goes through every day up to the end: not again for each letter typed. */
   const runCount = derived(({ schedule, minute }: { schedule: string; minute: number }) =>
     countRuns(JSON.parse(schedule) as ScheduleInput, minute * MINUTE_MS),
@@ -291,6 +302,8 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
               ? (defaultScheduleModel(data.providersOf(picked.environmentId)) ??
                 emptyModelSelection())
               : draft.modelSelection,
+            // And its own default for them.
+            tokenMode: isMoving ? null : draft.tokenMode,
           },
         };
       }
@@ -379,6 +392,14 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
         );
         return mode === undefined ? form : withDraft({ ...draft, runtimeMode: mode.value });
       }
+      case "token-mode": {
+        const shown = tokenModeOf(form);
+        const mode = shown?.modes.find((each) => each === edit.id);
+        // The machine's default, picked again, stays its default.
+        return mode === undefined || mode === shown?.selected
+          ? form
+          : withDraft({ ...draft, tokenMode: mode });
+      }
       case "fix": {
         const snapshot = data.read();
         const { field, fix } =
@@ -430,6 +451,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       const repeat = scheduleRepeatOf(draft);
       const picker = scheduleModelPicker(providers, draft.modelSelection);
       const policy = schedulePolicyModel(draft, providers);
+      const tokens = tokenModeOf(form);
       const { editable, reason } = data.access(snapshot, environmentId);
       const isChats = isChatsAutomationScope(draft.projectId);
       const target = draft.target;
@@ -481,6 +503,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           searchModels: own("editor.searchModels"),
           noModels: own("editor.noModels"),
           permissions: own("detail.permissions"),
+          tokens: own("editor.tokens"),
         },
         title: draft.title,
         prompt: draft.prompt,
@@ -571,6 +594,15 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             detail: segment.description,
             isSelected: segment.selected,
           })),
+        tokenMode: tokens && {
+          value: tokenModeConfig[tokens.selected].label,
+          choices: tokens.modes.map((mode) => ({
+            id: mode,
+            label: tokenModeConfig[mode].label,
+            detail: tokenModeConfig[mode].description,
+            isSelected: mode === tokens.selected,
+          })),
+        },
         problems: problemsOf(form, errors, snapshot).map(({ field, text, fix }) => ({
           field,
           text,

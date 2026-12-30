@@ -46,7 +46,7 @@ extension View {
   func threadShare(_ file: Binding<URL?>) -> some View {
     sheet(isPresented: file.isSome()) {
       if let file = file.wrappedValue {
-        ShareSheet(file: file).presentationDetents([.medium, .large])
+        ShareSheet(item: file).presentationDetents([.medium, .large])
       }
     }
   }
@@ -89,22 +89,6 @@ extension Binding {
       if !$0 { wrappedValue = nil }
     }
   }
-}
-
-private struct ShareSheet: UIViewControllerRepresentable {
-  let file: URL
-
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    let dismiss = context.environment.dismiss
-    // Its cross closes nothing by itself inside a sheet. One activity called off leaves the others.
-    controller.completionWithItemsHandler = { activity, isCompleted, _, _ in
-      if isCompleted || activity == nil { dismiss() }
-    }
-    return controller
-  }
-
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// Pictures decoded at the size they are shown, away from the main thread.

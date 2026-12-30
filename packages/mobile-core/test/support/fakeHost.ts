@@ -140,6 +140,7 @@ export const DIRECT_ONLY = {
   hub: null,
   variant: "production",
   appVersion: "1.0.0",
+  buildNumber: "42",
   deviceLabel: "Test phone",
   push: null,
 } as const satisfies typeof CoreConfig.Type;

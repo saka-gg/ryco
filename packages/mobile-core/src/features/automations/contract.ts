@@ -208,6 +208,7 @@ const Form = Schema.Struct({
     searchModels: Schema.String,
     noModels: Schema.String,
     permissions: Schema.String,
+    tokens: Schema.String,
   }).annotate({ identifier: "EditorWords" }),
   /** What the fields open with; the person's typing is the screen's own. */
   title: Schema.String,
@@ -260,6 +261,12 @@ const Form = Schema.Struct({
   options: Schema.Array(Option),
   permission: Schema.String,
   permissions: Schema.Array(Choice),
+  /** Null where the machine's token saving is off, and for runs of a chat, which use that chat's. */
+  tokenMode: Schema.NullOr(
+    Schema.Struct({ value: Schema.String, choices: Schema.Array(Choice) }).annotate({
+      identifier: "TokenMode",
+    }),
+  ),
   problems: Schema.Array(
     Schema.Struct({
       field: Field,
@@ -309,6 +316,7 @@ const Edit = Schema.Union([
     choice: Schema.String,
   }),
   Schema.Struct({ kind: Schema.Literal("permission"), id: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("token-mode"), id: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("fix"), field: Field }),
 ]).annotate({ identifier: "Edit" });
 export type AutomationEdit = typeof Edit.Type;

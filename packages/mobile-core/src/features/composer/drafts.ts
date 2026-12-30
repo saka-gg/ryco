@@ -1,6 +1,7 @@
 import type { AppLifecycleService, KVService } from "@ryco/client-runtime/platform";
 
 import { createStoredLoad, parseStored } from "../../persistence/storedLoad.ts";
+import { createUnsentWorkGate } from "../chats/temporaryChats.ts";
 import {
   isDraftComposerFileAttachment,
   type DraftComposerAttachment,
@@ -103,6 +104,7 @@ export function createDrafts({
   kv,
   lifecycle,
   isBorrowed,
+  isTemporary = () => false,
   onRestored,
 }: {
   readonly kv: KVService;
@@ -112,12 +114,15 @@ export function createDrafts({
    * and after a restart nothing would say that sending it is an edit.
    */
   readonly isBorrowed: (threadKey: string) => boolean;
+  /** Whose drafts are never stored (`isTemporaryChat`). */
+  readonly isTemporary?: (threadKey: string) => boolean | null;
   /** A stored draft came back with attachments, whose uploads may have to go on. */
   readonly onRestored: (
     threadKey: string,
     attachments: ReadonlyArray<DraftComposerAttachment>,
   ) => void;
 }) {
+  const storage = createUnsentWorkGate(isTemporary);
   /** The stored drafts were read, or the first read failed and typing goes on without them. */
   let loaded = false;
   /** What was removed before the stored drafts were read; those are left out when they are. */
@@ -151,7 +156,9 @@ export function createDrafts({
     saveTimer = null;
     // Before the stored drafts were read, writing would replace them; reading them saves these.
     if (!storedDrafts.isRead()) return storedDrafts.retry();
+    storage.write(drafts.keys());
     const kept = [...drafts]
+      .filter(([key]) => storage.allows(key))
       .map(([key, { text, attachments, leaving }]) => {
         const unsent = [...leaving.values()];
         return isBorrowed(key)
@@ -216,6 +223,7 @@ export function createDrafts({
   function mergeStored(stored: unknown): void {
     const removed = removedBeforeRead.splice(0);
     const typed = [...drafts.keys()];
+    if (isRecord(stored)) storage.wasRead(Object.keys(stored));
     for (const [key, value] of isRecord(stored) ? Object.entries(stored) : []) {
       if (!isRecord(value)) continue;
       if (removed.some((matches) => matches(key))) {
@@ -257,6 +265,8 @@ export function createDrafts({
     whenLoaded,
     /** The stored drafts stay unreadable: what is typed now ends with this launch. */
     isUnreadable: storedDrafts.hasGivenUp,
+    /** It is not known yet whether this chat is a temporary one, so nothing new of it is stored. */
+    isWithheld: (key: string): boolean => isTemporary(key) === null && !storage.allows(key),
     read: (key: string): ChatDraft => entryOf(key),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
@@ -307,6 +317,10 @@ export function createDrafts({
     },
     /** `isBorrowed` changed without the text changing. */
     saveSoon,
+    /** Which chats may be stored may have changed. */
+    recheckStorage: (): void => {
+      if (storage.isOutdated()) saveSoon();
+    },
     /** Removes every draft whose chat matches, also those that are stored and not read yet. */
     removeMatching: (matches: (key: string) => boolean): void => {
       if (!storedDrafts.isRead()) removedBeforeRead.push(matches);

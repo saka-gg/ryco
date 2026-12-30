@@ -410,6 +410,11 @@ export const composerContract = defineFeature("composer", {
         title: Schema.NullOr(Schema.String),
         /** In place of the items when there are none. */
         emptyMessage: Schema.String,
+        /**
+         * The screen is shared, so private chats lose their names. When it changes, ask `suggest`
+         * again: the field's chips may name one.
+         */
+        hidesNames: Schema.Boolean,
       }),
       lists: { items: list(Suggestion) },
     }),

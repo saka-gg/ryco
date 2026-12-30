@@ -2,6 +2,8 @@
  * Automations of every kind on a scratch node. Nothing on its command line makes one, and each
  * would first have to be approved, so they are written into its database while it is stopped.
  */
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { ScratchNode } from "./scratchNode.ts";
@@ -175,7 +177,8 @@ function seed(database: DatabaseSync, only: ReadonlySet<string>): void {
 /**
  * `POST /automations` puts them all back as they were, or only those its body names in a list, and
  * `POST /automation-moved` with `{id}` changes one behind the phone's back, so that the machine
- * refuses the next change of it.
+ * refuses the next change of it. `POST /token-saving` with `{isOn}` turns the machine's token saving
+ * on or off; it starts again for it.
  */
 export function automationRequests(node: ScratchNode): ControlRequests {
   return {
@@ -184,6 +187,18 @@ export function automationRequests(node: ScratchNode): ControlRequests {
       await node.pause();
       try {
         write(node.database, (database) => seed(database, new Set(only)));
+      } finally {
+        await node.resume();
+      }
+      return "";
+    },
+    "/token-saving": async (body) => {
+      const { isOn } = JSON.parse(body) as { isOn: boolean };
+      const file = path.join(path.dirname(node.database), "settings.json");
+      await node.pause();
+      try {
+        const settings = JSON.parse(fs.readFileSync(file, "utf8")) as object;
+        fs.writeFileSync(file, JSON.stringify({ ...settings, tokenSaving: isOn }));
       } finally {
         await node.resume();
       }

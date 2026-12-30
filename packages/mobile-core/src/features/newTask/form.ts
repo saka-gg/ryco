@@ -786,7 +786,11 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     const task = selectTaskView(useLocalTasksStore.getState(), environmentId, taskId);
     if (!task) return;
     const { sidebarThreadSummaryById } = selectEnvironmentState(useStore.getState(), environmentId);
-    seed = taskChatSeed(task, (id) => sidebarThreadSummaryById[id]?.title ?? null);
+    seed = taskChatSeed(task, (id) => {
+      const chat = sidebarThreadSummaryById[id];
+      // The text is kept as a draft and outlives a temporary chat.
+      return chat === undefined || chat.temporary !== undefined ? null : chat.title;
+    });
     const { prompt, title, projectId, branch, baseBranch } = seed;
     locationEdited = true;
     // The task may arrive after the person began to type.

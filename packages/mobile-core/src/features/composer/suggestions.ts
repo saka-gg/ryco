@@ -19,6 +19,7 @@ import {
   selectSidebarThreadsAcrossEnvironments,
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
+  visibleThreadsWhileSharing,
 } from "@ryco/client-runtime/state/threads";
 import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import type { ProjectEntry, ScopedThreadRef } from "@ryco/contracts";
@@ -28,6 +29,7 @@ import {
   type ComposerInlineToken,
 } from "@ryco/shared/composerInlineTokens";
 
+import { subscribeAll } from "../../bridge/source.ts";
 import type { ChatFacts, ComposerServices } from "./chatFacts.ts";
 import { composerChip, skillLabelsByName, type ComposerChip } from "./model/composerChips.ts";
 import {
@@ -65,7 +67,7 @@ export function createSuggestions(
   services: ComposerServices,
   read: (ref: ScopedThreadRef) => ChatFacts,
 ) {
-  const { apis } = services;
+  const { apis, sharingMode } = services;
   const queries = new Map<string, Query>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
@@ -172,9 +174,13 @@ export function createSuggestions(
     );
   }
 
+  /** The chats a mention may name: none that the screen, while it is shared, must not show. */
   const threadsOf = ({ environmentId }: ChatFacts) =>
-    selectSidebarThreadsAcrossEnvironments(useStore.getState()).filter(
-      (thread) => thread.environmentId === environmentId,
+    visibleThreadsWhileSharing(
+      selectSidebarThreadsAcrossEnvironments(useStore.getState()).filter(
+        (thread) => thread.environmentId === environmentId,
+      ),
+      sharingMode.privacy(),
     );
 
   function itemsOf(
@@ -233,6 +239,7 @@ export function createSuggestions(
         open: query !== undefined && (items.length > 0 || query.trigger.kind === "path"),
         loading: query?.loading ?? false,
         title: composerMenuTitle(query?.trigger.kind ?? null),
+        hidesNames: sharingMode.privacy().active,
         emptyMessage: composerMenuEmptyText(query?.trigger.kind ?? null, query?.loading ?? false),
         items,
       };
@@ -257,7 +264,10 @@ export function createSuggestions(
     },
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
-      const stop = subscribeProjectProviderCommands(listener);
+      const stop = subscribeAll(
+        [subscribeProjectProviderCommands, sharingMode.subscribe],
+        listener,
+      );
       return () => {
         listeners.delete(listener);
         stop();

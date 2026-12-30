@@ -10,6 +10,7 @@ struct RycoApp: App {
   init() {
     RycoFonts.register()
     ThreadFiles.removeAll()
+    SharedPatch.removeAll()
     // The Expo app's bar title. Only the font: a background would replace the system's glass.
     UINavigationBar.appearance().titleTextAttributes = [
       .font: UIFont.systemFont(ofSize: 18, weight: .heavy)

@@ -29,7 +29,7 @@ function placeOf(row: InboxThreadRow, extra?: string): string {
 function leadsTo(
   row: InboxThreadRow,
   messageId?: MessageId,
-): Pick<SearchResult, "route" | "wokeAt"> {
+): Pick<SearchResult, "route" | "temporary" | "wokeAt"> {
   return {
     route: {
       name: "Thread",
@@ -39,6 +39,7 @@ function leadsTo(
         ...(messageId === undefined ? {} : { messageId }),
       },
     },
+    ...(row.temporary ? { temporary: true } : {}),
     ...(row.wokeAt ? { wokeAt: row.wokeAt } : {}),
   };
 }

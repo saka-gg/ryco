@@ -164,6 +164,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("marks a temporary chat", async () => {
+  const rule = { afterMinutes: 60, onClose: false, onSettle: false };
+  host.sync([
+    thread("plain", { title: "Fix login" }),
+    thread("brief", { title: "Try a login", temporary: { rule, since: minutesAgo(5) } }),
+  ]);
+  const screen = open();
+  await ask("login", { filter: "chats" });
+  await screen.settled();
+  const marks = screen
+    .state()
+    .sections[0]?.results.map(({ title, temporaryLabel }) => [title, temporaryLabel]);
+  expect(marks).toEqual(
+    expect.arrayContaining([
+      ["Fix login", null],
+      ["Try a login", "Temporary"],
+    ]),
+  );
+});
+
 it("asks no machine and no host until something is searched", async () => {
   const screen = open();
   await host.until(() => expect(screen.state().empty).toMatchObject({ kind: "copy" }));

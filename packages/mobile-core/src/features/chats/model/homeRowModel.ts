@@ -282,7 +282,7 @@ export function rowParts(chat: HomeChat, facts: HomeRowFacts): ReadonlyArray<Row
     );
   }
   if (says) parts.push(part(group.title, { icon: "group" }));
-  if (group?.named === true) parts.push(...temporaryParts(chat, t));
+  parts.push(...temporaryParts(chat, t));
   const live = facts.away === null;
   if (layout !== "section") {
     // Without an end of its title's line, the row says here what happens.

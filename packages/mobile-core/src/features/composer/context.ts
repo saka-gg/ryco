@@ -7,6 +7,8 @@ import type { PhoneHub } from "../../hostedHub/phoneHub.ts";
 import type { PreferencesStore } from "../../preferences/preferences.ts";
 import type { CorePlatform } from "../../runtime.ts";
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
+import { isTemporaryChat } from "../chats/temporaryChats.ts";
+import type { PhoneSettings } from "../settings/phoneSettings.ts";
 import { createThreadSessionActions } from "../thread/model/sessionActions.ts";
 import { createFollowUpQueue } from "./delivery/followUpQueue.ts";
 import { createThreadOutbox } from "./delivery/threadOutbox.ts";
@@ -28,10 +30,17 @@ export interface ComposerDeps {
   readonly hub: PhoneHub;
   /** The core's one store of them. */
   readonly preferences: PreferencesStore;
+  readonly settings: Pick<PhoneSettings, "sharingMode">;
 }
 
 /** The services every part of the composer works with, made once per core. */
-export function createComposerContext({ platform, registry, hub, preferences }: ComposerDeps) {
+export function createComposerContext({
+  platform,
+  registry,
+  hub,
+  preferences,
+  settings,
+}: ComposerDeps) {
   const { kv, randomUUID: newId, attachmentFiles: files } = platform;
   const newCommandId = () => CommandId.make(newId());
   const { supervisor } = registry.driver;
@@ -45,7 +54,11 @@ export function createComposerContext({ platform, registry, hub, preferences }: 
 
   const apis = createEnvironmentApis(supervisor);
   const queueStore = createMessageQueueStore();
-  const outbox = createThreadOutbox({ kv, queueStore });
+  const outbox = createThreadOutbox({
+    kv,
+    queueStore,
+    isTemporary: isTemporaryChat,
+  });
   const followUps = createFollowUpQueue({
     kv,
     ensureEnvironmentApi: apis.ensure,
@@ -82,6 +95,7 @@ export function createComposerContext({ platform, registry, hub, preferences }: 
     followUps,
     drain,
     sessions: createSessions(),
+    sharingMode: settings.sharingMode,
     unstartedChats: createUnstartedChats(),
     actions: createThreadSessionActions({ newCommandId, newId }),
     prewarm: createThreadSessionPrewarm({ readEnvironmentApi: apis.read }),

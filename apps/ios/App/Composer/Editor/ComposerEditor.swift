@@ -4,6 +4,8 @@ import SwiftUI
 /// The composer's text field: as tall as its text between three and seven lines, then it scrolls.
 /// Four lines of the accessibility text sizes: seven would leave nothing of the screen above it.
 struct ComposerEditor: UIViewRepresentable {
+  /// At the default text size; it follows the reader's own size as the text does. Dynamic Type
+  /// makes the lines taller but adds no empty ones, which would leave little of the chat.
   private static let minimumHeight: CGFloat = 70
 
   let model: ComposerModel
@@ -32,6 +34,7 @@ struct ComposerEditor: UIViewRepresentable {
     guard let width = proposal.width, width > 0, width < .infinity else { return nil }
     let content = uiView.sizeThatFits(CGSize(width: width, height: .infinity)).height
     let maximum = uiView.fonts.lineHeight * (textSize.isAccessibilitySize ? 4 : 7)
-    return CGSize(width: width, height: min(maximum, max(Self.minimumHeight, ceil(content))))
+    let minimum = Self.minimumHeight * typography.baseSize / RycoTypography.defaultBaseSize
+    return CGSize(width: width, height: min(maximum, max(minimum, ceil(content))))
   }
 }

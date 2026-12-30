@@ -371,6 +371,7 @@ describe("about and diagnostics", () => {
     const { control } = page.row("copy");
     const shown = JSON.stringify(page.read());
     expect(control.kind === "copy" && control.text).toContain("1.0.0");
+    expect(control.kind === "copy" && control.text).toContain("Build: 42");
     for (const secret of [
       "secret chat",
       "ticket",

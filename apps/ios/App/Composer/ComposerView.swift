@@ -66,6 +66,9 @@ struct ComposerView: View {
     }
     .onChange(of: model.isInUse, initial: true) { shrink.isHeld = model.isInUse }
     .onChange(of: model.draft.state, initial: true) { model.draftDidChange() }
+    .onChange(of: model.suggestions.state?.hidesNames) { was, _ in
+      if was != nil { model.nameChipsAgain() }
+    }
     .onChange(of: model.dictation.store.state, initial: true) { model.dictation.follow() }
     .sensoryFeedback(.impact(weight: .light), trigger: model.dictation.since == nil)
     .onChange(of: scenePhase) {

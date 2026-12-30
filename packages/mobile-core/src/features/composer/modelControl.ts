@@ -23,7 +23,6 @@ import {
   getModelSelectionOptionDescriptors,
   getProviderOptionCurrentValue,
 } from "@ryco/shared/model";
-import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 
 import type { ChatFacts, ComposerServices, OpenChat } from "./chatFacts.ts";
 import { errorMessage } from "./errorMessage.ts";
@@ -56,7 +55,7 @@ import {
   type ModelPickerModelRow,
 } from "./model/modelPickerTabsModel.ts";
 import { resolveSessionPolicySelection } from "./model/sessionPolicyModel.ts";
-import { tokenModeConfig, tokenModeOptions } from "./model/sessionPolicyPresentation.ts";
+import { offeredTokenModes, tokenModeConfig } from "./model/sessionPolicyPresentation.ts";
 import {
   modelPickerSelectionAvailable,
   threadSessionPolicyModel,
@@ -171,9 +170,7 @@ export function modelControlOf(chat: ChatFacts) {
   };
 }
 
-/** Token modes are only offered while the machine's token saving is on (docs/token-saving.md). */
-const tokenModesOf = ({ config }: ChatFacts) =>
-  config && tokenSavingOn(config.settings) ? tokenModeOptions : [];
+const tokenModesOf = ({ config }: ChatFacts) => offeredTokenModes(config?.settings);
 
 /** The access, mode and token menus, with the reason a choice is not offered. */
 export function accessControlOf(chat: ChatFacts) {

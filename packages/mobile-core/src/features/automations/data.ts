@@ -455,6 +455,8 @@ export function createAutomationsData(core: PhoneCore) {
       }),
     subscribeThreads: (listener: () => void) =>
       subscribeAll([(changed) => useStore.subscribe(changed), sharingMode.subscribe], listener),
+    settingsOf: (environmentId: string) =>
+      machines.read().configs.get(EnvironmentId.make(environmentId))?.settings,
     providersOf: (environmentId: string) =>
       machines.read().configs.get(EnvironmentId.make(environmentId))?.providers ?? [],
   };

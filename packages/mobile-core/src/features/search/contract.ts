@@ -38,6 +38,8 @@ const Result = Schema.Struct({
   snippet: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
   trailing: Schema.NullOr(Schema.String),
+  /** What marks a temporary chat, or a message of one; null on every other result. */
+  temporaryLabel: Schema.NullOr(Schema.String),
   accessibilityLabel: Schema.String,
   target: Target,
 }).annotate({ identifier: "Result" });

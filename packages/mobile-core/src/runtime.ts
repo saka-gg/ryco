@@ -229,7 +229,8 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     appLifecycle,
   });
-  const composer = createComposer({ platform, registry, hub, preferences });
+  const settings = createPhoneSettings({ platform, registry, hub, preferences });
+  const composer = createComposer({ platform, registry, hub, preferences, settings });
   const pullRequests = createPullRequests({ kv: platform.kv, registry });
   const notes = createProjectNotes({
     kv: platform.kv,
@@ -241,7 +242,6 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   const copyNodes = createCopyNodes({ platform, registry, hub, apis: composer.services.apis });
   const copies = createPhoneCopies({ platform, apis: composer.services.apis, copyNodes });
   const moves = createPhoneMoves({ platform, registry, composer, threadPins, copyNodes });
-  const settings = createPhoneSettings({ platform, registry, hub, preferences });
   const tasks = createPhoneTasks({
     platform,
     registry,

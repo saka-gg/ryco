@@ -392,6 +392,26 @@ longest that fits. Never let a line of text the core wrote be cut where it happe
 Their words come from the catalog `mobileThreadExtras`. Swift reads the fixed ones from the topic `thread.words`
 as `actions.words`; add one to `features/thread/words.ts`.
 
+### Temporary chats
+
+A chat that deletes itself ([temporary-chats.md](temporary-chats.md)) says so at its top, with the time that is left and
+**Keep**; the header's menu has the same Keep. `features/thread/temporary.ts` decides both. The machine alone deletes, so
+the text says what it will do: nothing while the agent works, and nothing the phone could promise while the machine is
+away: the text then says what this phone last heard, as that. Keep waits for the machine's word: it is not shown as done before, it cannot be pressed twice, and it is off while
+the machine is away. A chat that is deleted while it is open says that it is gone.
+
+Nothing of such a chat is written to the phone, and nothing of it leaves the app. `features/chats/temporaryChats.ts` has
+the rules; use them for every new place that saves or shows chats:
+
+- `isTemporaryChat(key)` is null for a chat the app does not know (yet). Do not save anything of an unknown chat.
+- `createUnsentWorkGate` keeps drafts and waiting messages in memory only. They are written once the chat is kept.
+- `savableHomeChats` and `withoutTemporaryThreads` are for saved lists and saved conversations.
+- `outsideTheApp(source)` is what widgets, the Live Activity, shortcuts and the app icon's menu may read.
+- `namedInNotifications(chats)` leaves out names that a notification must not say.
+- A file picked for a message is copied into the app's folder, because sending reads it. Nothing stored names the copies
+  of a temporary chat, so the next launch deletes them.
+- `visibleThreadsWhileSharing` hides private and temporary chats while the screen is shared, also behind `@`.
+
 ### A new task
 
 `App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
@@ -958,7 +978,7 @@ apps/ios/scripts/run.sh --device <name> --pair '<link>'            # the same on
 apps/ios/scripts/generate.sh && open apps/ios/Ryco.xcodeproj       # or work in Xcode
 ```
 
-**Simulators are shared.** All checkouts on the Mac use three, and `run.sh` and `e2e.ts` take whichever is
+**Simulators are shared.** All checkouts on the Mac use five, and `run.sh` and `e2e.ts` take whichever is
 free, wait if none is, and give it back when they end. To keep one for longer, as for looking around after
 `run.sh`, run a shell inside the helper; what you start there uses the simulator it holds:
 
@@ -967,7 +987,7 @@ node apps/ios/scripts/simulator.ts zsh
 ```
 
 A lock is a directory in `~/Library/Caches/ryco-native/locks/` that names the holder's process; one left by
-a process that died is taken over. `--simulator <udid>` picks one; any other than the shared three has no lock.
+a process that died is taken over. `--simulator <udid>` picks one; any other than the shared five has no lock.
 
 Without `--core-url` a phone needs no Mac afterwards: the core is in the app, and through the Hub it reaches
 its machines from anywhere.
@@ -1101,10 +1121,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   and after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
-- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list marks them inside a group, elsewhere it
-  only tells VoiceOver. The banner with the time left, "Keep this chat" (`features/thread/header.ts` does not pass
-  `temporary`) and the timer mark are missing. A saved copy of chats must leave them out (`savableHomeChats`), as
-  `environmentSnapshotCodec.ts` in `apps/mobile` does.
+- **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the app cannot start one, as the Expo app cannot. What is
+  typed or waiting in one is lost when the system ends the app, since none of it is written down.
 - **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`). A default model whose agent is turned off on the
   machine is offered all the same, as in the Expo app.
 - **From outside the app**: a phone build needs the App Group `group.<id>` on `<id>.share`. A form closed after it

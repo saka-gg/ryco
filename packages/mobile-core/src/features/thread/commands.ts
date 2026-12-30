@@ -21,6 +21,7 @@ import {
 import {
   CONTINUE_AFTER_FAILURE_PROMPT,
   failedTurnNotice,
+  selectSidebarThreadSummaryByRef,
   selectSubscribedClaudeReviewState,
   selectThreadByRef,
   selectThreadExistsByRef,
@@ -106,6 +107,12 @@ import {
 } from "./requests.ts";
 import { requestKey, type ThreadServices } from "./services.ts";
 import { retryStep } from "./stepTopic.ts";
+import {
+  KEEP_ANSWER_WAIT_MS,
+  KEEP_ECHO_WAIT_MS,
+  keepFailure,
+  TEMPORARY_SUBJECT,
+} from "./temporary.ts";
 import { threadTexts } from "./texts.ts";
 import { AUTO_LOAD_MAX_BYTES } from "./timelineRows.ts";
 import { readWholeMessage } from "./wholeMessage.ts";
@@ -962,6 +969,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
         .find(({ kind }) => kind === payload.banner)
         ?.actions.find(({ id }) => id === payload.action);
       if (offered?.enabled !== true) throw notReady("This cannot be done right now.");
+      if (payload.action === "keep") return { delivered: await keepChat(reader) };
       const turnId = view.chrome ? (failedTurnNotice(view.chrome)?.turnId ?? null) : null;
       if (payload.action === "dismiss" && turnId !== null) {
         overlays.dismissedTurns.set(reader.key, turnId);
@@ -990,6 +998,38 @@ export function createThreadCommands(services: ThreadServices): Commands {
   };
 
   /** The value stays in this call: no error, log or overlay ever holds it. */
+  /** The banner stays, its Keep taken, until the machine's own state says that the chat is kept. */
+  async function keepChat(reader: ThreadReader): Promise<boolean> {
+    const key = bannerKey(reader.key, "temporary");
+    const pending = { subject: TEMPORARY_SUBJECT, sending: "keep", error: null };
+    overlays.banners.set(key, pending);
+    // An answer that never comes must not leave the button off for good.
+    let giveUp: (reason: Error) => void = () => undefined;
+    const unanswered = new Promise<never>((_, reject) => (giveUp = reject));
+    const timer = setTimeout(() => giveUp(new Error("No answer.")), KEEP_ANSWER_WAIT_MS);
+    try {
+      await Promise.race([
+        actions.keepTemporaryThread(requireApi(reader.environmentId), reader.threadId),
+        unanswered,
+      ]);
+    } catch {
+      // It may have arrived all the same; keeping it twice changes nothing.
+      if (overlays.banners.get(key) === pending) {
+        overlays.banners.set(key, { ...pending, sending: null, error: keepFailure() });
+      }
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+    void waitForStoreCondition({
+      ready: (state) => selectSidebarThreadSummaryByRef(state, reader.ref)?.temporary === undefined,
+      timeoutMs: KEEP_ECHO_WAIT_MS,
+    }).then(() => {
+      if (overlays.banners.get(key) === pending) overlays.banners.set(key, undefined);
+    });
+    return true;
+  }
+
   async function answerSecret(
     payload: ThreadParams & { readonly requestId: string },
     answer: Parameters<typeof sendSecretRequestAnswer>[0]["answer"],

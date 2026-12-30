@@ -1,4 +1,5 @@
 import type { AgentTokenMode, ProviderInteractionMode, RuntimeMode } from "@ryco/contracts";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 // Type-only, so this module stays free of any React Native runtime import and
 // remains loadable in the node test env (program status §1.1).
 import type { PolicySymbol } from "./policySymbol.ts";
@@ -132,3 +133,11 @@ export const interactionModeOptions = Object.keys(
   interactionModeConfig,
 ) as ReadonlyArray<ProviderInteractionMode>;
 export const tokenModeOptions = Object.keys(tokenModeConfig) as ReadonlyArray<AgentTokenMode>;
+
+const NO_TOKEN_MODES: ReadonlyArray<AgentTokenMode> = [];
+
+/** The token modes a machine offers: none unless its token saving is on (docs/token-saving.md). */
+export const offeredTokenModes = (
+  settings: Parameters<typeof tokenSavingOn>[0] | null | undefined,
+): ReadonlyArray<AgentTokenMode> =>
+  settings && tokenSavingOn(settings) ? tokenModeOptions : NO_TOKEN_MODES;

@@ -182,12 +182,13 @@ describe("sending", () => {
       expect((await host.run("connection.remove", { environmentId })).error).toBeUndefined();
       fail();
       // Written after the failure, so whatever the failure put back is stored by then as well.
-      const elsewhere = { environmentId: "another-machine", threadId: "another-chat" };
-      const typed = { ...elsewhere, text: "Typed later", revision: 0 };
+      const elsewhere = createFakeChat();
+      const typed = { ...elsewhere.params, text: "Typed later", revision: 0 };
       expect((await host.run("composer.setDraft", typed)).error).toBeUndefined();
       const stored = () => [...host.storage.values()].join("\n");
       await eventually(() => expect(stored()).toContain("Typed later"));
       expect(stored()).not.toContain("Cut off");
+      elsewhere.dispose();
     },
   );
 
@@ -801,6 +802,32 @@ describe("suggestions", () => {
     ).toMatchObject({ text: "See @src/app.ts ", cursor: 16 });
   });
 
+  it("names no temporary chat while the screen is shared", async () => {
+    const rule = { afterMinutes: 60, onClose: false, onSettle: false };
+    chat.listWith([
+      { id: "plain", title: "Fix the login" },
+      { id: "brief", title: "Fix a secret", temporary: { rule, since: new Date().toISOString() } },
+    ]);
+    const view = await open();
+    const labels = () => view.suggestions().lists.items.map(({ label }) => label);
+    await type("See @Fix");
+    await eventually(() =>
+      expect(labels()).toEqual(expect.arrayContaining(["Fix the login", "Fix a secret"])),
+    );
+    const chip = async () =>
+      ((await type("See @thread:brief ")).chips as ReadonlyArray<{ label: string }>)[0]?.label;
+    expect(await chip()).toBe("Fix a secret");
+    await type("See @Fix");
+    expect(view.suggestions().state.hidesNames).toBe(false);
+    await host.run("settings.reportDevice", { languages: ["en"], isScreenCaptured: true });
+    await eventually(() => {
+      expect(labels()).toContain("Fix the login");
+      expect(labels()).not.toContain("Fix a secret");
+    });
+    expect(view.suggestions().state.hidesNames).toBe(true);
+    expect(await chip()).not.toContain("secret");
+  });
+
   it("names the chips in the text and keeps the last one while the text ends with it", async () => {
     await open();
     expect(await type("Use $pdf on @src/app.ts ")).toEqual({
@@ -932,6 +959,41 @@ describe("the draft", () => {
     const view = await open();
     expect(view.draft().state.text).toBe("Half a thou");
     expect(view.draft().state.revision).toBeGreaterThan(0);
+  });
+
+  it("of a temporary chat stays off the phone's storage until the chat is kept", async () => {
+    const rule = { afterMinutes: 60, onClose: false, onSettle: false };
+    chat.update({ temporary: { rule, since: new Date().toISOString() } });
+    const view = await open();
+    const stored = () => JSON.stringify([...host.storage]);
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await run("setDraft", { text: "Half a secret", revision: 0 });
+      host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
+      // Longer than a draft waits to be written.
+      await vi.advanceTimersByTimeAsync(1_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(stored()).not.toContain("secret");
+    chat.update({ temporary: undefined });
+    await eventually(() => expect(stored()).toContain("Half a secret"));
+    expect(view.draft().state.text).toBe("Half a secret");
+  });
+
+  it("says that it is not saved while nobody knows yet whether the chat is temporary", async () => {
+    // As after a launch without a connection: the machine has not said what it has.
+    chat.dispose();
+    const view = await open();
+    const notices = () => view.chat().notices.filter(({ kind }) => kind === "storage");
+    expect(view.chat().phase).toBe("loading");
+    expect(notices()).toEqual([]);
+    await run("setDraft", { text: "Half a thought", revision: 0 });
+    await eventually(() =>
+      expect(notices()).toEqual([
+        { kind: "storage", text: expect.stringContaining("not saved on this iPhone yet") },
+      ]),
+    );
   });
 
   it("is kept, and the chat says so, while the phone's storage does not answer", async () => {
@@ -1096,15 +1158,13 @@ describe("attachments", () => {
     expect((await host.run("connection.remove", { environmentId })).error).toBeUndefined();
     read();
     await sent;
-    await host.run("composer.setDraft", {
-      environmentId: "another-machine",
-      threadId: "another-chat",
-      text: "Typed later",
-      revision: 0,
-    });
+    const elsewhere = createFakeChat();
+    const typed = { ...elsewhere.params, text: "Typed later", revision: 0 };
+    await host.run("composer.setDraft", typed);
     const stored = () => [...host.storage.values()].join("\n");
     await eventually(() => expect(stored()).toContain("Typed later"));
     expect(stored()).not.toContain("Look");
+    elsewhere.dispose();
   });
 
   it("removes one, and keeps the files drafts still name at the next launch", async () => {

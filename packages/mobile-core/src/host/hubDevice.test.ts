@@ -10,6 +10,7 @@ const BUILD: HubBuildConfig = {
   hub: { baseUrl: "https://hub.example.test", relyingParty: "hub.example.test" },
   variant: "production",
   appVersion: "1.0.0",
+  buildNumber: "42",
   deviceLabel: "Test phone",
 };
 
@@ -109,6 +110,10 @@ it("reports a key outside secure hardware as no key", async () => {
 it("has no Hub in a build without one", () => {
   const { services } = createHostServices({ callService: vi.fn(), cancelService: vi.fn() });
   expect(createHubDevice(services, { ...BUILD, hub: null }, null).build().hosted).toBeNull();
+});
+
+it("knows which build of its version it is", () => {
+  expect(setUp().device.build()).toMatchObject({ appVersion: "1.0.0", buildNumber: "42" });
 });
 
 it("matches each inflated payload with its request", async () => {

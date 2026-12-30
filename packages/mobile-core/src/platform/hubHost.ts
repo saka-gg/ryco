@@ -92,6 +92,8 @@ export interface HubHostBuild {
   readonly platform: "ios" | "android";
   readonly variant: MobileAppVariant;
   readonly appVersion: string;
+  /** Which build of that version this is, for a report; absent or null when it is not known. */
+  readonly buildNumber?: string | null;
   /** The name the Hub's consent page shows for this device. */
   readonly deviceLabel: string;
   /** The Hub this build ships with; a saved Hub profile overrides it. */

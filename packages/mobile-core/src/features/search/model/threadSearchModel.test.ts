@@ -47,6 +47,14 @@ describe("thread search results", () => {
     });
   });
 
+  it("says of a temporary chat, and of a message in it, that it is one", () => {
+    const row = { ...ROW, temporary: true } as InboxThreadRow;
+    expect(chatSearchResult({ row, age: "3d" }).temporary).toBe(true);
+    expect(chatSearchResult({ row: ROW, age: "3d" })).not.toHaveProperty("temporary");
+    const messageId = MessageId.make("m1");
+    expect(messageSearchResult({ row, age: "3d", snippet: "", messageId }).temporary).toBe(true);
+  });
+
   it("names the delegating chat on a delegated task", () => {
     const child = { ...ROW, parentTitle: "Plan billing page" } as InboxThreadRow;
     expect(chatSearchResult({ row: child, age: "1h" }).detail).toBe(

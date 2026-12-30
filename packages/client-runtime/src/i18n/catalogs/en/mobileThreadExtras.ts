@@ -35,6 +35,26 @@ export const mobileThreadExtrasMessages = defineMessages("mobileThreadExtras", {
   "find.noneLoaded": "No results in the loaded messages",
   "find.searching": "Searching…",
   "find.none": "No results",
+
+  "temporary.awayDue": "Due to go in {span}, by what this iPhone last heard",
+  "temporary.awayOver": "Its time is up, by what this iPhone last heard",
+  "temporary.awayClosed":
+    "Goes ten minutes after this iPhone lost its machine, unless another device shows it",
+  "temporary.awayHeld": "Its agent was busy when its machine was last here",
+  "temporary.awayWaiting": "It was waiting for your answer when its machine was last here",
+  "temporary.awayHint":
+    "Its machine is away and decides alone. You can keep the chat once it is back.",
+  "gone.temporaryTitle": "This temporary chat is gone",
+  "gone.temporaryDetail": "Its machine deleted it, as it does with temporary chats.",
+  "gone.title": "This chat no longer exists",
+  "gone.detail": "It was deleted on its machine.",
+
+  "draft.notSaved":
+    "What you write here is not saved on this iPhone yet. It is lost if you close Ryco.",
+  "fork.privateSource": "a private chat",
+
+  "steer.pickup": "Picking this up at the next step",
+
   "artifacts.empty": "Pages and files the agent publishes in this chat show up here.",
   "artifacts.older": "Load earlier artifacts",
   "artifacts.loading": "Looking further back…",

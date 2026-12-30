@@ -54,7 +54,12 @@ private struct ThreadHeader: ViewModifier {
       }
   }
 
-  private var pill: some View {
+  /// None for a chat that is gone or not known yet: a pill without a title says nothing.
+  @ViewBuilder private var pill: some View {
+    if !header.title.isEmpty { titlePill }
+  }
+
+  private var titlePill: some View {
     Button { showsDetails = true } label: {
       RycoTitlePill(
         header.title, subtitle: header.subtitle, projectName: header.projectLabel,
@@ -128,6 +133,7 @@ private struct ThreadHeader: ViewModifier {
     case .archive: leave { await actions.setArchived(true) }
     case .unarchive: Task { _ = await actions.setArchived(false) }
     case .delete: deletes = true
+    case .keepTemporary: actions.run(.keep, of: .temporary)
     case .readAloud: reader.toggle(environmentId: actions.environmentId, threadId: actions.threadId)
     case .device:
       router.open(ThreadDeviceRoute(environmentId: actions.environmentId, threadId: actions.threadId))

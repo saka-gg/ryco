@@ -340,9 +340,15 @@ export function startThreadHost(
     checkpoints: [],
     session: null,
   };
-  /** The machine's thread list and the chat's window arrive, with these changes. */
-  const sync = (fields: Fields = {}, { hasMoreBefore = false } = {}) => {
-    thread = { ...thread, ...fields };
+  /** The machine's thread list, with `others` like this chat, and the chat's window arrive. */
+  const sync = (
+    fields: Fields = {},
+    { hasMoreBefore = false, others = [] }: { hasMoreBefore?: boolean; others?: Fields[] } = {},
+  ) => {
+    // An undefined field is one the machine's chat no longer has.
+    thread = Object.fromEntries(
+      Object.entries({ ...thread, ...fields }).filter(([, value]) => value !== undefined),
+    );
     const shell = decodeShell({
       snapshotSequence: 1,
       updatedAt: at(0),
@@ -357,15 +363,13 @@ export function startThreadHost(
           updatedAt: at(0),
         },
       ],
-      threads: [
-        {
-          ...thread,
-          latestUserMessageAt: at(1),
-          hasPendingApprovals: false,
-          hasPendingUserInput: false,
-          hasActionableProposedPlan: false,
-        },
-      ],
+      threads: [thread, ...others.map((other) => ({ ...thread, ...other }))].map((listed) => ({
+        latestUserMessageAt: at(1),
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        hasActionableProposedPlan: false,
+        ...listed,
+      })),
     });
     machine.orchestration.getThreadWindow.mockResolvedValue({ thread: decodeThread(thread) });
     const page = { oldestCursor: null, newestCursor: null, hasMoreBefore: false };

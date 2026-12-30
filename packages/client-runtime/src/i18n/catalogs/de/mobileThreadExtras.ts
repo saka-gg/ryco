@@ -33,6 +33,26 @@ export default {
   "find.noneLoaded": "Keine Treffer in den geladenen Nachrichten",
   "find.searching": "Suche läuft…",
   "find.none": "Keine Treffer",
+
+  "temporary.awayDue": "Soll in {span} gelöscht werden, soweit dieses iPhone weiß",
+  "temporary.awayOver": "Seine Zeit ist um, soweit dieses iPhone weiß",
+  "temporary.awayClosed":
+    "Wird zehn Minuten nach dem Verbindungsabbruch gelöscht, wenn ihn kein anderes Gerät zeigt",
+  "temporary.awayHeld": "Der Agent war beschäftigt, als sein Gerät zuletzt erreichbar war",
+  "temporary.awayWaiting": "Er wartete auf deine Antwort, als sein Gerät zuletzt erreichbar war",
+  "temporary.awayHint":
+    "Sein Gerät ist nicht erreichbar und entscheidet allein. Sobald es zurück ist, kannst du den Chat behalten.",
+  "gone.temporaryTitle": "Dieser temporäre Chat ist weg",
+  "gone.temporaryDetail": "Sein Gerät hat ihn gelöscht, wie alle temporären Chats.",
+  "gone.title": "Diesen Chat gibt es nicht mehr",
+  "gone.detail": "Er wurde auf seinem Gerät gelöscht.",
+
+  "draft.notSaved":
+    "Was du hier schreibst, ist noch nicht auf diesem iPhone gespeichert. Es geht verloren, wenn du Ryco schließt.",
+  "fork.privateSource": "einem privaten Chat",
+
+  "steer.pickup": "Der Agent liest das beim nächsten Schritt",
+
   "artifacts.empty":
     "Hier erscheinen Seiten und Dateien, die der Agent in diesem Chat veröffentlicht.",
   "artifacts.older": "Frühere Artefakte laden",

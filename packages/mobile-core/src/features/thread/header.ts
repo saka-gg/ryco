@@ -44,6 +44,7 @@ import { buildThreadHeaderModel, type ThreadHeaderModel } from "./model/threadHe
 import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
 import type { PendingBannerAction, ThreadServices } from "./services.ts";
+import { TEMPORARY_SUBJECT, temporaryBanner, temporaryTexts } from "./temporary.ts";
 
 type HeaderTopic = (typeof threadContract)["topics"]["header"];
 type HeaderState = HeaderTopic["state"]["Type"];
@@ -110,6 +111,7 @@ function menuItemId(
     case "notes":
     case "continue-elsewhere":
     case "copy-project":
+    case "keep-temporary":
       return action.id;
     case "settlement":
       return model.settlementAction?.kind ?? null;
@@ -141,6 +143,13 @@ function menuItems(
   });
 }
 
+/** The banner's Keep and the menu's are one: what one is allowed or waits for, the other is. */
+const keepItem = (item: MenuItem, banner: WireBanner | undefined): MenuItem => ({
+  ...item,
+  title: temporaryTexts()("keep.action"),
+  enabled: banner?.actions.some(({ id, enabled }) => id === "keep" && enabled) === true,
+});
+
 /** Reading aloud needs no machine: the reply is here. */
 function readAloudItems({ thread }: ThreadView): ReadonlyArray<MenuItem> {
   if (!thread || latestReply(thread.messages) === null) return [];
@@ -156,8 +165,8 @@ function readAloudItems({ thread }: ThreadView): ReadonlyArray<MenuItem> {
   ];
 }
 
-export const bannerKey = (threadKey: string, banner: "failed-turn" | "usage-limit") =>
-  `${threadKey}\n${banner}`;
+type PendingBanner = "failed-turn" | "temporary" | "usage-limit";
+export const bannerKey = (threadKey: string, banner: PendingBanner) => `${threadKey}\n${banner}`;
 
 /**
  * One failure of a turn. The session's stamp belongs to it: when the next start fails too, the
@@ -234,10 +243,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
     });
   };
 
-  const pendingOn = (
-    banner: "failed-turn" | "usage-limit",
-    subject: string,
-  ): PendingBannerAction | null => {
+  const pendingOn = (banner: PendingBanner, subject: string): PendingBannerAction | null => {
     const pending = overlays.banners.get(bannerKey(reader.key, banner));
     return pending?.subject === subject ? pending : null;
   };
@@ -360,8 +366,20 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
     ];
   }
 
+  const temporaryOf = ({ summary, online, connected, refusal, cached }: ThreadView) =>
+    summary &&
+    temporaryBanner({
+      summary,
+      connected: connected && !cached.actionsDisabled,
+      refusal,
+      outdated: !online || cached.headerForcedOffline,
+      pending: pendingOn("temporary", TEMPORARY_SUBJECT),
+      nowMs: Date.now(),
+    });
+
   return (view: ThreadView) => {
     const thread = view.chrome;
+    const temporary = temporaryOf(view);
     const settlement = settlementNow(view);
     const entry = firstThreadSettlementEntry(settlement);
     const usageLimit = usageLimitOf(view, entry?.canSnooze === true);
@@ -424,6 +442,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
               listThreadLifecycleActions({ ...view.summary, session: thread.session }).some(
                 ({ id }) => id === "stop-session",
               ),
+            temporary: temporary !== null,
             busy:
               !view.connected ||
               view.cached.actionsDisabled ||
@@ -434,12 +453,19 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
         ? []
         : sections.map(({ id, actions, more }): WireMenuSection => ({
             id,
-            items: [...menuItems(actions, model), ...(id === "chat" ? readAloudItems(view) : [])],
+            items: [
+              ...menuItems(actions, model).map((item) =>
+                item.id === "keep-temporary" ? keepItem(item, temporary?.banner) : item,
+              ),
+              ...(id === "chat" ? readAloudItems(view) : []),
+            ],
             more: menuItems(more ?? [], model),
           }));
-    const evaluations = [settlement?.nextSettlementEvaluationAtMs, usageLimit?.refreshAtMs].filter(
-      (at): at is number => typeof at === "number",
-    );
+    const evaluations = [
+      settlement?.nextSettlementEvaluationAtMs,
+      usageLimit?.refreshAtMs,
+      temporary?.nextChangeAtMs,
+    ].filter((at): at is number => typeof at === "number");
     return {
       model,
       menu,
@@ -447,7 +473,11 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
       tools,
       usageLimit,
       title: displayedThreadTitle(model?.title, overlays.renames.get(reader.key) ?? null) ?? "",
-      banners: [...topBanners(view), ...(usageLimit ? [usageLimitBanner(usageLimit)] : [])],
+      banners: [
+        ...(temporary ? [temporary.banner] : []),
+        ...topBanners(view),
+        ...(usageLimit ? [usageLimitBanner(usageLimit)] : []),
+      ],
       /** When time alone changes something here. */
       nextChangeAtMs: evaluations.length === 0 ? null : Math.min(...evaluations),
     };
@@ -476,7 +506,7 @@ export function headerTopic(
 ): TopicSource<HeaderTopic> {
   const reader = createThreadReader(services, params);
   const readHeader = createThreadHeader(services, reader);
-  const readAgents = createThreadAgents(reader);
+  const readAgents = createThreadAgents(services, reader);
   let wakeAt: ((atMs: number | null) => void) | null = null;
 
   return {
@@ -530,7 +560,7 @@ export function headerTopic(
                   : null,
                 menu,
                 agents: buildThreadAgentsEntry(readAgents(view)),
-                parent: parentOf(reader, view),
+                parent: parentOf(services, reader, view),
                 forkMessageId,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),
@@ -558,6 +588,7 @@ export function headerTopic(
           (listener) => useAgentControlStore.subscribe(listener),
           i18n.subscribe,
           (changed) => useDeviceStateStore.subscribe(changed),
+          services.core.settings.sharingMode.subscribe,
           ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
         ],
         onChange,
