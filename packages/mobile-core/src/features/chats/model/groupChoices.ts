@@ -32,20 +32,22 @@ const encode = Schema.encodeSync(SavedChoices);
 
 /**
  * The work groups opened or closed on this phone, by the id of their row, kept for the next start.
- * A search's own are not kept, nor any of a group with a temporary chat: its choice names the chat
- * and says whether it had finished.
+ * A search's own are not kept. Of a group with a temporary chat they are kept as if it had none: no
+ * choice names the chat or says whether it had finished, or that it held a group together.
  */
 export function createGroupChoices(kv: KVService) {
   const choices = createCell<ReadonlyMap<string, HomeGroupChoice>>(new Map());
-  /** Of a group that has a temporary chat now, or had one when the choice was made. */
-  const unsaved = new Set<string>();
+  /** What is saved instead of a choice for a group that had a temporary chat; null: nothing. */
+  const savedAs = new Map<string, HomeGroupChoice | null>();
   let write = Promise.resolve();
 
   const save = () => {
     const kept = [...choices.read()]
-      .filter(([id]) => !isFoundGroupId(id) && !unsaved.has(id))
-      .slice(-MAX_SAVED)
-      .map(([id, choice]) => ({ id, ...choice }));
+      .flatMap(([id, choice]) => {
+        const saved = savedAs.has(id) ? savedAs.get(id) : choice;
+        return isFoundGroupId(id) || saved == null ? [] : [{ id, ...saved }];
+      })
+      .slice(-MAX_SAVED);
     // One after the other: an earlier one that lands later would bring back what was forgotten.
     write = write
       .then(() =>
@@ -92,11 +94,13 @@ export function createGroupChoices(kv: KVService) {
     choose: (rowId: string, group: HomeGroup, choice: Omit<HomeGroupChoice, "done">) => {
       const before = choices.read();
       const next = withGroupChoice(before, rowId, group, choice);
-      const hasTemporary = group.chats.some(({ row }) => row.temporary === true);
+      const lasting = group.chats.filter(({ row }) => row.temporary !== true);
+      const keys = new Set(lasting.map(({ key }) => key));
+      const done = !group.summary.unfinishedKeys.some((key) => keys.has(key));
       for (const [id, made] of next) {
         if (before.get(id) === made) continue;
-        if (hasTemporary) unsaved.add(id);
-        else unsaved.delete(id);
+        if (keys.size === group.chats.length) savedAs.delete(id);
+        else savedAs.set(id, keys.size > 1 && keys.has(chatKeyOf(id)) ? { ...made, done } : null);
       }
       choices.write(next);
       void read.then(save);

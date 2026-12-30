@@ -251,7 +251,8 @@ describe("a temporary chat", () => {
 
     await relaunch();
     const list = openList();
-    expect(group(list, "host")).toMatchObject({ expanded: false });
+    // As it was opened, though all that is left of it has finished.
+    expect(group(list, "host")).toMatchObject({ expanded: true });
     expect(JSON.stringify(list.read())).not.toMatch(/private words|brief|\d working/u);
   });
 
@@ -262,6 +263,7 @@ describe("a temporary chat", () => {
     ]);
     const before = openList();
     expect(group(before, "brief")).toMatchObject({ title: SECRET });
+    await host.run("toggleWorkGroup", { rowId: groupId("brief") });
     await saved(["one"]);
     await relaunch();
     const list = openList();
