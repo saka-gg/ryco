@@ -23,7 +23,7 @@ import XCTest
 
     // Files the agent names lead to the file.
     app.links.matching(NSPredicate(format: "label CONTAINS 'README.md'")).firstMatch.tap()
-    try require(app.staticTexts["Not built yet"], "The file link led nowhere.")
+    try require(app.navigationBars["README.md"], "The file link led nowhere.")
   }
 
   func testOffersToCopyOnlyTheLastReplyOfATurn() async throws {
