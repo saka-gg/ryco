@@ -669,6 +669,9 @@ describe("model and access", () => {
 });
 
 describe("the context ring", () => {
+  const details = () =>
+    host.value<Topics["context"]>(host.subscribe("composer.context", chat.params)).state;
+
   const UNKNOWN = { percent: null, accessibilityLabel: "Context window use not known yet" };
   const gauge = (payload: Record<string, unknown>, turnId = "turn-1") => ({
     id: "gauge",
@@ -700,6 +703,88 @@ describe("the context ring", () => {
     // A request always takes some: 0 is a provider that has not counted yet.
     chat.update({ activities: [gauge({ usedTokens: 0, maxTokens: 200_000 })] });
     await eventually(() => expect(view.chat().contextUse).toEqual(UNKNOWN));
+  });
+
+  it("says what fills it when the parts add up, and else what the last request was", () => {
+    const report = {
+      usedTokens: 50_000,
+      maxTokens: 200_000,
+      totalProcessedTokens: 90_000,
+      inputTokens: 48_000,
+      cachedInputTokens: 38_000,
+      outputTokens: 2_000,
+      reasoningOutputTokens: 500,
+      compactsAutomatically: true,
+    };
+    chat.update({ activities: [gauge(report)] });
+    expect(details()).toMatchObject({
+      label: "25% used",
+      detail: "50k of 200k tokens",
+      fraction: 0.25,
+      parts: {
+        title: "What fills it",
+        items: [
+          { id: "cached", tokens: "38k", share: 0.76 },
+          { id: "input", label: "New input", tokens: "10k", share: 0.2 },
+          { id: "output", tokens: "2k", share: 0.04 },
+        ],
+      },
+      notes: [
+        "The agent makes room by itself when it gets full.",
+        "90k tokens processed in all of this chat.",
+      ],
+      cache: null,
+    });
+    // An agent that counts what it thought beside its output.
+    chat.update({ activities: [gauge({ ...report, usedTokens: 50_500 })] });
+    expect(details().parts).toMatchObject({
+      fills: true,
+      items: [{}, {}, {}, { id: "reasoning", tokens: "500" }],
+    });
+    chat.update({ activities: [gauge({ ...report, usedTokens: 12_000 })] });
+    expect(details().parts).toMatchObject({ title: "Last reported", fills: false });
+    chat.update({ activities: [] });
+    expect(details()).toMatchObject({
+      label: "Context window use not known yet",
+      fraction: null,
+      parts: null,
+    });
+  });
+
+  it("offers to make room where the agent can on request, or says what it waits for", async () => {
+    chat.update({ activities: [gauge({ usedTokens: 50_000, compactsOnRequest: true })] });
+    chat.startTurn();
+    await eventually(() =>
+      expect(details().compact).toMatchObject({
+        enabled: false,
+        detail: "Wait until the current turn finishes and the session is ready.",
+      }),
+    );
+    chat.update({
+      latestTurn: null,
+      session: {
+        threadId: chat.params.threadId,
+        status: "ready",
+        providerName: "codex",
+        providerInstanceId: "codex-1",
+        runtimeSessionId: "runtime-1",
+        runtimeMode: "approval-required",
+        activeTurnId: null,
+        lastError: null,
+        updatedAt: "2026-08-19T10:00:09.000Z",
+      },
+    });
+    await eventually(() => expect(details().compact).toMatchObject({ enabled: true }));
+    chat.disconnect();
+    await eventually(() =>
+      expect(details().compact).toMatchObject({
+        enabled: false,
+        detail: "Reconnect to compact this chat.",
+      }),
+    );
+    // One that compacts only by itself.
+    chat.update({ activities: [gauge({ usedTokens: 50_000, compactsAutomatically: true })] });
+    expect(details().compact).toBeNull();
   });
 
   it("does not know it of a chat that is not loaded", async () => {

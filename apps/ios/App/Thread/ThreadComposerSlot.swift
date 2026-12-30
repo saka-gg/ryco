@@ -32,6 +32,7 @@ struct ThreadComposerSlot: View {
     ComposerView(
       core: core, environmentId: chat.environmentId, threadId: chat.threadId, shrink: shrink,
       onSideChat: { chat.sheet = .sideChat }, onGoal: { chat.sheet = .goal },
+      onContext: { chat.sheet = .context },
       onJumpToLatest: feed.jumpToLatest
     )
     .onAppear {

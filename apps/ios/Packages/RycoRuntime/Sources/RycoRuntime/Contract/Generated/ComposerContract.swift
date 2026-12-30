@@ -489,6 +489,92 @@ public struct ComposerSideChatTopic: BridgeTopic, Codable, Hashable {
   }
 }
 
+public struct ComposerContextTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static func == (left: ComposerContextTopic, right: ComposerContextTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+
+  public static let name = "composer.context"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var label: String
+    public var detail: String?
+    public var fraction: Double?
+    public var parts: ComposerContextParts?
+    public var notes: [String]
+    public var cache: ComposerContextCache?
+    public var compact: ComposerContextCompact?
+
+    public init(label: String, detail: String?, fraction: Double?, parts: ComposerContextParts?, notes: [String], cache: ComposerContextCache?, compact: ComposerContextCompact?) {
+      self.label = label
+      self.detail = detail
+      self.fraction = fraction
+      self.parts = parts
+      self.notes = notes
+      self.cache = cache
+      self.compact = compact
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case label
+      case detail
+      case fraction
+      case parts
+      case notes
+      case cache
+      case compact
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.label, forKey: .label)
+      try container.encode(self.detail, forKey: .detail)
+      try container.encode(self.fraction, forKey: .fraction)
+      try container.encode(self.parts, forKey: .parts)
+      try container.encode(self.notes, forKey: .notes)
+      try container.encode(self.cache, forKey: .cache)
+      try container.encode(self.compact, forKey: .compact)
+    }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard ExactText.equal(left.label, right.label) else { return false }
+      guard ExactText.equal(left.detail, right.detail) else { return false }
+      guard left.fraction == right.fraction else { return false }
+      guard left.parts == right.parts else { return false }
+      guard ExactText.equal(left.notes, right.notes) else { return false }
+      guard left.cache == right.cache else { return false }
+      guard left.compact == right.compact else { return false }
+      return true
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+    }
+  }
+}
+
 public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
@@ -2453,6 +2539,115 @@ public struct ComposerSideDraft: Codable, Hashable, Sendable {
   }
 }
 
+public enum ComposerContextPartKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case cached
+  case input
+  case output
+  case reasoning
+}
+
+public struct ComposerContextPart: Codable, Hashable, Sendable {
+  public var id: ComposerContextPartKind
+  public var label: String
+  public var tokens: String
+  public var share: Double
+
+  public init(id: ComposerContextPartKind, label: String, tokens: String, share: Double) {
+    self.id = id
+    self.label = label
+    self.tokens = tokens
+    self.share = share
+  }
+
+  public static func == (left: ComposerContextPart, right: ComposerContextPart) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.tokens, right.tokens) else { return false }
+    guard left.share == right.share else { return false }
+    return true
+  }
+}
+
+public struct ComposerContextParts: Codable, Hashable, Sendable {
+  public var title: String
+  public var fills: Bool
+  public var items: [ComposerContextPart]
+
+  public init(title: String, fills: Bool, items: [ComposerContextPart]) {
+    self.title = title
+    self.fills = fills
+    self.items = items
+  }
+
+  public static func == (left: ComposerContextParts, right: ComposerContextParts) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.fills == right.fills else { return false }
+    guard left.items == right.items else { return false }
+    return true
+  }
+}
+
+public struct ComposerContextCache: Codable, Hashable, Sendable {
+  public var title: String
+  public var headline: String
+  public var lastRequest: String
+  public var totals: String?
+  public var caveat: String
+
+  public init(title: String, headline: String, lastRequest: String, totals: String?, caveat: String) {
+    self.title = title
+    self.headline = headline
+    self.lastRequest = lastRequest
+    self.totals = totals
+    self.caveat = caveat
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+    case headline
+    case lastRequest
+    case totals
+    case caveat
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.headline, forKey: .headline)
+    try container.encode(self.lastRequest, forKey: .lastRequest)
+    try container.encode(self.totals, forKey: .totals)
+    try container.encode(self.caveat, forKey: .caveat)
+  }
+
+  public static func == (left: ComposerContextCache, right: ComposerContextCache) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.headline, right.headline) else { return false }
+    guard ExactText.equal(left.lastRequest, right.lastRequest) else { return false }
+    guard ExactText.equal(left.totals, right.totals) else { return false }
+    guard ExactText.equal(left.caveat, right.caveat) else { return false }
+    return true
+  }
+}
+
+public struct ComposerContextCompact: Codable, Hashable, Sendable {
+  public var label: String
+  public var detail: String
+  public var enabled: Bool
+
+  public init(label: String, detail: String, enabled: Bool) {
+    self.label = label
+    self.detail = detail
+    self.enabled = enabled
+  }
+
+  public static func == (left: ComposerContextCompact, right: ComposerContextCompact) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.enabled == right.enabled else { return false }
+    return true
+  }
+}
+
 public enum ComposerSuggestionKind: String, Codable, Hashable, Sendable, CaseIterable {
   case file
   case folder
@@ -2690,5 +2885,5 @@ public enum ComposerCopyOutcome: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "456be8f77db34564"
+  public static let fingerprint = "41568b24f19695f6"
 }

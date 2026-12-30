@@ -31,7 +31,14 @@ struct ComposerFooter: View {
       }
       .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
       HStack(spacing: .ryco.x2) {
-        if !model.startsChat, let use = state?.contextUse { ComposerContextRing(use: use) }
+        if !model.startsChat, let use = state?.contextUse {
+          Button(action: model.onContext) {
+            ComposerContextRing(use: use).composerHitArea(leading: 14, trailing: 4)
+          }
+          .buttonStyle(.rycoPress)
+          .accessibilityLabel(use.accessibilityLabel)
+          .accessibilityIdentifier("composer.context")
+        }
         ComposerDictateButton(dictation: model.dictation)
         ComposerSendButton(model: model)
       }
@@ -309,9 +316,6 @@ private struct ComposerContextRing: View {
       }
     }
     .frame(width: 24, height: 24)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(use.accessibilityLabel)
-    .accessibilityIdentifier("composer.context")
   }
 }
 

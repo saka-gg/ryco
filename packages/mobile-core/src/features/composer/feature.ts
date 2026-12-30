@@ -9,7 +9,6 @@ import {
   type FollowUpQueueRow,
 } from "@ryco/client-runtime/state/message-queue";
 import { FORK_ORIGIN_COPY } from "@ryco/client-runtime/state/session";
-import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
@@ -22,20 +21,16 @@ import {
   contextHandoffModelLabel,
   derivePendingComposerHandoff,
 } from "../thread/model/contextHandoffModel.ts";
+import { threadTexts } from "../thread/texts.ts";
 import { attachmentRowsOf, KEPT_ATTACHMENT_PREFIX } from "./attachments.ts";
 import type { ChatFacts } from "./chatFacts.ts";
+import { contextState, contextUseOf } from "./contextDetails.ts";
 import { composerContract } from "./contract.ts";
 import type { ComposerCommandItem } from "./model/composerCommandMenuModel.ts";
 import { composerPlaceholder, type ComposerTuningChange } from "./model/composerFooterModel.ts";
 import { composerButtons, composerDelivery, composerNotices } from "./model/composerGate.ts";
 import type { ModelPickerRow } from "./model/modelPickerTabsModel.ts";
-import {
-  accessControlOf,
-  contextWindowSizeOf,
-  modelControlOf,
-  modelListOf,
-} from "./modelControl.ts";
-import { contextWindowModelLimitOf, summarizeContextWindow } from "./model/contextWindowSummary.ts";
+import { accessControlOf, modelControlOf, modelListOf } from "./modelControl.ts";
 import { queueRowOffers } from "./queueActions.ts";
 import { createThreadComposerPort } from "./threadPort.ts";
 import { isUnstartedRef } from "./unstartedChats.ts";
@@ -45,6 +40,8 @@ type Topics = (typeof composerContract)["topics"];
 type Commands = (typeof composerContract)["commands"];
 type ChatParams = Topics["chat"]["params"]["Type"];
 
+/** The age of the last request moves on without anything else changing. */
+const CONTEXT_REFRESH_MS = 60_000;
 /** A usage limit counts down to its reset without anything else changing. */
 const USAGE_LIMIT_REFRESH_MS = 30_000;
 
@@ -74,24 +71,6 @@ function handoffOf(chat: ChatFacts) {
     label: "Next message hands off context",
     accessibilityLabel: handoff.accessibilityLabel,
     models: { from: modelOf(handoff.source), to: modelOf(handoff.target) },
-  };
-}
-
-function contextUseOf(chat: ChatFacts) {
-  const { activities, providers, selectedModel } = chat;
-  // Claude names the size of its window only when a turn has ended. Until then it is the one the
-  // model pill shows, chosen or the model's default.
-  const usage = summarizeContextWindow(
-    deriveContextWindowUsage(
-      activities,
-      contextWindowSizeOf(chat),
-      contextWindowModelLimitOf(providers, selectedModel),
-    ),
-  );
-  return {
-    percent: usage === null || usage.fraction === null ? null : Math.round(usage.fraction * 100),
-    accessibilityLabel:
-      usage === null ? "Context window use not known yet" : `Context window ${usage.label}`,
   };
 }
 
@@ -135,7 +114,7 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
     handoff: handoffOf(chat),
     model: modelControlOf(chat),
     access: accessControlOf(chat),
-    contextUse: contextUseOf(chat),
+    contextUse: contextUseOf(chat, threadTexts.read()),
     controlsEnabled: !chat.policyBlocked && !session.changingPolicy,
     usageLimit: usageLimitOf(chat, warningsEnabled),
   };
@@ -285,7 +264,10 @@ export function composerFeature(core: PhoneCore): Feature {
               ? () => {}
               : supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId);
             const leave = composer.watch(ref);
-            const stop = subscribeAll([source.subscribe, every(USAGE_LIMIT_REFRESH_MS)], onChange);
+            const stop = subscribeAll(
+              [source.subscribe, threadTexts.subscribe, every(USAGE_LIMIT_REFRESH_MS)],
+              onChange,
+            );
             return () => {
               stop();
               leave();
@@ -328,6 +310,17 @@ export function composerFeature(core: PhoneCore): Feature {
           };
         });
         return isSide ? besideChat(source) : source;
+      },
+      context: (params) => {
+        const { read, subscribe } = chatTopic(params, (chat) => ({
+          state: contextState(chat, threadTexts.read()),
+          lists: {},
+        }));
+        return {
+          read,
+          subscribe: (onChange) =>
+            subscribeAll([subscribe, threadTexts.subscribe, every(CONTEXT_REFRESH_MS)], onChange),
+        };
       },
       sideChat: (params) => besideChat(chatTopic(params, sideChats.state)),
       suggestions: (params) => {

@@ -28,6 +28,7 @@ import SwiftUI
   /// The side chat was opened.
   @ObservationIgnored var onSideChat: () -> Void = {}
   @ObservationIgnored var onGoal: () -> Void = {}
+  @ObservationIgnored var onContext: () -> Void = {}
 
   @ObservationIgnored let core: RycoCore
   @ObservationIgnored private let sync: ComposerDraftSync

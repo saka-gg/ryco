@@ -55,4 +55,6 @@ export const THREAD_WORDS = [
   "goalClearDetail",
   "goalClear",
   "goalFailed",
+  "context",
+  "compactFailed",
 ] as const;

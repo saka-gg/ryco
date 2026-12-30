@@ -62,8 +62,10 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
     public var goalClearDetail: String
     public var goalClear: String
     public var goalFailed: String
+    public var context: String
+    public var compactFailed: String
 
-    public init(findInChat: String, previousMatch: String, nextMatch: String, closeSearch: String, searchFailed: String, matchFailed: String, agents: String, opensChat: String, expanded: String, collapsed: String, artifacts: String, noArtifacts: String, olderArtifactsFailed: String, shareOrSave: String, showInChat: String, openFailed: String, close: String, tryAgain: String, pageFailed: String, imageFailed: String, forkFromHere: String, forkFailed: String, forkEditFailed: String, forkOtherName: String, branchOrCommit: String, sideChat: String, sideHint: String, sideEmpty: String, sideEmptyDetail: String, sideAsk: String, sideSend: String, sideStop: String, sideNew: String, sideUnsent: String, sideUse: String, sideDiscard: String, sideAnswering: String, agentStop: String, agentMessage: String, agentSend: String, agentStopFailed: String, agentSendFailed: String, goal: String, goalEmpty: String, goalEmptyDetail: String, goalObjective: String, goalSet: String, goalEdit: String, goalSave: String, goalCancel: String, goalLastCheck: String, goalClearTitle: String, goalClearDetail: String, goalClear: String, goalFailed: String) {
+    public init(findInChat: String, previousMatch: String, nextMatch: String, closeSearch: String, searchFailed: String, matchFailed: String, agents: String, opensChat: String, expanded: String, collapsed: String, artifacts: String, noArtifacts: String, olderArtifactsFailed: String, shareOrSave: String, showInChat: String, openFailed: String, close: String, tryAgain: String, pageFailed: String, imageFailed: String, forkFromHere: String, forkFailed: String, forkEditFailed: String, forkOtherName: String, branchOrCommit: String, sideChat: String, sideHint: String, sideEmpty: String, sideEmptyDetail: String, sideAsk: String, sideSend: String, sideStop: String, sideNew: String, sideUnsent: String, sideUse: String, sideDiscard: String, sideAnswering: String, agentStop: String, agentMessage: String, agentSend: String, agentStopFailed: String, agentSendFailed: String, goal: String, goalEmpty: String, goalEmptyDetail: String, goalObjective: String, goalSet: String, goalEdit: String, goalSave: String, goalCancel: String, goalLastCheck: String, goalClearTitle: String, goalClearDetail: String, goalClear: String, goalFailed: String, context: String, compactFailed: String) {
       self.findInChat = findInChat
       self.previousMatch = previousMatch
       self.nextMatch = nextMatch
@@ -119,6 +121,8 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
       self.goalClearDetail = goalClearDetail
       self.goalClear = goalClear
       self.goalFailed = goalFailed
+      self.context = context
+      self.compactFailed = compactFailed
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -177,6 +181,8 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.goalClearDetail, right.goalClearDetail) else { return false }
       guard ExactText.equal(left.goalClear, right.goalClear) else { return false }
       guard ExactText.equal(left.goalFailed, right.goalFailed) else { return false }
+      guard ExactText.equal(left.context, right.context) else { return false }
+      guard ExactText.equal(left.compactFailed, right.compactFailed) else { return false }
       return true
     }
   }
@@ -4741,5 +4747,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "46a5a3bfd80a84d4"
+  public static let fingerprint = "54780a13e89b19dc"
 }

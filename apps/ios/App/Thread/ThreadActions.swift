@@ -5,7 +5,7 @@ import RycoRuntime
 import SwiftUI
 
 enum ThreadSheet: Identifiable, Hashable {
-  case agents, artifacts, goal, sideChat
+  case agents, artifacts, context, goal, sideChat
   /// A new chat from the reply with this id.
   case fork(messageId: String)
 
@@ -433,7 +433,7 @@ enum ThreadSheet: Identifiable, Hashable {
     Task {
       await core.attempt(
         ThreadCompactCommand(environmentId: environmentId, threadId: threadId),
-        orSay: "Could not compact the chat")
+        orSay: words.compactFailed)
     }
   }
 

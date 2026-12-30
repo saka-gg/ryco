@@ -3,7 +3,8 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { BottomSheet } from "../../components/BottomSheet";
-import { buildClaudeCacheDetail, CLAUDE_CACHE_UNKNOWN_DETAIL } from "./claudeCacheSummary";
+import { buildClaudeCacheDetail } from "@ryco/mobile-core/features/composer/model/claudeCacheSummary";
+import { threadTexts } from "@ryco/mobile-core/features/thread/texts";
 
 /**
  * What Claude reported about its prompt cache on the thread's last request: behind the ⓘ on
@@ -14,7 +15,8 @@ export function ClaudeCacheSheet(props: {
   readonly observation: ClaudeCacheObservation | undefined;
   readonly onClose: () => void;
 }) {
-  const detail = props.observation ? buildClaudeCacheDetail(props.observation) : null;
+  const t = threadTexts.read();
+  const detail = props.observation ? buildClaudeCacheDetail(props.observation, t) : null;
   return (
     <BottomSheet
       visible={props.visible}
@@ -42,7 +44,7 @@ export function ClaudeCacheSheet(props: {
           <Text className="text-xs text-foreground-tertiary">{detail.caveat}</Text>
         </View>
       ) : (
-        <Text className="pb-2 text-sm text-foreground-muted">{CLAUDE_CACHE_UNKNOWN_DETAIL}</Text>
+        <Text className="pb-2 text-sm text-foreground-muted">{t("cache.unknown")}</Text>
       )}
     </BottomSheet>
   );

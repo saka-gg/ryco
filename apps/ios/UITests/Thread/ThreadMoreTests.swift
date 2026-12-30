@@ -155,6 +155,54 @@ import XCTest
     try require(any("goal.empty"), "The goal was not cleared.")
   }
 
+  // MARK: The context window
+
+  func testSaysWhatFillsTheContextWindow() async throws {
+    let node = try ScratchNode()
+    let plain = try await node.startChat("Some context", "[usage 35] Say hello")
+    try await node.setProvider(.claude, isOn: true)
+    do {
+      let cached = try await node.startChat("With a cache", "[cache] go", with: .claude)
+      launchFresh(pairingLink: try await node.pairingLink())
+      let ring = app.buttons["composer.context"].firstMatch
+      let use = any("context.use")
+      try open(chat: plain)
+      try waitUntil(ring, "does not show the use") { $0.exists && $0.label.contains("35") }
+      ring.tap()
+      try waitUntil(use, "does not say how full it is") {
+        $0.exists && $0.label.contains("70k of 200k")
+      }
+      XCTAssertFalse(any("context.cache").exists, "A cache nobody reported.")
+      settle(1)
+      screenshotInBothAppearances("context plain")
+      app.buttons["Close"].firstMatch.tap()
+      app.navigationBars.buttons.firstMatch.tap()
+
+      try open(chat: cached)
+      try waitUntil(ring, "does not know the use") { $0.exists && $0.label.contains("used") }
+      ring.tap()
+      try require(any("context.parts"), "It does not say what fills it.")
+      try waitUntil(any("context.cache"), "does not tell the cache") {
+        $0.exists && $0.label.contains("38k read")
+      }
+      settle(1)
+      screenshotInBothAppearances("context parts")
+      app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + Self.largestText
+      relaunch()
+      try open(chat: cached)
+      try require(ring, "The ring is missing.")
+      ring.tap()
+      try require(use, "The details did not open.")
+      app.swipeUp()
+      settle(1)
+      screenshotInBothAppearances("context german largest text")
+    } catch {
+      try await node.setProvider(.claude, isOn: false)
+      throw error
+    }
+    try await node.setProvider(.claude, isOn: false)
+  }
+
   // MARK: The side chat
 
   private var sideField: XCUIElement { any("side.field") }

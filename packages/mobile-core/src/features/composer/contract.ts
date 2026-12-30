@@ -445,6 +445,54 @@ export const composerContract = defineFeature("composer", {
       }),
       lists: { exchanges: list(SideExchange) },
     }),
+    /** What fills the agent's context window, behind the ring. */
+    context: topic({
+      params: Chat,
+      state: Schema.Struct({
+        label: Schema.String,
+        detail: Schema.NullOr(Schema.String),
+        /** 0 to 1; null while the size or the use is not known. */
+        fraction: Schema.NullOr(Schema.Number),
+        parts: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            /** They add up to what is used; otherwise they are only what was last reported. */
+            fills: Schema.Boolean,
+            items: Schema.Array(
+              Schema.Struct({
+                id: Schema.Literals(["cached", "input", "output", "reasoning"]).annotate({
+                  identifier: "ContextPartKind",
+                }),
+                label: Schema.String,
+                tokens: Schema.String,
+                /** Of all parts, 0 to 1. */
+                share: Schema.Number,
+              }).annotate({ identifier: "ContextPart" }),
+            ),
+          }).annotate({ identifier: "ContextParts" }),
+        ),
+        notes: Schema.Array(Schema.String),
+        /** What Claude said about its prompt cache at its last request. */
+        cache: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            headline: Schema.String,
+            lastRequest: Schema.String,
+            totals: Schema.NullOr(Schema.String),
+            caveat: Schema.String,
+          }).annotate({ identifier: "ContextCache" }),
+        ),
+        /** `thread.compact` does it; null where the agent cannot on request. */
+        compact: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            detail: Schema.String,
+            enabled: Schema.Boolean,
+          }).annotate({ identifier: "ContextCompact" }),
+        ),
+      }),
+      lists: {},
+    }),
     /** What `/`, `$` and `@` offer at the caret `suggest` last reported. */
     suggestions: topic({
       params: Chat,
