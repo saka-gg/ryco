@@ -50,6 +50,8 @@ export interface ScratchNodeOptions {
   readonly codexLimitResetsAt?: Date | undefined;
   /** Its project is on a forge that has pull requests: `scratchForge.ts`. */
   readonly forge?: boolean;
+  /** It has no project, for one to be copied to it. */
+  readonly isEmpty?: boolean;
 }
 
 export interface ScratchNode {
@@ -121,6 +123,12 @@ const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32
 
 const DEMO_PROJECT = "Demo project";
 const repositoryOf = (name: string) => `https://git.example.invalid/demo/${name}.git`;
+
+/** One that ends by itself and one that has to be stopped. */
+const PROJECT_SCRIPTS = [
+  { name: "Check", command: "echo checking the project && sleep 2 && echo all good", icon: "test" },
+  { name: "Serve", command: "echo listening on port 4000 && sleep 600", icon: "play" },
+].map((script) => ({ id: script.name.toLowerCase(), runOnWorktreeCreate: false, ...script }));
 
 /**
  * Without the variables of the Ryco this may itself run in, which would point the CLI at it, and
@@ -245,6 +253,25 @@ async function nameOf(origin: string): Promise<string> {
   return ((await response.json()) as { label: string }).label;
 }
 
+/** The command line has no words for a project's scripts. */
+async function addScripts(origin: string, token: string): Promise<void> {
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const snapshot = (await (
+    await fetch(`${origin}/api/orchestration/snapshot`, { headers })
+  ).json()) as { readonly projects: ReadonlyArray<{ readonly id: string }> };
+  const response = await fetch(`${origin}/api/orchestration/dispatch`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      type: "project.meta.update",
+      commandId: `scratch-${randomBytes(8).toString("hex")}`,
+      projectId: snapshot.projects[0]?.id,
+      scripts: PROJECT_SCRIPTS,
+    }),
+  });
+  if (!response.ok) throw new Error(`No scripts: ${await response.text()}`);
+}
+
 /** Another process can take the free port before the server does; then the next one is tried. */
 export async function startScratchNode(
   options: ScratchNodeOptions = {},
@@ -279,7 +306,7 @@ async function createProject(folder: string, remote: string): Promise<void> {
 }
 
 async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode> {
-  const { hub, machine, codexLimitResetsAt, forge } = options;
+  const { hub, machine, codexLimitResetsAt, forge, isEmpty } = options;
   fs.mkdirSync(homes, { recursive: true });
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
@@ -427,7 +454,13 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
       await pause();
       await resume();
     }
-    await command("project", "add", project, "--title", DEMO_PROJECT);
+    if (isEmpty === true) {
+      fs.rmSync(project, { recursive: true });
+      fs.mkdirSync(path.join(root, "copies"));
+    } else {
+      await command("project", "add", project, "--title", DEMO_PROJECT);
+      await addScripts(origin, (await command("auth", "session", "issue", "--token-only")).trim());
+    }
   } catch (error) {
     await stop();
     throw error;

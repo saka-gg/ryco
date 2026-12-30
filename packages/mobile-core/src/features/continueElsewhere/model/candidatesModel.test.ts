@@ -12,7 +12,7 @@ import {
   type ContinueElsewhereMachine,
   type ContinueElsewhereMachineConfig,
   type ContinueElsewhereProjectSource,
-} from "./continueElsewhereCandidatesModel";
+} from "./candidatesModel.ts";
 
 const LAPTOP = "env-laptop" as EnvironmentId;
 const STUDIO = "env-studio" as EnvironmentId;

@@ -54,6 +54,7 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /forge-trouble` with `{what, trouble}` to have that forge refuse something or be slow,
  * `POST /scene` with `{scene}` for a link to each machine of `busyDay.ts`, and `POST /scene-offline`
  * and `POST /scene-online` with `{machine}` to stop one of them and start it again,
+ * `POST /empty-node` for a link to one without a project,
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
  * `POST /record` with `{of}` for what its simulators or its agents' page were asked to do,
@@ -73,6 +74,7 @@ async function startControl(
   secondNode: () => Promise<ScratchNode>,
   forgeNode: () => Promise<ScratchNode>,
   startScene: (scene: Scene) => Promise<ReadonlyArray<ScratchNode>>,
+  emptyNode: () => Promise<ScratchNode>,
   simulator: string,
   app: SimulatorApp,
   requests: ControlRequests,
@@ -132,6 +134,7 @@ async function startControl(
       await (request.url === "/scene-online" ? machine.resume() : machine.pause());
       return "";
     }
+    if (request.url === "/empty-node") return (await emptyNode()).pairingUrl();
     if (request.url === "/push") {
       execFileSync("xcrun", ["simctl", "push", simulator, APP, "-"], { input: body });
       return "";
@@ -317,7 +320,7 @@ export interface UITestRun {
   readonly simulator?: string | undefined;
   /** What `--only` was given: `<Target/Class/test>`, or several; everything without it. */
   readonly only?: ReadonlyArray<string> | undefined;
-  readonly startNode: (options?: Pick<ScratchNodeOptions, "forge">) => Promise<ScratchNode>;
+  readonly startNode: (options?: ScratchNodeOptions) => Promise<ScratchNode>;
   /** Runs once the node has its chats, before the tests; `cleanUp` undoes what it did. */
   readonly prepare?: (
     node: ScratchNode,
@@ -347,7 +350,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
     scenes.push(starting);
     return starting;
   };
-  const startNode: UITestRun["startNode"] = (options) => {
+  const startNode = (options?: ScratchNodeOptions) => {
     const starting = run.startNode(options);
     nodes.push(starting);
     return starting;
@@ -385,6 +388,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
   const node = await startNode();
   let second: Promise<ScratchNode> | undefined;
   let forge: Promise<ScratchNode> | undefined;
+  let empty: Promise<ScratchNode> | undefined;
   try {
     const threadId = await node.startThread("First chat", "Say hello");
     await node.startThread("Second chat", "Say hello again");
@@ -403,6 +407,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
         })),
       () => (forge ??= startNode({ forge: true })),
       startScene,
+      () => (empty ??= startNode({ isEmpty: true })),
       simulator.udid,
       app,
       prepared?.requests ?? {},

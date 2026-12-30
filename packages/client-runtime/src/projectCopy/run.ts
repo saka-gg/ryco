@@ -584,6 +584,7 @@ export function startProjectCopy(input: StartProjectCopyInput): ProjectCopyRun {
         throw new CopyFailure("export-failed", `The files can't be sent: ${skipped.reason}.`, null);
       }
       if (skipped.kind === "commits-bundle" && skipped.reason === "nothing unpushed") continue;
+      if (skipped.kind === "changes-patch" && skipped.reason === "no changes") continue;
       // The source left only the opted-in ignored files out of the patch (A33): the changes
       // themselves still come along.
       if (

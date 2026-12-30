@@ -6,16 +6,21 @@ import { chatsFeature } from "./features/chats/feature.ts";
 import { composerFeature } from "./features/composer/feature.ts";
 import { connectionFeature } from "./features/connection/feature.ts";
 import { devicesFeature } from "./features/devices/feature.ts";
+import { continueElsewhereFeature } from "./features/continueElsewhere/feature.ts";
 import { diagnosticsFeature } from "./features/diagnostics/feature.ts";
 import { filesFeature } from "./features/files/feature.ts";
 import { hubFeature } from "./features/hub/feature.ts";
+import { keyboardFeature } from "./features/keyboard/feature.ts";
 import { navigationFeature } from "./features/navigation/feature.ts";
 import { newTaskFeature } from "./features/newTask/feature.ts";
+import { notesFeature } from "./features/notes/feature.ts";
 import { notificationsFeature } from "./features/notifications/feature.ts";
 import { projectsFeature } from "./features/projects/feature.ts";
 import { pullRequestsFeature } from "./features/pullRequests/feature.ts";
 import { reviewFeature } from "./features/review/feature.ts";
 import { searchFeature } from "./features/search/feature.ts";
+import { projectCopyFeature } from "./features/projectCopy/feature.ts";
+import { scriptsFeature } from "./features/scripts/feature.ts";
 import { settingsFeature } from "./features/settings/feature.ts";
 import { shortcutsFeature } from "./features/shortcuts/feature.ts";
 import { sourceControlFeature } from "./features/sourceControl/feature.ts";
@@ -34,16 +39,21 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   composerFeature(core),
   connectionFeature(core),
   devicesFeature(core),
+  continueElsewhereFeature(core),
   diagnosticsFeature(),
   filesFeature(core),
   hubFeature(core),
+  keyboardFeature(),
   navigationFeature(),
   newTaskFeature(core),
+  notesFeature(core),
   notificationsFeature(core),
   projectsFeature(core),
   pullRequestsFeature(core),
   reviewFeature(core),
   searchFeature(core),
+  projectCopyFeature(core),
+  scriptsFeature(core),
   settingsFeature(core),
   shortcutsFeature(core),
   sourceControlFeature(core),

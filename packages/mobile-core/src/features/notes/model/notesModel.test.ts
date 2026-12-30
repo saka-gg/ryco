@@ -7,7 +7,7 @@ import {
   notesScopeOptions,
   notesStatusLabel,
   unsavedNoteScopes,
-} from "./notesModel";
+} from "./notesModel.ts";
 
 describe("notes editor", () => {
   it("shows the node's document when nothing is typed", () => {

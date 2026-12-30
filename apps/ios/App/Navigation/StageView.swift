@@ -7,6 +7,7 @@ struct StageView<Root: View>: View {
   @Bindable var stage: Stage
   @ViewBuilder let root: Root
 
+  @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
 
   var body: some View {
@@ -18,6 +19,12 @@ struct StageView<Root: View>: View {
       }
     }
     .environment(stage)
+    .background {
+      // Not before this phone may enter the workspace.
+      if router.top === stage, model.gate.state?.status == .unlocked {
+        HardwareShortcuts(topic: router.shortcuts)
+      }
+    }
     // Here and not at the root, which could not show it above a sheet.
     .rycoAlert("Ryco does not know this link", isPresented: unknownLink) {}
     .composerQuestionAlert(on: stage)

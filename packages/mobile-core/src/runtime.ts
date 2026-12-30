@@ -45,7 +45,12 @@ import {
 } from "./features/chats/model/threadPinStore.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { createCheckoutChanges, type CheckoutChanges } from "./features/files/checkoutChanges.ts";
+import { createPhoneMoves, type PhoneMoves } from "./features/continueElsewhere/phoneMoves.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
+import { createProjectNotes, type ProjectNotes } from "./features/notes/projectNotes.ts";
+import { startPhoneNodeDirectory } from "./features/projectCopy/nodeDirectory.ts";
+import { createCopyNodes, type CopyNodes } from "./features/projectCopy/copies.ts";
+import { createPhoneCopies, type PhoneCopies } from "./features/projectCopy/phoneCopies.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneTasks, type PhoneTasks } from "./features/tasks/service.ts";
 import { createPullRequests, type PullRequests } from "./features/pullRequests/pullRequests.ts";
@@ -108,6 +113,14 @@ export interface PhoneCore {
   readonly pullRequests: PullRequests;
   /** The folders whose files a turn changed. */
   readonly checkoutChanges: CheckoutChanges;
+  /** The projects' notes, and what was typed in them and is not saved yet. */
+  readonly notes: ProjectNotes;
+  /** Holds two machines while work goes from one to the other. */
+  readonly copyNodes: CopyNodes;
+  /** The projects on their way to another machine. */
+  readonly copies: PhoneCopies;
+  /** The chats on their way to another machine. */
+  readonly moves: PhoneMoves;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -205,6 +218,16 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   });
   const composer = createComposer({ platform, registry, hub, preferences });
   const pullRequests = createPullRequests({ kv: platform.kv, registry });
+  const notes = createProjectNotes({
+    kv: platform.kv,
+    appLifecycle,
+    apis: composer.services.apis,
+    environments: composer.services.environments,
+  });
+  const threadPins = createDeviceThreadPinStore(platform.kv);
+  const copyNodes = createCopyNodes({ platform, registry, hub, apis: composer.services.apis });
+  const copies = createPhoneCopies({ platform, apis: composer.services.apis, copyNodes });
+  const moves = createPhoneMoves({ platform, registry, composer, threadPins, copyNodes });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   const tasks = createPhoneTasks({
     platform,
@@ -227,6 +250,9 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     newTaskLaunches.forgetEnvironment(environmentId);
     tasks.forgetEnvironment(environmentId);
     pullRequests.forgetEnvironment(environmentId);
+    notes.forgetEnvironment(environmentId);
+    moves.forgetEnvironment(environmentId);
+    copies.forgetEnvironment(environmentId);
   };
 
   return {
@@ -235,13 +261,17 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     savedContent,
     settings,
-    threadPins: createDeviceThreadPinStore(platform.kv),
+    threadPins,
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
     tasks,
     newTaskLaunches,
     pullRequests,
     checkoutChanges,
+    notes,
+    copyNodes,
+    copies,
+    moves,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -263,6 +293,13 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         tasks.start(),
         newTaskLaunches.run(),
         pullRequests.start(),
+        notes.start(),
+        copies.start(),
+        startPhoneNodeDirectory({
+          catalog: copyNodes.catalog,
+          supervisor: registry.driver.supervisor,
+          readApi: composer.services.apis.read,
+        }),
         settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),

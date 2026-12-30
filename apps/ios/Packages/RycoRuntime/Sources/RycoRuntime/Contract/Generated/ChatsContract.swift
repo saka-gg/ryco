@@ -581,6 +581,35 @@ public struct ChatsDetailsCommand: BridgeCommand, Codable, Hashable {
   public typealias Failure = NoFailure
 }
 
+public struct ChatsOpenAtCommand: BridgeCommand, Codable, Hashable {
+  public var position: Int
+
+  public init(position: Int) {
+    self.position = position
+  }
+
+  public static let name = "chats.openAt"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var chat: ChatsOpenedChat?
+
+    public init(chat: ChatsOpenedChat?) {
+      self.chat = chat
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case chat
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.chat, forKey: .chat)
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
 public struct ChatsRunActionCommand: BridgeCommand, Codable, Hashable {
   public var rowId: String
   public var actionId: String
@@ -2284,6 +2313,22 @@ public struct ChatsDetails: Codable, Hashable, Sendable {
   }
 }
 
+public struct ChatsOpenedChat: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static func == (left: ChatsOpenedChat, right: ChatsOpenedChat) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+}
+
 public struct ChatsActionOutcomeDone: Codable, Hashable, Sendable {
   public init() {}
 }
@@ -2421,5 +2466,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "ad4c9c581c1dc2b8"
+  public static let fingerprint = "57ba07574b41bb06"
 }

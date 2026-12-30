@@ -12,6 +12,7 @@ import { createFollowUpQueue } from "./delivery/followUpQueue.ts";
 import { createThreadOutbox } from "./delivery/threadOutbox.ts";
 import { createThreadOutboxDrain } from "./delivery/threadOutboxDrain.ts";
 import { createThreadSessionPrewarm } from "./delivery/threadSessionPrewarm.ts";
+import { createLocalArrivals } from "./localArrivals.ts";
 import {
   claudeCacheReviewQuestion,
   createQuestions,
@@ -75,6 +76,7 @@ export function createComposerContext({ platform, registry, hub, preferences }: 
     confirmStopBackgroundWork,
     isClaudeResumeReviewEnabled,
     apis,
+    arrivals: createLocalArrivals(),
     queueStore,
     outbox,
     followUps,

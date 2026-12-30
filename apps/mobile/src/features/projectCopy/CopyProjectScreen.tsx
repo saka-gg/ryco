@@ -54,7 +54,7 @@ import {
   copyMembersOf,
   copyModeRows,
   copyStartLabel,
-} from "./copyProjectScreenModel";
+} from "@ryco/mobile-core/features/projectCopy/model/copyScreenModel";
 import {
   copyDestinationMemory,
   discardProjectCopy,

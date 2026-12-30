@@ -1,130 +1,14 @@
-import {
-  createEnvironmentApi,
-  subscribeEnvironmentSessionReadiness,
-} from "@ryco/client-runtime/connection";
-import {
-  nodeDirectoryEntries,
-  readNodeDirectoryFacts,
-  selectNodeDirectoryTargets,
-  startNodeDirectoryPublisher,
-  subscribeNodeDirectoryProjects,
-} from "@ryco/client-runtime/state/nodes";
-import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
-import type { EnvironmentId } from "@ryco/contracts";
-import type { NodePathHints } from "@ryco/contracts/project-copy";
+import { startPhoneNodeDirectory } from "@ryco/mobile-core/features/projectCopy/nodeDirectory";
 
-import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
+import { readEnvironmentApi } from "../../connection/environmentApi";
 import { createMobileConnectionRegistry } from "../../runtime/bootstrap";
-import { subscribeEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
-import { useStore } from "../../state/threadsRuntime";
 import { readMobileNodeCatalog, subscribeMobileNodeCatalog } from "./mobileNodeCatalog";
 
-/**
- * Publishes this phone's node directory to the machines it owns, as the
- * desktop and web do: the machines an agent there may name in a copy request
- * (`ryco_list_nodes`, `copyProjectToNode`), with each one's code directory and
- * the projects it has. The shared publisher decides what to send and when; this
- * binds it to the phone's catalog, connections, projects and path hints.
- */
-
-const pathHints = new Map<EnvironmentId, NodePathHints>();
-const pathHintReads = new Set<EnvironmentId>();
-const pathHintListeners = new Set<() => void>();
-
-function notifyPathHints(): void {
-  for (const listener of Array.from(pathHintListeners)) listener();
-}
-
-function admits(environmentId: EnvironmentId): boolean {
-  return mobileNodeMethodCapability(environmentId, AGENT_CONTROL_WS_METHODS.publishNodeDirectory)
-    .allowed;
-}
-
-function connectionFor(environmentId: EnvironmentId) {
-  const connection = createMobileConnectionRegistry().driver.supervisor.read(environmentId);
-  // An older node's API has no publish method.
-  const publish = connection
-    ? createEnvironmentApi(connection.client).agentControl?.publishNodeDirectory
-    : undefined;
-  return connection && publish ? { connection, publish } : null;
-}
-
-function readFacts(environmentId: EnvironmentId) {
-  return readNodeDirectoryFacts(
-    useStore.getState(),
-    environmentId,
-    pathHints.get(environmentId)?.defaultProjectDirectory ?? null,
-  );
-}
-
-/** Reads the code directory of every owned machine that has none yet (once per connection). */
-function readMissingPathHints(): void {
-  const snapshot = readMobileNodeCatalog();
-  for (const node of snapshot.nodes) {
-    const { environmentId } = node;
-    if (
-      node.transport === null ||
-      node.projectCopySupport !== "yes" ||
-      !snapshot.ownerEnvironmentIds.has(environmentId) ||
-      pathHints.has(environmentId) ||
-      pathHintReads.has(environmentId)
-    ) {
-      continue;
-    }
-    const connection = createMobileConnectionRegistry().driver.supervisor.read(environmentId);
-    const read = connection
-      ? createEnvironmentApi(connection.client).projects.pathHints
-      : undefined;
-    if (!read) continue;
-    pathHintReads.add(environmentId);
-    read({}).then(
-      (hints) => {
-        pathHintReads.delete(environmentId);
-        pathHints.set(environmentId, hints);
-        notifyPathHints();
-      },
-      () => {
-        // Tried again on the next catalog or connection change.
-        pathHintReads.delete(environmentId);
-      },
-    );
-  }
-}
-
-function subscribeSources(listener: () => void): () => void {
-  const onNodes = () => {
-    readMissingPathHints();
-    listener();
-  };
-  pathHintListeners.add(listener);
-  const unsubscribes = [
-    subscribeMobileNodeCatalog(onNodes),
-    subscribeEnvironmentServerConfigs(listener),
-    subscribeEnvironmentSessionReadiness(
-      createMobileConnectionRegistry().driver.supervisor,
-      onNodes,
-    ),
-    subscribeNodeDirectoryProjects(useStore, listener),
-  ];
-  readMissingPathHints();
-  return () => {
-    pathHintListeners.delete(listener);
-    for (const unsubscribe of unsubscribes) unsubscribe();
-  };
-}
-
-/** Starts publishing; returns the stop. Called once by the root copy host. */
+/** Starts publishing this phone's machines; returns the stop. Called once by the root copy host. */
 export function startMobileNodeDirectoryPublisher(): () => void {
-  const { supervisor } = createMobileConnectionRegistry().driver;
-  return startNodeDirectoryPublisher({
-    readDescriptor: (environmentId) =>
-      supervisor.read(environmentId)?.config.readNodeDescriptor() ?? undefined,
-    readEntries: () => nodeDirectoryEntries(readMobileNodeCatalog(), readFacts),
-    readTargets: () =>
-      selectNodeDirectoryTargets(readMobileNodeCatalog(), { admits, connectionFor }),
-    subscribe: subscribeSources,
-    now: Date.now,
-    setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
-    clearTimeout: (timer) => globalThis.clearTimeout(timer as ReturnType<typeof setTimeout>),
+  return startPhoneNodeDirectory({
+    catalog: { read: readMobileNodeCatalog, subscribe: subscribeMobileNodeCatalog },
+    supervisor: createMobileConnectionRegistry().driver.supervisor,
+    readApi: readEnvironmentApi,
   });
 }

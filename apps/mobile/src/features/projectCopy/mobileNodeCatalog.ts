@@ -14,10 +14,10 @@ import { useSavedEnvironments } from "../connection/useConnectionController";
 import { buildMobileNativeWorkspaceCatalog } from "@ryco/mobile-core/features/chats/model/nativeWorkspaceCatalogModel";
 import { useAuthoritativeNodeTrust } from "../home/useAuthoritativeNodeTrust";
 import {
-  buildMobileNodeCatalog,
-  EMPTY_MOBILE_NODE_CATALOG,
-  stableMobileNodeCatalog,
-} from "./mobileNodeCatalogModel";
+  buildPhoneNodeCatalog,
+  EMPTY_NODE_CATALOG,
+  stableNodeCatalog,
+} from "@ryco/mobile-core/features/projectCopy/model/nodeCatalogModel";
 
 /**
  * The phone's node catalog as a module store: the root host
@@ -25,7 +25,7 @@ import {
  * and publishes it here, so the copy manager, node acquisition and the copy
  * screen read one list outside React too.
  */
-let snapshot: NodeCatalogSnapshot = EMPTY_MOBILE_NODE_CATALOG;
+let snapshot: NodeCatalogSnapshot = EMPTY_NODE_CATALOG;
 const listeners = new Set<() => void>();
 
 export function readMobileNodeCatalog(): NodeCatalogSnapshot {
@@ -40,7 +40,7 @@ export function subscribeMobileNodeCatalog(listener: () => void): () => void {
 }
 
 function publishMobileNodeCatalog(next: NodeCatalogSnapshot): void {
-  const stable = stableMobileNodeCatalog(snapshot, next);
+  const stable = stableNodeCatalog(snapshot, next);
   if (stable === snapshot) return;
   snapshot = stable;
   for (const listener of Array.from(listeners)) listener();
@@ -112,7 +112,7 @@ export function usePublishMobileNodeCatalog(): void {
   );
   const next = useMemo(
     () =>
-      buildMobileNodeCatalog({
+      buildPhoneNodeCatalog({
         saved: rows.map((row) => ({
           environmentId: row.record.environmentId,
           label: row.record.label,

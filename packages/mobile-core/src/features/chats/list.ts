@@ -452,7 +452,11 @@ export function createChatsList(session: ChatsSession) {
     );
   };
 
-  const read = (): { readonly value: ListValue; readonly top: ReadonlyArray<HomeChat> } => {
+  const read = (): {
+    readonly value: ListValue;
+    readonly items: ReadonlyArray<HomeItem>;
+    readonly top: ReadonlyArray<HomeChat>;
+  } => {
     const t = homeTexts.read();
     const listed = home.read();
     const { environments, threads } = listed.workspace;
@@ -523,7 +527,7 @@ export function createChatsList(session: ChatsSession) {
       nowMs,
       t,
     });
-    return { value, top };
+    return { value, items, top };
   };
 
   /** Fetches the top chats once the tab has been in front and still for a moment. */
@@ -686,6 +690,11 @@ export function createChatsList(session: ChatsSession) {
     },
     /** The row as it is now; undefined once its chat is archived or gone. */
     row: (id: string): InboxThreadRow | undefined => home.read().byKey.get(id)?.row,
+    /** The chat at this place of the list as it is shown, from 0; null past its end. */
+    rowAt: (position: number): InboxThreadRow | null => {
+      const chats = read().items.flatMap((item) => (item.kind === "chat" ? [item.chat] : []));
+      return chats[position]?.row ?? null;
+    },
     details: (id: string) => {
       const listed = home.read();
       const chat = listed.byKey.get(id);

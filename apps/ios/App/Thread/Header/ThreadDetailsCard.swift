@@ -75,10 +75,27 @@ struct ThreadDetailsCard: View {
           .accessibilityIdentifier("thread.details.artifacts")
       }
       .padding(.top, .ryco.x2)
+      if header.scriptsAvailable || header.notesAvailable {
+        HStack(spacing: .ryco.x1_5) {
+          if header.scriptsAvailable {
+            quickButton("Scripts", "play") { open(tool: .scripts) }
+              .accessibilityIdentifier("thread.details.scripts")
+          }
+          if header.notesAvailable {
+            quickButton("Notes", "note.text") { open(tool: .notes) }
+              .accessibilityIdentifier("thread.details.notes")
+          }
+        }
+        .padding(.top, .ryco.x2)
+      }
     }
     .padding(.ryco.x3_5)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("thread.details")
+  }
+
+  private func open(tool: ThreadMenuItemKind) {
+    if let route = header.route(for: tool, in: actions) { open(route) }
   }
 
   private func line(_ icon: String, _ text: String, detail: String?) -> some View {
@@ -125,6 +142,27 @@ struct ThreadDetailsCard: View {
     case .merged: .merged
     case .closed: .closed
     case .neutral: .neutral
+    }
+  }
+}
+
+extension ThreadHeaderTopic.State {
+  /// The screen a menu item leads to; nil for one that acts on the chat itself.
+  @MainActor func route(for item: ThreadMenuItemKind, in chat: ThreadActions) -> (any AppRoute)? {
+    switch item {
+    case .scripts:
+      return ThreadScriptsRoute(environmentId: chat.environmentId, threadId: chat.threadId)
+    case .notes:
+      return projectId.map {
+        ProjectNotesRoute(
+          environmentId: chat.environmentId, projectId: $0, worktreeId: worktreeId)
+      }
+    case .continueElsewhere:
+      return ThreadContinueElsewhereRoute(
+        environmentId: chat.environmentId, threadId: chat.threadId)
+    case .copyProject:
+      return projectId.map { CopyProjectRoute(environmentId: chat.environmentId, projectId: $0) }
+    default: return nil
     }
   }
 }

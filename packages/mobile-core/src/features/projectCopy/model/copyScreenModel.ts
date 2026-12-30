@@ -31,41 +31,60 @@ export interface CopyModeRow {
   readonly available: boolean;
 }
 
-const MODE_LABELS: Readonly<Record<ProjectCopyMode, string>> = {
-  clone: "Clone from the remote",
-  "send-files": "Send the files",
-  link: "Link the existing folder",
+/** The phone's own words for the ways to copy; the reasons come from the shared plan. */
+export interface CopyModeWords {
+  readonly labels: Readonly<Record<ProjectCopyMode, string>>;
+  readonly clones: string;
+  readonly cloneUnavailable: string;
+  readonly unreachable: string;
+  readonly sends: string;
+  readonly sendUnavailable: string;
+  readonly links: string;
+}
+
+const ENGLISH: CopyModeWords = {
+  labels: {
+    clone: "Clone from the remote",
+    "send-files": "Send the files",
+    link: "Link the existing folder",
+  },
+  clones: "Clones the repository there.",
+  cloneUnavailable: "No remote to clone from.",
+  unreachable: "The destination can't reach the remote.",
+  sends: "This phone carries the repository over, history included.",
+  sendUnavailable: "Not possible for this project.",
+  links: "Adds the checkout that is already there, copying nothing.",
 };
 
 /** The How rows: each mode with what it does or why it can't, in the order the form shows them. */
-export function copyModeRows(options: ProjectCopyOptionsPlan): ReadonlyArray<CopyModeRow> {
-  const clone = options.modes.clone;
+export function copyModeRows(
+  options: ProjectCopyOptionsPlan,
+  words: CopyModeWords = ENGLISH,
+): ReadonlyArray<CopyModeRow> {
+  const { clone, sendFiles, link } = options.modes;
   const cloneDetail = clone.available
     ? clone.reachable === false
-      ? (clone.reachabilityDetail ?? "The destination can't reach the remote.")
-      : (clone.remoteUrl ?? "Clones the repository there.")
-    : (clone.reason ?? "No remote to clone from.");
-  const rows: CopyModeRow[] = [
-    { mode: "clone", label: MODE_LABELS.clone, detail: cloneDetail, available: clone.available },
-    {
-      mode: "send-files",
-      label: MODE_LABELS["send-files"],
-      detail: options.modes.sendFiles.available
-        ? "This phone carries the repository over, history included."
-        : (options.modes.sendFiles.reason ?? "Not possible for this project."),
-      available: options.modes.sendFiles.available,
-    },
+      ? (clone.reachabilityDetail ?? words.unreachable)
+      : (clone.remoteUrl ?? words.clones)
+    : (clone.reason ?? words.cloneUnavailable);
+  const row = (mode: ProjectCopyMode, detail: string, available: boolean): CopyModeRow => ({
+    mode,
+    label: words.labels[mode],
+    detail,
+    available,
+  });
+  return [
+    row("clone", cloneDetail, clone.available),
+    row(
+      "send-files",
+      sendFiles.available ? words.sends : (sendFiles.reason ?? words.sendUnavailable),
+      sendFiles.available,
+    ),
+    // Link only applies where a checkout already sits in the folder.
+    ...(link.available || options.choices.mode === "link"
+      ? [row("link", words.links, link.available)]
+      : []),
   ];
-  // Link only applies where a checkout already sits in the folder.
-  if (options.modes.link.available || options.choices.mode === "link") {
-    rows.push({
-      mode: "link",
-      label: MODE_LABELS.link,
-      detail: "Adds the checkout that is already there, copying nothing.",
-      available: options.modes.link.available,
-    });
-  }
-  return rows;
 }
 
 /** The primary button's words for the effective mode. */

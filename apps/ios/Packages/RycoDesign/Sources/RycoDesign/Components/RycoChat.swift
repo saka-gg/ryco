@@ -305,6 +305,7 @@ public struct RycoDecisionButtonStyle: ButtonStyle {
     let isDestructive = !isPrimary && configuration.role == .destructive
     configuration.label
       .rycoFont(.footnote, .bold)
+      .multilineTextAlignment(.center)
       .foregroundStyle(
         isPrimary
           ? .ryco.primaryForeground : isDestructive ? .ryco.dangerForeground : .ryco.foreground

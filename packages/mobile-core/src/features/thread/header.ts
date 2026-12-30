@@ -11,6 +11,8 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
+import { CONTINUE_ELSEWHERE_COPY } from "@ryco/client-runtime/state/threads/continueElsewhere";
+import { continueElsewhereBlockedReason } from "@ryco/client-runtime/state/threads/continueElsewhereView";
 import { useDeviceStateStore } from "@ryco/client-runtime/state/device";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
@@ -20,6 +22,7 @@ import { derived, subscribeAll } from "../../bridge/source.ts";
 import { latestReply } from "../voice/model/latestReply.ts";
 import { createThreadAgents, parentOf } from "./agents.ts";
 import { createForkableReplies } from "./forkOffer.ts";
+import { projectToolsText } from "../../i18n/projectTools.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
 import { buildThreadAgentsEntry } from "./model/threadAgentsSheetModel.ts";
 import { displayedThreadTitle } from "./model/optimisticThreadActionsModel.ts";
@@ -72,6 +75,9 @@ const EMPTY_HEADER = {
   filesAvailable: false,
   reviewAvailable: false,
   sourceControl: null,
+  scriptsAvailable: false,
+  notesAvailable: false,
+  worktreeId: null,
   menu: [],
   agents: null,
   parent: null,
@@ -98,6 +104,10 @@ function menuItemId(
     case "device":
     case "devices":
     case "servers":
+    case "scripts":
+    case "notes":
+    case "continue-elsewhere":
+    case "copy-project":
       return action.id;
     case "settlement":
       return model.settlementAction?.kind ?? null;
@@ -392,6 +402,20 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             forkAvailable: forkMessageId !== null,
             findAvailable: view.detailLoaded,
             addTaskAvailable: false,
+            continueElsewhere: {
+              title: CONTINUE_ELSEWHERE_COPY.menuLabel,
+              blockedReason: continueElsewhereBlockedReason({
+                project: view.project,
+                sourceConfig: view.config,
+                summary: view.summary,
+              }),
+            },
+            copyProject:
+              view.project !== null && !isChatProject(view.project)
+                ? {
+                    title: projectToolsText()("copy.menu"),
+                  }
+                : null,
             // The live thread, not its list row: the row's session lags a Stop.
             sessionStoppable:
               view.summary !== null &&
@@ -418,6 +442,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
       model,
       menu,
       forkMessageId,
+      tools,
       usageLimit,
       title: displayedThreadTitle(model?.title, overlays.renames.get(reader.key) ?? null) ?? "",
       banners: [...topBanners(view), ...(usageLimit ? [usageLimitBanner(usageLimit)] : [])],
@@ -455,7 +480,8 @@ export function headerTopic(
   return {
     read: (): TopicValue<HeaderTopic> => {
       const view = reader.read();
-      const { model, menu, forkMessageId, title, banners, nextChangeAtMs } = readHeader(view);
+      const { model, menu, forkMessageId, tools, title, banners, nextChangeAtMs } =
+        readHeader(view);
       wakeAt?.(nextChangeAtMs);
       const machineLabel = view.environment?.label ?? "";
       const common = {
@@ -493,6 +519,10 @@ export function headerTopic(
                         worktreeId: view.worktree?.id ?? null,
                       }
                     : null,
+                scriptsAvailable: tools.scripts,
+                notesAvailable: tools.notes,
+                // Also one whose record is not here yet: its screens must not show the main checkout.
+                worktreeId: view.worktree?.id ?? view.chrome?.worktreeId ?? null,
                 menu,
                 agents: buildThreadAgentsEntry(readAgents(view)),
                 parent: parentOf(reader, view),

@@ -84,4 +84,10 @@ struct ProjectNotesRoute: AppRoute {
   var environmentId: String
   var projectId: String
   var worktreeId: String?
+
+  var screen: some View {
+    NotesScreen(
+      topic: NotesPageTopic(
+        environmentId: environmentId, projectId: projectId, worktreeId: worktreeId))
+  }
 }

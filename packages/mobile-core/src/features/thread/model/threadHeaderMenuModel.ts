@@ -27,6 +27,7 @@ export type ThreadHeaderMenuActionId =
   | "rename"
   | "turn-into-project"
   | "continue-elsewhere"
+  | "copy-project"
   | "add-task"
   | "copy-reference"
   | "copy-task-id"
@@ -98,6 +99,8 @@ export interface ThreadHeaderMenuInput {
    * while the thread can't move (`continueElsewhereBlockedReason`).
    */
   readonly continueElsewhere?: { readonly title: string; readonly blockedReason: string | null };
+  /** The thread's project has a checkout another machine can take a copy of. */
+  readonly copyProject?: { readonly title: string } | null;
   /**
    * No turn runs but the provider session is still up (`listThreadLifecycleActions`): Stop
    * session ends it and keeps the conversation.
@@ -194,6 +197,9 @@ export function buildThreadHeaderMenu(
       ...(blocked !== null ? { subtitle: blocked } : {}),
       disabled: busy || blocked !== null,
     });
+  }
+  if (input.copyProject) {
+    more.push({ id: "copy-project", title: input.copyProject.title, icon: "square.on.square" });
   }
   if (input.addTaskAvailable) {
     more.push({ id: "add-task", title: "Add to Tasks", icon: "checklist" });

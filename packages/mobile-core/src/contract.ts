@@ -6,16 +6,21 @@ import { chatsContract } from "./features/chats/contract.ts";
 import { composerContract } from "./features/composer/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
 import { devicesContract } from "./features/devices/contract.ts";
+import { continueElsewhereContract } from "./features/continueElsewhere/contract.ts";
 import { diagnosticsContract } from "./features/diagnostics/contract.ts";
 import { filesContract } from "./features/files/contract.ts";
 import { hubContract } from "./features/hub/contract.ts";
+import { keyboardContract } from "./features/keyboard/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
 import { newTaskContract } from "./features/newTask/contract.ts";
+import { notesContract } from "./features/notes/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
 import { projectsContract } from "./features/projects/contract.ts";
 import { pullRequestsContract } from "./features/pullRequests/contract.ts";
 import { reviewContract } from "./features/review/contract.ts";
 import { searchContract } from "./features/search/contract.ts";
+import { projectCopyContract } from "./features/projectCopy/contract.ts";
+import { scriptsContract } from "./features/scripts/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
 import { shortcutsContract } from "./features/shortcuts/contract.ts";
 import { sourceControlContract } from "./features/sourceControl/contract.ts";
@@ -33,16 +38,21 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   composerContract,
   connectionContract,
   devicesContract,
+  continueElsewhereContract,
   diagnosticsContract,
   filesContract,
   hubContract,
+  keyboardContract,
   navigationContract,
   newTaskContract,
+  notesContract,
   notificationsContract,
   projectsContract,
   pullRequestsContract,
   reviewContract,
   searchContract,
+  projectCopyContract,
+  scriptsContract,
   settingsContract,
   shortcutsContract,
   sourceControlContract,

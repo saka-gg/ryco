@@ -31,8 +31,12 @@ import {
   createMobileTerminalId,
 } from "../terminal/terminalSessionModel";
 import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
-import { runScriptInTerminal } from "./runScriptInTerminal";
-import { scriptRows, scriptRunRequest, type ScriptRunRequest } from "./projectScriptsModel";
+import { runScriptInTerminal } from "@ryco/mobile-core/features/scripts/model/runScriptInTerminal";
+import {
+  scriptRows,
+  scriptRunRequest,
+  type ScriptRunRequest,
+} from "@ryco/mobile-core/features/scripts/model/projectScriptsModel";
 
 type ThreadScriptsRouteProps = StaticScreenProps<{
   readonly environmentId: string;

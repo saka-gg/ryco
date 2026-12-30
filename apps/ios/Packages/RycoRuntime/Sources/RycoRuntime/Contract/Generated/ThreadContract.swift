@@ -381,6 +381,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var filesAvailable: Bool
     public var reviewAvailable: Bool
     public var sourceControl: ThreadSourceControl?
+    public var scriptsAvailable: Bool
+    public var notesAvailable: Bool
+    public var worktreeId: String?
     public var menu: [ThreadMenuSection]
     public var agents: ThreadAgentsEntry?
     public var parent: ThreadParent?
@@ -389,7 +392,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, scriptsAvailable: Bool, notesAvailable: Bool, worktreeId: String?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
@@ -405,6 +408,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.filesAvailable = filesAvailable
       self.reviewAvailable = reviewAvailable
       self.sourceControl = sourceControl
+      self.scriptsAvailable = scriptsAvailable
+      self.notesAvailable = notesAvailable
+      self.worktreeId = worktreeId
       self.menu = menu
       self.agents = agents
       self.parent = parent
@@ -430,6 +436,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case filesAvailable
       case reviewAvailable
       case sourceControl
+      case scriptsAvailable
+      case notesAvailable
+      case worktreeId
       case menu
       case agents
       case parent
@@ -456,6 +465,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.filesAvailable, forKey: .filesAvailable)
       try container.encode(self.reviewAvailable, forKey: .reviewAvailable)
       try container.encode(self.sourceControl, forKey: .sourceControl)
+      try container.encode(self.scriptsAvailable, forKey: .scriptsAvailable)
+      try container.encode(self.notesAvailable, forKey: .notesAvailable)
+      try container.encode(self.worktreeId, forKey: .worktreeId)
       try container.encode(self.menu, forKey: .menu)
       try container.encode(self.agents, forKey: .agents)
       try container.encode(self.parent, forKey: .parent)
@@ -481,6 +493,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       guard left.filesAvailable == right.filesAvailable else { return false }
       guard left.reviewAvailable == right.reviewAvailable else { return false }
       guard left.sourceControl == right.sourceControl else { return false }
+      guard left.scriptsAvailable == right.scriptsAvailable else { return false }
+      guard left.notesAvailable == right.notesAvailable else { return false }
+      guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
       guard left.menu == right.menu else { return false }
       guard left.agents == right.agents else { return false }
       guard left.parent == right.parent else { return false }
@@ -3462,6 +3477,48 @@ public struct ThreadDetailSection: Codable, Hashable, Sendable {
   }
 }
 
+public struct ThreadCopyPreview: Codable, Hashable, Sendable {
+  public var title: String
+  public var path: String?
+  public var tag: String?
+  public var lines: [String]
+  public var problem: String?
+
+  public init(title: String, path: String?, tag: String?, lines: [String], problem: String?) {
+    self.title = title
+    self.path = path
+    self.tag = tag
+    self.lines = lines
+    self.problem = problem
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+    case path
+    case tag
+    case lines
+    case problem
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.path, forKey: .path)
+    try container.encode(self.tag, forKey: .tag)
+    try container.encode(self.lines, forKey: .lines)
+    try container.encode(self.problem, forKey: .problem)
+  }
+
+  public static func == (left: ThreadCopyPreview, right: ThreadCopyPreview) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.path, right.path) else { return false }
+    guard ExactText.equal(left.tag, right.tag) else { return false }
+    guard ExactText.equal(left.lines, right.lines) else { return false }
+    guard ExactText.equal(left.problem, right.problem) else { return false }
+    return true
+  }
+}
+
 public struct ThreadProposal: Codable, Hashable, Sendable {
   public var id: String
   public var title: String
@@ -3473,13 +3530,14 @@ public struct ThreadProposal: Codable, Hashable, Sendable {
   public var summary: String?
   public var facts: [ThreadProposalFact]
   public var details: [ThreadDetailSection]
+  public var copyPreview: ThreadCopyPreview?
   public var canApprove: Bool
   public var approveUnavailableLabel: String?
   public var canReject: Bool
   public var sending: Bool
   public var error: String?
 
-  public init(id: String, title: String, tone: ThreadProposalTone, heading: String, destructive: Bool, warning: String?, origin: String, summary: String?, facts: [ThreadProposalFact], details: [ThreadDetailSection], canApprove: Bool, approveUnavailableLabel: String?, canReject: Bool, sending: Bool, error: String?) {
+  public init(id: String, title: String, tone: ThreadProposalTone, heading: String, destructive: Bool, warning: String?, origin: String, summary: String?, facts: [ThreadProposalFact], details: [ThreadDetailSection], copyPreview: ThreadCopyPreview?, canApprove: Bool, approveUnavailableLabel: String?, canReject: Bool, sending: Bool, error: String?) {
     self.id = id
     self.title = title
     self.tone = tone
@@ -3490,6 +3548,7 @@ public struct ThreadProposal: Codable, Hashable, Sendable {
     self.summary = summary
     self.facts = facts
     self.details = details
+    self.copyPreview = copyPreview
     self.canApprove = canApprove
     self.approveUnavailableLabel = approveUnavailableLabel
     self.canReject = canReject
@@ -3508,6 +3567,7 @@ public struct ThreadProposal: Codable, Hashable, Sendable {
     case summary
     case facts
     case details
+    case copyPreview
     case canApprove
     case approveUnavailableLabel
     case canReject
@@ -3527,6 +3587,7 @@ public struct ThreadProposal: Codable, Hashable, Sendable {
     try container.encode(self.summary, forKey: .summary)
     try container.encode(self.facts, forKey: .facts)
     try container.encode(self.details, forKey: .details)
+    try container.encode(self.copyPreview, forKey: .copyPreview)
     try container.encode(self.canApprove, forKey: .canApprove)
     try container.encode(self.approveUnavailableLabel, forKey: .approveUnavailableLabel)
     try container.encode(self.canReject, forKey: .canReject)
@@ -3545,6 +3606,7 @@ public struct ThreadProposal: Codable, Hashable, Sendable {
     guard ExactText.equal(left.summary, right.summary) else { return false }
     guard left.facts == right.facts else { return false }
     guard left.details == right.details else { return false }
+    guard left.copyPreview == right.copyPreview else { return false }
     guard left.canApprove == right.canApprove else { return false }
     guard ExactText.equal(left.approveUnavailableLabel, right.approveUnavailableLabel) else { return false }
     guard left.canReject == right.canReject else { return false }
@@ -3774,6 +3836,10 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case device
   case devices
   case servers
+  case scripts
+  case notes
+  case continueElsewhere = "continue-elsewhere"
+  case copyProject = "copy-project"
 }
 
 public struct ThreadMenuItem: Codable, Hashable, Sendable {
@@ -4328,5 +4394,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "5ad2cce63e53115f"
+  public static let fingerprint = "a19cf4fecd3b63e9"
 }

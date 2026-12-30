@@ -17,6 +17,15 @@ struct CopyProjectRoute: AppRoute {
   var targetEnvironmentId: String?
   var copyId: String?
   var resumeCopyId: String?
+
+  var screen: some View {
+    CopyProjectScreen(
+      topic: ProjectCopyPageTopic(
+        environmentId: environmentId, projectId: projectId,
+        targetEnvironmentId: targetEnvironmentId, copyId: copyId, resumeCopyId: resumeCopyId)
+    )
+    .screenBackground()
+  }
 }
 
 struct ProjectRoute: AppRoute {

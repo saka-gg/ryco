@@ -339,6 +339,18 @@ const ProposalFact = Schema.Struct({
   format: Schema.Literals(["text", "code", "path"]).annotate({ identifier: "FactFormat" }),
 }).annotate({ identifier: "ProposalFact" });
 
+/** Where approving puts a project copy, as its machine answers before Approve. */
+const CopyPreview = Schema.Struct({
+  /** "On Mac mini", or that the machine is asked. */
+  title: Schema.String,
+  path: Text,
+  /** "new folder", "existing checkout". */
+  tag: Text,
+  lines: Schema.Array(Schema.String),
+  /** Why approving would fail now. */
+  problem: Text,
+}).annotate({ identifier: "CopyPreview" });
+
 const Proposal = Schema.Struct({
   id: Schema.String,
   /** "Agent Control · Waiting for approval". */
@@ -353,6 +365,7 @@ const Proposal = Schema.Struct({
   summary: Text,
   facts: Schema.Array(ProposalFact),
   details: Schema.Array(DetailSection),
+  copyPreview: Schema.NullOr(CopyPreview),
   canApprove: Schema.Boolean,
   /** Shown in place of Approve when this app cannot carry the plan out. */
   approveUnavailableLabel: Text,
@@ -483,6 +496,10 @@ const MenuItem = Schema.Struct({
     "device",
     "devices",
     "servers",
+    "scripts",
+    "notes",
+    "continue-elsewhere",
+    "copy-project",
   ]).annotate({ identifier: "MenuItemKind" }),
   title: Schema.String,
   /** Why it is disabled. */
@@ -648,6 +665,12 @@ export const threadContract = defineFeature("thread", {
             worktreeId: Schema.NullOr(Schema.String),
           }).annotate({ identifier: "SourceControl" }),
         ),
+        /** Its project's scripts and commands can run in a terminal. */
+        scriptsAvailable: Schema.Boolean,
+        /** Its project keeps notes on the machine. */
+        notesAvailable: Schema.Boolean,
+        /** The worktree it works in, for the screens about its checkout. */
+        worktreeId: Text,
         menu: Schema.Array(MenuSection),
         /** The way to the agents and chats this one set working; null while there are none. */
         agents: Schema.NullOr(

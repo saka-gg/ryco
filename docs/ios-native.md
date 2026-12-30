@@ -549,6 +549,25 @@ the app has no field for it. A question of the page (`alert`, `prompt`) names th
 
 While a tab shows here it has the phone's size, and it gets the size it had back afterwards.
 
+### A project's tools
+
+Five features a chat's menu leads to; the last has no screen of its own.
+
+- **Scripts** (`App/Scripts`, `features/scripts`). A command runs in a terminal of its own on the chat's machine.
+  The run lives in the core (`runs.ts`), so closing the page ends nothing; it shows the output as plain text and
+  tells from the shell's prompt when the command is over. After a lost connection it asks for what was
+  missed, once the machine takes terminals again. Runs are not kept over a restart of the app.
+- **Notes** (`App/Notes`, `features/notes`). They save themselves. What the machine does not have yet is kept
+  in this phone's storage until it does (`ryco.notes.unsaved.v1`), and goes with the machine when it is
+  removed. A change made elsewhere never replaces what was typed: the person chooses.
+- **Continue elsewhere** (`App/Moves`, `features/continueElsewhere`) and **Copy project** (`App/Projects`,
+  `features/projectCopy`) are `packages/client-runtime`'s moves and copies behind a page. Both go on when the page
+  closes; `movedChats()` and `projectCopies()` in `RootView` tell how they ended. A copy that an agent asks for is
+  approved on the proposal's card, with its destination, and runs from this phone.
+- **Hardware keyboard** (`App/Navigation/HardwareKeyboard.swift`, `features/keyboard`). `model.ts` is the one table of
+  keys and where each works; `StageView` has them for the screen in front, and iOS lists them while Command is held.
+  A new shortcut is a line there, its title in the catalog and a case in `HardwareShortcuts.run`.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -1014,6 +1033,10 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Remote screens**: a tab handed over by a machine behind the Hub shows still pictures one after the other, not
   the live stream (the Hub's connection has no `openHandoffFrameSource`). Only a desktop app hands tabs over, so
   that path has core tests and no UI test. The app is portrait only, so a turned device is drawn small.
+- **A project's tools**: a script's output is plain text; `ScriptOutputSheet` is to lead to the terminal
+  screen. The keyboard has no Command-Shift-F, T and R for a chat's files, terminal and review, and no command
+  palette, which the Expo app has on an iPad only. What a move or copy says about a refusal comes from
+  `packages/client-runtime` in English.
 - **Hub**: email and password sign-in without the browser is only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Live Activity and widgets**: never tried against the Hub's push, which takes a real iPhone. It needs the

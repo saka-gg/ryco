@@ -701,7 +701,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const key = answerKey(reader, "proposal", payload.proposalId);
       refuseRepeat(key);
       if (!proposalsAnswerable(view)) throw notReady(view.proposalRefusal ?? NOT_CONNECTED);
-      const { decisions } = proposalDecisions(proposal);
+      const { decisions, executor } = proposalDecisions(services, proposal);
       if (payload.approve && !decisions.canApprove) {
         throw notReady(decisions.approveUnavailableLabel ?? "This plan cannot be approved here.");
       }
@@ -709,6 +709,11 @@ export function createThreadCommands(services: ThreadServices): Commands {
         key,
         { sending: payload.approve ? "Approving…" : "Rejecting…" },
         async () => {
+          // A project copy is approved together with starting it from this phone.
+          if (payload.approve && executor !== null) {
+            await executor.approve({ environmentId: reader.environmentId, proposal });
+            return {};
+          }
           const input = {
             api: requireApi(reader.environmentId),
             proposalId: proposal.proposalId,

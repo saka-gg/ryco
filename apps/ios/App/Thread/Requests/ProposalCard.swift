@@ -27,6 +27,9 @@ struct ProposalCard: View {
       ForEach(Array(proposal.details.enumerated()), id: \.offset) { _, section in
         details(section).padding(.top, .ryco.x2)
       }
+      if let preview = proposal.copyPreview {
+        CopyPreviewCard(preview: preview).padding(.top, .ryco.x2)
+      }
       CardError(text: proposal.error)
       if let label = proposal.approveUnavailableLabel {
         Text(label).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
@@ -84,5 +87,29 @@ struct ProposalCard: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.ryco.x3)
     .rycoSurface(.clear, border: .ryco.border, radius: .control)
+  }
+}
+
+/// Where approving puts the project, as its machine answers before Approve.
+private struct CopyPreviewCard: View {
+  let preview: ThreadCopyPreview
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .ryco.x1) {
+      Text(preview.title).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
+      if let path = preview.path { Text(path).rycoMono(.label) }
+      if let tag = preview.tag { Text(tag).rycoFont(.label, .medium) }
+      ForEach(preview.lines, id: \.self) { line in
+        Text(line).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+      }
+      if let problem = preview.problem {
+        Text(problem).rycoFont(.label).foregroundStyle(.ryco.dangerForeground)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.ryco.x3)
+    .rycoSurface(.clear, border: .ryco.border)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("thread.proposal.copy")
   }
 }

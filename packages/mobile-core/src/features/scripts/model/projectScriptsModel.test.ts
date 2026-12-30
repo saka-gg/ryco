@@ -2,14 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ProjectScript } from "@ryco/contracts";
 
-import { scriptRows, scriptRunRequest } from "./projectScriptsModel";
+import { scriptRows, scriptRunRequest } from "./projectScriptsModel.ts";
 
 describe("project scripts", () => {
   it("lists scripts in project order with their symbol", () => {
     const scripts = [
       { id: "t", name: "Test", command: "bun run test", icon: "test", runOnWorktreeCreate: false },
       { id: "s", name: "Setup", command: "bun i", icon: "configure", runOnWorktreeCreate: true },
-    ] as unknown as ProjectScript[];
+    ] satisfies ProjectScript[];
     expect(scriptRows(scripts)).toEqual([
       { id: "t", name: "Test", command: "bun run test", symbol: "checkmark.seal", setup: false },
       { id: "s", name: "Setup", command: "bun i", symbol: "gearshape", setup: true },

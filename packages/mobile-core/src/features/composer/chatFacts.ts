@@ -73,7 +73,7 @@ const NO_ACTIVITIES: Thread["activities"] = [];
 export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef) {
   const { apis, drafts, sessions, outbox, followUps, drain, uploads, environments, preferences } =
     services;
-  const { unstartedChats } = services;
+  const { arrivals, unstartedChats } = services;
   const { threadId } = ref;
   const key = scopedThreadKey(ref);
   const selectThread = createThreadSelectorByRef(ref);
@@ -242,7 +242,7 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
         cachedView.composerDisabled && !seat
           ? (cachedView.banner?.text ?? "This machine is not available.")
           : null,
-      filesArriving: threadFilesArrivalNotice(thread?.activities, liveDetail, undefined),
+      filesArriving: threadFilesArrivalNotice(thread?.activities, liveDetail, arrivals.read(key)),
       reverting,
       adding: session.arriving.map(({ name }) => name),
       attachments: lost
@@ -344,6 +344,7 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
           subscribeEnvironmentServerConfigs,
           subscribeCheckpointReverts,
           unstartedChats.subscribe,
+          arrivals.subscribe,
           // An unstarted chat's seat listens to its machine, which can change.
           ...(isUnstartedRef(ref)
             ? []

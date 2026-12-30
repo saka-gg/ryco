@@ -135,6 +135,8 @@ private struct ThreadHeader: ViewModifier {
       router.open(ThreadDevicesRoute(environmentId: actions.environmentId, threadId: actions.threadId))
     case .servers:
       router.open(ThreadServersRoute(environmentId: actions.environmentId, threadId: actions.threadId))
+    case .scripts, .notes, .continueElsewhere, .copyProject:
+      if let route = header.route(for: item, in: actions) { router.open(route) }
     }
   }
 
