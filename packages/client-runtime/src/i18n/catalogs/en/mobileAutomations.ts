@@ -128,6 +128,7 @@ export const mobileAutomationsMessages = defineMessages("mobileAutomations", {
   "editor.runAt": "Runs at",
   "editor.end": "Ends",
   "editor.model": "Model",
+  "editor.tokens": "Token saving",
   "editor.searchModels": "Search models",
   "editor.noModels": "No models match that search.",
   "editor.searchProjects": "Search projects",

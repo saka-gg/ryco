@@ -137,6 +137,7 @@ export default {
   "editor.runAt": "Läuft am",
   "editor.end": "Endet",
   "editor.model": "Modell",
+  "editor.tokens": "Token sparen",
   "editor.searchModels": "Modelle suchen",
   "editor.noModels": "Kein Modell passt zur Suche.",
   "editor.searchProjects": "Projekte suchen",

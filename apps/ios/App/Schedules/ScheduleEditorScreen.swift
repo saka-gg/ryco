@@ -351,6 +351,12 @@ private struct AutomationForm: View {
         focus: $focus, title: words.permissions, value: form.permission, choices: form.permissions
       ) { edit(.permission(.init(id: $0))) }
       .accessibilityIdentifier("automation.form.permissions")
+      if let tokenMode = form.tokenMode {
+        AutomationPicker(
+          focus: $focus, title: words.tokens, value: tokenMode.value, choices: tokenMode.choices
+        ) { edit(.tokenMode(.init(id: $0))) }
+        .accessibilityIdentifier("automation.form.tokens")
+      }
     }
   }
 

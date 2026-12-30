@@ -790,6 +790,65 @@ describe("the form", () => {
     expect(ids[0]).toBe(ids[1]);
   });
 
+  it("offers token modes only where the machine's token saving is on", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    const tokens = () => topic.read().state.form?.tokenMode;
+    const selected = () =>
+      tokens()
+        ?.choices.filter((each) => each.isSelected)
+        .map(({ id }) => id);
+    expect(tokens()).toBeNull();
+    await edit({ kind: "token-mode", id: "aggressive" });
+    await settle();
+    expect(topic.read().state.form?.isDirty).toBe(false);
+
+    host.addMachine(STUDIO, "Studio", "owner", (config) => ({
+      ...config,
+      providers: [provider as ServerProvider],
+      settings: {
+        ...config.settings,
+        agentControl: { ...config.settings.agentControl, enabled: true },
+        tokenSaving: true,
+        defaultAgentTokenMode: "balanced",
+      },
+    }));
+    await settle();
+    expect(tokens()?.choices.map(({ id }) => id)).toEqual(["off", "balanced", "aggressive"]);
+    expect(selected()).toEqual(["balanced"]);
+    // The default itself is no choice of this automation's own.
+    await edit({ kind: "token-mode", id: "balanced" });
+    await settle();
+    expect(topic.read().state.form?.isDirty).toBe(false);
+
+    await edit({ kind: "token-mode", id: "aggressive" });
+    await settle();
+    expect(selected()).toEqual(["aggressive"]);
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({ saved: true });
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      definition: { execution: { tokenMode: "aggressive" } },
+    });
+  });
+
+  it("offers none for runs of a chat, which use that chat's", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    host.addMachine(STUDIO, "Studio", "owner", (config) => ({
+      ...config,
+      settings: { ...config.settings, tokenSaving: true },
+    }));
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    expect(topic.read().state.form?.tokenMode).not.toBeNull();
+    await edit({ kind: "place", id: "chat" });
+    await settle();
+    expect(topic.read().state.form?.tokenMode).toBeNull();
+  });
+
   it("continues an open chat of the project", async () => {
     const { host, add } = current;
     add(STUDIO, "Studio");

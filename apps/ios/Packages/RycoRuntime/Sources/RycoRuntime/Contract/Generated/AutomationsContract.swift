@@ -1272,8 +1272,9 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
   public var searchModels: String
   public var noModels: String
   public var permissions: String
+  public var tokens: String
 
-  public init(name: String, namePlaceholder: String, prompt: String, promptPlaceholder: String, project: String, searchProjects: String, noProjects: String, when: String, start: String, end: String, every: String, shorter: String, longer: String, eachRun: String, runsIn: String, chat: String, searchChats: String, noChats: String, model: String, searchModels: String, noModels: String, permissions: String) {
+  public init(name: String, namePlaceholder: String, prompt: String, promptPlaceholder: String, project: String, searchProjects: String, noProjects: String, when: String, start: String, end: String, every: String, shorter: String, longer: String, eachRun: String, runsIn: String, chat: String, searchChats: String, noChats: String, model: String, searchModels: String, noModels: String, permissions: String, tokens: String) {
     self.name = name
     self.namePlaceholder = namePlaceholder
     self.prompt = prompt
@@ -1296,6 +1297,7 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
     self.searchModels = searchModels
     self.noModels = noModels
     self.permissions = permissions
+    self.tokens = tokens
   }
 
   public static func == (left: AutomationsEditorWords, right: AutomationsEditorWords) -> Bool {
@@ -1321,6 +1323,7 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
     guard ExactText.equal(left.searchModels, right.searchModels) else { return false }
     guard ExactText.equal(left.noModels, right.noModels) else { return false }
     guard ExactText.equal(left.permissions, right.permissions) else { return false }
+    guard ExactText.equal(left.tokens, right.tokens) else { return false }
     return true
   }
 }
@@ -1438,6 +1441,22 @@ public struct AutomationsModelOption: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsTokenMode: Codable, Hashable, Sendable {
+  public var value: String
+  public var choices: [AutomationsChoice]
+
+  public init(value: String, choices: [AutomationsChoice]) {
+    self.value = value
+    self.choices = choices
+  }
+
+  public static func == (left: AutomationsTokenMode, right: AutomationsTokenMode) -> Bool {
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard left.choices == right.choices else { return false }
+    return true
+  }
+}
+
 public enum AutomationsField: String, Codable, Hashable, Sendable, CaseIterable {
   case title
   case start
@@ -1527,6 +1546,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
   public var options: [AutomationsModelOption]
   public var permission: String
   public var permissions: [AutomationsChoice]
+  public var tokenMode: AutomationsTokenMode?
   public var problems: [AutomationsProblem]
   public var refused: String?
   public var note: String
@@ -1535,7 +1555,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
   public var isSaving: Bool
   public var canSave: Bool
 
-  public init(words: AutomationsEditorWords, title: String, prompt: String, projectLabel: String, canChangeProject: Bool, `repeat`: AutomationsRepeat?, repeats: [AutomationsRepeatChoice], weekdays: [AutomationsWeekday], interval: AutomationsInterval, startsAt: Double, endsAt: Double, latest: Double, timeZone: String, zoneNote: String?, ends: [AutomationsChoice], summary: String, places: [AutomationsChoice], placeLabel: String, chatLabel: String?, modelLabel: String, driver: String?, hasModel: Bool, options: [AutomationsModelOption], permission: String, permissions: [AutomationsChoice], problems: [AutomationsProblem], refused: String?, note: String, isDirty: Bool, `discard`: AutomationsDiscardWords, isSaving: Bool, canSave: Bool) {
+  public init(words: AutomationsEditorWords, title: String, prompt: String, projectLabel: String, canChangeProject: Bool, `repeat`: AutomationsRepeat?, repeats: [AutomationsRepeatChoice], weekdays: [AutomationsWeekday], interval: AutomationsInterval, startsAt: Double, endsAt: Double, latest: Double, timeZone: String, zoneNote: String?, ends: [AutomationsChoice], summary: String, places: [AutomationsChoice], placeLabel: String, chatLabel: String?, modelLabel: String, driver: String?, hasModel: Bool, options: [AutomationsModelOption], permission: String, permissions: [AutomationsChoice], tokenMode: AutomationsTokenMode?, problems: [AutomationsProblem], refused: String?, note: String, isDirty: Bool, `discard`: AutomationsDiscardWords, isSaving: Bool, canSave: Bool) {
     self.words = words
     self.title = title
     self.prompt = prompt
@@ -1561,6 +1581,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     self.options = options
     self.permission = permission
     self.permissions = permissions
+    self.tokenMode = tokenMode
     self.problems = problems
     self.refused = refused
     self.note = note
@@ -1596,6 +1617,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     case options
     case permission
     case permissions
+    case tokenMode
     case problems
     case refused
     case note
@@ -1632,6 +1654,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     try container.encode(self.options, forKey: .options)
     try container.encode(self.permission, forKey: .permission)
     try container.encode(self.permissions, forKey: .permissions)
+    try container.encode(self.tokenMode, forKey: .tokenMode)
     try container.encode(self.problems, forKey: .problems)
     try container.encode(self.refused, forKey: .refused)
     try container.encode(self.note, forKey: .note)
@@ -1667,6 +1690,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     guard left.options == right.options else { return false }
     guard ExactText.equal(left.permission, right.permission) else { return false }
     guard left.permissions == right.permissions else { return false }
+    guard left.tokenMode == right.tokenMode else { return false }
     guard left.problems == right.problems else { return false }
     guard ExactText.equal(left.refused, right.refused) else { return false }
     guard ExactText.equal(left.note, right.note) else { return false }
@@ -1847,6 +1871,19 @@ public struct AutomationsEditPermission: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsEditTokenMode: Codable, Hashable, Sendable {
+  public var id: String
+
+  public init(id: String) {
+    self.id = id
+  }
+
+  public static func == (left: AutomationsEditTokenMode, right: AutomationsEditTokenMode) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    return true
+  }
+}
+
 public struct AutomationsEditFix: Codable, Hashable, Sendable {
   public var field: AutomationsField
 
@@ -1870,6 +1907,7 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
   case model(AutomationsEditModel)
   case modelOption(AutomationsEditModelOption)
   case permission(AutomationsEditPermission)
+  case tokenMode(AutomationsEditTokenMode)
   case fix(AutomationsEditFix)
 
   private enum Tag: String, Codable {
@@ -1887,6 +1925,7 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
     case model = "model"
     case modelOption = "model-option"
     case permission = "permission"
+    case tokenMode = "token-mode"
     case fix = "fix"
   }
 
@@ -1910,6 +1949,7 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
     case .model: self = .model(try AutomationsEditModel(from: decoder))
     case .modelOption: self = .modelOption(try AutomationsEditModelOption(from: decoder))
     case .permission: self = .permission(try AutomationsEditPermission(from: decoder))
+    case .tokenMode: self = .tokenMode(try AutomationsEditTokenMode(from: decoder))
     case .fix: self = .fix(try AutomationsEditFix(from: decoder))
     }
   }
@@ -1959,6 +1999,9 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
     case .permission(let value):
       try container.encode(Tag.permission, forKey: .tag)
       try value.encode(to: encoder)
+    case .tokenMode(let value):
+      try container.encode(Tag.tokenMode, forKey: .tag)
+      try value.encode(to: encoder)
     case .fix(let value):
       try container.encode(Tag.fix, forKey: .tag)
       try value.encode(to: encoder)
@@ -1994,5 +2037,5 @@ public struct AutomationsSaveProblem: Codable, Hashable, Sendable {
 }
 
 public enum AutomationsContract {
-  public static let fingerprint = "84ba940fa2ca018c"
+  public static let fingerprint = "7381c9274dc675ef"
 }
