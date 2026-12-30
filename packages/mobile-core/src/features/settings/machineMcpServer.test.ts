@@ -1,4 +1,4 @@
-import type { McpServerName, McpWorkspaceId } from "@ryco/contracts";
+import type { McpServerName, McpWorkspace, McpWorkspaceId } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -15,6 +15,8 @@ import {
 } from "./model/agents.testSupport.ts";
 
 let host: SettingsHost;
+/** What the machine has; a test takes one away. */
+let workspaces: McpWorkspace[];
 afterEach(() => host.dispose());
 
 const first = workspaceFixture();
@@ -28,6 +30,7 @@ const stored = serverFixture({
 });
 
 async function start() {
+  workspaces = [first, second];
   const upsertServer = vi.fn(async ({ workspaceId }: { readonly workspaceId: string }) =>
     serversFixture(workspaceId === second.id ? second : first, [stored]),
   );
@@ -39,7 +42,7 @@ async function start() {
     api: {
       mcp: {
         listWorkspaces: async () => ({
-          workspaces: [first, second],
+          workspaces: [...workspaces],
           providers: [providerFixture()],
           issues: [],
         }),
@@ -186,6 +189,22 @@ describe("the MCP server editor", () => {
     await vi.waitFor(() => expect(editor.read().state.action?.isEnabled).toBe(true));
     await host.tap(reference, "action");
     expect(upsertServer).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: second.id }));
+  });
+
+  it("writes nothing when the machine no longer has the agent it was opened for", async () => {
+    const { upsertServer, listServers } = await start();
+    const reference = editorOf("github", second.id);
+    const editor = host.openPage(reference);
+    await vi.waitFor(() => expect(editor.ids()).toContain("remove"));
+    await host.change(reference, "command", typed("npx"));
+    // The connection is replaced while the form is open, and only the first agent is left.
+    workspaces.splice(1);
+    listServers.mockClear();
+    host.setConnected(STUDIO, false);
+    host.setConnected(STUDIO, true);
+    await vi.waitFor(() => expect(listServers).toHaveBeenCalled());
+    await expect(host.tap(reference, "action")).resolves.toHaveProperty("error");
+    expect(upsertServer).not.toHaveBeenCalled();
   });
 
   it("removes a server after a question, and says when it is gone", async () => {

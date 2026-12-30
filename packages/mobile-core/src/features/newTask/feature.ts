@@ -26,10 +26,10 @@ import { openTaskSourceBrowser, taskSourceText, type TaskSourceBrowser } from ".
 import { createTaskSourceReads } from "./sourceReads.ts";
 import {
   NEW_TASK_PREFERENCES_ERROR,
-  TASK_NOTICE,
   newProjectDisplayTitle,
   newTaskLocationLabels,
   newTaskWorktreeLabels,
+  taskNotice,
 } from "./model/newTaskFormModel.ts";
 import { machinesForNewTask } from "./model/newTaskModel.ts";
 
@@ -146,7 +146,7 @@ function locationOf(form: Reading): FormState["location"] {
 function noticesOf({ state, usageFallback }: Reading): FormState["notices"] {
   const notices: Array<FormState["notices"][number]> = [];
   if (state.task !== null) {
-    notices.push({ id: "task", text: state.task.title, isError: false, ...TASK_NOTICE });
+    notices.push({ id: "task", text: state.task.title, isError: false, ...taskNotice() });
   }
   if (state.preferences === "failed") {
     notices.push({

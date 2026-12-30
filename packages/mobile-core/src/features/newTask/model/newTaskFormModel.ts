@@ -54,12 +54,13 @@ export type NewTaskWorktree = Pick<
 
 export type NewTaskWorktreeSelection = NewTaskLaunchDraft["worktree"];
 
+const words = () => i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
+
 /** Over a form that starts the chat of a task on the Tasks page. */
-export const TASK_NOTICE = {
-  title: "Starts a chat for the task",
-  action: "Unlink",
-  dismissable: false,
-} as const;
+export function taskNotice() {
+  const t = words();
+  return { title: t("task.notice"), action: t("task.unlink"), dismissable: false };
+}
 
 export const NEW_TASK_PREFERENCES_ERROR =
   "Could not load this node's project defaults. Reconnect and try again.";
@@ -218,7 +219,7 @@ export function newTaskReadiness(input: {
       ? !input.settingsReady
         ? "Loading node settings"
         : input.provider?.enabled === false
-          ? i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages)("blocked.agentOff")
+          ? words()("blocked.agentOff")
           : null
       : queueing || environments.some((candidate) => candidate.connectionState === "connected")
         ? null
@@ -371,15 +372,12 @@ export function promptLinkQuestion(plan: Extract<MobilePromptLinkPlan, { kind: "
   readonly keepLabel: string;
   readonly useLabel: string;
 } {
+  const t = words();
   const replacesText = plan.prompt.length > 0;
   return {
-    title: "Linked prompt ready",
-    message: `${
-      replacesText
-        ? "Your task holds your own text, attachments or choices. Replace its text with the linked prompt?"
-        : "Your task holds your own text, attachments or choices. Start it where the link says?"
-    } ${plan.notice}`,
-    keepLabel: "Keep mine",
-    useLabel: replacesText ? "Replace" : "Use the link",
+    title: t("link.title"),
+    message: `${replacesText ? t("link.replaceMessage") : t("link.useMessage")} ${plan.notice}`,
+    keepLabel: t("link.keep"),
+    useLabel: replacesText ? t("link.replace") : t("link.use"),
   };
 }
