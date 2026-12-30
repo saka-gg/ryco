@@ -1,10 +1,7 @@
 import {
-  ATLASSIAN_NONE_VALUE,
-  atlassianConnectionsFor,
   buildJiraProjectUnlinkInput,
   buildProjectAtlassianLinkSaveInput,
   isJiraLinked,
-  projectAtlassianLinkFields,
   type ProjectAtlassianLinkFields,
 } from "@ryco/client-runtime/projectSettings/atlassianLink";
 import type {
@@ -14,6 +11,11 @@ import type {
   ProjectId,
   RepositoryIdentity,
 } from "@ryco/contracts";
+import {
+  connectionChoices,
+  projectLinkForm,
+  readProjectLink,
+} from "@ryco/mobile-core/features/projectNodeSettings/atlassian";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, View } from "react-native";
 
@@ -72,8 +74,8 @@ export function ProjectAtlassianSection(props: {
   useEffect(() => {
     if (!client) return;
     let current = true;
-    Promise.all([client.listConnections(), client.getProjectLink({ projectId })]).then(
-      ([connections, link]) => {
+    readProjectLink(client, projectId).then(
+      ({ connections, link }) => {
         if (current) setLoaded({ status: "ready", connections, link });
       },
       (reason: unknown) => {
@@ -85,14 +87,18 @@ export function ProjectAtlassianSection(props: {
     };
   }, [attempt, client, projectId]);
 
-  const jiraConnections =
-    loaded.status === "ready" ? atlassianConnectionsFor(loaded.connections, "jira") : [];
-  const bitbucketConnections =
-    loaded.status === "ready" ? atlassianConnectionsFor(loaded.connections, "bitbucket") : [];
   const link = loaded.status === "ready" ? loaded.link : null;
-  const fields =
-    draft ??
-    projectAtlassianLinkFields({ link, jiraConnections, bitbucketConnections, repositoryIdentity });
+  const {
+    jiraConnections,
+    bitbucketConnections,
+    fields: saved,
+  } = projectLinkForm(
+    loaded.status === "ready" ? loaded.connections : [],
+    link,
+    repositoryIdentity,
+    "always",
+  );
+  const fields = draft ?? saved;
   const edit = (patch: Partial<ProjectAtlassianLinkFields>) => setDraft({ ...fields, ...patch });
   const disabled = !props.canEdit || !client || loaded.status !== "ready" || busy !== null;
 
@@ -103,13 +109,7 @@ export function ProjectAtlassianSection(props: {
     pick: (value: string) => void,
   ) => {
     Alert.alert(title, undefined, [
-      ...[
-        { value: ATLASSIAN_NONE_VALUE, label: "Not linked" },
-        ...connections.map((connection) => ({
-          value: connection.connectionId as string,
-          label: connection.label,
-        })),
-      ].map((choice) => ({
+      ...connectionChoices(connections, "Not linked").map((choice) => ({
         text: choice.value === selected ? `${choice.label} ✓` : choice.label,
         onPress: () => pick(choice.value),
       })),
