@@ -57,6 +57,12 @@ describe("thread context sheet model", () => {
     ).toMatchObject({ title: "Parent chat", resultLabel: null });
   });
 
+  it("has no link to a parent that sharing mode hides", () => {
+    const parent = { lineage, parentTitle: "Gift ideas", completionReturn: undefined };
+    expect(buildThreadParentLink({ ...parent, parentHidden: true })).toBeNull();
+    expect(buildThreadParentLink({ ...parent, parentHidden: false })?.title).toBe("Gift ideas");
+  });
+
   it("has no parent link for a chat that was not delegated", () => {
     expect(
       buildThreadParentLink({ lineage: null, parentTitle: "x", completionReturn: undefined }),

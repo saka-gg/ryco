@@ -1,3 +1,4 @@
+import { undoNoticesWhileSharing } from "@ryco/client-runtime/state/threads";
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Pressable, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -16,7 +17,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HOME_TOOLBAR_HEIGHT, HOME_TOOLBAR_INSET } from "../features/home/homeChromeModel";
 import { useThemeColor } from "../lib/useThemeColor";
+import { useSharingPrivacy } from "../state/sharingMode";
 import { sidebarUndo, sidebarUndoNotices } from "../state/sidebarUndo";
+import { selectSidebarThreadSummaryByRef, useStore } from "../state/threadsRuntime";
 import { AppText } from "./AppText";
 import { SymbolView } from "./AppSymbol";
 import { GlassSurface } from "./GlassSurface";
@@ -42,7 +45,17 @@ const TOAST_EXITING = FadeOut.duration(100).reduceMotion(ReduceMotion.System);
 export function SidebarUndoNoticeHost() {
   const notices = useSyncExternalStore(sidebarUndoNotices.subscribe, sidebarUndoNotices.read);
   const insets = useSafeAreaInsets();
-  const notice = presentUndoNotice(notices);
+  const privacy = useSharingPrivacy();
+  // Follows the threads only while a notice shows on a shared screen.
+  const watches = privacy.active && notices.length > 0;
+  const threads = useStore((state) => (watches ? state : null));
+  const notice = presentUndoNotice(
+    threads === null
+      ? notices
+      : undoNoticesWhileSharing(notices, privacy, (target) =>
+          selectSidebarThreadSummaryByRef(threads, target),
+        ),
+  );
   const announcement = notice?.announcement ?? null;
   // Announces the notice to VoiceOver once its Undo can run.
   useEffect(() => {

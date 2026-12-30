@@ -30,6 +30,7 @@ import {
   type SidebarThreadSummary,
   type Thread,
 } from "../../state/threadsRuntime";
+import { useThreadsVisibleWhileSharing } from "../../state/sharingMode";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { stopThreadSubagent } from "./sessionActions";
 import { AgentMessageBox } from "./AgentMessageBox";
@@ -113,11 +114,13 @@ function useThreadAgentsSource(input: {
     });
   }, [activities, parentTurnState, sessionLive]);
   // Shallow: without the parent's shell the store answers with a fresh array each time.
-  const childRows = useStore(
-    useShallow((state) =>
-      selectDelegatedChildThreadsForThreadRef(
-        state,
-        scopeThreadRef(input.environmentId, input.threadId),
+  const childRows = useThreadsVisibleWhileSharing(
+    useStore(
+      useShallow((state) =>
+        selectDelegatedChildThreadsForThreadRef(
+          state,
+          scopeThreadRef(input.environmentId, input.threadId),
+        ),
       ),
     ),
   );
