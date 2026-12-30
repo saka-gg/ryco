@@ -1,5 +1,6 @@
 import type { Translator } from "../../runtime.ts";
 import { defineMessages } from "../../messages.ts";
+import { usageQuotaMessages } from "./mobileUsageQuota.ts";
 
 export const mobileUsageMessages = defineMessages("mobileUsage", {
   "view.limits": "Limits",
@@ -117,11 +118,7 @@ export const mobileUsageMessages = defineMessages("mobileUsage", {
   "machine.hub": "Hub",
   "machine.reachConnecting": "{via} · connecting",
   "machine.reachView": "{via} · view only",
-  "hub.account": "Account {position}",
-  "hub.noWindows": "No usage windows reported.",
-  "hub.unsupported": "{provider} has no quota API Ryco reads; request counts only.",
-  "hub.skipped": "Disabled on the hub, so its quota is not read.",
-  "hub.quotaFailed": "The quota could not be read.",
+  ...usageQuotaMessages.source,
   "hub.retry": "The hub retries it {time}.",
   "hub.via": "via {hub}",
   "hub.error": "This hub could not be read.",

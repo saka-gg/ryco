@@ -13,7 +13,7 @@ import type {
 import { HUB_LOOPBACK_HOST } from "@ryco/shared/cliProxyHubUrl";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
 
-import { mobileUsageMessages, type UsageTranslator } from "../i18n/catalogs/en/mobileUsage.ts";
+import { usageQuotaMessages } from "../i18n/catalogs/en/mobileUsageQuota.ts";
 import { sourceTranslator } from "../i18n/runtime.ts";
 import {
   clampUsedPercent,
@@ -23,7 +23,7 @@ import {
   type PooledLimitWindow,
 } from "./limits.ts";
 
-const english: UsageTranslator = sourceTranslator(mobileUsageMessages);
+const english = sourceTranslator(usageQuotaMessages);
 const PROVIDER_ORDER = ["claude", "codex", "antigravity", "opencode"];
 const RECENT_USE_WINDOW_MS = 10 * 60_000;
 const PROVIDER_LABELS: Readonly<Record<string, string>> = {
@@ -168,17 +168,14 @@ export function cliProxyAccountDisplayName(account: CliProxyAccount): {
 export function cliProxyAccountPublicName(
   account: CliProxyAccount,
   position: number,
-  t: UsageTranslator = english,
+  t = english,
 ): string {
   const name = cliProxyAccountDisplayName(account);
   return name.sensitive || name.value.includes("@") ? t("hub.account", { position }) : name.value;
 }
 
 /** Why a hub account shows no usage windows, or null when it shows them. */
-export function cliProxyQuotaNote(
-  account: CliProxyAccount,
-  t: UsageTranslator = english,
-): string | null {
+export function cliProxyQuotaNote(account: CliProxyAccount, t = english): string | null {
   const { quota } = account;
   switch (quota.status) {
     case "ok":
