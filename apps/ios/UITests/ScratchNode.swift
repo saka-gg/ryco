@@ -207,9 +207,41 @@ struct ScratchNode {
     _ = try await post("automations", ["only": ids])
   }
 
+  /// Turns the machine's token saving on or off. The node starts again for it.
+  func setTokenSaving(_ isOn: Bool) async throws {
+    _ = try await post("token-saving", ["isOn": isOn])
+  }
+
   /// Changes an automation behind the phone's back: the machine refuses the next change of it.
   func moveAutomation(_ id: String) async throws {
     _ = try await post("automation-moved", ["id": id])
+  }
+
+  /// What deletes a temporary chat; with none of it only the person does.
+  struct TemporaryRule {
+    var afterMinutes: Int?
+    var onClose = false
+    var onSettle = false
+    /// The temporary chat whose agent started it.
+    var parent: String?
+  }
+
+  /// Makes a chat temporary. The node starts again for it, so this comes before the app does.
+  func makeTemporary(_ thread: String, _ rule: TemporaryRule = .init()) async throws {
+    struct Request: Encodable {
+      var threadId: String, afterMinutes: Int?, onClose: Bool, onSettle: Bool
+      var parentThreadId: String?
+    }
+    _ = try await post(
+      "temporary",
+      Request(
+        threadId: thread, afterMinutes: rule.afterMinutes, onClose: rule.onClose,
+        onSettle: rule.onSettle, parentThreadId: rule.parent))
+  }
+
+  /// The files of the app that hold this text, in its own folder and those it shares.
+  func savedFiles(with text: String) async throws -> [String] {
+    try await post("saved-with", ["text": text]).split(separator: "\n").map(String.init)
   }
 
   /// Something only a run against a Hub can ask of the node, `scripts/e2e-hub.ts` says what.

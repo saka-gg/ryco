@@ -26,7 +26,10 @@ const message = (id: string, environmentId = STUDIO): QueuedThreadMessage => ({
   createdAt: "2026-07-24T10:00:00.000Z",
 });
 
-function setup(stored: Record<string, unknown> = {}) {
+function setup(
+  stored: Record<string, unknown> = {},
+  isTemporary?: (threadKey: string) => boolean | null,
+) {
   const storage = new Map(
     Object.entries(stored).map(([key, value]) => [
       key,
@@ -44,6 +47,7 @@ function setup(stored: Record<string, unknown> = {}) {
       removeItem: async (key) => void storage.delete(key),
     },
     queueStore: createMessageQueueStore(),
+    ...(isTemporary ? { isTemporary } : {}),
   });
   return {
     outbox,
@@ -131,6 +135,31 @@ describe("a stored queue that cannot be read", () => {
     expect(ids()).toEqual(["kept"]);
     expect(storedIds()).toEqual(["kept"]);
   });
+});
+
+it("stores nothing of a temporary chat's waiting messages, until it is kept", async () => {
+  let temporary: boolean | null = true;
+  const { outbox, storage, ids, storedIds } = setup({}, (key) =>
+    key === "studio:t1" ? temporary : false,
+  );
+  await outbox.hydrateThreadOutbox();
+  outbox.enqueueThreadOutboxMessage(message("brief"));
+  outbox.enqueueThreadOutboxMessage(message("other", LAPTOP));
+  outbox.holdThreadOutboxForInterrupt("studio:t1", "turn-1");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ids()).toEqual(["brief", "other"]);
+  expect(storedIds()).toEqual(["other"]);
+  expect(JSON.stringify([...storage])).not.toContain("studio:t1");
+  // Deleted by its machine.
+  temporary = null;
+  outbox.recheckThreadOutboxStorage();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(storedIds()).toEqual(["other"]);
+  temporary = false;
+  outbox.recheckThreadOutboxStorage();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(storedIds()).toEqual(["brief", "other"]);
+  expect(storage.get(HOLDS)).toContain("studio:t1");
 });
 
 it("replaces a stored queue that makes no sense, and does not quote it in the log", async () => {

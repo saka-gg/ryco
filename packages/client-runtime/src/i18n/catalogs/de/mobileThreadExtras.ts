@@ -33,6 +33,19 @@ export default {
   "find.noneLoaded": "Keine Treffer in den geladenen Nachrichten",
   "find.searching": "Suche läuft…",
   "find.none": "Keine Treffer",
+
+  "temporary.awayOver":
+    "Seine Zeit ist um. Sein Gerät löscht ihn, auch wenn es gerade nicht erreichbar ist.",
+  "temporary.awayHeld": "Der Agent war beschäftigt, als sein Gerät zuletzt erreichbar war",
+  "temporary.awayHint":
+    "Sein Gerät ist nicht erreichbar und entscheidet allein. Sobald es zurück ist, kannst du den Chat behalten.",
+  "gone.temporaryTitle": "Dieser temporäre Chat ist weg",
+  "gone.temporaryDetail": "Sein Gerät hat ihn gelöscht, wie alle temporären Chats.",
+  "gone.title": "Diesen Chat gibt es nicht mehr",
+  "gone.detail": "Er wurde auf seinem Gerät gelöscht.",
+
+  "steer.pickup": "Der Agent liest das beim nächsten Schritt",
+
   "artifacts.empty":
     "Hier erscheinen Seiten und Dateien, die der Agent in diesem Chat veröffentlicht.",
   "artifacts.older": "Frühere Artefakte laden",

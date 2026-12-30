@@ -350,16 +350,18 @@ public struct SearchResult: Codable, Hashable, Sendable {
   public var snippet: String?
   public var detail: String?
   public var trailing: String?
+  public var temporaryLabel: String?
   public var accessibilityLabel: String
   public var target: SearchTarget
 
-  public init(id: String, symbol: String, title: String, snippet: String?, detail: String?, trailing: String?, accessibilityLabel: String, target: SearchTarget) {
+  public init(id: String, symbol: String, title: String, snippet: String?, detail: String?, trailing: String?, temporaryLabel: String?, accessibilityLabel: String, target: SearchTarget) {
     self.id = id
     self.symbol = symbol
     self.title = title
     self.snippet = snippet
     self.detail = detail
     self.trailing = trailing
+    self.temporaryLabel = temporaryLabel
     self.accessibilityLabel = accessibilityLabel
     self.target = target
   }
@@ -371,6 +373,7 @@ public struct SearchResult: Codable, Hashable, Sendable {
     case snippet
     case detail
     case trailing
+    case temporaryLabel
     case accessibilityLabel
     case target
   }
@@ -383,6 +386,7 @@ public struct SearchResult: Codable, Hashable, Sendable {
     try container.encode(self.snippet, forKey: .snippet)
     try container.encode(self.detail, forKey: .detail)
     try container.encode(self.trailing, forKey: .trailing)
+    try container.encode(self.temporaryLabel, forKey: .temporaryLabel)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
     try container.encode(self.target, forKey: .target)
   }
@@ -394,6 +398,7 @@ public struct SearchResult: Codable, Hashable, Sendable {
     guard ExactText.equal(left.snippet, right.snippet) else { return false }
     guard ExactText.equal(left.detail, right.detail) else { return false }
     guard ExactText.equal(left.trailing, right.trailing) else { return false }
+    guard ExactText.equal(left.temporaryLabel, right.temporaryLabel) else { return false }
     guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
     guard left.target == right.target else { return false }
     return true
@@ -513,5 +518,5 @@ public enum SearchEmpty: Codable, Hashable, Sendable {
 }
 
 public enum SearchContract {
-  public static let fingerprint = "61831f9ceca74239"
+  public static let fingerprint = "59a9f385fe2ab25d"
 }

@@ -1,4 +1,4 @@
-import { useStore } from "@ryco/client-runtime/state/threads";
+import { applyShellEvent, useStore } from "@ryco/client-runtime/state/threads";
 import {
   AgentControlProposalId,
   AgentControlRequestId,
@@ -12,6 +12,7 @@ import {
 } from "@ryco/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../../test/support/eventually.ts";
 import {
   activity,
   at,
@@ -132,6 +133,37 @@ describe("the conversation", () => {
     expect(reply?.message?.attachments).toEqual([]);
     expect(state.live.lastSentRowId).toBe(steered?.id);
     expect(state.emptyState).toBeNull();
+  });
+
+  it("says that a steered message waits for the turn's next step, until the turn goes on", async () => {
+    const first = message("user-1", "user", "Run the tests");
+    const reply = message("reply-1", "assistant", "Running them.", { createdAt: at(1) });
+    const steer = message("user-2", "user", "Only the new ones", {
+      dispatchMode: "steer",
+      turnId: "turn-1",
+      createdAt: at(2),
+    });
+    const running = { latestTurn: turn("running"), session: session("running") };
+    host.sync({ ...running, messages: [first, reply, steer] });
+    const timeline = host.open("timeline");
+    const pickup = () =>
+      timeline.read().lists.rows.map(({ message }) => message?.pickupLabel ?? null);
+    expect(pickup()).toEqual([null, null, "Picking this up at the next step"]);
+
+    host.sync({
+      ...running,
+      messages: [
+        first,
+        reply,
+        steer,
+        message("reply-2", "assistant", "Fine.", { createdAt: at(3) }),
+      ],
+    });
+    await eventually(() => expect(pickup()).toEqual([null, null, null, null]));
+
+    // A turn that ended without another word waits for nothing either.
+    host.sync({ latestTurn: turn("completed"), messages: [first, reply, steer] });
+    await eventually(() => expect(pickup()).toEqual([null, null, null]));
   });
 
   it("sends only the words a streaming reply gained", async () => {
@@ -1047,6 +1079,160 @@ describe("the header", () => {
       "thread.session.stop",
       "thread.trash",
     ]);
+  });
+
+  it("names no temporary chat around this one while the screen is shared", async () => {
+    const temporary = {
+      rule: { afterMinutes: 60, onClose: false, onSettle: false },
+      since: at(0),
+    };
+    const from = (parentThreadId: string) => ({
+      lineage: { parentThreadId, rootThreadId: "above", relationship: "delegated" },
+    });
+    host.sync(from("above"), {
+      others: [
+        { id: "above", title: "Secret plan", lineage: null, temporary },
+        { id: "below", title: "Secret step", ...from(THREAD), temporary },
+      ],
+    });
+    const header = openHeader();
+    const agents = host.open("agents");
+    const shown = () => JSON.stringify([header.read(), agents.read()]);
+    expect(shown()).toContain("Secret plan");
+    expect(shown()).toContain("Secret step");
+    host.core.settings.sharingMode.setCaptured(true);
+    await host.settle();
+    expect(shown()).not.toContain("Secret");
+  });
+
+  describe("of a temporary chat", () => {
+    const rule = { afterMinutes: 60, onClose: false, onSettle: false };
+    const minutes = (count: number) => vi.setSystemTime(Date.parse(at(9)) + count * 60_000);
+    const brief = (fields: object = {}) =>
+      host.sync({
+        temporary: { rule, since: at(0) },
+        latestTurn: turn("completed"),
+        session: session("ready"),
+        ...fields,
+      });
+    const bannerOf = (header: ReturnType<typeof openHeader>) =>
+      header.read().lists.banners.find(({ id }) => id === "temporary");
+    const menuKeep = (header: ReturnType<typeof openHeader>) =>
+      items(header).find(({ id }) => id === "keep-temporary");
+    const keep = () => host.run("runBannerAction", { banner: "temporary", action: "keep" });
+
+    it("says when it goes, and what holds it", () => {
+      brief();
+      minutes(48);
+      const header = openHeader();
+      expect(bannerOf(header)).toMatchObject({
+        kind: "temporary",
+        placement: "top",
+        tone: "info",
+        title: "Temporary chat",
+        text: "Deleted in 12 minutes",
+        hint: null,
+        error: null,
+        actions: [{ id: "keep", label: "Keep", enabled: true }],
+      });
+      expect(menuKeep(header)).toMatchObject({ title: "Keep this chat", enabled: true });
+      brief({ latestTurn: turn("running"), session: session("running") });
+      expect(openHeader().read().lists.banners[0]?.text).toBe("Stays while the agent works");
+      brief({ temporary: { rule: { ...rule, afterMinutes: null, onClose: true }, since: at(0) } });
+      expect(openHeader().read().lists.banners[0]?.text).toBe("Deleted when closed");
+      brief({
+        temporary: {
+          rule: { afterMinutes: null, onClose: false, onSettle: false },
+          since: at(0),
+          parentThreadId: "parent",
+        },
+      });
+      expect(openHeader().read().lists.banners[0]?.text).toBe(
+        "Deleted together with the chat that started it",
+      );
+    });
+
+    it("counts down by itself", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: Date.parse(at(9)) + 48 * 60_000,
+      });
+      brief();
+      const header = openHeader();
+      expect(bannerOf(header)?.text).toBe("Deleted in 12 minutes");
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 15_000);
+      expect(bannerOf(header)?.text).toBe("Deleted in 7 minutes");
+      await vi.advanceTimersByTimeAsync(7 * 60_000 + 1_000);
+      expect(bannerOf(header)?.text).toBe("Being deleted…");
+    });
+
+    it("promises nothing for a machine that is away", async () => {
+      brief();
+      minutes(48);
+      host.goOffline();
+      const header = openHeader();
+      expect(bannerOf(header)).toMatchObject({
+        text: "Deleted in 12 minutes",
+        hint: "Its machine is away and decides alone. You can keep the chat once it is back.",
+        actions: [{ id: "keep", enabled: false }],
+      });
+      expect(menuKeep(header)?.enabled).toBe(false);
+      expect((await keep()).error?.code).toBe("not-ready");
+      expect(host.commands()).toEqual([]);
+      minutes(70);
+      expect(openHeader().read().lists.banners[0]?.text).toBe(
+        "Its time is up. Its machine deletes it, also while it is away.",
+      );
+    });
+
+    it("is an ordinary chat once it is kept, and asks only once", async () => {
+      brief();
+      const header = openHeader();
+      const first = keep();
+      expect((await keep()).error?.code).toBe("not-ready");
+      expect(await first).toEqual({ value: { delivered: true } });
+      expect((await keep()).error?.code).toBe("not-ready");
+      expect(host.commands()).toMatchObject([
+        { type: "thread.temporary.set", threadId: THREAD, rule: null },
+      ]);
+      expect(bannerOf(header)?.actions[0]?.enabled).toBe(false);
+      host.sync({ temporary: undefined });
+      await host.settle();
+      expect(bannerOf(header)).toBeUndefined();
+      expect(menuKeep(header)).toBeUndefined();
+    });
+
+    it("says when it could not be kept, and can be asked again", async () => {
+      brief();
+      const header = openHeader();
+      host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("No."));
+      expect(await keep()).toEqual({ value: { delivered: false } });
+      await host.settle();
+      expect(bannerOf(header)).toMatchObject({
+        error: "The chat could not be kept. Its device did not take it. Try again.",
+        actions: [{ enabled: true }],
+      });
+      expect(await keep()).toEqual({ value: { delivered: true } });
+      expect(host.commands()).toHaveLength(2);
+    });
+
+    it("leaves the screen saying what became of it", async () => {
+      brief();
+      const timeline = host.open("timeline");
+      expect(timeline.read().state.phase).toBe("ready");
+      useStore.setState((state) =>
+        applyShellEvent(
+          state,
+          { kind: "thread-removed", sequence: 2, threadId: ThreadId.make(THREAD) },
+          HERE.environmentId,
+        ),
+      );
+      await host.settle();
+      expect(timeline.read().state).toMatchObject({
+        phase: "missing",
+        emptyState: { title: "This temporary chat is gone" },
+      });
+    });
   });
 
   it("keeps a failed turn in view until it is continued or dismissed", async () => {

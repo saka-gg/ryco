@@ -107,6 +107,13 @@ import SwiftUI
     suggested.text != field.text || suggested.caret != field.caret
   }
 
+  /// What the chips say changed without a key: chats lose their names while the screen is shared.
+  func nameChipsAgain() {
+    guard !field.text.isEmpty else { return }
+    suggested = ("", nil)
+    suggest()
+  }
+
   /// One question at a time: the newest text is asked about when the last answer is there.
   private func suggest() {
     guard !isSuggesting, hasNewsToSuggestFor else { return }

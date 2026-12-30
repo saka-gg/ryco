@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 
 import { automationRequests } from "./scratchAutomations.ts";
 import { startScratchNode } from "./scratchNode.ts";
+import { temporaryRequests } from "./scratchTemporary.ts";
 import { runUITests } from "./uiTests.ts";
 
 const { values } = parseArgs({
@@ -25,5 +26,8 @@ const { values } = parseArgs({
 await runUITests({
   ...values,
   startNode: startScratchNode,
-  prepare: async (node) => ({ environment: {}, requests: automationRequests(node) }),
+  prepare: async (node, simulator) => ({
+    environment: {},
+    requests: { ...automationRequests(node), ...temporaryRequests(node, simulator) },
+  }),
 });

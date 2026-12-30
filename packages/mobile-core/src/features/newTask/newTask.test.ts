@@ -678,6 +678,26 @@ describe("a chat for a task of the Tasks tab", () => {
     });
   });
 
+  it("names the chats the task links to, but no temporary one: the text outlives it", async () => {
+    tasks.tasks.set(
+      "fix",
+      localTask("fix", {
+        title: "Fix login",
+        projectId: "ryco",
+        links: ["plain", "brief"].map((id) => ({ kind: "thread", threadId: ThreadId.make(id) })),
+      }),
+    );
+    const rule = { afterMinutes: 60, onClose: false, onSettle: false };
+    sync(host, [
+      thread("plain", { title: "Cookie notes" }),
+      thread("brief", { title: "A secret", temporary: { rule, since: minutesAgo(1) } }),
+    ]);
+    const screen = await open(forTask);
+    await seeded(screen);
+    expect(screen.draft().text).toContain("Cookie notes");
+    expect(screen.draft().text).not.toContain("secret");
+  });
+
   it("waits for a task that is still to be read, and keeps what was typed until then", async () => {
     const answer = await tasks.server.listLocalTasks();
     let arrive = () => {};

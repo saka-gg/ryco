@@ -83,6 +83,8 @@ export interface SearchResult {
   readonly trailing?: string;
   readonly accessibilityLabel: string;
   readonly route: SearchResultRoute;
+  /** A temporary chat, or a message of one. */
+  readonly temporary?: true;
   /** The thread woke from snooze then: opening it counts as having seen that. */
   readonly wokeAt?: string;
 }

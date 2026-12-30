@@ -169,9 +169,9 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     appLifecycle,
   });
-  const composer = createComposer({ platform, registry, hub, preferences });
-  const pullRequests = createPullRequests({ kv: platform.kv, registry });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
+  const composer = createComposer({ platform, registry, hub, preferences, settings });
+  const pullRequests = createPullRequests({ kv: platform.kv, registry });
   const tasks = createPhoneTasks({
     platform,
     registry,

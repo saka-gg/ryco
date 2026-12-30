@@ -1,5 +1,6 @@
 import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileGitMessages } from "@ryco/client-runtime/i18n/messages/mobileGit";
+import { mobileThreadExtrasMessages } from "@ryco/client-runtime/i18n/messages/mobileThreadExtras";
 import {
   selectFilesRevertSupported,
   type ForkOriginTimelineEntry,
@@ -39,6 +40,7 @@ import { createThreadListRowAnnotator } from "./model/threadTimelineList.ts";
 import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
+import { threadTexts } from "./texts.ts";
 import { createRowWire } from "./timelineRows.ts";
 
 type WireMessage = NonNullable<WireRow["message"]>;
@@ -56,6 +58,22 @@ const OLDER_LABELS = {
   loading: "Loading earlier history…",
   failed: "Retry earlier history",
 } as const;
+
+/**
+ * The steered message the running turn has shown nothing after. The machine confirms such a message
+ * at once, but the agent reads it only at its next step.
+ */
+function steerWaitingForItsTurn(
+  rows: ReadonlyArray<ThreadTimelineRow>,
+  runningTurnId: string | null,
+): MessageId | null {
+  const last = rows.at(-1);
+  if (runningTurnId === null || last?.kind !== "entry" || last.entry.kind !== "message") {
+    return null;
+  }
+  const { message } = last.entry;
+  return message.dispatchMode === "steer" && message.turnId === runningTurnId ? message.id : null;
+}
 
 function lastSentRowId(rows: ReadonlyArray<WireRow>): string | null {
   return rows.findLast((row) => row.kind === "user")?.id ?? null;
@@ -151,6 +169,9 @@ export function timelineTopic(
         services.readApi(marker.origin.sourceEnvironmentId) !== undefined,
     });
 
+  /** Whether the chat was a temporary one when this screen last saw it. */
+  let wasTemporary = false;
+
   return {
     read: () => {
       const view = reader.read();
@@ -182,10 +203,14 @@ export function timelineTopic(
         summaries: chrome?.turnDiffSummaries,
         t: words(),
       });
+      const rows = feedRows({ entries, runningTurnId: view.runningTurnId });
+      const waitingSteerId = steerWaitingForItsTurn(rows, view.runningTurnId);
       const lists = wire(
-        annotate(feedRows({ entries, runningTurnId: view.runningTurnId }), flags),
+        annotate(rows, flags),
         {
           isSending: (messageId) => composer?.isSending(reader.key, messageId) === true,
+          pickupLabelOf: ({ id }) =>
+            id === waitingSteerId ? threadTexts.read()("steer.pickup") : null,
           changesOf: (messageId) => changes.get(messageId) ?? null,
           copyableReplies: copyable({
             messages: thread?.messages ?? NO_THREAD_MESSAGES,
@@ -204,6 +229,7 @@ export function timelineTopic(
       });
       const phase =
         view.availability === "missing" ? "missing" : view.detailLoaded ? "ready" : "loading";
+      if (view.summary) wasTemporary = view.summary.temporary !== undefined;
       const load = view.environmentState?.threadHistoryLoadByThreadId?.[reader.threadId]?.messages;
       const loading = load?.status === "loading";
       const failed = load?.status === "error";
@@ -212,16 +238,18 @@ export function timelineTopic(
         state: {
           phase,
           emptyState:
-            lists.rows.length > 0 || phase === "missing"
-              ? null
-              : {
-                  title: thread?.title.trim() || "Loading task",
-                  detail:
-                    cached.emptyStateDetail ??
-                    (phase === "ready"
-                      ? "No messages yet. Send one to get started."
-                      : "Syncing the conversation from the node."),
-                },
+            phase === "missing"
+              ? missingState(wasTemporary)
+              : lists.rows.length > 0
+                ? null
+                : {
+                    title: thread?.title.trim() || "Loading task",
+                    detail:
+                      cached.emptyStateDetail ??
+                      (phase === "ready"
+                        ? "No messages yet. Send one to get started."
+                        : "Syncing the conversation from the node."),
+                  },
           older: {
             available: view.hasOlderMessages,
             loading,
@@ -254,6 +282,14 @@ export function timelineTopic(
       };
     },
   };
+}
+
+/** Only a chat that this screen saw as temporary is said to have gone the way those go. */
+function missingState(wasTemporary: boolean) {
+  const t = i18n.translator(i18n.getSnapshot(), mobileThreadExtrasMessages);
+  return wasTemporary
+    ? { title: t("gone.temporaryTitle"), detail: t("gone.temporaryDetail") }
+    : { title: t("gone.title"), detail: t("gone.detail") };
 }
 
 function revertTargets(input: {

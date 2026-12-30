@@ -404,12 +404,14 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
     public var loading: Bool
     public var title: String?
     public var emptyMessage: String
+    public var hidesNames: Bool
 
-    public init(open: Bool, loading: Bool, title: String?, emptyMessage: String) {
+    public init(open: Bool, loading: Bool, title: String?, emptyMessage: String, hidesNames: Bool) {
       self.open = open
       self.loading = loading
       self.title = title
       self.emptyMessage = emptyMessage
+      self.hidesNames = hidesNames
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -417,6 +419,7 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
       case loading
       case title
       case emptyMessage
+      case hidesNames
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -425,6 +428,7 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.title, forKey: .title)
       try container.encode(self.emptyMessage, forKey: .emptyMessage)
+      try container.encode(self.hidesNames, forKey: .hidesNames)
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -432,6 +436,7 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
       guard left.loading == right.loading else { return false }
       guard ExactText.equal(left.title, right.title) else { return false }
       guard ExactText.equal(left.emptyMessage, right.emptyMessage) else { return false }
+      guard left.hidesNames == right.hidesNames else { return false }
       return true
     }
   }
@@ -2321,5 +2326,5 @@ public enum ComposerCopyOutcome: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "ab35b54dadeb2e2b"
+  public static let fingerprint = "2e9db8ff431f2042"
 }

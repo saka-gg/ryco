@@ -5,6 +5,7 @@ import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { appAccessSource } from "../access/source.ts";
 import { queuedThreadsSource, workspaceSource } from "../chats/sources.ts";
+import { namedInNotifications } from "../chats/temporaryChats.ts";
 import { createActionRunner } from "./actionRunner.ts";
 import { createAppBadge } from "./model/appBadge.ts";
 import { appBadgeCounts } from "./model/appBadgeModel.ts";
@@ -128,8 +129,10 @@ function createNotificationService(core: PhoneCore) {
         {
           source: supervisor(),
           readEnvironmentThreads: (environmentId) =>
-            Object.values(
-              selectEnvironmentState(useStore.getState(), environmentId).sidebarThreadSummaryById,
+            namedInNotifications(
+              Object.values(
+                selectEnvironmentState(useStore.getState(), environmentId).sidebarThreadSummaryById,
+              ),
             ),
           readPreferences: preferences.getPreferencesSnapshot,
           subscribePreferences: preferences.subscribePreferences,

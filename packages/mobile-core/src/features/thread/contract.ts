@@ -53,6 +53,8 @@ const Message = Schema.Struct({
   messageId: Schema.String,
   /** Sent into a turn that was already running. */
   steered: Schema.Boolean,
+  /** What is said under a steered message until the turn it joined goes on; null after that. */
+  pickupLabel: Schema.NullOr(Schema.String),
   /** On its way: the machine has not confirmed it yet. */
   sending: Schema.Boolean,
   /** A message another chat's agent sent folds behind this line. */
@@ -436,6 +438,7 @@ const BannerAction = Schema.Struct({
     "auto-resume",
     "cancel-auto-resume",
     "snooze",
+    "keep",
   ]).annotate({ identifier: "BannerActionKind" }),
   label: Schema.String,
   primary: Schema.Boolean,
@@ -444,9 +447,15 @@ const BannerAction = Schema.Struct({
 
 const Banner = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(["cached", "error", "failed-turn", "restarted", "usage-limit"]).annotate({
-    identifier: "BannerKind",
-  }),
+  /** `temporary`: when its machine deletes the chat, with Keep. */
+  kind: Schema.Literals([
+    "temporary",
+    "cached",
+    "error",
+    "failed-turn",
+    "restarted",
+    "usage-limit",
+  ]).annotate({ identifier: "BannerKind" }),
   tone: Schema.Literals(["info", "warning", "danger"]).annotate({ identifier: "BannerTone" }),
   /** `composer` banners sit above the composer, the others under the header. */
   placement: Schema.Literals(["top", "composer"]).annotate({ identifier: "BannerPlacement" }),
@@ -474,6 +483,7 @@ const MenuItem = Schema.Struct({
     "unarchive",
     "delete",
     "read-aloud",
+    "keep-temporary",
   ]).annotate({ identifier: "MenuItemKind" }),
   title: Schema.String,
   /** Why it is disabled. */
@@ -539,7 +549,7 @@ export const threadContract = defineFeature("thread", {
       state: Schema.Struct({
         /** `missing`: the machine no longer has the chat. */
         phase: Schema.Literals(["loading", "ready", "missing"]).annotate({ identifier: "Phase" }),
-        /** What to say while there are no rows; null while they are still on their way. */
+        /** What to say while there are no rows or no chat; null while they are on their way. */
         emptyState: Schema.NullOr(
           Schema.Struct({ title: Schema.String, detail: Schema.String }).annotate({
             identifier: "EmptyState",

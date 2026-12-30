@@ -13,9 +13,12 @@ import {
 import {
   isArchivedThreadStub,
   isDelegatedThreadLineage,
+  isThreadHiddenWhileSharing,
   selectDelegatedChildThreadsForThreadRef,
   selectSidebarThreadSummaryByRef,
   useStore,
+  visibleThreadsWhileSharing,
+  type SharingPrivacy,
   type SidebarThreadSummary,
   type Thread,
 } from "@ryco/client-runtime/state/threads";
@@ -41,7 +44,8 @@ type Queue = ReturnType<typeof useAgentControlStore.getState>["queueByEnvironmen
 const NO_ACTIVITIES: Activities = [];
 
 /** Every agent and chat this one set working, by the rules of web's Agents panel. */
-export function createThreadAgents(reader: ThreadReader) {
+export function createThreadAgents({ core }: Pick<ThreadServices, "core">, reader: ThreadReader) {
+  const { sharingMode } = core.settings;
   const panelOf = derived(
     (input: {
       readonly activities: Activities;
@@ -57,8 +61,13 @@ export function createThreadAgents(reader: ThreadReader) {
         : emptyAgentPanelModel(),
   );
   const childrenOf = derived(
-    ({ rows }: { readonly rows: ReturnType<typeof selectDelegatedChildThreadsForThreadRef> }) =>
-      rows.filter((thread): thread is SidebarThreadSummary => !isArchivedThreadStub(thread)),
+    (input: {
+      readonly rows: ReturnType<typeof selectDelegatedChildThreadsForThreadRef>;
+      readonly privacy: SharingPrivacy;
+    }) =>
+      visibleThreadsWhileSharing(input.rows, input.privacy).filter(
+        (thread): thread is SidebarThreadSummary => !isArchivedThreadStub(thread),
+      ),
   );
   const returnsOf = derived(({ queue }: { readonly queue: Queue | undefined }) =>
     selectCompletionReturnsByChildThreadId(
@@ -80,6 +89,7 @@ export function createThreadAgents(reader: ThreadReader) {
       }),
       delegatedChildren: childrenOf({
         rows: selectDelegatedChildThreadsForThreadRef(useStore.getState(), reader.ref),
+        privacy: sharingMode.privacy(),
       }),
       environment: view.environment ?? undefined,
       // Stopping an agent and writing to one are not in this app yet.
@@ -94,14 +104,19 @@ export function createThreadAgents(reader: ThreadReader) {
 }
 
 /** The chat this one was delegated by or forked from, while its machine still has it. */
-export function parentOf(reader: ThreadReader, view: ThreadView) {
+export function parentOf(
+  { core }: Pick<ThreadServices, "core">,
+  reader: ThreadReader,
+  view: ThreadView,
+) {
+  const { sharingMode } = core.settings;
   const lineage = view.chrome?.lineage;
   if (!lineage) return null;
   const parent = selectSidebarThreadSummaryByRef(
     useStore.getState(),
     scopeThreadRef(reader.environmentId, lineage.parentThreadId),
   );
-  if (!parent) return null;
+  if (!parent || isThreadHiddenWhileSharing(parent, sharingMode.privacy())) return null;
   const t = threadTexts.read();
   const title = parent.title.trim() || t("parent.untitled");
   const { sourceMessageId } = lineage;
@@ -147,7 +162,7 @@ export function agentsTopic(
   params: ThreadParams,
 ): TopicSource<AgentsTopic> {
   const reader = createThreadReader(services, params);
-  const readAgents = createThreadAgents(reader);
+  const readAgents = createThreadAgents(services, reader);
   const wire = derived(({ model }: { readonly model: ReturnType<typeof readAgents> }) => ({
     state: {
       summary: threadAgentsSheetSummary(model),
@@ -162,7 +177,11 @@ export function agentsTopic(
     subscribe: (onChange) => {
       const release = reader.retain(false);
       const stop = subscribeAll(
-        [reader.subscribe, (listener) => useAgentControlStore.subscribe(listener)],
+        [
+          reader.subscribe,
+          (listener) => useAgentControlStore.subscribe(listener),
+          services.core.settings.sharingMode.subscribe,
+        ],
         onChange,
       );
       return () => {

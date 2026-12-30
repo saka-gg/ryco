@@ -222,6 +222,13 @@ describe("a chat of a work group", () => {
     expect(line(chat(), member({ group: spread, away: "offline" }))).toBe("Studio offline · ryco");
   });
 
+  it("says of every temporary chat that it is one, in a group or not", () => {
+    const brief = chat({}, { temporary: true });
+    for (const layout of ["search", "section", "project"] as const) {
+      expect(line(brief, facts({ layout })), layout).toContain("Temporary");
+    }
+  });
+
   it("is called Coordinator rather than by its group's title a second time", () => {
     const lead = group({ isCoordinator: true });
     expect(rowTitle(chat(), member({ group: lead }))).toBe("Fix login");

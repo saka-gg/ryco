@@ -32,6 +32,7 @@ import { usageLimitHoldReleaseAtMs } from "@ryco/shared/usageLimit";
 import type { KVService } from "@ryco/client-runtime/platform";
 import type { createMessageQueueStore } from "@ryco/client-runtime/state/message-queue";
 import { createStoredLoad, parseStored } from "../../../persistence/storedLoad.ts";
+import { createUnsentWorkGate } from "../../chats/temporaryChats.ts";
 import type { DraftComposerFileAttachment } from "../model/draftAttachments.ts";
 import { selectEnvironmentShellLive, useStore } from "@ryco/client-runtime/state/threads";
 import {
@@ -195,12 +196,20 @@ export interface ThreadOutboxServices {
   readonly kv: KVService;
   /** The in-memory mirror screens read. */
   readonly queueStore: ReturnType<typeof createMessageQueueStore>;
+  /** Whose messages are never stored (`isTemporaryChat`); without it, nobody's. */
+  readonly isTemporary?: (threadKey: string) => boolean | null;
 }
 
 export type ThreadOutbox = ReturnType<typeof createThreadOutbox>;
 
 /** One per app: it owns the stored queue. */
-export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
+export function createThreadOutbox({
+  kv,
+  queueStore,
+  isTemporary = () => false,
+}: ThreadOutboxServices) {
+  const messageStorage = createUnsentWorkGate(isTemporary);
+  const holdStorage = createUnsentWorkGate(isTemporary);
   let messages: QueuedThreadMessage[] = [];
   let holds: Record<string, QueueHold> = {};
   let acknowledged: Record<string, readonly string[]> = {};
@@ -325,18 +334,21 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
   function persist(): void {
     // Writing now would replace messages nobody has seen; reading them merges these in.
     if (!stored.isRead()) return stored.retry();
+    messageStorage.write(messages.map(threadKeyOf));
     // The local read uri is transient: restored files carry token metadata or a
     // needsReattach marker only, never a byte source.
     void kv
       .setItem(
         OUTBOX_STORAGE_KEY,
         JSON.stringify(
-          messages.map((message) => ({
-            ...message,
-            attachments: message.attachments.map((attachment) =>
-              attachment.type === "file" ? stripFileReadUri(attachment) : attachment,
-            ),
-          })),
+          messages
+            .filter((message) => messageStorage.allows(threadKeyOf(message)))
+            .map((message) => ({
+              ...message,
+              attachments: message.attachments.map((attachment) =>
+                attachment.type === "file" ? stripFileReadUri(attachment) : attachment,
+              ),
+            })),
         ),
       )
       .catch(() => {
@@ -344,10 +356,25 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
       });
   }
 
+  /** What the threads failed with says what they are about, so it follows their messages. */
+  function storable<Value>(byThreadKey: Record<string, Value>): Record<string, Value> {
+    return Object.fromEntries(
+      Object.entries(byThreadKey).filter(([threadKey]) => holdStorage.allows(threadKey)),
+    );
+  }
+
   function persistHolds(): void {
     if (!stored.isRead()) return;
+    holdStorage.write([holds, acknowledged, seenLive].flatMap(Object.keys));
     void kv
-      .setItem(HOLDS_STORAGE_KEY, JSON.stringify({ holds, acknowledged, seenLive }))
+      .setItem(
+        HOLDS_STORAGE_KEY,
+        JSON.stringify({
+          holds: storable(holds),
+          acknowledged: storable(acknowledged),
+          seenLive: storable(seenLive),
+        }),
+      )
       .catch(() => {
         // Fire-and-forget, like `persist`.
       });
@@ -499,6 +526,7 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
           ];
         })
       : [];
+    messageStorage.wasRead(persisted.map(threadKeyOf));
     const kept = persisted.filter(
       (message) => !isForgotten(message) && !removedBeforeRead.has(message.messageId),
     );
@@ -513,6 +541,11 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     const before = { holds, acknowledged, seenLive };
     const persistedHolds = sanitizeHoldState(
       parseStored(rawHolds, "What holds the waiting messages"),
+    );
+    holdStorage.wasRead(
+      [persistedHolds.holds, persistedHolds.acknowledged, persistedHolds.seenLive].flatMap(
+        Object.keys,
+      ),
     );
     holds = { ...persistedHolds.holds, ...before.holds };
     acknowledged = { ...persistedHolds.acknowledged, ...before.acknowledged };
@@ -715,6 +748,12 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     pendingDispatchByThreadKey.delete(threadKey);
     persistHolds();
     notifyListeners();
+  }
+
+  /** Which threads' messages may be stored may have changed. */
+  function recheckThreadOutboxStorage(): void {
+    if (messageStorage.isOutdated()) persist();
+    if (holdStorage.isOutdated()) persistHolds();
   }
 
   /** Test seam. */
@@ -1061,6 +1100,7 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     getThreadOutboxMovingMessageId,
     holdThreadOutboxForInterrupt,
     releaseThreadOutboxHold,
+    recheckThreadOutboxStorage,
     resetThreadOutboxForTests,
     drainThreadOutbox,
     nextThreadOutboxLimitReleaseAtMs,

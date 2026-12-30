@@ -9,6 +9,7 @@ import { TRANSLATED_UI_FILES } from "./translatedFiles.ts";
 const PARTLY_TRANSLATED = [
   "packages/mobile-core/src/features/newTask/feature.ts",
   "packages/mobile-core/src/features/newTask/form.ts",
+  "packages/mobile-core/src/features/search/screen.ts",
   "packages/mobile-core/src/features/thread/header.ts",
   "packages/mobile-core/src/features/thread/timelineTopic.ts",
 ];

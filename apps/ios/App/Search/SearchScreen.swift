@@ -219,6 +219,13 @@ private struct SearchResultRow: View {
             result.title, query: query, style: .footnote, weight: .medium, color: .ryco.foreground
           )
           .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+          if let label = result.temporaryLabel {
+            HStack(spacing: .ryco.x1) {
+              RycoLineIcon(.temporary, size: 13)
+              Text(label).rycoFont(.caption)
+            }
+            .foregroundStyle(.ryco.foregroundTertiary)
+          }
           if let snippet = result.snippet {
             RycoHighlightedText(snippet, query: query)
               .lineLimit(textSize.isAccessibilitySize ? 4 : 2)

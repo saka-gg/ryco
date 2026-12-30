@@ -2301,6 +2301,7 @@ public struct ThreadMessageChanges: Codable, Hashable, Sendable {
 public struct ThreadMessage: Codable, Hashable, Sendable {
   public var messageId: String
   public var steered: Bool
+  public var pickupLabel: String?
   public var sending: Bool
   public var fold: ThreadMessageFold?
   public var contexts: [ThreadMessageContext]
@@ -2312,9 +2313,10 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
   public var changes: ThreadMessageChanges?
   public var forkMessageId: String?
 
-  public init(messageId: String, steered: Bool, sending: Bool, fold: ThreadMessageFold?, contexts: [ThreadMessageContext], attachments: [ThreadAttachment], wholeTextLabel: String?, canCopy: Bool, canEdit: Bool, canUndoFiles: Bool, changes: ThreadMessageChanges?, forkMessageId: String?) {
+  public init(messageId: String, steered: Bool, pickupLabel: String?, sending: Bool, fold: ThreadMessageFold?, contexts: [ThreadMessageContext], attachments: [ThreadAttachment], wholeTextLabel: String?, canCopy: Bool, canEdit: Bool, canUndoFiles: Bool, changes: ThreadMessageChanges?, forkMessageId: String?) {
     self.messageId = messageId
     self.steered = steered
+    self.pickupLabel = pickupLabel
     self.sending = sending
     self.fold = fold
     self.contexts = contexts
@@ -2330,6 +2332,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case messageId
     case steered
+    case pickupLabel
     case sending
     case fold
     case contexts
@@ -2346,6 +2349,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.steered, forKey: .steered)
+    try container.encode(self.pickupLabel, forKey: .pickupLabel)
     try container.encode(self.sending, forKey: .sending)
     try container.encode(self.fold, forKey: .fold)
     try container.encode(self.contexts, forKey: .contexts)
@@ -2361,6 +2365,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
   public static func == (left: ThreadMessage, right: ThreadMessage) -> Bool {
     guard ExactText.equal(left.messageId, right.messageId) else { return false }
     guard left.steered == right.steered else { return false }
+    guard ExactText.equal(left.pickupLabel, right.pickupLabel) else { return false }
     guard left.sending == right.sending else { return false }
     guard left.fold == right.fold else { return false }
     guard left.contexts == right.contexts else { return false }
@@ -3549,6 +3554,7 @@ public enum ThreadAttention: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ThreadBannerKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case temporary
   case cached
   case error
   case failedTurn = "failed-turn"
@@ -3575,6 +3581,7 @@ public enum ThreadBannerActionKind: String, Codable, Hashable, Sendable, CaseIte
   case autoResume = "auto-resume"
   case cancelAutoResume = "cancel-auto-resume"
   case snooze
+  case keep
 }
 
 public struct ThreadBannerAction: Codable, Hashable, Sendable {
@@ -3749,6 +3756,7 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case unarchive
   case delete
   case readAloud = "read-aloud"
+  case keepTemporary = "keep-temporary"
 }
 
 public struct ThreadMenuItem: Codable, Hashable, Sendable {
@@ -4303,5 +4311,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "bdfbf73e4da1503a"
+  public static let fingerprint = "f0c2fcbb9a04a931"
 }

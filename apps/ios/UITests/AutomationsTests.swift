@@ -162,6 +162,36 @@ import XCTest
     screenshotInBothAppearances("new made")
   }
 
+  func testOffersTokenModesOnlyWhereTheMachineSavesTokens() async throws {
+    let node = try await start(only: ["past"])
+    addTeardownBlock { try? await node.setTokenSaving(false) }
+    try require(row("past"), "The list never came.", within: 60)
+    app.buttons["automations.new"].tap()
+    let permissions = any("automation.form.permissions")
+    try require(app.textFields["automation.form.name"], "The form did not open.")
+    scroll(to: permissions)
+    XCTAssertFalse(any("automation.form.tokens").exists, "It offers what the machine ignores.")
+    app.buttons["shell.close"].tap()
+
+    try await node.setTokenSaving(true)
+    let new = app.buttons["automations.new"]
+    try waitUntil(new, "cannot be used again", within: 60) { $0.exists && $0.isEnabled }
+    new.tap()
+    let tokens = any("automation.form.tokens")
+    scroll(to: tokens)
+    try require(tokens, "It does not offer token modes.", within: 60)
+    screenshotInBothAppearances("token saving")
+    tokens.tap()
+    let balanced = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Balanced'"))
+      .firstMatch
+    try require(balanced, "The modes did not open.")
+    screenshot("token modes")
+    balanced.tap()
+    try waitUntil(tokens, "does not show the mode") {
+      "\($0.label) \($0.value ?? "")".contains("Balanced")
+    }
+  }
+
   func testPicksDaysAndTimes() async throws {
     _ = try await start(only: ["past"])
     try require(row("past"), "The list never came.", within: 60)

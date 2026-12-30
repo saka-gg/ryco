@@ -155,6 +155,19 @@ private struct UserFooter: View {
   @Environment(ThreadActions.self) private var actions
 
   var body: some View {
+    VStack(alignment: .trailing, spacing: 0) {
+      if let pickup = message.pickupLabel, !message.sending {
+        Text(pickup).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+          .multilineTextAlignment(.trailing)
+          .padding(.top, .ryco.x1)
+          .padding(.trailing, .ryco.x1)
+          .accessibilityIdentifier("thread.steer.pickup")
+      }
+      line
+    }
+  }
+
+  private var line: some View {
     HStack(spacing: .ryco.x1) {
       if message.sending {
         time("Sending…").accessibilityIdentifier("thread.sending")

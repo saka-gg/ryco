@@ -117,7 +117,7 @@ export function createFakeChat() {
   } as unknown as EnvironmentApi;
   let unplug = overrideEnvironmentForTests(environmentId, api);
 
-  const shell = () =>
+  const shell = (threads: ReadonlyArray<object> = []) =>
     useStore.getState().syncServerShellSnapshot(
       {
         snapshotSequence: sequence++,
@@ -133,7 +133,7 @@ export function createFakeChat() {
           },
         ],
         worktrees: [],
-        threads: [],
+        threads,
         updatedAt: NOW,
       } as never,
       environmentId,
@@ -199,6 +199,17 @@ export function createFakeChat() {
       tokenSaving = on;
       writeConfig();
     },
+    /** The machine lists its chats: this one and others like it. */
+    listWith: (others: ReadonlyArray<Record<string, unknown>>) =>
+      shell(
+        [thread, ...others.map((other) => ({ ...thread, ...other }))].map((listed) => ({
+          ...listed,
+          latestUserMessageAt: null,
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          hasActionableProposedPlan: false,
+        })),
+      ),
     startTurn: () =>
       update({
         latestTurn: {

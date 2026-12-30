@@ -1,3 +1,6 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileHomeMessages } from "@ryco/client-runtime/i18n/messages/mobileHome";
+
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { createCell, createShared, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
@@ -63,6 +66,8 @@ function targetOf({ route }: SearchResult): WireResult["target"] {
   }
 }
 
+const homeTexts = () => i18n.translator(i18n.getSnapshot(), mobileHomeMessages);
+
 const resultOf = (result: SearchResult): WireResult => ({
   id: resultId(result),
   symbol: result.icon,
@@ -70,7 +75,10 @@ const resultOf = (result: SearchResult): WireResult => ({
   snippet: result.snippet === undefined ? null : searchSnippetText(result.snippet),
   detail: result.detail ?? null,
   trailing: result.trailing ?? null,
-  accessibilityLabel: result.accessibilityLabel,
+  temporaryLabel: result.temporary ? homeTexts()("row.temporary") : null,
+  accessibilityLabel: result.temporary
+    ? `${result.accessibilityLabel}, ${homeTexts()("say.temporary")}`
+    : result.accessibilityLabel,
   target: targetOf(result),
 });
 
@@ -134,7 +142,10 @@ export function createSearchScreen(core: PhoneCore) {
       else closeAll();
       all?.ask();
     }, changed);
-    const stop = subscribeAll([asked.subscribe, focused.subscribe, appLifecycle.subscribe], sync);
+    const stop = subscribeAll(
+      [i18n.subscribe, asked.subscribe, focused.subscribe, appLifecycle.subscribe],
+      sync,
+    );
     const stopFocus = focused.subscribe(() => {
       if (focused.read()) sources?.pullRequests.onFocus();
     });

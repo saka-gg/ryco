@@ -9,6 +9,7 @@ import { selectThreadByRef, useStore } from "@ryco/client-runtime/state/threads"
 import type { EnvironmentId, ModelSelection, ScopedThreadRef } from "@ryco/contracts";
 
 import { subscribeAll } from "../../bridge/source.ts";
+import { isTemporaryChat } from "../chats/temporaryChats.ts";
 import { createAttachmentActions } from "./attachments.ts";
 import { createChatFacts, type ChatFacts, type ComposerServices } from "./chatFacts.ts";
 import { createComposerContext, type ComposerDeps } from "./context.ts";
@@ -56,6 +57,7 @@ export function createComposer(deps: ComposerDeps) {
       const ref = parseScopedThreadKey(key);
       return (ref !== null && isUnstartedRef(ref)) || sessions.read(key).queueEdit !== null;
     },
+    isTemporary: isTemporaryChat,
     onRestored: (key, attachments) => {
       const ref = parseScopedThreadKey(key);
       if (ref) for (const attachment of attachments) uploads.add(ref, attachment);
@@ -143,6 +145,9 @@ export function createComposer(deps: ComposerDeps) {
 
   function settleAll(): void {
     settleOptimistic();
+    // A temporary chat was kept, or a chat is known at last.
+    drafts.recheckStorage();
+    outbox.recheckThreadOutboxStorage();
     const waiting = sessions.refs().filter((ref) => {
       const { stagedModel, queueEdit, steers, pendingStop } = sessions.read(scopedThreadKey(ref));
       return stagedModel || queueEdit || pendingStop || steers.size > 0;
