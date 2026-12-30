@@ -61,10 +61,15 @@ struct ThreadSideChatSheet: View {
     guard let draft = store.state?.draft, draft.revision > revision ?? -1 else { return }
     // What was typed since the question went out goes on in the field.
     let typed = asked.flatMap { text.hasPrefix($0) ? String(text.dropFirst($0.count)) : nil } ?? ""
+    // A question without an answer comes back only into a field the core believed empty. What was
+    // typed at that moment stays, in the order the shared store has for the two.
+    let isBehind =
+      asked == nil && revision != nil && !text.isEmpty && !draft.text.isEmpty
+      && draft.text != text && !draft.text.hasPrefix("\(text)\n\n")
     asked = nil
     revision = draft.revision
     pushed = draft.text
-    text = draft.text + typed
+    text = isBehind ? "\(text)\n\n\(draft.text)" : draft.text + typed
   }
 
   private func push() {
