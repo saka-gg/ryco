@@ -14,7 +14,7 @@ import {
   machineImportButtonLabel,
   machineImportCanRun,
   machineImportProjects,
-} from "./machineImportModel";
+} from "./machineImportModel.ts";
 
 const here = EnvironmentId.make("here");
 const there = EnvironmentId.make("there");

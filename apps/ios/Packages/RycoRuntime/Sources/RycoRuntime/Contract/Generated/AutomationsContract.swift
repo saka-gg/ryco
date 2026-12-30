@@ -40,12 +40,13 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
     public var waitingTitle: String
     public var waiting: [AutomationsDueRun]
     public var failed: [AutomationsFailure]
+    public var missed: [AutomationsMissed]
     public var notice: String?
     public var empty: AutomationsEmpty?
     public var newLabel: String
     public var newIn: AutomationsPlace?
 
-    public init(title: String, machinesTitle: String, machinesStatus: String, machinesDetail: String, machines: [AutomationsMachine], selectedMachineId: String?, loading: String?, waitingTitle: String, waiting: [AutomationsDueRun], failed: [AutomationsFailure], notice: String?, empty: AutomationsEmpty?, newLabel: String, newIn: AutomationsPlace?) {
+    public init(title: String, machinesTitle: String, machinesStatus: String, machinesDetail: String, machines: [AutomationsMachine], selectedMachineId: String?, loading: String?, waitingTitle: String, waiting: [AutomationsDueRun], failed: [AutomationsFailure], missed: [AutomationsMissed], notice: String?, empty: AutomationsEmpty?, newLabel: String, newIn: AutomationsPlace?) {
       self.title = title
       self.machinesTitle = machinesTitle
       self.machinesStatus = machinesStatus
@@ -56,6 +57,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       self.waitingTitle = waitingTitle
       self.waiting = waiting
       self.failed = failed
+      self.missed = missed
       self.notice = notice
       self.empty = empty
       self.newLabel = newLabel
@@ -73,6 +75,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       case waitingTitle
       case waiting
       case failed
+      case missed
       case notice
       case empty
       case newLabel
@@ -91,6 +94,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.waitingTitle, forKey: .waitingTitle)
       try container.encode(self.waiting, forKey: .waiting)
       try container.encode(self.failed, forKey: .failed)
+      try container.encode(self.missed, forKey: .missed)
       try container.encode(self.notice, forKey: .notice)
       try container.encode(self.empty, forKey: .empty)
       try container.encode(self.newLabel, forKey: .newLabel)
@@ -108,6 +112,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.waitingTitle, right.waitingTitle) else { return false }
       guard left.waiting == right.waiting else { return false }
       guard left.failed == right.failed else { return false }
+      guard left.missed == right.missed else { return false }
       guard ExactText.equal(left.notice, right.notice) else { return false }
       guard left.empty == right.empty else { return false }
       guard ExactText.equal(left.newLabel, right.newLabel) else { return false }
@@ -135,6 +140,68 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
       if let change = delta.rows { try self.rows.apply(change) }
+    }
+  }
+}
+
+public struct AutomationsSectionTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String?
+  public var projectId: String?
+
+  public init(environmentId: String?, projectId: String?) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case projectId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectId, forKey: .projectId)
+  }
+
+  public static func == (left: AutomationsSectionTopic, right: AutomationsSectionTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    return true
+  }
+
+  public static let name = "automations.section"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var section: AutomationsSection?
+
+    public init(section: AutomationsSection?) {
+      self.section = section
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case section
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.section, forKey: .section)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
     }
   }
 }
@@ -210,6 +277,80 @@ public struct AutomationsDetailTopic: BridgeTopic, Codable, Hashable {
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
       if let change = delta.runs { try self.runs.apply(change) }
+    }
+  }
+}
+
+public struct AutomationsWebhookTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+  public var projectId: String
+  public var automationId: String
+
+  public init(environmentId: String, projectId: String, automationId: String) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.automationId = automationId
+  }
+
+  public static func == (left: AutomationsWebhookTopic, right: AutomationsWebhookTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.automationId, right.automationId) else { return false }
+    return true
+  }
+
+  public static let name = "automations.webhook"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var title: String
+    public var notice: String?
+    public var failure: AutomationsWebhookFailure?
+    public var webhook: AutomationsWebhook?
+
+    public init(title: String, notice: String?, failure: AutomationsWebhookFailure?, webhook: AutomationsWebhook?) {
+      self.title = title
+      self.notice = notice
+      self.failure = failure
+      self.webhook = webhook
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case title
+      case notice
+      case failure
+      case webhook
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.notice, forKey: .notice)
+      try container.encode(self.failure, forKey: .failure)
+      try container.encode(self.webhook, forKey: .webhook)
+    }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.notice, right.notice) else { return false }
+      guard left.failure == right.failure else { return false }
+      guard left.webhook == right.webhook else { return false }
+      return true
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
     }
   }
 }
@@ -404,6 +545,84 @@ public struct AutomationsDismissCommand: BridgeCommand, Codable, Hashable {
   public typealias Result = EmptyResult
 
   public typealias Failure = NoFailure
+}
+
+public struct AutomationsDismissMissedCommand: BridgeCommand, Codable, Hashable {
+  public var proposalIds: [String]
+
+  public init(proposalIds: [String]) {
+    self.proposalIds = proposalIds
+  }
+
+  public static func == (left: AutomationsDismissMissedCommand, right: AutomationsDismissMissedCommand) -> Bool {
+    guard ExactText.equal(left.proposalIds, right.proposalIds) else { return false }
+    return true
+  }
+
+  public static let name = "automations.dismissMissed"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct AutomationsReadWebhookCommand: BridgeCommand, Codable, Hashable {
+  public var reference: AutomationsReference
+
+  public init(reference: AutomationsReference) {
+    self.reference = reference
+  }
+
+  public static let name = "automations.readWebhook"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct AutomationsWebhookSecretCommand: BridgeCommand, Codable, Hashable {
+  public var reference: AutomationsReference
+  public var use: AutomationsSecretUse
+
+  public init(reference: AutomationsReference, use: AutomationsSecretUse) {
+    self.reference = reference
+    self.use = use
+  }
+
+  public static let name = "automations.webhookSecret"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var secret: String
+
+    public init(secret: String) {
+      self.secret = secret
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.secret, right.secret) else { return false }
+      return true
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case refused
+  }
+}
+
+public struct AutomationsRegenerateWebhookSecretCommand: BridgeCommand, Codable, Hashable {
+  public var reference: AutomationsReference
+
+  public init(reference: AutomationsReference) {
+    self.reference = reference
+  }
+
+  public static let name = "automations.regenerateWebhookSecret"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case refused
+  }
 }
 
 public struct AutomationsCancelCommand: BridgeCommand, Codable, Hashable {
@@ -802,6 +1021,75 @@ public struct AutomationsFailure: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsMissedRun: Codable, Hashable, Sendable {
+  public var proposalId: String
+  public var reference: AutomationsReference
+  public var label: String
+  public var isEnabled: Bool
+
+  public init(proposalId: String, reference: AutomationsReference, label: String, isEnabled: Bool) {
+    self.proposalId = proposalId
+    self.reference = reference
+    self.label = label
+    self.isEnabled = isEnabled
+  }
+
+  public static func == (left: AutomationsMissedRun, right: AutomationsMissedRun) -> Bool {
+    guard ExactText.equal(left.proposalId, right.proposalId) else { return false }
+    guard left.reference == right.reference else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.isEnabled == right.isEnabled else { return false }
+    return true
+  }
+}
+
+public struct AutomationsMissed: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var text: String
+  public var dismiss: String
+  public var proposalIds: [String]
+  public var run: AutomationsMissedRun?
+
+  public init(id: String, title: String, text: String, dismiss: String, proposalIds: [String], run: AutomationsMissedRun?) {
+    self.id = id
+    self.title = title
+    self.text = text
+    self.dismiss = dismiss
+    self.proposalIds = proposalIds
+    self.run = run
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case text
+    case dismiss
+    case proposalIds
+    case run
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.dismiss, forKey: .dismiss)
+    try container.encode(self.proposalIds, forKey: .proposalIds)
+    try container.encode(self.run, forKey: .run)
+  }
+
+  public static func == (left: AutomationsMissed, right: AutomationsMissed) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard ExactText.equal(left.dismiss, right.dismiss) else { return false }
+    guard ExactText.equal(left.proposalIds, right.proposalIds) else { return false }
+    guard left.run == right.run else { return false }
+    return true
+  }
+}
+
 public enum AutomationsEmptyAction: String, Codable, Hashable, Sendable, CaseIterable {
   case new
   case machines
@@ -842,6 +1130,116 @@ public struct AutomationsPlace: Codable, Hashable, Sendable {
   public static func == (left: AutomationsPlace, right: AutomationsPlace) -> Bool {
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsPreview: Codable, Hashable, Sendable {
+  public var id: String
+  public var reference: AutomationsReference
+  public var title: String
+  public var detail: String
+  public var next: String
+  public var nextTone: AutomationsTone
+  public var icon: String
+
+  public init(id: String, reference: AutomationsReference, title: String, detail: String, next: String, nextTone: AutomationsTone, icon: String) {
+    self.id = id
+    self.reference = reference
+    self.title = title
+    self.detail = detail
+    self.next = next
+    self.nextTone = nextTone
+    self.icon = icon
+  }
+
+  public static func == (left: AutomationsPreview, right: AutomationsPreview) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.reference == right.reference else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.next, right.next) else { return false }
+    guard left.nextTone == right.nextTone else { return false }
+    guard ExactText.equal(left.icon, right.icon) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsAllRow: Codable, Hashable, Sendable {
+  public var label: String
+  public var value: String?
+  public var icon: String
+
+  public init(label: String, value: String?, icon: String) {
+    self.label = label
+    self.value = value
+    self.icon = icon
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case value
+    case icon
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.icon, forKey: .icon)
+  }
+
+  public static func == (left: AutomationsAllRow, right: AutomationsAllRow) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard ExactText.equal(left.icon, right.icon) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsSection: Codable, Hashable, Sendable {
+  public var title: String
+  public var waitingCount: String?
+  public var missed: [AutomationsMissed]
+  public var waiting: [AutomationsDueRun]
+  public var rows: [AutomationsPreview]
+  public var all: AutomationsAllRow
+
+  public init(title: String, waitingCount: String?, missed: [AutomationsMissed], waiting: [AutomationsDueRun], rows: [AutomationsPreview], all: AutomationsAllRow) {
+    self.title = title
+    self.waitingCount = waitingCount
+    self.missed = missed
+    self.waiting = waiting
+    self.rows = rows
+    self.all = all
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+    case waitingCount
+    case missed
+    case waiting
+    case rows
+    case all
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.waitingCount, forKey: .waitingCount)
+    try container.encode(self.missed, forKey: .missed)
+    try container.encode(self.waiting, forKey: .waiting)
+    try container.encode(self.rows, forKey: .rows)
+    try container.encode(self.all, forKey: .all)
+  }
+
+  public static func == (left: AutomationsSection, right: AutomationsSection) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.waitingCount, right.waitingCount) else { return false }
+    guard left.missed == right.missed else { return false }
+    guard left.waiting == right.waiting else { return false }
+    guard left.rows == right.rows else { return false }
+    guard left.all == right.all else { return false }
     return true
   }
 }
@@ -1100,6 +1498,7 @@ public struct AutomationsDetail: Codable, Hashable, Sendable {
   public var facts: [AutomationsFact]
   public var chat: AutomationsChat?
   public var openChatLabel: String
+  public var hasWebhook: Bool
   public var canChange: Bool
   public var editLabel: String
   public var cancel: AutomationsCancelWords?
@@ -1107,7 +1506,7 @@ public struct AutomationsDetail: Codable, Hashable, Sendable {
   public var runsTitle: String
   public var noRuns: String
 
-  public init(title: String, place: String, cadence: String, state: String?, readOnly: String?, cards: [AutomationsCard], isOn: Bool, hasSwitch: Bool, canSwitch: Bool, switchLabel: String, when: [AutomationsFact], eachRun: String, prompt: String, facts: [AutomationsFact], chat: AutomationsChat?, openChatLabel: String, canChange: Bool, editLabel: String, cancel: AutomationsCancelWords?, footer: String, runsTitle: String, noRuns: String) {
+  public init(title: String, place: String, cadence: String, state: String?, readOnly: String?, cards: [AutomationsCard], isOn: Bool, hasSwitch: Bool, canSwitch: Bool, switchLabel: String, when: [AutomationsFact], eachRun: String, prompt: String, facts: [AutomationsFact], chat: AutomationsChat?, openChatLabel: String, hasWebhook: Bool, canChange: Bool, editLabel: String, cancel: AutomationsCancelWords?, footer: String, runsTitle: String, noRuns: String) {
     self.title = title
     self.place = place
     self.cadence = cadence
@@ -1124,6 +1523,7 @@ public struct AutomationsDetail: Codable, Hashable, Sendable {
     self.facts = facts
     self.chat = chat
     self.openChatLabel = openChatLabel
+    self.hasWebhook = hasWebhook
     self.canChange = canChange
     self.editLabel = editLabel
     self.cancel = cancel
@@ -1149,6 +1549,7 @@ public struct AutomationsDetail: Codable, Hashable, Sendable {
     case facts
     case chat
     case openChatLabel
+    case hasWebhook
     case canChange
     case editLabel
     case cancel
@@ -1175,6 +1576,7 @@ public struct AutomationsDetail: Codable, Hashable, Sendable {
     try container.encode(self.facts, forKey: .facts)
     try container.encode(self.chat, forKey: .chat)
     try container.encode(self.openChatLabel, forKey: .openChatLabel)
+    try container.encode(self.hasWebhook, forKey: .hasWebhook)
     try container.encode(self.canChange, forKey: .canChange)
     try container.encode(self.editLabel, forKey: .editLabel)
     try container.encode(self.cancel, forKey: .cancel)
@@ -1200,12 +1602,221 @@ public struct AutomationsDetail: Codable, Hashable, Sendable {
     guard left.facts == right.facts else { return false }
     guard left.chat == right.chat else { return false }
     guard ExactText.equal(left.openChatLabel, right.openChatLabel) else { return false }
+    guard left.hasWebhook == right.hasWebhook else { return false }
     guard left.canChange == right.canChange else { return false }
     guard ExactText.equal(left.editLabel, right.editLabel) else { return false }
     guard left.cancel == right.cancel else { return false }
     guard ExactText.equal(left.footer, right.footer) else { return false }
     guard ExactText.equal(left.runsTitle, right.runsTitle) else { return false }
     guard ExactText.equal(left.noRuns, right.noRuns) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsWebhookFailure: Codable, Hashable, Sendable {
+  public var text: String
+  public var retry: String
+
+  public init(text: String, retry: String) {
+    self.text = text
+    self.retry = retry
+  }
+
+  public static func == (left: AutomationsWebhookFailure, right: AutomationsWebhookFailure) -> Bool {
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard ExactText.equal(left.retry, right.retry) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsWebhookAddress: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var value: String?
+  public var `copy`: String?
+  public var copyLabel: String
+  public var note: String?
+
+  public init(id: String, label: String, value: String?, `copy`: String?, copyLabel: String, note: String?) {
+    self.id = id
+    self.label = label
+    self.value = value
+    self.`copy` = `copy`
+    self.copyLabel = copyLabel
+    self.note = note
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case label
+    case value
+    case `copy`
+    case copyLabel
+    case note
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.`copy`, forKey: .`copy`)
+    try container.encode(self.copyLabel, forKey: .copyLabel)
+    try container.encode(self.note, forKey: .note)
+  }
+
+  public static func == (left: AutomationsWebhookAddress, right: AutomationsWebhookAddress) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard ExactText.equal(left.`copy`, right.`copy`) else { return false }
+    guard ExactText.equal(left.copyLabel, right.copyLabel) else { return false }
+    guard ExactText.equal(left.note, right.note) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsRegenerateWords: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String
+  public var confirm: String
+  public var keep: String
+
+  public init(title: String, message: String, confirm: String, keep: String) {
+    self.title = title
+    self.message = message
+    self.confirm = confirm
+    self.keep = keep
+  }
+
+  public static func == (left: AutomationsRegenerateWords, right: AutomationsRegenerateWords) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.confirm, right.confirm) else { return false }
+    guard ExactText.equal(left.keep, right.keep) else { return false }
+    return true
+  }
+}
+
+public struct AutomationsWebhookSecret: Codable, Hashable, Sendable {
+  public var label: String
+  public var masked: String
+  public var hidden: String
+  public var show: String
+  public var showLabel: String
+  public var hide: String
+  public var hideLabel: String
+  public var `copy`: String
+  public var copyLabel: String
+  public var blocked: String?
+  public var regenerate: String
+  public var isRegenerating: Bool
+  public var question: AutomationsRegenerateWords
+
+  public init(label: String, masked: String, hidden: String, show: String, showLabel: String, hide: String, hideLabel: String, `copy`: String, copyLabel: String, blocked: String?, regenerate: String, isRegenerating: Bool, question: AutomationsRegenerateWords) {
+    self.label = label
+    self.masked = masked
+    self.hidden = hidden
+    self.show = show
+    self.showLabel = showLabel
+    self.hide = hide
+    self.hideLabel = hideLabel
+    self.`copy` = `copy`
+    self.copyLabel = copyLabel
+    self.blocked = blocked
+    self.regenerate = regenerate
+    self.isRegenerating = isRegenerating
+    self.question = question
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case masked
+    case hidden
+    case show
+    case showLabel
+    case hide
+    case hideLabel
+    case `copy`
+    case copyLabel
+    case blocked
+    case regenerate
+    case isRegenerating
+    case question
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.masked, forKey: .masked)
+    try container.encode(self.hidden, forKey: .hidden)
+    try container.encode(self.show, forKey: .show)
+    try container.encode(self.showLabel, forKey: .showLabel)
+    try container.encode(self.hide, forKey: .hide)
+    try container.encode(self.hideLabel, forKey: .hideLabel)
+    try container.encode(self.`copy`, forKey: .`copy`)
+    try container.encode(self.copyLabel, forKey: .copyLabel)
+    try container.encode(self.blocked, forKey: .blocked)
+    try container.encode(self.regenerate, forKey: .regenerate)
+    try container.encode(self.isRegenerating, forKey: .isRegenerating)
+    try container.encode(self.question, forKey: .question)
+  }
+
+  public static func == (left: AutomationsWebhookSecret, right: AutomationsWebhookSecret) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.masked, right.masked) else { return false }
+    guard ExactText.equal(left.hidden, right.hidden) else { return false }
+    guard ExactText.equal(left.show, right.show) else { return false }
+    guard ExactText.equal(left.showLabel, right.showLabel) else { return false }
+    guard ExactText.equal(left.hide, right.hide) else { return false }
+    guard ExactText.equal(left.hideLabel, right.hideLabel) else { return false }
+    guard ExactText.equal(left.`copy`, right.`copy`) else { return false }
+    guard ExactText.equal(left.copyLabel, right.copyLabel) else { return false }
+    guard ExactText.equal(left.blocked, right.blocked) else { return false }
+    guard ExactText.equal(left.regenerate, right.regenerate) else { return false }
+    guard left.isRegenerating == right.isRegenerating else { return false }
+    guard left.question == right.question else { return false }
+    return true
+  }
+}
+
+public struct AutomationsWebhookRequest: Codable, Hashable, Sendable {
+  public var label: String
+  public var value: String
+  public var isRefused: Bool
+
+  public init(label: String, value: String, isRefused: Bool) {
+    self.label = label
+    self.value = value
+    self.isRefused = isRefused
+  }
+
+  public static func == (left: AutomationsWebhookRequest, right: AutomationsWebhookRequest) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard left.isRefused == right.isRefused else { return false }
+    return true
+  }
+}
+
+public struct AutomationsWebhook: Codable, Hashable, Sendable {
+  public var note: String
+  public var addresses: [AutomationsWebhookAddress]
+  public var secret: AutomationsWebhookSecret
+  public var lastRequest: AutomationsWebhookRequest
+
+  public init(note: String, addresses: [AutomationsWebhookAddress], secret: AutomationsWebhookSecret, lastRequest: AutomationsWebhookRequest) {
+    self.note = note
+    self.addresses = addresses
+    self.secret = secret
+    self.lastRequest = lastRequest
+  }
+
+  public static func == (left: AutomationsWebhook, right: AutomationsWebhook) -> Bool {
+    guard ExactText.equal(left.note, right.note) else { return false }
+    guard left.addresses == right.addresses else { return false }
+    guard left.secret == right.secret else { return false }
+    guard left.lastRequest == right.lastRequest else { return false }
     return true
   }
 }
@@ -1265,6 +1876,9 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
   public var longer: String
   public var eachRun: String
   public var runsIn: String
+  public var branch: String
+  public var branchPlaceholder: String
+  public var branchNote: String
   public var chat: String
   public var searchChats: String
   public var noChats: String
@@ -1274,7 +1888,7 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
   public var permissions: String
   public var tokens: String
 
-  public init(name: String, namePlaceholder: String, prompt: String, promptPlaceholder: String, project: String, searchProjects: String, noProjects: String, when: String, start: String, end: String, every: String, shorter: String, longer: String, eachRun: String, runsIn: String, chat: String, searchChats: String, noChats: String, model: String, searchModels: String, noModels: String, permissions: String, tokens: String) {
+  public init(name: String, namePlaceholder: String, prompt: String, promptPlaceholder: String, project: String, searchProjects: String, noProjects: String, when: String, start: String, end: String, every: String, shorter: String, longer: String, eachRun: String, runsIn: String, branch: String, branchPlaceholder: String, branchNote: String, chat: String, searchChats: String, noChats: String, model: String, searchModels: String, noModels: String, permissions: String, tokens: String) {
     self.name = name
     self.namePlaceholder = namePlaceholder
     self.prompt = prompt
@@ -1290,6 +1904,9 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
     self.longer = longer
     self.eachRun = eachRun
     self.runsIn = runsIn
+    self.branch = branch
+    self.branchPlaceholder = branchPlaceholder
+    self.branchNote = branchNote
     self.chat = chat
     self.searchChats = searchChats
     self.noChats = noChats
@@ -1316,6 +1933,9 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
     guard ExactText.equal(left.longer, right.longer) else { return false }
     guard ExactText.equal(left.eachRun, right.eachRun) else { return false }
     guard ExactText.equal(left.runsIn, right.runsIn) else { return false }
+    guard ExactText.equal(left.branch, right.branch) else { return false }
+    guard ExactText.equal(left.branchPlaceholder, right.branchPlaceholder) else { return false }
+    guard ExactText.equal(left.branchNote, right.branchNote) else { return false }
     guard ExactText.equal(left.chat, right.chat) else { return false }
     guard ExactText.equal(left.searchChats, right.searchChats) else { return false }
     guard ExactText.equal(left.noChats, right.noChats) else { return false }
@@ -1332,6 +1952,7 @@ public enum AutomationsRepeat: String, Codable, Hashable, Sendable, CaseIterable
   case days
   case interval
   case once
+  case webhook
 }
 
 public struct AutomationsRepeatChoice: Codable, Hashable, Sendable {
@@ -1457,6 +2078,25 @@ public struct AutomationsTokenMode: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsUnattended: Codable, Hashable, Sendable {
+  public var label: String
+  public var detail: String
+  public var isOn: Bool
+
+  public init(label: String, detail: String, isOn: Bool) {
+    self.label = label
+    self.detail = detail
+    self.isOn = isOn
+  }
+
+  public static func == (left: AutomationsUnattended, right: AutomationsUnattended) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.isOn == right.isOn else { return false }
+    return true
+  }
+}
+
 public enum AutomationsField: String, Codable, Hashable, Sendable, CaseIterable {
   case title
   case start
@@ -1526,7 +2166,9 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
   public var prompt: String
   public var projectLabel: String
   public var canChangeProject: Bool
-  public var `repeat`: AutomationsRepeat?
+  public var `repeat`: AutomationsRepeat
+  public var webhookNote: String?
+  public var branch: String?
   public var repeats: [AutomationsRepeatChoice]
   public var weekdays: [AutomationsWeekday]
   public var interval: AutomationsInterval
@@ -1547,6 +2189,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
   public var permission: String
   public var permissions: [AutomationsChoice]
   public var tokenMode: AutomationsTokenMode?
+  public var unattended: AutomationsUnattended?
   public var problems: [AutomationsProblem]
   public var refused: String?
   public var note: String
@@ -1555,13 +2198,15 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
   public var isSaving: Bool
   public var canSave: Bool
 
-  public init(words: AutomationsEditorWords, title: String, prompt: String, projectLabel: String, canChangeProject: Bool, `repeat`: AutomationsRepeat?, repeats: [AutomationsRepeatChoice], weekdays: [AutomationsWeekday], interval: AutomationsInterval, startsAt: Double, endsAt: Double, latest: Double, timeZone: String, zoneNote: String?, ends: [AutomationsChoice], summary: String, places: [AutomationsChoice], placeLabel: String, chatLabel: String?, modelLabel: String, driver: String?, hasModel: Bool, options: [AutomationsModelOption], permission: String, permissions: [AutomationsChoice], tokenMode: AutomationsTokenMode?, problems: [AutomationsProblem], refused: String?, note: String, isDirty: Bool, `discard`: AutomationsDiscardWords, isSaving: Bool, canSave: Bool) {
+  public init(words: AutomationsEditorWords, title: String, prompt: String, projectLabel: String, canChangeProject: Bool, `repeat`: AutomationsRepeat, webhookNote: String?, branch: String?, repeats: [AutomationsRepeatChoice], weekdays: [AutomationsWeekday], interval: AutomationsInterval, startsAt: Double, endsAt: Double, latest: Double, timeZone: String, zoneNote: String?, ends: [AutomationsChoice], summary: String, places: [AutomationsChoice], placeLabel: String, chatLabel: String?, modelLabel: String, driver: String?, hasModel: Bool, options: [AutomationsModelOption], permission: String, permissions: [AutomationsChoice], tokenMode: AutomationsTokenMode?, unattended: AutomationsUnattended?, problems: [AutomationsProblem], refused: String?, note: String, isDirty: Bool, `discard`: AutomationsDiscardWords, isSaving: Bool, canSave: Bool) {
     self.words = words
     self.title = title
     self.prompt = prompt
     self.projectLabel = projectLabel
     self.canChangeProject = canChangeProject
     self.`repeat` = `repeat`
+    self.webhookNote = webhookNote
+    self.branch = branch
     self.repeats = repeats
     self.weekdays = weekdays
     self.interval = interval
@@ -1582,6 +2227,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     self.permission = permission
     self.permissions = permissions
     self.tokenMode = tokenMode
+    self.unattended = unattended
     self.problems = problems
     self.refused = refused
     self.note = note
@@ -1598,6 +2244,8 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     case projectLabel
     case canChangeProject
     case `repeat`
+    case webhookNote
+    case branch
     case repeats
     case weekdays
     case interval
@@ -1618,6 +2266,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     case permission
     case permissions
     case tokenMode
+    case unattended
     case problems
     case refused
     case note
@@ -1635,6 +2284,8 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     try container.encode(self.projectLabel, forKey: .projectLabel)
     try container.encode(self.canChangeProject, forKey: .canChangeProject)
     try container.encode(self.`repeat`, forKey: .`repeat`)
+    try container.encode(self.webhookNote, forKey: .webhookNote)
+    try container.encode(self.branch, forKey: .branch)
     try container.encode(self.repeats, forKey: .repeats)
     try container.encode(self.weekdays, forKey: .weekdays)
     try container.encode(self.interval, forKey: .interval)
@@ -1655,6 +2306,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     try container.encode(self.permission, forKey: .permission)
     try container.encode(self.permissions, forKey: .permissions)
     try container.encode(self.tokenMode, forKey: .tokenMode)
+    try container.encode(self.unattended, forKey: .unattended)
     try container.encode(self.problems, forKey: .problems)
     try container.encode(self.refused, forKey: .refused)
     try container.encode(self.note, forKey: .note)
@@ -1671,6 +2323,8 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     guard ExactText.equal(left.projectLabel, right.projectLabel) else { return false }
     guard left.canChangeProject == right.canChangeProject else { return false }
     guard left.`repeat` == right.`repeat` else { return false }
+    guard ExactText.equal(left.webhookNote, right.webhookNote) else { return false }
+    guard ExactText.equal(left.branch, right.branch) else { return false }
     guard left.repeats == right.repeats else { return false }
     guard left.weekdays == right.weekdays else { return false }
     guard left.interval == right.interval else { return false }
@@ -1691,6 +2345,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     guard ExactText.equal(left.permission, right.permission) else { return false }
     guard left.permissions == right.permissions else { return false }
     guard left.tokenMode == right.tokenMode else { return false }
+    guard left.unattended == right.unattended else { return false }
     guard left.problems == right.problems else { return false }
     guard ExactText.equal(left.refused, right.refused) else { return false }
     guard ExactText.equal(left.note, right.note) else { return false }
@@ -1708,9 +2363,15 @@ public enum AutomationsEditorMode: String, Codable, Hashable, Sendable, CaseIter
   case repropose
 }
 
+public enum AutomationsSecretUse: String, Codable, Hashable, Sendable, CaseIterable {
+  case show
+  case `copy`
+}
+
 public enum AutomationsTextField: String, Codable, Hashable, Sendable, CaseIterable {
   case title
   case prompt
+  case branch
 }
 
 public struct AutomationsEditText: Codable, Hashable, Sendable {
@@ -1884,6 +2545,14 @@ public struct AutomationsEditTokenMode: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsEditUnattended: Codable, Hashable, Sendable {
+  public var isOn: Bool
+
+  public init(isOn: Bool) {
+    self.isOn = isOn
+  }
+}
+
 public struct AutomationsEditFix: Codable, Hashable, Sendable {
   public var field: AutomationsField
 
@@ -1908,6 +2577,7 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
   case modelOption(AutomationsEditModelOption)
   case permission(AutomationsEditPermission)
   case tokenMode(AutomationsEditTokenMode)
+  case unattended(AutomationsEditUnattended)
   case fix(AutomationsEditFix)
 
   private enum Tag: String, Codable {
@@ -1926,6 +2596,7 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
     case modelOption = "model-option"
     case permission = "permission"
     case tokenMode = "token-mode"
+    case unattended = "unattended"
     case fix = "fix"
   }
 
@@ -1950,6 +2621,7 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
     case .modelOption: self = .modelOption(try AutomationsEditModelOption(from: decoder))
     case .permission: self = .permission(try AutomationsEditPermission(from: decoder))
     case .tokenMode: self = .tokenMode(try AutomationsEditTokenMode(from: decoder))
+    case .unattended: self = .unattended(try AutomationsEditUnattended(from: decoder))
     case .fix: self = .fix(try AutomationsEditFix(from: decoder))
     }
   }
@@ -2002,6 +2674,9 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
     case .tokenMode(let value):
       try container.encode(Tag.tokenMode, forKey: .tag)
       try value.encode(to: encoder)
+    case .unattended(let value):
+      try container.encode(Tag.unattended, forKey: .tag)
+      try value.encode(to: encoder)
     case .fix(let value):
       try container.encode(Tag.fix, forKey: .tag)
       try value.encode(to: encoder)
@@ -2037,5 +2712,5 @@ public struct AutomationsSaveProblem: Codable, Hashable, Sendable {
 }
 
 public enum AutomationsContract {
-  public static let fingerprint = "7381c9274dc675ef"
+  public static let fingerprint = "a83884e2c4c7b76c"
 }

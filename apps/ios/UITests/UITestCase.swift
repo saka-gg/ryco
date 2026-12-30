@@ -135,7 +135,7 @@ import XCTest
   /// Scrolls until the element can be used, clear of the floating button.
   func reachRow(_ element: XCUIElement) throws {
     _ = element.waitForExistence(timeout: 10)
-    for _ in 0..<8 {
+    for _ in 0..<4 {
       if element.exists, element.isHittable, element.frame.maxY < app.frame.maxY - 190 { return }
       let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
       start.press(
@@ -278,7 +278,7 @@ import XCTest
     return value == field.placeholderValue ? "" : value
   }
 
-  /// A task opens on the node's default model, whose agent the scratch node does not have.
+  /// Chooses the agent the scratch node answers with, whatever a task or chat opens on.
   func chooseAgentOfTheNode() throws {
     let pill = app.buttons["composer.model"]
     try waitUntil(pill, "is not enabled", within: 40) { $0.exists && $0.isEnabled }

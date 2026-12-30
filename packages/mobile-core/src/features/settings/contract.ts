@@ -23,7 +23,23 @@ export const SETTINGS_PAGES = [
   /** One of them, `instanceId`. */
   "machine-provider",
   "machine-agents",
+  /**
+   * A sheet: an MCP server of the agent configuration `instanceId`; `itemId` is its name, and
+   * without one it adds a server.
+   */
+  "machine-mcp-server",
+  /**
+   * A sheet: the ACP registry of a machine. What is picked becomes the agent of the provider
+   * `instanceId`, or a new provider without one.
+   */
+  "machine-acp-agent",
   "machine-work",
+  /** The prices a machine counts usage with. */
+  "machine-usage-prices",
+  /** A sheet: the price of the model `itemId`, or a new one without it. */
+  "machine-usage-price",
+  /** Brings conversations of Codex, Claude Code and Pi on a machine into Ryco. */
+  "machine-import",
   "machine-system",
   /** A sheet: "Update everything", for every machine. */
   "updates",
@@ -57,6 +73,8 @@ const PageReference = {
   projectId: Schema.NullOr(Schema.String),
   /** For the page of one of a machine's providers. */
   instanceId: Schema.optionalKey(Schema.String),
+  /** For the page of one thing among several. */
+  itemId: Schema.optionalKey(Schema.String),
 };
 
 const Target = Schema.Union([
@@ -75,6 +93,8 @@ const Target = Schema.Union([
     environmentId: Schema.String,
     instanceId: Schema.String,
   }),
+  /** Pushes a machine's usage prices. */
+  Schema.Struct({ kind: Schema.Literal("usage-prices"), environmentId: Schema.String }),
   /** Opens a web page, `https:` only. */
   Schema.Struct({ kind: Schema.Literal("web"), url: Schema.String }),
   /** Opens what the system lets this app notify about, in its own settings. */
@@ -140,12 +160,18 @@ const Control = Schema.Union([
   }),
   /** The choices side by side, in a line that scrolls. */
   Schema.Struct({ kind: Schema.Literal("chips"), choices: Schema.Array(Choice) }),
-  /** Sent once the person is done typing. */
+  /** Sent once the person is done typing, or with every letter when `isLive`. */
   Schema.Struct({
     kind: Schema.Literal("text"),
     text: Schema.String,
     placeholder: Schema.String,
     accessibilityLabel: Schema.String,
+    /** Part of a form that holds what is typed until its `action`. */
+    isLive: Schema.Boolean,
+    isMultiline: Schema.Boolean,
+    /** In the type of code, as names and paths are. */
+    isCode: Schema.Boolean,
+    keyboard: Schema.Literals(["text", "url", "decimal"]).annotate({ identifier: "Keyboard" }),
   }),
   /** Asks for `fields` in a sheet, which stays until the change worked. */
   Schema.Struct({
@@ -162,6 +188,8 @@ const Control = Schema.Union([
     confirmLabel: Schema.String,
     /** Removes what the row stands for: a `tap`, asked about first with the row's `confirm`. */
     removeLabel: Schema.NullOr(Schema.String),
+    /** False where the second button undoes something instead. */
+    removeIsDestructive: Schema.Boolean,
     /** Whether changed texts too are only sent after the row's `confirm`. */
     asksFirst: Schema.Boolean,
   }),
@@ -262,6 +290,23 @@ export const settingsContract = defineFeature("settings", {
         searchPlaceholder: Schema.NullOr(Schema.String),
         /** Pulling the page down asks its machines again (`refresh`). */
         canRefresh: Schema.Boolean,
+        /** The page is a form, and this saves it: a `tap` on the row `action`. */
+        action: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            isEnabled: Schema.Boolean,
+            isBusy: Schema.Boolean,
+          }).annotate({ identifier: "PageAction" }),
+        ),
+        /** Asked before the page closes with something in it that is not saved. */
+        leaving: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            message: Schema.String,
+            leaveLabel: Schema.String,
+            stayLabel: Schema.String,
+          }).annotate({ identifier: "Leaving" }),
+        ),
         /** The way out of a row's confirmation. */
         cancelLabel: Schema.String,
         /** The title over why a change did not work. */

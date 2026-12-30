@@ -14,6 +14,7 @@ import { resolveStorageRetentionPolicy } from "@ryco/shared/storageRetention";
 import { createCell, subscribeAll } from "../../../bridge/source.ts";
 import { canChangeNodeSettings } from "../model/nodeSettingsTargets.ts";
 import { saveNodeSharedSetting } from "../model/sharedSettingEdits.ts";
+import { storageEntryLabel, storageText } from "../model/storageText.ts";
 import {
   buttonRow,
   chipsRow,
@@ -26,14 +27,15 @@ import {
 
 const translate = () => i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
 
+const dataWords = () => i18n.translator(i18n.getSnapshot(), settingsDataMessages);
+
 /** The same words as on the web. */
 const sizeText = (
   bytes: Parameters<typeof storageSizeText>[0],
   status: Parameters<typeof storageSizeText>[1],
 ) => {
   const snapshot = i18n.getSnapshot();
-  const t = i18n.translator(snapshot, settingsDataMessages);
-  return storageSizeText(bytes, status, t, localeFormatters(snapshot.selection));
+  return storageSizeText(bytes, status, dataWords(), localeFormatters(snapshot.selection));
 };
 
 const RETENTION_DAYS: ReadonlyArray<number | null> = [null, 7, 30, 90, 365];
@@ -194,6 +196,7 @@ export function createNodeStoragePanel(
   const inventoryRows = (isEnabled: boolean): ReadonlyArray<PageRow> => {
     const t = translate();
     const format = localeFormatters(i18n.getSnapshot().selection);
+    const words = dataWords();
     const { snapshot } = controller.getSnapshot();
     if (snapshot === null) return [];
     const { projectId, selected } = own.read();
@@ -227,9 +230,9 @@ export function createNodeStoragePanel(
           const isSelected = selected.includes(entry.id);
           return buttonRow({
             id: id(`entry.${entry.id}`),
-            label: `${isSelected ? "✓ " : ""}${entry.label}`,
+            label: `${isSelected ? "✓ " : ""}${storageEntryLabel(entry, t)}`,
             value: sizeText(entry.bytes, entry.sizeStatus),
-            detail: `${entry.category} · ${entry.reason}${entry.path ? `\n${entry.path}` : ""}`,
+            detail: `${words(`category.${entry.category}`)} · ${storageText(entry.reason, t)}${entry.path ? `\n${entry.path}` : ""}`,
             isEnabled: isEnabled && entry.eligible,
             act: () =>
               update({
@@ -352,11 +355,13 @@ export function createNodeStoragePanel(
           }),
           ...inventoryRows(isEnabled),
           ...previewRows(isEnabled),
-          ...(failure === null ? [] : [noteRow(id("error"), failure, { tone: "danger" })]),
+          ...(failure === null
+            ? []
+            : [noteRow(id("error"), storageText(failure, t), { tone: "danger" })]),
           ...(state.result?.results ?? []).map((result) =>
             plainRow({
               id: id(`result.${result.id}`),
-              label: `${result.status}: ${result.detail}`,
+              label: `${dataWords()(`result.${result.status}`)}: ${storageText(result.detail, t)}`,
             }),
           ),
         ],

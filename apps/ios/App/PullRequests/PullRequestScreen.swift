@@ -41,6 +41,8 @@ private struct PullRequestDetail: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(Stage.self) private var stage
+  @State private var capture: TaskCapture?
 
   var body: some View {
     Group {
@@ -58,9 +60,18 @@ private struct PullRequestDetail: View {
     .navigationTitle(state.title)
     .toolbar {
       if state.blocked == nil, let header = state.header {
-        PullRequestMenu(header: header, viewId: viewId)
+        PullRequestMenu(header: header, viewId: viewId) {
+          guard let number = Int(route.number) else { return }
+          capture = TaskCapture(
+            on: stage,
+            from: TasksCaptureOrigin(
+              environmentId: route.environmentId, projectId: route.projectId,
+              link: .pullRequest(
+                .init(number: number, title: header.title, url: header.url))))
+        }
       }
     }
+    .taskCapture($capture)
     .pullRequestForms(store, viewId: viewId)
   }
 

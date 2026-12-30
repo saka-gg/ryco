@@ -162,7 +162,7 @@ private struct SwitchRow: View {
   }
 }
 
-/// Sent when the person is done with it, not at every letter.
+/// Sent when the person is done with it, or, as part of a form, at every letter.
 private struct TextRow: View {
   let row: SettingsRow
   let control: SettingsControlText
@@ -174,7 +174,12 @@ private struct TextRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
       Text(row.label).rycoFont(size: 17, lineHeight: 23).foregroundStyle(.ryco.foreground)
-      RycoTextField(control.placeholder, text: $text)
+      RycoTextField(
+        control.placeholder, text: typed, axis: control.isMultiline ? .vertical : .horizontal,
+        isCode: control.isCode
+      )
+        .lineLimit(control.isMultiline ? 2...10 : 1...1)
+        .keyboardType(keyboard)
         .focused($isFocused)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
@@ -190,14 +195,32 @@ private struct TextRow: View {
     // Also while the field is open, unless it holds something new: else leaving it would put the
     // old value back.
     .onChange(of: control.text, initial: true) { old, new in
-      if !isFocused || text == old { text = new }
+      if !isFocused || !control.isLive && text == old { text = new }
     }
     .onChange(of: isFocused) { if !isFocused { send() } }
     // The page may close while the keyboard is up.
     .onDisappear { if isFocused { send() } }
   }
 
+  private var typed: Binding<String> {
+    Binding {
+      text
+    } set: {
+      guard $0 != text else { return }
+      text = $0
+      if control.isLive { submit($0) }
+    }
+  }
+
+  private var keyboard: UIKeyboardType {
+    switch control.keyboard {
+    case .text: .default
+    case .url: .URL
+    case .decimal: .decimalPad
+    }
+  }
+
   private func send() {
-    if text != control.text { submit(text) }
+    if !control.isLive, text != control.text { submit(text) }
   }
 }

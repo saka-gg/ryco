@@ -166,4 +166,5 @@ export default {
   "review.confirm.approve": "Genehmigen",
   "review.confirm.request_changes": "Änderungen anfordern",
   insert: "{name} einfügen",
+  "detail.addTask": "Zu Aufgaben hinzufügen",
 } as const satisfies TranslationCatalog<typeof mobilePullRequestsMessages.source>;

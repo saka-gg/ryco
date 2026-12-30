@@ -15,6 +15,8 @@ import type { ProviderInstanceConfig } from "@ryco/contracts";
 import { ACP_LOCAL_COMMAND_MAX_ARGS } from "@ryco/contracts/acp-registry";
 import { ProviderInstanceId } from "@ryco/contracts/provider-instance";
 
+import { subscribeAll } from "../../../bridge/source.ts";
+import { createAcpSignIn } from "../acpSignIn.ts";
 import { machinePageValue, machineSettings, machineText } from "../machineSettings.ts";
 import {
   buildProviderInstanceDetail,
@@ -58,6 +60,11 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
   const machine = machineSettings(core, reference);
   const { environmentId } = machine;
   const instanceId = ProviderInstanceId.make(reference.instanceId ?? "");
+  const signIn = createAcpSignIn({
+    machine,
+    instanceId,
+    client: () => core.settings.clientOf(environmentId),
+  });
 
   const sectionsOf = (
     detail: ProviderInstanceDetail,
@@ -182,10 +189,17 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
           title: t("acp.title"),
           footer: t("acp.registryFooter"),
           rows: [
-            plainRow({
+            openRow({
               id: "registry-agent",
               label: tProviders("acp.registryAgent"),
               value: acp.agentId.length > 0 ? `${acp.agentId}@${acp.version}` : t("machine.none"),
+              target: {
+                kind: "sheet",
+                page: "machine-acp-agent",
+                environmentId,
+                projectId: null,
+                instanceId,
+              },
             }),
           ],
         };
@@ -323,7 +337,9 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
             },
           ]
         : []),
-      ...(detail.acp === null ? [] : [agentSection(detail.acp)]),
+      ...(detail.acp === null
+        ? []
+        : [agentSection(detail.acp), signIn.section(detail.acp, instance.config)]),
       ...(detail.definition === undefined
         ? []
         : [
@@ -501,6 +517,12 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
         t("providers.notConnectedDetail"),
       );
     },
-    subscribe: machine.subscribe,
+    subscribe: (changed) => {
+      const stop = subscribeAll([machine.subscribe, signIn.subscribe], changed);
+      return () => {
+        stop();
+        signIn.close();
+      };
+    },
   };
 }

@@ -307,4 +307,99 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
     "This removes the listed checkouts/data and cannot be undone. Branches, messages and usage history remain.",
   "nodeStorage.deleteConfirm": "Delete",
   "nodeStorage.cancel": "Cancel cleanup",
+  "storageLabel.history": "Node database and session history",
+  "storageLabel.databaseBackups": "Database backups",
+  "storageLabel.attachments": "Persistent attachments",
+  "storageLabel.taskFiles": "Task files",
+  "storageLabel.logs": "Node logs",
+  "storageLabel.protected": "User provider archives, credentials and other content",
+  "storageText.failed": "Storage operation failed; refresh and retry.",
+  "storageText.unavailable": "Path is unavailable or unreadable; size and safety are unknown.",
+  "storageText.incomplete":
+    "Scan budget, symbolic link, mount or unreadable entry prevents a complete safety check.",
+  "storageText.providerUnverified":
+    "Provider history/export locations could not be verified on this node; cleanup is protected.",
+  "storageText.providerOverlap":
+    "Checkout/data overlaps a declared provider archive, export, home or credential location; protected.",
+  "storageText.inventoryBounds":
+    "Lifecycle inventory exceeds its bounds. Ownership/active state cannot be established safely.",
+  "storageText.projectMissing": "Owning project is missing or ambiguous; protected.",
+  "storageText.unverified":
+    "Creation completed, but ownership could not be verified. Inspect manually; cleanup is protected.",
+  "storageText.stagingInUse": "Temporary staging data is still in use by its producer.",
+  "storageText.cachesPurging": "Removed; deleting its cache folders in the background.",
+  "storageText.interrupted":
+    "Interrupted cleanup or removed checkout; inspect on disk before retrying. No automatic retry.",
+  "storageText.repositoryRoot": "Repository roots are always protected.",
+  "storageText.manualWorktree": "Adopted/manual worktrees are protected.",
+  "storageText.worktreeOverlap": "Checkout overlaps another worktree; protected.",
+  "storageText.sharedWorktree": "Shared worktree registrations are protected.",
+  "storageText.turnPending": "An accepted turn start is pending provider readiness.",
+  "storageText.goalPending": "Provider goal synchronization is pending.",
+  "storageText.sharedHistory": "Shared worktrees with multiple historical sessions are protected.",
+  "storageText.sessionActive":
+    "Session must be archived and stopped, with no pending or background work.",
+  "storageText.runtimeActive": "Provider runtime is active or cannot be associated safely.",
+  "storageText.terminalActive": "A terminal or subprocess still uses this checkout.",
+  "storageText.stagingUnfinished": "Temporary staging has not been explicitly completed.",
+  "storageText.gracePeriod": "New abandoned checkouts have a 24-hour safety grace period.",
+  "storageText.repositoryMissing": "Ownership repository is missing.",
+  "storageText.identityChanged": "Worktree ownership identity changed.",
+  "storageText.notRegistered": "Git no longer registers this exact checkout.",
+  "storageText.branchMoved": "The branch moved after its merge was verified; review again.",
+  "storageText.outsideStaging": "Temporary data is outside Ryco's dedicated staging directory.",
+  "storageText.stagingRepository": "Temporary directory contains a repository; protected.",
+  "storageText.stagingChanged":
+    "Completed temporary data changed; external or unfinished work is protected.",
+  "storageText.cacheLimits":
+    "Its cache folders could not be checked within the check's limits (2,000,000 entries, 30 seconds).",
+  "storageText.eligibleSession": "Archived, stopped session; owned and clean checkout.",
+  "storageText.eligibleAbandoned": "Abandoned Ryco-owned data; no session references this path.",
+  "storageText.repositoryNote":
+    "Repository and git metadata are protected. Nested managed checkouts are counted separately.",
+  "storageText.repositoryBounds":
+    "Managed path exclusions exceed their bound; repository size is unavailable.",
+  "storageText.noRecord":
+    "No durable Ryco creation record. Existing/adopted checkouts are protected.",
+  "storageText.history": "History, usage totals and provider archives are retained.",
+  "storageText.backups": "Kept to undo an upgrade; the newest three are kept.",
+  "storageText.attachments": "Persistent message attachments are protected.",
+  "storageText.taskFiles": "Files kept with tasks are protected.",
+  "storageText.logs": "Logs may contain session history; protected.",
+  "storageText.outside": "Outside the managed inventory; never scanned or removed.",
+  "storageText.selectionSize": "Select between one and twenty entries.",
+  "storageText.selectionChanged":
+    "Selection changed or contains protected data. Refresh and review again.",
+  "storageText.noLongerOwned": "Entry is no longer owned or cleanup was interrupted.",
+  "storageText.configurationChanged":
+    "Provider archive/source configuration changed. Preview again.",
+  "storageText.settingsBusy":
+    "Settings update is in progress. Review cleanup again after it completes.",
+  "storageText.relocating":
+    "Checkout relocation is pending or complete; review the current workspace path.",
+  "storageText.lifecycleChanged": "Lifecycle changed during inspection. Review again.",
+  "storageText.policyChanged": "Retention policy changed. Preview again.",
+  "storageText.ownershipChanged": "Ownership changed during inspection.",
+  "storageText.retention": "Retention period has not elapsed.",
+  "storageText.changedBeforeRemoval":
+    "Policy or provider archive/source configuration changed before removal.",
+  "storageText.providerProtects": "Current provider archive/source paths protect this data.",
+  "storageText.providerIdentity": "Provider archive/source path identity changed before removal.",
+  "storageText.cachesChanged":
+    "Cache folders changed after their contents were checked. Review again.",
+  "storageText.removedWithCaches":
+    "Removed verified checkout. Its cache folders (node_modules and similar) are deleted in the background. Git registration, branches, messages and historical usage are retained; Restore workspace checks a removed checkout out again.",
+  "storageText.removed":
+    "Removed verified checkout/data. Git registration, branches, messages and historical usage are retained; Restore workspace checks a removed checkout out again.",
+  "storageText.previewMissing":
+    "Preview belongs to another connection or is missing. Review again.",
+  "storageText.batchInterrupted":
+    "Batch interrupted before this result was recorded. No deletion is replayed; refresh and inspect.",
+  "storageText.previewInterrupted":
+    "Preview expired or execution was interrupted. Refresh the inventory.",
+  "storageText.previewExpired": "Preview expired before this removal. Review again.",
+  "storageText.mergedPullRequest": "Its branch is merged through pull request #{number}.",
+  "storageText.mergedInto": "Its branch is contained in {ref}.",
+  "storageText.cachesToo": "Its cache folders ({names}) go with it.",
+  "storageText.cachesTooMore": "Its cache folders ({names} and {count} more) go with it.",
 });

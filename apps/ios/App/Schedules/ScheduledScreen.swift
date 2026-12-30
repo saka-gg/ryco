@@ -29,6 +29,7 @@ struct ScheduledScreen: View {
               .accessibilityIdentifier("automations.notice")
           }
           ForEach(state.failed, id: \.id) { AutomationFailure(failure: $0) }
+          ForEach(state.missed, id: \.id) { AutomationMissed(missed: $0) }
           if !state.waiting.isEmpty { waiting(state) }
           ForEach(list.lists.rows.rows) { AutomationRowView(entry: $0) }
           if let empty = state.empty {
@@ -98,33 +99,42 @@ struct ScheduledScreen: View {
   private func waiting(_ state: AutomationsListTopic.State) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
       AutomationHeading(state.waitingTitle)
-      ForEach(state.waiting, id: \.id) { run in
-        VStack(alignment: .leading, spacing: .ryco.x3) {
-          Button {
-            router.open(ScheduleDetailRoute(run.reference))
-          } label: {
-            VStack(alignment: .leading, spacing: .ryco.x0_5) {
-              Text(run.title).rycoFont(.body, .medium).foregroundStyle(.ryco.foreground)
-              if let place = run.place {
-                Text(place).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
-              }
-              Text(run.detail).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: .ryco.touchTarget, alignment: .leading)
-            .contentShape(.rect)
-          }
-          .buttonStyle(.rycoPress())
-          AutomationDecision(
-            reference: run.reference, proposalId: run.id, approve: run.approve,
-            reject: run.reject, isEnabled: run.isEnabled)
-        }
-        .padding(.ryco.x4)
-        .background(.ryco.card, in: .ryco(.panel))
-        .accessibilityIdentifier("automations.waiting.\(run.reference.automationId)")
-      }
+      ForEach(state.waiting, id: \.id) { AutomationWaiting(run: $0) }
     }
     .padding(.bottom, .ryco.x5)
+  }
+}
+
+/// A run that waits for its answer.
+struct AutomationWaiting: View {
+  let run: AutomationsDueRun
+
+  @Environment(Router.self) private var router
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .ryco.x3) {
+      Button {
+        router.open(ScheduleDetailRoute(run.reference))
+      } label: {
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(run.title).rycoFont(.body, .medium).foregroundStyle(.ryco.foreground)
+          if let place = run.place {
+            Text(place).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+          }
+          Text(run.detail).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: .ryco.touchTarget, alignment: .leading)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.rycoPress())
+      AutomationDecision(
+        reference: run.reference, proposalId: run.id, approve: run.approve,
+        reject: run.reject, isEnabled: run.isEnabled)
+    }
+    .padding(.ryco.x4)
+    .background(.ryco.card, in: .ryco(.panel))
+    .accessibilityIdentifier("automations.waiting.\(run.reference.automationId)")
   }
 }
 
@@ -156,6 +166,55 @@ private struct AutomationFailure: View {
     .background(.ryco.card, in: .ryco(.panel))
     .padding(.bottom, .ryco.x5)
     .accessibilityIdentifier("automations.failed")
+  }
+}
+
+/// What a machine did not run while it was off.
+struct AutomationMissed: View {
+  let missed: AutomationsMissed
+
+  @Environment(RycoCore.self) private var core
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .ryco.x3) {
+      HStack(alignment: .top, spacing: .ryco.x3) {
+        RycoSymbol("moon.zzz", size: 18)
+          .foregroundStyle(.ryco.warning)
+          .frame(width: 24, height: 24)
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(missed.title).rycoFont(.body, .medium).foregroundStyle(.ryco.foreground)
+          Text(missed.text).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityElement(children: .combine)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: .ryco.x2) { buttons }
+        VStack(spacing: .ryco.x2) { buttons }
+      }
+    }
+    .padding(.ryco.x4)
+    .background(.ryco.card, in: .ryco(.panel))
+    .padding(.bottom, .ryco.x5)
+    .accessibilityIdentifier("automations.missed")
+  }
+
+  @ViewBuilder private var buttons: some View {
+    Button(missed.dismiss) {
+      core.send(AutomationsDismissMissedCommand(proposalIds: missed.proposalIds))
+    }
+    .buttonStyle(.rycoDecision())
+    .accessibilityIdentifier("automations.missed.dismiss")
+    if let run = missed.run {
+      Button(run.label) {
+        core.send(
+          AutomationsDecideCommand(
+            reference: run.reference, proposalId: run.proposalId, isApproved: true))
+      }
+      .buttonStyle(.rycoDecision(isPrimary: true))
+      .disabled(!run.isEnabled)
+      .accessibilityIdentifier("automations.missed.run")
+    }
   }
 }
 

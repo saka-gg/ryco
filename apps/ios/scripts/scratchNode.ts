@@ -25,7 +25,7 @@ import { scratchPageLog } from "./scratchPage.ts";
 import { codexScript } from "./scratchCodex.ts";
 import { createRepository } from "./scratchRepository.ts";
 import { writeShellSetup } from "./scratchShell.ts";
-import { startUsageHub, writeTranscripts } from "./scratchUsage.ts";
+import { startUsageHub, writeConversation, writeTranscripts } from "./scratchUsage.ts";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
@@ -108,6 +108,8 @@ export interface ScratchNode {
   readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */
   readonly pause: () => Promise<void>;
+  /** Has it answer nothing more, and lose what it is told, until `pause` and `resume`. */
+  readonly stall: () => void;
   /** Starts it again where it was. */
   readonly resume: () => Promise<void>;
   readonly stop: () => Promise<void>;
@@ -150,6 +152,9 @@ async function freePort(): Promise<number> {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
+
+/** The name of an agent in the node's home that speaks ACP and wants a sign-in. */
+const ACP_AGENT = "demo-agent";
 
 /** The identity of a node that never enrolled. Without the file the node asks this Mac's keychain. */
 function writeHubIdentity(file: string): void {
@@ -255,7 +260,7 @@ async function createProject(folder: string, remote: string): Promise<void> {
   const git = (...args: ReadonlyArray<string>) => run("git", args, { env: cleanEnvironment() });
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, "README.md"), "# Demo\n");
-  await git("init", "--quiet", folder);
+  await git("init", "--quiet", "--initial-branch=main", folder);
   // The projects of two nodes are the same repository by it.
   await git("-C", folder, "remote", "add", "origin", remote);
   // A secret is only written into a file Git ignores.
@@ -283,6 +288,8 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     path.join(root, ".gitconfig"),
     "[user]\n\tname = Test\n\temail = test@example.com\n",
   );
+  const speaksAcp = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "scratchAgent.ts"))} --signs-in\n`;
+  fs.writeFileSync(path.join(root, ACP_AGENT), speaksAcp, { mode: 0o755 });
   // Before the system's in the path: the node asks `scutil` what this Mac is called, and `xcrun`
   // for the simulators it has.
   const tools = path.join(root, "bin");
@@ -304,6 +311,7 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     }),
   );
   writeTranscripts(path.join(root, ".claude"));
+  writeConversation(path.join(root, ".claude"), project);
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
 
   fs.mkdirSync(browserTools, { recursive: true });
@@ -350,10 +358,17 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   };
   let running = serve();
 
+  let isStalled = false;
+  const stall = () => {
+    running.server.kill("SIGSTOP");
+    isStalled = true;
+  };
   const pause = async () => {
     const { server, exited } = running;
-    // This process and no other: more nodes may run on this Mac.
-    server.kill("SIGTERM");
+    // This process and no other: more nodes may run on this Mac. One that stands still would do
+    // first what it was told meanwhile.
+    server.kill(isStalled ? "SIGKILL" : "SIGTERM");
+    isStalled = false;
     const force = setTimeout(() => server.kill("SIGKILL"), 10_000);
     await exited;
     clearTimeout(force);
@@ -525,6 +540,7 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     },
     cli: command,
     pause,
+    stall,
     resume,
     stop,
   };

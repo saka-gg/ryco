@@ -282,6 +282,10 @@
       "types": "./src/state/automations/timeWords.ts",
       "import": "./src/state/automations/timeWords.ts"
     },
+    "./state/automations/webhook": {
+      "types": "./src/state/automations/webhook.ts",
+      "import": "./src/state/automations/webhook.ts"
+    },
     "./state/automations/words": {
       "types": "./src/state/automations/words.ts",
       "import": "./src/state/automations/words.ts"

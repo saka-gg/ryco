@@ -16,7 +16,6 @@ import type {
   AgentControlAutomationDefinition,
   AutomationCentreRun,
   ProjectId,
-  RuntimeMode,
   ThreadId,
 } from "@ryco/contracts";
 import { isChatsAutomationScope } from "@ryco/shared/projectKind";
@@ -24,7 +23,6 @@ import { countdown, nextRun, toMs } from "@ryco/shared/automationSchedule";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
-import { runtimeModeConfig } from "../composer/model/sessionPolicyPresentation.ts";
 import type { automationsContract } from "./contract.ts";
 import type {
   AutomationReference,
@@ -51,8 +49,6 @@ type Card = Detail["cards"][number];
 type Run = DetailValue["lists"]["runs"][number];
 type Threads = ReturnType<AutomationsData["threads"]>;
 
-const runtimeModeLabel = (mode: RuntimeMode) => runtimeModeConfig[mode].label;
-
 /** What a proposed change changes: the shared rows, and what those leave out. */
 function writeChanges(
   before: AgentControlAutomationDefinition,
@@ -65,7 +61,7 @@ function writeChanges(
   const rows = diffScheduleDefinitions(
     before,
     after,
-    { nowMs, runtimeModeLabel, providers },
+    { nowMs, runtimeModeLabel: (mode) => words.permission(mode).label, providers },
     t,
     time,
   ).map((row) => {
@@ -417,7 +413,7 @@ export function createDetailTopic(
           {
             id: "permissions",
             label: own("detail.permissions"),
-            value: runtimeModeLabel(execution.runtimeMode),
+            value: words.permission(execution.runtimeMode).label,
           },
           {
             id: "approval",
@@ -433,6 +429,7 @@ export function createDetailTopic(
             ? null
             : { environmentId: reference.environmentId, threadId: target.threadId },
         openChatLabel: own("detail.openChat"),
+        hasWebhook: isWebhook,
         // A proposed change is edited as proposed; a cancellation has to be answered first.
         canChange: editable && row.proposal?.kind !== "cancel",
         editLabel: own("detail.edit"),

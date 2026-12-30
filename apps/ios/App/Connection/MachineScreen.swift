@@ -146,6 +146,10 @@ struct MachinePageView<Access: View, End: View>: View {
           MachinePageRow(title: "System", value: page.systemSummary) {
             router.open(SettingsMachineSystemRoute(environmentId: environmentId))
           }
+          MachinePageRow(title: page.importLabel) {
+            router.open(SettingsMachineImportRoute(environmentId: environmentId))
+          }
+          .accessibilityIdentifier("machine.import")
         }
         access
         MachineGroup(title: "Appearance", footer: page.iconFooter) {

@@ -136,10 +136,15 @@ public enum RycoHighlight {
 public struct RycoTextField: View {
   private let prompt: String
   private let axis: Axis
+  private let isCode: Bool
   @Binding private var text: String
 
-  public init(_ prompt: String, text: Binding<String>, axis: Axis = .horizontal) {
+  /// `isCode` sets names, paths and commands in the type of code.
+  public init(
+    _ prompt: String, text: Binding<String>, axis: Axis = .horizontal, isCode: Bool = false
+  ) {
     self.prompt = prompt
+    self.isCode = isCode
     self.axis = axis
     _text = text
   }
@@ -150,18 +155,26 @@ public struct RycoTextField: View {
     )
     .textFieldStyle(.plain)
     .tint(.ryco.primary)
-    .rycoInputSurface()
+    .rycoInputSurface(isCode: isCode)
   }
 }
 
 extension View {
   /// The input surface, for a `SecureField` or an editor that ``RycoTextField`` does not cover.
-  public func rycoInputSurface() -> some View {
-    rycoFont(.body)
+  public func rycoInputSurface(isCode: Bool = false) -> some View {
+    modifier(RycoInputFont(isCode: isCode))
       .foregroundStyle(.ryco.foreground)
       .padding(.horizontal, .ryco.x3_5)
       .padding(.vertical, .ryco.x3)
       .frame(minHeight: 52)
       .rycoSurface(.ryco.input, border: .ryco.inputBorder)
+  }
+}
+
+private struct RycoInputFont: ViewModifier {
+  let isCode: Bool
+
+  func body(content: Content) -> some View {
+    if isCode { content.rycoMono(.footnote) } else { content.rycoFont(.body) }
   }
 }

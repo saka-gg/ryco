@@ -30,7 +30,7 @@ import {
   machineImportButtonLabel,
   machineImportCanRun,
   machineImportProjects,
-} from "./import/machineImportModel";
+} from "@ryco/mobile-core/features/settings/model/machineImportModel";
 import { useMachineSettings } from "./useMachineSettings";
 
 type Props = StaticScreenProps<{ readonly environmentId: string }>;
@@ -97,7 +97,9 @@ export function SettingsMachineImportRouteScreen(props: Props) {
             disabled={view.busy}
             options={SESSION_IMPORT_SOURCES}
             onPick={(value) =>
-              controller.setSource(value === "claudeAgent" ? "claudeAgent" : "codex")
+              controller.setSource(
+                SESSION_IMPORT_SOURCES.find((source) => source.value === value)?.value ?? "codex",
+              )
             }
           />
           <ImportPickerRow

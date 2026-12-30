@@ -61,7 +61,8 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
  * `POST /record` with `{of}` for what its simulators or its agents' page were asked to do,
  * `POST /offline` and `POST /online` to stop the node and start it again, with `{node: "forge"}` the
- * one with the forge, and
+ * one with the forge,
+ * `POST /stall` to have the node answer nothing, and lose what it is told, until that, and
  * `POST /freeze` and `POST /thaw` for what iOS does to an app in the background.
  * `POST /files` puts a document and a large video into the Files app, gone again after the run,
  * `POST /share-memory` answers with the most memory the share extension used so far, in bytes.
@@ -162,6 +163,10 @@ async function startControl(
       const { node: which } = JSON.parse(body || "{}") as { node?: string };
       const target = which === "forge" ? await forgeNode() : node;
       await (request.url === "/online" ? target.resume() : target.pause());
+      return "";
+    }
+    if (request.url === "/stall") {
+      node.stall();
       return "";
     }
     if (request.url === "/freeze" || request.url === "/thaw") {

@@ -5,7 +5,9 @@ import type { TopicSource } from "../../bridge/implement.ts";
 import { subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { settingsContract } from "./contract.ts";
+import { createMachineAgents } from "./machineAgents.ts";
 import {
+  findChange,
   wirePage,
   type PageReference,
   type RowAnswer,
@@ -18,10 +20,14 @@ import { appearancePage } from "./pages/appearance.ts";
 import { diagnosticsPage } from "./pages/diagnostics.ts";
 import { hubPage } from "./pages/hub.ts";
 import { inboxPage } from "./pages/inbox.ts";
+import { machineAcpAgentPage } from "./pages/machineAcpAgent.ts";
 import { machineAgentsPage } from "./pages/machineAgents.ts";
+import { machineImportPage } from "./pages/machineImport.ts";
+import { machineMcpServerPage } from "./pages/machineMcpServer.ts";
 import { machineProviderPage } from "./pages/machineProvider.ts";
 import { machineProvidersPage } from "./pages/machineProviders.ts";
 import { machineSystemPage } from "./pages/machineSystem.ts";
+import { machineUsagePricePage, machineUsagePricesPage } from "./pages/machineUsagePrices.ts";
 import { machineWorkPage } from "./pages/machineWork.ts";
 import { notificationsPage } from "./pages/notifications.ts";
 import { voicesPage } from "./pages/readAloud.ts";
@@ -32,12 +38,13 @@ import { workspacePages } from "./pages/workspace.ts";
 
 type PageTopic = (typeof settingsContract)["topics"]["page"];
 
-const keyOf = ({ page, environmentId, projectId, instanceId }: PageReference) =>
-  JSON.stringify([page, environmentId, projectId, instanceId ?? null]);
+const keyOf = ({ page, environmentId, projectId, instanceId, itemId }: PageReference) =>
+  JSON.stringify([page, environmentId, projectId, instanceId ?? null, itemId ?? null]);
 
 /** The settings pages that are open now. A page and what it remembers end with its last screen. */
 export function createSettingsPages(core: PhoneCore) {
   const { workspace, newTaskModel } = workspacePages(core);
+  const machineAgents = createMachineAgents(core);
   let notifications: SettingsPage | null = null;
   const pages: Record<PageReference["page"], (reference: PageReference) => SettingsPage> = {
     root: () => rootPage(core),
@@ -54,7 +61,12 @@ export function createSettingsPages(core: PhoneCore) {
     accounts: () => accountsPage(core),
     "machine-providers": (reference) => machineProvidersPage(core, reference),
     "machine-provider": (reference) => machineProviderPage(core, reference),
-    "machine-agents": (reference) => machineAgentsPage(core, reference),
+    "machine-agents": (reference) => machineAgentsPage(machineAgents(reference)),
+    "machine-mcp-server": (reference) => machineMcpServerPage(machineAgents(reference), reference),
+    "machine-acp-agent": (reference) => machineAcpAgentPage(core, reference),
+    "machine-usage-prices": (reference) => machineUsagePricesPage(core, reference),
+    "machine-usage-price": (reference) => machineUsagePricePage(core, reference),
+    "machine-import": (reference) => machineImportPage(core, reference),
     "machine-work": (reference) => machineWorkPage(core, reference),
     "machine-system": (reference) => machineSystemPage(core, reference),
     updates: () => updatesPage(core),
@@ -97,12 +109,10 @@ export function createSettingsPages(core: PhoneCore) {
       reference: PageReference,
       rowId: string,
       change: RowChange,
-    ): (() => RowAnswer | Promise<RowAnswer>) | null =>
-      pageOf(reference)
-        ?.read()
-        .sections.flatMap(({ rows }) => rows)
-        .find(({ wire }) => wire.id === rowId)
-        ?.run(change) ?? null,
+    ): (() => RowAnswer | Promise<RowAnswer>) | null => {
+      const page = pageOf(reference);
+      return page === null ? null : findChange(page.read(), rowId, change);
+    },
     refresh: async (reference: PageReference) => pageOf(reference)?.refresh?.(),
     search: (reference: PageReference, text: string) => pageOf(reference)?.search?.(text),
   };

@@ -17,7 +17,7 @@ import { getDefaultProviderModel } from "../composer/providerModels.ts";
 
 /** Fresh drafts replace traits exactly; omission is not a request to retain sticky traits. */
 export function initialDraftModelSelection(input: {
-  readonly effective: EffectiveProjectPreferences | null;
+  readonly effective: Pick<EffectiveProjectPreferences, "initialModelSelection"> | null;
   readonly fallback: ModelSelection;
   readonly explicit?: ModelSelection | undefined;
 }): ModelSelection {
@@ -44,7 +44,7 @@ export interface StickyModelSelectionState {
  * not when a probe failed or timed out.
  */
 export function resolveNewDraftModelSelection(input: {
-  readonly effective: EffectiveProjectPreferences | null;
+  readonly effective: Pick<EffectiveProjectPreferences, "initialModelSelection"> | null;
   readonly explicit?: ModelSelection | undefined;
   readonly sticky: StickyModelSelectionState;
   readonly providers: ReadonlyArray<ServerProvider>;

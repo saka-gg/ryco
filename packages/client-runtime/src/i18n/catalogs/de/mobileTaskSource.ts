@@ -39,9 +39,21 @@ export default {
   offlineDetail: "Seine Liste erscheint hier, sobald er wieder da ist.",
   retry: "Erneut versuchen",
   "blocked.action": "von einem Pull Request, Issue oder Jira-Vorgang starten",
+  "blocked.agentOff":
+    "Der Agent dieses Modells ist auf dem Rechner ausgeschaltet. Wähle ein anderes Modell.",
   "blocked.files": "Hänge Dateien an, sobald der Chat gestartet ist.",
   "blocked.unavailable":
     "Dieser Rechner kann dafür keinen Worktree anlegen. Aktualisiere Ryco dort oder wähle einen Branch.",
+  "task.notice": "Startet einen Chat für die Aufgabe",
+  "task.unlink": "Verknüpfung lösen",
+  "link.title": "Verlinkter Text bereit",
+  "link.replaceMessage":
+    "Deine Aufgabe enthält eigenen Text, Anhänge oder eine Auswahl. Ihren Text durch den verlinkten ersetzen?",
+  "link.useMessage":
+    "Deine Aufgabe enthält eigenen Text, Anhänge oder eine Auswahl. Dort starten, wo der Link hinzeigt?",
+  "link.keep": "Meine behalten",
+  "link.replace": "Ersetzen",
+  "link.use": "Link verwenden",
   "lost.title": "„{source}“ wurde nicht gestartet",
   "lost.discard": "Aufgabe verwerfen",
   "pull.startChat": "Chat starten",

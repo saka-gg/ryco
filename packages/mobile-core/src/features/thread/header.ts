@@ -105,6 +105,7 @@ function menuItemId(
     case "side-chat":
     case "fork":
     case "rename":
+    case "add-task":
     case "copy-reference":
     case "copy-task-id":
     case "compact":
@@ -427,7 +428,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             sideChatAvailable: view.detailLoaded,
             forkAvailable: forkMessageId !== null,
             findAvailable: view.detailLoaded,
-            addTaskAvailable: false,
+            addTaskAvailable: true,
             continueElsewhere: {
               title: CONTINUE_ELSEWHERE_COPY.menuLabel,
               blockedReason: continueElsewhereBlockedReason({

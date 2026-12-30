@@ -67,12 +67,14 @@ struct SettingsPromptView: View {
             .accessibilityIdentifier("settings.prompt.confirm")
         }
         if let label = control.removeLabel {
-          Button(role: .destructive) {
+          Button(role: control.removeIsDestructive ? .destructive : nil) {
             ask(before: .tap(.init()))
           } label: {
             Text(label)
               .rycoFont(.body, .medium)
-              .foregroundStyle(.ryco.dangerForeground)
+              .foregroundStyle(
+                control.removeIsDestructive ? .ryco.dangerForeground : .ryco.foreground
+              )
               .frame(maxWidth: .infinity, minHeight: 48)
               .contentShape(.rect)
           }
@@ -171,7 +173,7 @@ struct SettingsPromptView: View {
         let result = try await core.run(
           SettingsChangeCommand(
             page: page.page, environmentId: page.environmentId, projectId: page.projectId,
-            instanceId: page.instanceId, row: prompt.row.id, change: change))
+            instanceId: page.instanceId, itemId: page.itemId, row: prompt.row.id, change: change))
         dismiss()
         if result.isDone { onDone() }
       } catch {

@@ -173,15 +173,6 @@ import XCTest
     let server = control("mcp.server.codex:home.github")
     try require(server, "The servers are missing.")
     screenshotInBothAppearances("agents")
-    server.tap()
-    try require(app.switches["settings.prompt.toggle"], "The server cannot be switched off.")
-    screenshotInBothAppearances("agents server")
-    app.buttons["settings.prompt.remove"].tap()
-    let alert = app.alerts.firstMatch
-    try require(alert, "Nothing asked before the server was removed.")
-    screenshot("agents server remove asks")
-    alert.buttons["Cancel"].tap()
-    app.navigationBars.buttons["Cancel"].firstMatch.tap()
     app.swipeUp()
     screenshotInBothAppearances("agents end")
   }

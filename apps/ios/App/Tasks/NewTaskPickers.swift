@@ -132,6 +132,8 @@ struct NewTaskMachinePicker: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
       : AnyLayout(HStackLayout(spacing: .ryco.x1_5))
     Button {
+      // Over the keyboard the list has room for hardly two machines.
+      UIApplication.shared.endEditing()
       isOpen = true
     } label: {
       HStack(spacing: .ryco.x1_5) {

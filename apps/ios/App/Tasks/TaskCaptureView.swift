@@ -5,6 +5,49 @@ import SwiftUI
 /// One opened capture, named with a new UUID.
 struct TaskCapture: Identifiable {
   let id = UUID().uuidString.lowercased()
+  /// The chat or pull request it was opened from; nil for the list's own.
+  let origin: TasksCaptureOrigin?
+
+  /// The stage has its card at once: the capture may say at its first breath that it cannot be.
+  @MainActor init(on stage: Stage, from origin: TasksCaptureOrigin? = nil) {
+    self.origin = origin
+    stage.hasCard = true
+  }
+}
+
+extension View {
+  /// The quick capture over this screen, and then the task whose details were wanted.
+  func taskCapture(_ capture: Binding<TaskCapture?>) -> some View {
+    modifier(TaskCaptureCard(capture: capture))
+  }
+}
+
+private struct TaskCaptureCard: ViewModifier {
+  @Binding var capture: TaskCapture?
+
+  @Environment(Router.self) private var router
+  @Environment(Stage.self) private var stage
+  /// Opens once the capture is gone: two presentations cannot overlap.
+  @State private var opensNext: TasksTaskTarget?
+
+  func body(content: Content) -> some View {
+    content.rycoKeyboardCard(item: $capture, onDismiss: openNext) { shown in
+      TaskWordsReader {
+        TaskCaptureView(topic: TasksCaptureTopic(captureId: shown.id, origin: shown.origin)) {
+          opensNext = $0
+          capture = nil
+        }
+      }
+      .composerQuestionAlert(on: stage, isInCard: true)
+    }
+  }
+
+  private func openNext() {
+    stage.hasCard = false
+    guard let task = opensNext else { return }
+    opensNext = nil
+    router.open(TaskDetailRoute(environmentId: task.environmentId, taskId: task.taskId))
+  }
 }
 
 /// Adds tasks one after the other, with the keyboard up at once.
@@ -50,6 +93,7 @@ struct TaskCaptureView: View {
         .accessibilityLabel(words.addTask)
         .accessibilityIdentifier("tasks.capture.add")
       }
+      if let link = state.link { linkRow(link) }
       RycoFlow(spacing: .ryco.x2, lineSpacing: 0) {
         choices(state)
         Button(words.moreDetails) { add(text, openDetails: true) }
@@ -71,6 +115,32 @@ struct TaskCaptureView: View {
           .accessibilityIdentifier("tasks.capture.added")
       }
     }
+  }
+
+  /// What the task will point at, and the way to have it point at nothing.
+  private func linkRow(_ link: String) -> some View {
+    HStack(spacing: .ryco.x2) {
+      RycoSymbol("link", size: 13).foregroundStyle(.ryco.iconMuted).accessibilityHidden(true)
+      Text(link)
+        .rycoFont(.label)
+        .foregroundStyle(.ryco.foreground)
+        .lineLimit(2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("tasks.capture.link")
+      Button {
+        core.send(TasksCaptureDropLinkCommand(captureId: topic.captureId))
+      } label: {
+        RycoSymbol("xmark", size: 12, weight: .bold)
+          .foregroundStyle(.ryco.iconMuted)
+          .frame(width: .ryco.touchTarget, height: .ryco.touchTarget)
+          .contentShape(.rect)
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityLabel(words.dropLink)
+      .accessibilityIdentifier("tasks.capture.drop-link")
+    }
+    .padding(.leading, .ryco.x3)
+    .background(.ryco.subtle, in: .ryco(.control))
   }
 
   private func field(_ state: TasksCaptureTopic.State) -> some View {

@@ -224,6 +224,13 @@ export function createTasksList(
           filteredProject === undefined
             ? t("list.filter")
             : t("list.filtered", { name: filteredProject.name }),
+        scheduled:
+          mode === "groups" || query !== null
+            ? null
+            : {
+                environmentId: filter.machine?.environmentId ?? null,
+                projectId: filter.projectId,
+              },
         searchPlaceholder: t(mode === "groups" ? "list.searchGroups" : "list.search"),
         ...status,
         offlineNotice: status.offlineNotice === null ? null : offlineText(shown, t),

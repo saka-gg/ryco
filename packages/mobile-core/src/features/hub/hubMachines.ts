@@ -27,7 +27,13 @@ import {
 } from "../../hostedHub/runtimeAvailability.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { resolveMachineKind } from "../chats/model/machineKindModel.ts";
-import { factRow, iconLabel, machineTexts, NOTICE_CLOCK_MS } from "../connection/machines.ts";
+import {
+  factRow,
+  iconLabel,
+  importLabel,
+  machineTexts,
+  NOTICE_CLOCK_MS,
+} from "../connection/machines.ts";
 import { hubNodePlatformLabel } from "../connection/model/machineAccessModel.ts";
 import { machineSettingsSummary } from "../connection/model/machineSettingsModel.ts";
 import { machineDetail, machineListRow } from "../connection/model/machinesSheetModel.ts";
@@ -196,6 +202,7 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     providersSummary: summary.providers,
     agentsSummary: summary.agents,
     systemSummary: summary.system,
+    importLabel: importLabel(),
     settingsFooter:
       node.effectiveRole !== "owner"
         ? "Connect as the node owner to change this."

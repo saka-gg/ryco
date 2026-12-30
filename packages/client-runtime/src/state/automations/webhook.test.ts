@@ -13,7 +13,7 @@ import {
   hookSnippetUrl,
   hookViaWords,
   maskedSecret,
-} from "./webhookPanel.logic";
+} from "./webhook.ts";
 
 const t = i18n.translator(i18n.getSnapshot(), automationsMessages);
 const DIRECT_ORIGIN_PLACEHOLDER = t("webhook.direct.placeholder");

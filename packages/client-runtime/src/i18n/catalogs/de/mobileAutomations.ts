@@ -183,4 +183,44 @@ export default {
   "error.enable":
     "Diese Automation lässt sich gerade nicht ändern. Zieh nach unten, um sie zu aktualisieren.",
   "error.gone": "Das wartet nicht mehr. Zieh nach unten, um zu aktualisieren.",
+  "editor.repeat.webhook": "Webhook",
+  "editor.branch": "Ausgangsbranch",
+  "editor.branchPlaceholder": "Standardbranch",
+  "editor.branchNote":
+    "Von diesem Branch startet der Worktree jedes Laufs. Leer gilt der Standardbranch des Projekts.",
+  "editor.unattended": "Ohne Nachfrage ausführen",
+  "editor.unattendedDetail": "Jeder Lauf startet von selbst, statt auf deine Freigabe zu warten.",
+  "editor.approvalNoteUnattended":
+    "Nichts startet, bevor du die Automation freigibst. Danach startet jeder Lauf von selbst.",
+  "webhook.blocked":
+    "Das Secret bleibt verborgen, solange dein Bildschirm geteilt oder aufgenommen wird.",
+  "webhook.regenerateTitle": "Secret neu erzeugen?",
+  "webhook.regenerateMessage":
+    "Das alte Secret gilt ab sofort nicht mehr. Alles, was diesen Webhook aufruft, braucht das neue.",
+  "webhook.away": "Verbinde diesen Rechner, um den Webhook zu sehen.",
+  "missed.thisDevice": "Ryco",
+  "missed.titlesMore": "{titles} und {count} weitere",
+  "missed.oneTitle": "Verpasster Lauf · {title}",
+  "missed.due": "Fällig {when}, als {device} offline war.",
+  "missed.dueLater": {
+    one: "Fällig {when} (und {count} weiterer Termin, in einem Lauf zusammengefasst), als {device} offline war.",
+    other:
+      "Fällig {when} (und {count} weitere Termine, in einem Lauf zusammengefasst), als {device} offline war.",
+  },
+  "missed.waiting": {
+    one: "{count} Lauf zum Nachholen wartet auf Freigabe.",
+    other: "{count} Läufe zum Nachholen warten auf Freigabe.",
+  },
+  "missed.runItNow": "Jetzt nachholen?",
+  "missed.expired": "Der Lauf zum Nachholen wurde nicht innerhalb von 15 Min. freigegeben.",
+  "missed.severalTitle": "{count} Automationen haben ihre Läufe verpasst",
+  "missed.several": "{device} war offline, als {titles} fällig wurden.",
+  "missed.runNow": "Jetzt ausführen",
+  "missed.dismiss": "Ausblenden",
+  "section.title": "Geplant",
+  "section.all": "Alle Automatisierungen",
+  "section.new": "Aufgabe planen",
+  "section.none": "Noch keine",
+  "section.count": { one: "{count} Automatisierung", other: "{count} Automatisierungen" },
+  "section.waiting": "{count} wartend",
 } as const satisfies TranslationCatalog<typeof mobileAutomationsMessages.source>;

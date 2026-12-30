@@ -1,3 +1,6 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+
 import type { TopicValue } from "../../bridge/implement.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { settingsContract } from "./contract.ts";
@@ -38,6 +41,15 @@ export interface PageValue {
   readonly intro?: string | null;
   readonly footer?: string | null;
   readonly searchPlaceholder?: string;
+  /** Saves the form the page is. */
+  readonly action?: {
+    readonly label: string;
+    readonly isEnabled: boolean;
+    readonly isBusy: boolean;
+    readonly act: Act<[]>;
+  };
+  /** Asked before the page closes with something in it that is not saved. */
+  readonly leaving?: WirePage["state"]["leaving"];
   readonly sections: ReadonlyArray<PageSection>;
 }
 
@@ -171,17 +183,30 @@ export const chipsRow = (base: ChoicesBase) =>
     onChoose(base.choices, base.choose),
   );
 
+type TextControl = Extract<Control, { readonly kind: "text" }>;
+
 export const textRow = (
   base: RowBase & {
     readonly text: string;
     readonly placeholder: string;
     readonly accessibilityLabel: string;
     readonly submit: Act<[string]>;
-  },
+  } & Partial<Pick<TextControl, "isLive" | "isMultiline" | "isCode" | "keyboard">>,
 ) => {
   const { text, placeholder, accessibilityLabel } = base;
-  return row(base, { kind: "text", text, placeholder, accessibilityLabel }, (change) =>
-    change.kind === "text" ? () => base.submit(change.text) : null,
+  return row(
+    base,
+    {
+      kind: "text",
+      text,
+      placeholder,
+      accessibilityLabel,
+      isLive: base.isLive ?? false,
+      isMultiline: base.isMultiline ?? false,
+      isCode: base.isCode ?? false,
+      keyboard: base.keyboard ?? "text",
+    },
+    (change) => (change.kind === "text" ? () => base.submit(change.text) : null),
   );
 };
 
@@ -209,7 +234,11 @@ export const promptRow = (
     readonly confirmLabel: string;
     readonly asksFirst?: boolean;
     readonly submit: Act<[texts: ReadonlyArray<string>, isOn: boolean]>;
-    readonly remove?: { readonly label: string; readonly act: Act<[]> } | null;
+    readonly remove?: {
+      readonly label: string;
+      readonly isDestructive?: boolean;
+      readonly act: Act<[]>;
+    } | null;
   },
 ) => {
   const { title, fields, confirmLabel, submit, remove } = base;
@@ -223,6 +252,7 @@ export const promptRow = (
       toggle: base.toggle ?? null,
       confirmLabel,
       removeLabel: remove?.label ?? null,
+      removeIsDestructive: remove?.isDestructive ?? true,
       asksFirst: base.asksFirst ?? false,
     },
     (change) => {
@@ -243,6 +273,38 @@ export const appIconsRow = (
   icons: Omit<Extract<Control, { readonly kind: "app-icons" }>, "kind">,
 ) => row({ id, label }, { kind: "app-icons", ...icons });
 
+/** The row id under which `PageValue.action` is called. */
+const ACTION = "action";
+
+/** What `change` does to a row as the page stands now; null when the row does not offer it. */
+export function findChange(
+  page: PageValue,
+  rowId: string,
+  change: RowChange,
+): (() => RowAnswer | Promise<RowAnswer>) | null {
+  if (rowId === ACTION) {
+    const { action } = page;
+    return action?.isEnabled && !action.isBusy && change.kind === "tap" ? action.act : null;
+  }
+  return (
+    page.sections
+      .flatMap(({ rows }) => rows)
+      .find(({ wire }) => wire.id === rowId)
+      ?.run(change) ?? null
+  );
+}
+
+/** The question of a form that is left with something in it. */
+export function leaveForm(isNew: boolean): NonNullable<PageValue["leaving"]> {
+  const t = i18n.translator(i18n.getSnapshot(), mobileMachineMessages);
+  return {
+    title: isNew ? t("form.leave.newTitle") : t("form.leave.title"),
+    message: t("form.leave.message"),
+    leaveLabel: t("form.leave.discard"),
+    stayLabel: t("form.leave.keep"),
+  };
+}
+
 /** Words around the rows, the same on every page. */
 type PageWords = Pick<WirePage["state"], "cancelLabel" | "changeFailed">;
 
@@ -255,6 +317,15 @@ export const wirePage = (page: PageValue, words: PageWords, canRefresh: boolean)
     intro: page.intro ?? null,
     footer: page.footer ?? null,
     searchPlaceholder: page.searchPlaceholder ?? null,
+    action:
+      page.action === undefined
+        ? null
+        : {
+            label: page.action.label,
+            isEnabled: page.action.isEnabled,
+            isBusy: page.action.isBusy,
+          },
+    leaving: page.leaving ?? null,
   },
   lists: {
     sections: page.loading

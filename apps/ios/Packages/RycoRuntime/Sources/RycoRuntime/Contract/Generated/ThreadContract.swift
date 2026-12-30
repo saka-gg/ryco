@@ -4416,6 +4416,7 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case sideChat = "side-chat"
   case fork
   case rename
+  case addTask = "add-task"
   case copyReference = "copy-reference"
   case copyTaskId = "copy-task-id"
   case compact
@@ -5306,5 +5307,5 @@ public struct ThreadPageAsk: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "bd9460eb22cfc23d"
+  public static let fingerprint = "bfc651acf7df45c1"
 }

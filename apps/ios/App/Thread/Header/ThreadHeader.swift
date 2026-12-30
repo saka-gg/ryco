@@ -25,6 +25,8 @@ private struct ThreadHeader: ViewModifier {
   @State private var renames = false
   @State private var deletes = false
   @State private var copies = 0
+  @State private var capture: TaskCapture?
+  @Environment(Stage.self) private var stage
 
   func body(content: Content) -> some View {
     content
@@ -52,6 +54,7 @@ private struct ThreadHeader: ViewModifier {
       } message: {
         Text(header.deleteConfirmation.message)
       }
+      .taskCapture($capture)
   }
 
   /// None for a chat that is gone or not known yet: a pill without a title says nothing.
@@ -125,6 +128,12 @@ private struct ThreadHeader: ViewModifier {
     case .sideChat: actions.openSideChat()
     case .fork:
       if let messageId = header.forkMessageId { actions.sheet = .fork(messageId: messageId) }
+    case .addTask:
+      capture = TaskCapture(
+        on: stage,
+        from: TasksCaptureOrigin(
+          environmentId: actions.environmentId, projectId: header.projectId,
+          link: .thread(.init(threadId: actions.threadId, title: header.title))))
     case .copyReference: copy(header.copyReference)
     case .copyTaskId: copy(header.taskId)
     case .compact: actions.compact()

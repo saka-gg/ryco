@@ -123,6 +123,7 @@ export const MachinePage = Schema.Struct({
   providersSummary: Schema.String,
   agentsSummary: Schema.String,
   systemSummary: Schema.String,
+  importLabel: Schema.String,
   settingsFooter: Schema.NullOr(Schema.String),
   accessFooter: Schema.String,
   renameEnabled: Schema.Boolean,

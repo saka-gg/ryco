@@ -1,6 +1,7 @@
 import { describeHostFreeze } from "@ryco/client-runtime/connection";
 import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
 import {
   getEnvironmentServerConfigsSnapshot,
   patchEnvironmentServerSettings,
@@ -34,6 +35,10 @@ export const machineTexts = {
   read: () => i18n.translator(i18n.getSnapshot(), mobileMachineMessages),
   subscribe: i18n.subscribe,
 };
+
+/** The row of a machine that opens the import of its conversations. */
+export const importLabel = () =>
+  i18n.translator(i18n.getSnapshot(), settingsDataMessages)("import.title");
 
 export const iconLabel = (kind: EnvironmentMachineKind | null) =>
   kind === null ? "Automatic" : ENVIRONMENT_MACHINE_LABELS[kind];
@@ -112,6 +117,7 @@ function machinePage(input: {
     providersSummary: summary.providers,
     agentsSummary: summary.agents,
     systemSummary: summary.system,
+    importLabel: importLabel(),
     settingsFooter: machineSettingsFooter(
       facts,
       role === "client"

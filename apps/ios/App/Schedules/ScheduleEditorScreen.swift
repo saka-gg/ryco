@@ -46,9 +46,11 @@ private struct AutomationForm: View {
   /// The person's typing; the core follows it.
   @State private var title: String
   @State private var prompt: String
+  @State private var branch: String
   @FocusState private var focus: AutomationsTextField?
   @ScaledMetric(relativeTo: .subheadline) private var chipWidth: CGFloat = 44
-  @State private var asksToDiscard = false
+  /// Where the person was going when the form asked; nil while it does not.
+  @State private var leaving: Leaving?
   /// Counts the saves that were turned down, to be felt.
   @State private var refusals = 0
 
@@ -64,6 +66,7 @@ private struct AutomationForm: View {
     self.models = models
     _title = State(initialValue: form.title)
     _prompt = State(initialValue: form.prompt)
+    _branch = State(initialValue: form.branch ?? "")
   }
 
   private var words: AutomationsEditorWords { form.words }
@@ -76,12 +79,17 @@ private struct AutomationForm: View {
     }
     .sensoryFeedback(.error, trigger: refusals)
     .onChange(of: isDirty, initial: true) { _, isDirty in askBeforeClosing(isDirty) }
-    .rycoAlert(form.discard.title, isPresented: $asksToDiscard) {
+    .rycoAlert(
+      form.discard.title,
+      isPresented: Binding {
+        leaving != nil
+      } set: {
+        if !$0 { leaving = nil }
+      }, presenting: leaving
+    ) { leaving in
       Button(form.discard.keep, role: .cancel) {}
-      Button(form.discard.confirm, role: .destructive) {
-        router.close(ScheduleEditorRoute.name)
-      }
-    } message: {
+      Button(form.discard.confirm, role: .destructive, action: leaving.goOn)
+    } message: { _ in
       Text(form.discard.message)
     }
   }
@@ -102,16 +110,23 @@ private struct AutomationForm: View {
 
   private func askBeforeClosing(_ asks: Bool) {
     // The binding alone: the view holds the stage, which would hold the view.
-    let question = $asksToDiscard
+    let question = $leaving
     if asks {
-      stage.asksBeforeClosing = { question.wrappedValue = true }
+      stage.asksBeforeClosing = { question.wrappedValue = Leaving(goOn: $0) }
     } else {
       stage.asksBeforeClosing = nil
     }
   }
 
   /// The person's letters count before the core has them.
-  private var isDirty: Bool { form.isDirty || title != form.title || prompt != form.prompt }
+  private var isDirty: Bool {
+    form.isDirty || title != form.title || prompt != form.prompt
+      || form.branch.map { $0 != branchToSave } == true
+  }
+
+  private var branchToSave: String { branch.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  private struct Leaving { let goOn: Stage.Leave }
 
   /// The top of the form, where a refusal is.
   private static let top = "top"
@@ -140,6 +155,7 @@ private struct AutomationForm: View {
     .onChange(of: [form.startsAt, form.endsAt]) { focus = nil }
     .onChange(of: title) { edit(.text(.init(field: .title, text: title))) }
     .onChange(of: prompt) { edit(.text(.init(field: .prompt, text: prompt))) }
+    .onChange(of: branch) { edit(.text(.init(field: .branch, text: branch))) }
     .accessibilityIdentifier("automation.form")
   }
 
@@ -172,7 +188,11 @@ private struct AutomationForm: View {
         AutomationPicker(
           focus: $focus, title: words.project, value: form.projectLabel, choices: projects,
           searchPrompt: words.searchProjects, emptyMessage: words.noProjects
-        ) { edit(.project(.init(id: $0))) }
+        ) {
+          // Another project starts with its own default branch.
+          branch = ""
+          edit(.project(.init(id: $0)))
+        }
         .accessibilityIdentifier("automation.form.project")
       } else {
         RycoListRow(words.project, value: form.projectLabel)
@@ -181,46 +201,50 @@ private struct AutomationForm: View {
   }
 
   private var when: some View {
-    RycoListSection(words.when, footer: form.repeat == nil ? nil : form.summary) {
-      if let `repeat` = form.repeat {
-        RycoSegmentedControl(
-          form.repeats.map { RycoChoice($0.label, value: $0.id) },
-          selection: Binding {
-            `repeat`
-          } set: {
-            edit(.repeat(.init(repeat: $0)))
-          }
-        )
-        .padding(.ryco.x3)
-        .accessibilityIdentifier("automation.form.repeat")
-        if `repeat` != .once {
-          VStack(alignment: .leading, spacing: 0) {
-            if `repeat` == .days { weekdays } else { interval }
-            problems(.interval).padding(.horizontal, .ryco.x4).padding(.bottom, .ryco.x3)
-          }
-          .id(AutomationsField.interval)
+    RycoListSection(words.when, footer: form.webhookNote ?? form.summary) {
+      RycoSegmentedControl(
+        form.repeats.map { RycoChoice($0.label, value: $0.id) },
+        selection: Binding {
+          form.repeat
+        } set: {
+          edit(.repeat(.init(repeat: $0)))
         }
-        VStack(alignment: .leading, spacing: .ryco.x1) {
-          AutomationDatePicker(
-            title: words.start, at: form.startsAt, latest: form.latest, timeZone: form.timeZone
-          ) { AutomationsEditCommand(formId: formId, edit: .start(.init(at: $0))) }
-          .accessibilityIdentifier("automation.form.start")
-          if let note = form.zoneNote {
-            Text(note).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
-          }
-          problems(.start)
-        }
-        .fieldPadding()
-        .id(AutomationsField.start)
-        if `repeat` != .once { end }
-      } else {
+      )
+      .padding(.ryco.x3)
+      .accessibilityIdentifier("automation.form.repeat")
+      if form.repeat == .webhook {
         // A webhook has no times to pick.
         Text(form.summary)
           .rycoFont(.body)
           .foregroundStyle(.ryco.foreground)
           .fieldPadding()
+      } else {
+        times
       }
     }
+  }
+
+  @ViewBuilder private var times: some View {
+    if form.repeat != .once {
+      VStack(alignment: .leading, spacing: 0) {
+        if form.repeat == .days { weekdays } else { interval }
+        problems(.interval).padding(.horizontal, .ryco.x4).padding(.bottom, .ryco.x3)
+      }
+      .id(AutomationsField.interval)
+    }
+    VStack(alignment: .leading, spacing: .ryco.x1) {
+      AutomationDatePicker(
+        title: words.start, at: form.startsAt, latest: form.latest, timeZone: form.timeZone
+      ) { AutomationsEditCommand(formId: formId, edit: .start(.init(at: $0))) }
+      .accessibilityIdentifier("automation.form.start")
+      if let note = form.zoneNote {
+        Text(note).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+      }
+      problems(.start)
+    }
+    .fieldPadding()
+    .id(AutomationsField.start)
+    if form.repeat != .once { end }
   }
 
   private var weekdays: some View {
@@ -327,6 +351,18 @@ private struct AutomationForm: View {
         ) { edit(.chat(.init(id: $0))) }
         .accessibilityIdentifier("automation.form.chat")
       }
+      if form.branch != nil {
+        VStack(alignment: .leading, spacing: .ryco.x1) {
+          label(words.branch)
+          RycoTextField(words.branchPlaceholder, text: $branch, isCode: true)
+            .focused($focus, equals: .branch)
+            .submitLabel(.done)
+            .accessibilityLabel(words.branch)
+            .accessibilityIdentifier("automation.form.branch")
+          Text(words.branchNote).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+        }
+        .fieldPadding()
+      }
       if form.hasModel {
         VStack(alignment: .leading, spacing: 0) {
           AutomationPicker(
@@ -356,6 +392,23 @@ private struct AutomationForm: View {
           focus: $focus, title: words.tokens, value: tokenMode.value, choices: tokenMode.choices
         ) { edit(.tokenMode(.init(id: $0))) }
         .accessibilityIdentifier("automation.form.tokens")
+      }
+      if let unattended = form.unattended {
+        Toggle(
+          isOn: Binding {
+            unattended.isOn
+          } set: {
+            edit(.unattended(.init(isOn: $0)))
+          }
+        ) {
+          VStack(alignment: .leading, spacing: .ryco.x0_5) {
+            Text(unattended.label).rycoFont(.body).foregroundStyle(.ryco.foreground)
+            Text(unattended.detail).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+          }
+        }
+        .tint(.ryco.switchActive)
+        .fieldPadding()
+        .accessibilityIdentifier("automation.form.unattended")
       }
     }
   }
@@ -398,6 +451,10 @@ private struct AutomationForm: View {
         AutomationsEditCommand(formId: formId, edit: .text(.init(field: .prompt, text: prompt))))
       await core.attempt(
         AutomationsEditCommand(formId: formId, edit: .text(.init(field: .title, text: title))))
+      if form.branch != nil {
+        await core.attempt(
+          AutomationsEditCommand(formId: formId, edit: .text(.init(field: .branch, text: branch))))
+      }
       let answer = await core.attempt(AutomationsSaveCommand(formId: formId))
       if answer?.saved == true {
         router.close(ScheduleEditorRoute.name)

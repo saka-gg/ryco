@@ -6,12 +6,14 @@ import { automationsContract } from "./contract.ts";
 import { createAutomationsData, type AutomationReference } from "./data.ts";
 import { createDetailTopic } from "./detail.ts";
 import { createEditors } from "./editor.ts";
-import { createListTopic, switchOf } from "./list.ts";
+import { createListTopic, createSectionTopic, switchOf } from "./list.ts";
 import type { ScheduleActionResult } from "./runtime.ts";
+import { createWebhooks, WebhookError } from "./webhook.ts";
 
 export function automationsFeature(core: PhoneCore): Feature {
   const data = createAutomationsData(core);
   const editors = createEditors(core, data);
+  const webhooks = createWebhooks(core, data);
   const { commands } = automationsContract;
 
   type Refusing = "setOn" | "decide" | "cancel" | "retryRun";
@@ -21,6 +23,19 @@ export function automationsFeature(core: PhoneCore): Feature {
   function answer(command: Refusing, result: ScheduleActionResult) {
     if (!result.ok) throw refuse(command, result.error);
     return {};
+  }
+
+  async function aboutWebhook<Value>(
+    command: "webhookSecret" | "regenerateWebhookSecret",
+    work: () => Promise<Value>,
+  ): Promise<Value> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof WebhookError)
+        throw failureOf(commands[command])("refused", error.message);
+      throw error;
+    }
   }
 
   /** The automation as it is now, for someone who may change it. */
@@ -37,12 +52,14 @@ export function automationsFeature(core: PhoneCore): Feature {
   return implementFeature(automationsContract, {
     topics: {
       list: (params) => createListTopic(core, data, params),
+      section: (params) => createSectionTopic(data, params),
       detail: (reference) => createDetailTopic(data, reference),
+      webhook: (reference) => webhooks.topic(reference),
       editor: (params) => editors.topic(params),
     },
     commands: {
       refresh: async () => {
-        await data.refresh();
+        await Promise.all([data.refresh(), webhooks.refresh()]);
         return {};
       },
       setOn: async ({ reference, isOn }) => {
@@ -90,9 +107,26 @@ export function automationsFeature(core: PhoneCore): Feature {
         return answer("decide", await data.decide(reference, id, isApproved));
       },
       dismiss: ({ proposalId }) => {
-        data.dismiss(proposalId);
+        data.dismiss([proposalId]);
         return {};
       },
+      dismissMissed: ({ proposalIds }) => {
+        data.dismiss(proposalIds);
+        return {};
+      },
+      readWebhook: async ({ reference }) => {
+        await webhooks.read(reference);
+        return {};
+      },
+      webhookSecret: ({ reference, use }) =>
+        aboutWebhook("webhookSecret", async () => ({
+          secret: await webhooks.secret(reference, use),
+        })),
+      regenerateWebhookSecret: ({ reference }) =>
+        aboutWebhook("regenerateWebhookSecret", async () => {
+          await webhooks.regenerate(reference);
+          return {};
+        }),
       cancel: async ({ reference }) => {
         const { row, own, projectId } = require("cancel", reference);
         if (row.automation === null || row.proposal !== null)

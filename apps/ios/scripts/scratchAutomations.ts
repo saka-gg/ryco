@@ -117,7 +117,10 @@ function write(file: string, work: (database: DatabaseSync) => void): void {
 }
 
 function seed(database: DatabaseSync, only: ReadonlySet<string>): void {
-  const project = database.prepare("SELECT project_id FROM projection_projects LIMIT 1").get();
+  // The first one is the demo project; a chat without a project makes one of its own later.
+  const project = database
+    .prepare("SELECT project_id FROM projection_projects ORDER BY created_at LIMIT 1")
+    .get();
   if (project === undefined) throw new Error("The node has no project.");
   const projectId = String(project["project_id"]);
   const place = { runtimeMode: "full-access", envMode: "local" } as const;
@@ -179,6 +182,7 @@ function seed(database: DatabaseSync, only: ReadonlySet<string>): void {
  * `POST /automation-moved` with `{id}` changes one behind the phone's back, so that the machine
  * refuses the next change of it. `POST /token-saving` with `{isOn}` turns the machine's token saving
  * on or off; it starts again for it.
+ * `POST /automation-called` calls its webhook with a wrong signature.
  */
 export function automationRequests(node: ScratchNode): ControlRequests {
   return {
@@ -213,6 +217,24 @@ export function automationRequests(node: ScratchNode): ControlRequests {
           )
           .run(id);
       });
+      return "";
+    },
+    "/automation-called": async (body) => {
+      const { id } = JSON.parse(body) as { id: string };
+      let hookId = "";
+      write(node.database, (database) => {
+        const row = database
+          .prepare("SELECT hook_id FROM automation_hooks WHERE automation_id = ?")
+          .get(id);
+        hookId = String(row?.["hook_id"]);
+      });
+      const { origin } = new URL(await node.pairingUrl());
+      const answer = await fetch(new URL(`/api/automation-hooks/${hookId}`, origin), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-hub-signature-256": "sha256=00" },
+        body: "{}",
+      });
+      if (answer.status !== 401) throw new Error(`The webhook answered with ${answer.status}.`);
       return "";
     },
   };

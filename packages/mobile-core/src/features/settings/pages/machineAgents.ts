@@ -1,8 +1,8 @@
 import { settingSharedAtVersion } from "@ryco/shared/settingsSharing";
 import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 
-import { createCell, createShared, subscribeAll } from "../../../bridge/source.ts";
-import { machinePageValue, machineSettings, machineText } from "../machineSettings.ts";
+import { mustWork, type MachineAgents } from "../machineAgents.ts";
+import { machinePageValue, machineText } from "../machineSettings.ts";
 import {
   buildAgentControlSectionView,
   buildMcpSectionView,
@@ -11,11 +11,6 @@ import {
   type McpServerRowView,
 } from "../model/agentsModel.ts";
 import {
-  createMachineAgentsController,
-  type AgentsActionResult,
-  type MachineAgentsController,
-} from "../model/machineAgentsController.ts";
-import {
   buttonRow,
   menuRow,
   noteRow,
@@ -23,10 +18,8 @@ import {
   plainRow,
   promptRow,
   switchRow,
-  type PageReference,
   type PageRow,
   type PageSection,
-  type SettingsCore,
   type SettingsPage,
 } from "../page.ts";
 
@@ -34,18 +27,20 @@ const lines = (parts: ReadonlyArray<string | null>) => parts.filter(Boolean).joi
 
 /**
  * One machine's agent extensions: the MCP servers in each agent's own configuration, token saving
- * with its plugins, and where Agent Control is installed. Adding a server or editing one is done on a computer.
+ * with its plugins, and where Agent Control is installed.
  */
-export function machineAgentsPage(core: SettingsCore, reference: PageReference): SettingsPage {
-  const machine = machineSettings(core, reference);
-  const { environmentId } = machine;
-  /** One per connection: a new one asks anew, and the old one stops publishing. */
-  const controller = createCell<MachineAgentsController>(createMachineAgentsController(undefined));
+export function machineAgentsPage(agents: MachineAgents): SettingsPage {
+  const { machine, controller } = agents;
 
-  const must = async (action: Promise<AgentsActionResult>) => {
-    const result = await action;
-    if (!result.ok) throw new Error(result.error);
-  };
+  /** The editor of one server, or of a new one, of the agent that is chosen now. */
+  const editor = (itemId?: string) => ({
+    kind: "sheet" as const,
+    page: "machine-mcp-server" as const,
+    environmentId: machine.environmentId,
+    projectId: null,
+    instanceId: controller().getSnapshot().mcp.selectedWorkspaceId ?? "",
+    ...(itemId === undefined ? {} : { itemId }),
+  });
 
   const serverRow = (row: McpServerRowView, provider: string, label: string): PageRow => {
     const t = machineText();
@@ -53,11 +48,14 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
     const removes = row.actions.some(({ id }) => id === "remove");
     const base = {
       // With its agent: the same server may be set up for another one.
-      id: `mcp.server.${controller.read().getSnapshot().mcp.selectedWorkspaceId}.${server.name}`,
+      id: `mcp.server.${controller().getSnapshot().mcp.selectedWorkspaceId}.${server.name}`,
       label: row.title,
       value: row.busy ? t("machine.saving") : row.status.label,
       detail: lines([row.connection, row.meta, row.error]),
     };
+    if (row.actions.some(({ id }) => id === "edit")) {
+      return openRow({ ...base, isEnabled: !row.busy, target: editor(server.name) });
+    }
     if (toggle === null && !removes) return plainRow(base);
     return promptRow({
       ...base,
@@ -72,7 +70,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
           : { label: t("agents.mcp.enable", { name: row.title }), isOn: toggle.value },
       submit: async (_, isOn) => {
         if (toggle === null || isOn === toggle.value) return;
-        await must(controller.read().setServerEnabled(server.name, isOn));
+        await mustWork(controller().setServerEnabled(server.name, isOn));
       },
       confirm: removes
         ? {
@@ -84,7 +82,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
       remove: removes
         ? {
             label: t("machine.remove"),
-            act: () => must(controller.read().removeServer(server.name)),
+            act: () => mustWork(controller().removeServer(server.name)),
           }
         : null,
     });
@@ -102,10 +100,10 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
     const action = row.actions[0];
     if (action === undefined) return plainRow(base);
     const run = () => {
-      const { connectAgentControl, repairAgentControl, disconnectAgentControl } = controller.read();
-      if (action.id === "connect") return must(connectAgentControl(workspaceId));
+      const { connectAgentControl, repairAgentControl, disconnectAgentControl } = controller();
+      if (action.id === "connect") return mustWork(connectAgentControl(workspaceId));
       if (installation === undefined) return;
-      return must(
+      return mustWork(
         action.id === "repair"
           ? repairAgentControl(workspaceId, installation)
           : disconnectAgentControl(workspaceId, installation),
@@ -142,7 +140,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
       const t = machineText();
       const now = machine.read();
       return machinePageValue(t("agents.title"), now, (config) => {
-        const state = controller.read().getSnapshot();
+        const state = controller().getSnapshot();
         const { editable, label } = now;
         const mcp = buildMcpSectionView({ state: state.mcp, editable }, t);
         const plugins = buildPluginsSectionView({ state: state.plugins, editable }, t);
@@ -221,7 +219,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
                               }),
                               confirmLabel: t("agents.control.install"),
                             },
-                            act: () => must(controller.read().installPlugin(target)),
+                            act: () => mustWork(controller().installPlugin(target)),
                           }),
                         ];
                   }),
@@ -252,7 +250,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
                               const chosen = state.mcp.workspaces.find(
                                 (workspace) => workspace.id === id,
                               );
-                              if (chosen) return controller.read().selectWorkspace(chosen.id);
+                              if (chosen) return controller().selectWorkspace(chosen.id);
                             },
                           }),
                         ]),
@@ -261,6 +259,16 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
                     ),
                     ...mcp.servers.map((row) => serverRow(row, mcp.providerName, label)),
                     ...(mcp.empty === null ? [] : [noteRow("mcp.empty", mcp.empty)]),
+                    ...(mcp.canAdd
+                      ? [
+                          openRow({
+                            id: "mcp.add",
+                            symbol: "plus",
+                            label: t("agents.mcp.add"),
+                            target: editor(),
+                          }),
+                        ]
+                      : []),
                     ...(mcp.canReload
                       ? [
                           buttonRow({
@@ -271,7 +279,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
                               : t("agents.mcp.reload"),
                             detail: t("agents.mcp.reloadDetail", { provider: mcp.providerName }),
                             isEnabled: !state.mcp.reloading,
-                            act: () => must(controller.read().reloadServers()),
+                            act: () => mustWork(controller().reloadServers()),
                           }),
                         ]
                       : []),
@@ -297,39 +305,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
         ];
       });
     },
-    // One controller for every screen that shows the page.
-    subscribe: createShared((changed) => {
-      let connection: ReturnType<typeof core.settings.apiOf> | undefined;
-      let stopController: (() => void) | undefined;
-      const follow = () => {
-        const next = machine.read().connected ? core.settings.apiOf(environmentId) : undefined;
-        if (next === connection && stopController !== undefined) return;
-        connection = next;
-        stopController?.();
-        const current = createMachineAgentsController(next ?? undefined);
-        const stop = current.subscribe(changed);
-        stopController = () => {
-          stop();
-          current.dispose();
-        };
-        controller.write(current);
-        void current.load();
-      };
-      follow();
-      const stop = subscribeAll(
-        [
-          controller.subscribe,
-          machine.subscribe,
-          () => machine.subscribe(follow),
-          () => core.settings.subscribeConnections(follow),
-        ],
-        changed,
-      );
-      return () => {
-        stop();
-        stopController?.();
-      };
-    }),
-    refresh: () => controller.read().load(),
+    subscribe: agents.subscribe,
+    refresh: () => controller().load(),
   };
 }

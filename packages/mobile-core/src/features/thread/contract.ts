@@ -541,6 +541,7 @@ const MenuItem = Schema.Struct({
     "side-chat",
     "fork",
     "rename",
+    "add-task",
     "copy-reference",
     "copy-task-id",
     "compact",

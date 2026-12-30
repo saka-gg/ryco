@@ -21,11 +21,9 @@ import XCTest
     XCTAssertTrue(row(soon).label.contains("high priority"), row(soon).label)
     try show(row(loose))
     let headings = ["Today", "Upcoming", "No date"].map { app.staticTexts[$0].firstMatch }
-    app.swipeDown(velocity: .fast)
-    app.swipeDown(velocity: .fast)
+    scrollToTop()
     for heading in headings { try show(heading) }
-    app.swipeDown(velocity: .fast)
-    app.swipeDown(velocity: .fast)
+    scrollToTop()
     screenshotInBothAppearances("tasks list")
 
     // Only what is in the project.
@@ -232,7 +230,8 @@ import XCTest
     complete.tap()
     let undo = app.buttons["Undo"]
     try require(undo, "The change cannot be taken back.")
-    screenshotInBothAppearances("tasks completed")
+    // Once: it goes away by itself.
+    screenshot("tasks completed")
     undo.tap()
     try require(complete, "It was not taken back.")
     try show(row(new))
@@ -642,6 +641,157 @@ import XCTest
 
   // MARK: Helpers
 
+  /// The automations over the list: what waits, the next few, and the way to all of them.
+  /// Rows of several heights that come in above must not throw the list back down.
+  func testScrollsBackUpALongList() async throws {
+    let node = try ScratchNode()
+    let link = ScratchNode.NewTask.Link(url: "https://github.com/demo/demo/issues/7")
+    for (index, due) in [day(-1), day(0), day(1), day(3), nil].enumerated() {
+      let tall = "A long title that takes two lines of the list, however wide it is \(index)"
+      try await node.addTask(
+        .init(title: unique(tall), priority: "high", dueAt: due, links: [link], inProject: true))
+      try await node.addTask(.init(title: unique("Short \(index)"), dueAt: due, count: 4))
+    }
+    try await openTasks(of: node)
+    try require(app.buttons["tasks.scheduled.all"], "The tasks are not listed.", within: 40)
+    let last = app.staticTexts["No date"].firstMatch
+    for _ in 0..<10 where !(last.exists && last.isHittable) { app.swipeUp(velocity: .fast) }
+    app.swipeUp(velocity: .fast)
+    scrollToTop()
+    XCTAssertTrue(app.buttons["tasks.scheduled.all"].isHittable, "The list does not go back up.")
+  }
+
+  func testShowsTheSchedulesOverTheTasks() async throws {
+    let node = try ScratchNode()
+    try await node.resetAutomations(only: ["nightly", "packages"])
+    addTeardownBlock { try? await ScratchNode().resetAutomations(only: ["none"]) }
+    let task = unique("Under the schedules")
+    try await node.addTask(.init(title: task, dueAt: day(0)))
+    try await openTasks(of: node)
+    let all = app.buttons["tasks.scheduled.all"]
+    try require(all, "The automations are not over the tasks.", within: 40)
+    try show(row(task))
+    scrollToTop()
+    screenshotInBothAppearances("tasks schedules")
+    let first = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'tasks.scheduled.' AND identifier != %@", "tasks.scheduled.all")
+    ).firstMatch
+    try show(first)
+    first.tap()
+    try require(field("automation.edit"), "The automation did not open.")
+    app.navigationBars.buttons.firstMatch.tap()
+    try show(all)
+    all.tap()
+    try require(app.buttons["automations.new"], "The list of automations did not open.")
+    app.navigationBars.buttons.firstMatch.tap()
+
+    // Not while something is searched for.
+    try require(app.buttons["tasks.search"], "The tasks did not come back.")
+    app.swipeDown(velocity: .fast)
+    app.buttons["tasks.search"].tap()
+    app.textFields["tasks.search.field"].typeText(String(task.suffix(6)))
+    try requireGone(all, "The automations are among what was found.")
+    try require(row(task), "The task was not found.")
+  }
+
+  func testCapturesATaskFromAChat() async throws {
+    let node = try ScratchNode()
+    let chat = unique("Fix the invoices")
+    let thread = try await node.start(chat)
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: thread)
+    let title = field("tasks.capture.title")
+    try openCaptureFromChat(title)
+    let link = app.staticTexts["tasks.capture.link"]
+    try require(link, "It does not say what it links to.")
+    XCTAssertTrue(link.label.contains(chat), link.label)
+    let task = unique("Look at it again")
+    title.typeText(task)
+    screenshotInBothAppearances("tasks capture from a chat")
+    app.buttons["tasks.capture.details"].tap()
+    let name = field("task.title")
+    try waitUntil(name, "does not show the task") { $0.exists && $0.value as? String == task }
+    let list = app.scrollViews["task.detail"]
+    // The chat behind the sheet has the same name.
+    let linked = list.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", chat)
+    ).firstMatch
+    try show(linked, in: list)
+    screenshotInBothAppearances("task from a chat")
+    app.buttons["shell.close"].tap()
+
+    // One that is to point at nothing.
+    try openCaptureFromChat(title)
+    app.buttons["tasks.capture.drop-link"].tap()
+    try requireGone(link, "The link stayed.")
+    let loose = unique("Without a link")
+    title.typeText(loose)
+    app.buttons["tasks.capture.details"].tap()
+    try waitUntil(name, "does not show the task") { $0.exists && $0.value as? String == loose }
+    XCTAssertFalse(list.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", chat)).firstMatch.exists)
+  }
+
+  /// What was typed is kept when the sheet closes while the machine is away, and saved later.
+  func testKeepsWhatWasTypedWhileTheMachineWasAway() async throws {
+    let node = try ScratchNode()
+    let task = unique("Write it down")
+    try await node.addTask(.init(title: task, notes: "First", dueAt: day(0)))
+    try await openTasks(of: node)
+    try show(row(task))
+    row(task).tap()
+    let list = app.scrollViews["task.detail"]
+    let notes = field("task.notes")
+    try require(notes, "The task did not open.")
+    try show(notes, in: list)
+    notes.tap()
+    // Gone without a word: the app finds out later, and the machine never hears of the text.
+    try await node.stall()
+    addTeardownBlock {
+      try? await node.setOnline(false)
+      try? await node.setOnline(true)
+    }
+    notes.typeText(" and what came to mind")
+    let typed = try XCTUnwrap(notes.value as? String)
+    XCTAssertTrue(typed.contains("and what came to mind"), typed)
+    settle(2)
+    app.buttons["shell.close"].tap()
+    XCTAssertTrue(list.waitForNonExistence(timeout: 10), "The sheet stayed.")
+    try await node.setOnline(false)
+    try require(app.descendants(matching: .any)["tasks.offline"].firstMatch, "It is not away.", within: 60)
+    try show(row(task), within: 60)
+    row(task).tap()
+    try waitUntil(notes, "lost what was typed") { $0.exists && $0.value as? String == typed }
+    screenshotInBothAppearances("task typed while away")
+    app.buttons["shell.close"].tap()
+    try await node.setOnline(true)
+    try waitUntil(check("Complete \(task)"), "cannot be completed again", within: 90) {
+      $0.exists && $0.isEnabled
+    }
+    settle(5)
+    // The machine has it: a new start reads it from there.
+    relaunch()
+    try openTab()
+    try show(row(task), within: 60)
+    row(task).tap()
+    try waitUntil(notes, "was not saved", within: 40) { $0.exists && $0.value as? String == typed }
+  }
+
+  private func openCaptureFromChat(_ title: XCUIElement) throws {
+    let menu = app.buttons["thread.menu"].firstMatch
+    try waitUntil(menu, "is not there", within: 30) { $0.exists && $0.isHittable }
+    menu.tap()
+    let more = app.buttons["More"].firstMatch
+    try require(more, "The chat's menu did not open.")
+    more.tap()
+    let add = app.buttons["Add to Tasks"].firstMatch
+    try require(add, "The chat's menu does not offer it.")
+    add.tap()
+    try waitUntil(title, "does not take the text") {
+      $0.exists && $0.value(forKey: "hasKeyboardFocus") as? Bool == true
+    }
+  }
+
   /// The start of a day from today on, as an agent writes it.
   private func day(_ offset: Int) -> String {
     let day = Calendar.current.date(
@@ -678,6 +828,12 @@ import XCTest
   /// One that grows with its text is a text view to the system.
   private func field(_ id: String) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
+  }
+
+  /// However many tasks the tests before left.
+  private func scrollToTop() {
+    let first = app.buttons["tasks.scheduled.all"]
+    for _ in 0..<8 where !(first.exists && first.isHittable) { app.swipeDown(velocity: .fast) }
   }
 
   /// Waits for something on the list, and scrolls down to it if need be.

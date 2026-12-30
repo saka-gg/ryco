@@ -35,9 +35,20 @@ export const mobileTaskSourceMessages = defineMessages("mobileTaskSource", {
   offlineDetail: "Its list appears here once it is back.",
   retry: "Try again",
   "blocked.action": "start from a pull request, issue or Jira item",
+  "blocked.agentOff": "This model's agent is turned off on the machine. Choose another model.",
   "blocked.files": "Attach files once the chat has started.",
   "blocked.unavailable":
     "This machine cannot make a worktree for it. Update Ryco there, or choose a branch.",
+  "task.notice": "Starts a chat for the task",
+  "task.unlink": "Unlink",
+  "link.title": "Linked prompt ready",
+  "link.replaceMessage":
+    "Your task holds your own text, attachments or choices. Replace its text with the linked prompt?",
+  "link.useMessage":
+    "Your task holds your own text, attachments or choices. Start it where the link says?",
+  "link.keep": "Keep mine",
+  "link.replace": "Replace",
+  "link.use": "Use the link",
   "lost.title": "“{source}” was not started",
   "lost.discard": "Discard task",
   "pull.startChat": "Start a chat",

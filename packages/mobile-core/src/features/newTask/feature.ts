@@ -26,11 +26,12 @@ import { openTaskSourceBrowser, taskSourceText, type TaskSourceBrowser } from ".
 import { createTaskSourceReads } from "./sourceReads.ts";
 import {
   NEW_TASK_PREFERENCES_ERROR,
-  TASK_NOTICE,
   newProjectDisplayTitle,
   newTaskLocationLabels,
   newTaskWorktreeLabels,
+  taskNotice,
 } from "./model/newTaskFormModel.ts";
+import { machinesForNewTask } from "./model/newTaskModel.ts";
 
 type Topics = (typeof newTaskContract)["topics"];
 type FormParams = Topics["form"]["params"]["Type"];
@@ -70,7 +71,7 @@ const iconOf = (project: Project, environment: InboxEnvironment | undefined) => 
 
 function machinesOf({ environments, state }: Reading, factsOf: MachineFactsOf) {
   const picker = buildMachinePickerModel({
-    environments,
+    environments: machinesForNewTask(environments),
     selected: state.environmentId,
     factsOf,
     now: Date.now(),
@@ -145,7 +146,7 @@ function locationOf(form: Reading): FormState["location"] {
 function noticesOf({ state, usageFallback }: Reading): FormState["notices"] {
   const notices: Array<FormState["notices"][number]> = [];
   if (state.task !== null) {
-    notices.push({ id: "task", text: state.task.title, isError: false, ...TASK_NOTICE });
+    notices.push({ id: "task", text: state.task.title, isError: false, ...taskNotice() });
   }
   if (state.preferences === "failed") {
     notices.push({

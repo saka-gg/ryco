@@ -94,3 +94,26 @@ export function writeTranscripts(claudeHome: string): void {
   });
   fs.writeFileSync(path.join(folder, "scratch.jsonl"), `${lines.join("\n")}\n`);
 }
+
+/** A finished conversation of Claude Code's own CLI, to be imported. */
+export function writeConversation(claudeHome: string, cwd: string): void {
+  const folder = path.join(claudeHome, "projects/conversations");
+  fs.mkdirSync(folder, { recursive: true });
+  const sessionId = "5c1a7c0e-0000-4000-8000-000000000001";
+  const said = [
+    { role: "user", content: "Plan the vegetable garden" },
+    { role: "assistant", content: [{ type: "text", text: "Beans go by the fence." }] },
+  ];
+  const lines = said.map((message, index) =>
+    JSON.stringify({
+      type: message.role,
+      uuid: `message-${index}`,
+      parentUuid: index === 0 ? null : `message-${index - 1}`,
+      sessionId,
+      cwd,
+      timestamp: inHours(-30 + index),
+      message: { ...message, ...(message.role === "assistant" ? { stop_reason: "end_turn" } : {}) },
+    }),
+  );
+  fs.writeFileSync(path.join(folder, `${sessionId}.jsonl`), `${lines.join("\n")}\n`);
+}

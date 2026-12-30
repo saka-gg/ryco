@@ -17,7 +17,7 @@ import {
 } from "@ryco/client-runtime/state/automations/editor";
 import { dateFormat } from "@ryco/client-runtime/state/automations/timeWords";
 import { automationCheckoutKey } from "@ryco/client-runtime/state/automations/projectCounts";
-import type { ProviderOptionSelectionValue } from "@ryco/contracts";
+import type { ProviderOptionSelectionValue, RuntimeMode } from "@ryco/contracts";
 import { AgentControlAutomationId } from "@ryco/contracts/agent-control";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { isChatProject, isChatsAutomationScope } from "@ryco/shared/projectKind";
@@ -95,6 +95,8 @@ interface OpenForm {
   readonly initialKey: string;
   /** As it opened: anything else is the person's and not to be lost. */
   readonly openedKey: string;
+  /** One that had a webhook when it opened has its address already. */
+  readonly openedKind: ScheduleDraft["kind"];
   /** What the machine had when it opened: a change of it made elsewhere since is not overwritten. */
   readonly openedRevision: number | null;
   /** One for all tries to save, so that a machine that missed its answer knows it again. */
@@ -115,7 +117,7 @@ const LONGEST_INTERVAL_MS = AUTOMATION_LIMITS.horizonMs;
 const WEEK = [1, 2, 3, 4, 5, 6, 0] as const;
 /** A Sunday, to name weekdays by. */
 const SUNDAY = new Date(2024, 0, 7, 12).getTime();
-const REPEATS = ["days", "interval", "once"] as const;
+const REPEATS = ["days", "interval", "once", "webhook"] as const;
 const UNITS = ["minutes", "hours", "days"] as const;
 const UNIT_START = { minutes: 30 * MINUTE_MS, hours: HOUR_MS, days: DAY_MS };
 const PRESET_WORDS = new Map([
@@ -192,6 +194,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       draft,
       initialKey: mode === "new" ? scheduleDraftKey(draft) : opening.initialKey,
       openedKey: scheduleDraftKey(draft),
+      openedKind: draft.kind,
       openedRevision: found?.row.automation?.revision ?? null,
       newId: AgentControlAutomationId.make(core.platform.randomUUID()),
       isNew: opening.isNew,
@@ -266,6 +269,13 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       max: AUTOMATION_LIMITS.perProject,
     });
 
+  const snapshotOf = (environmentId: string, projectId: ProjectId) => {
+    const entry = data
+      .read()
+      .entries.get(automationCheckoutKey(EnvironmentId.make(environmentId), projectId));
+    return entry?.status === "ready" ? entry.snapshot : null;
+  };
+
   function changed(form: OpenForm, edit: AutomationEdit): OpenForm {
     const { draft } = form;
     const providers = data.providersOf(form.environmentId);
@@ -274,7 +284,11 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       case "text":
         return edit.field === "title"
           ? { ...withDraft({ ...draft, title: edit.text }), titleTouched: true }
-          : withDraft({ ...draft, prompt: edit.text });
+          : withDraft(
+              edit.field === "branch"
+                ? { ...draft, baseRef: edit.text.trim() }
+                : { ...draft, prompt: edit.text },
+            );
       case "project": {
         const picked = data
           .read()
@@ -282,13 +296,20 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
         if (picked === undefined || !form.isNew) return form;
         const isMoving = picked.environmentId !== form.environmentId;
         const isChats = isChatsAutomationScope(picked.projectId);
+        const taken = snapshotOf(picked.environmentId, picked.projectId);
+        // Not every machine has webhooks: this one goes back to its days.
+        const kept =
+          draft.kind === "webhook" && taken?.webhooks !== true ? withRepeat(draft, "days") : draft;
         return {
           ...form,
           environmentId: picked.environmentId,
           isChoosingChat: false,
           draft: {
-            ...draft,
+            ...kept,
             projectId: picked.projectId,
+            // The standing approval was given for the other machine.
+            runWithoutAsking:
+              draft.runWithoutAsking && !isMoving && taken?.runWithoutAsking === true,
             target: null,
             envMode: isChats
               ? "local"
@@ -400,6 +421,12 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           ? form
           : withDraft({ ...draft, tokenMode: mode });
       }
+      case "unattended":
+        // It can always be taken back; given only where the machine knows it.
+        return edit.isOn &&
+          snapshotOf(form.environmentId, draft.projectId)?.runWithoutAsking !== true
+          ? form
+          : withDraft({ ...draft, runWithoutAsking: edit.isOn });
       case "fix": {
         const snapshot = data.read();
         const { field, fix } =
@@ -447,11 +474,16 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       const nowMs = Date.now();
       const { draft, environmentId } = form;
       const providers = data.providersOf(environmentId);
-      const { errors } = validate(form, snapshot);
+      const { errors, snapshot: machine } = validate(form, snapshot);
       const repeat = scheduleRepeatOf(draft);
       const picker = scheduleModelPicker(providers, draft.modelSelection);
       const policy = schedulePolicyModel(draft, providers);
       const tokens = tokenModeOf(form);
+      const selectedPermission = policy.access.segments.find((segment) => segment.selected);
+      const permissionWords = (mode: RuntimeMode) => {
+        const { label, description } = snapshot.words.permission(mode);
+        return { label, detail: description };
+      };
       const { editable, reason } = data.access(snapshot, environmentId);
       const isChats = isChatsAutomationScope(draft.projectId);
       const target = draft.target;
@@ -496,6 +528,9 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           longer: own("editor.longer"),
           eachRun: own("detail.eachRun"),
           runsIn: own("detail.runsIn"),
+          branch: own("editor.branch"),
+          branchPlaceholder: own("editor.branchPlaceholder"),
+          branchNote: own("editor.branchNote"),
           chat: own("editor.chat"),
           searchChats: own("editor.searchChats"),
           noChats: own("editor.noChats"),
@@ -511,8 +546,17 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           .filter(Boolean)
           .join(" · "),
         canChangeProject: form.isNew && mode === "new",
-        repeat: repeat === "webhook" ? null : repeat,
-        repeats: REPEATS.map((id) => ({ id, label: own(`editor.repeat.${id}`) })),
+        repeat,
+        repeats: REPEATS.filter(
+          (id) => id !== "webhook" || repeat === "webhook" || machine?.webhooks === true,
+        ).map((id) => ({ id, label: own(`editor.repeat.${id}`) })),
+        webhookNote:
+          repeat !== "webhook"
+            ? null
+            : form.isNew || form.openedKind !== "webhook"
+              ? t("editor.webhookNoteNew")
+              : t("editor.webhookNote"),
+        branch: !isChat && !isChats && draft.envMode === "worktree" ? draft.baseRef : null,
         weekdays: WEEK.map((day) => {
           const at = SUNDAY + day * DAY_MS;
           return {
@@ -585,13 +629,14 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
         hasModel,
         options: picker.options.map((option) => modelOptionWords(option, snapshot.words)),
         permission:
-          policy.access.segments.find((segment) => segment.selected)?.label ?? policy.pillLabel,
+          selectedPermission === undefined
+            ? policy.pillLabel
+            : snapshot.words.permission(selectedPermission.value).label,
         permissions: policy.access.segments
           .filter((segment) => !segment.disabled)
           .map((segment) => ({
             id: segment.value,
-            label: segment.label,
-            detail: segment.description,
+            ...permissionWords(segment.value),
             isSelected: segment.selected,
           })),
         tokenMode: tokens && {
@@ -603,6 +648,14 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             isSelected: mode === tokens.selected,
           })),
         },
+        unattended:
+          machine?.runWithoutAsking === true || draft.runWithoutAsking
+            ? {
+                label: own("editor.unattended"),
+                detail: own("editor.unattendedDetail"),
+                isOn: draft.runWithoutAsking,
+              }
+            : null,
         problems: problemsOf(form, errors, snapshot).map(({ field, text, fix }) => ({
           field,
           text,
@@ -612,7 +665,11 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           form.refused ??
           reason ??
           (form.attempted && errors.limit ? limitWords(form, snapshot) : null),
-        note: form.isNew ? own("editor.approvalNote") : own("editor.changeNote"),
+        note: !form.isNew
+          ? own("editor.changeNote")
+          : draft.runWithoutAsking
+            ? own("editor.approvalNoteUnattended")
+            : own("editor.approvalNote"),
         isDirty,
         discard: {
           title: form.isNew ? own("editor.discardTitle") : own("editor.discardTitleChanges"),

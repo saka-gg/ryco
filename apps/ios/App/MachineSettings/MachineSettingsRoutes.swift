@@ -67,6 +67,8 @@ struct SettingsMachineUsagePricesRoute: AppRoute {
   static let title = "Usage prices"
 
   var environmentId: String
+
+  var screen: some View { SettingsPageView(.machineUsagePrices, of: environmentId) }
 }
 
 struct SettingsMachineImportRoute: AppRoute {
@@ -74,6 +76,8 @@ struct SettingsMachineImportRoute: AppRoute {
   static let title = "Import conversations"
 
   var environmentId: String
+
+  var screen: some View { SettingsPageView(.machineImport, of: environmentId) }
 }
 
 struct SettingsMachineSystemRoute: AppRoute {

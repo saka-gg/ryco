@@ -8,7 +8,9 @@
   "title": "Agents",
   "intro": null,
   "footer": null,
-  "searchPlaceholder": null
+  "searchPlaceholder": null,
+  "action": null,
+  "leaving": null
  },
  "lists": {
   "sections": [
@@ -25,23 +27,17 @@
       "symbol": null,
       "isEnabled": true,
       "isDestructive": false,
-      "confirm": {
-       "title": "Remove github?",
-       "message": "It is removed from Codex's MCP configuration on Studio.",
-       "confirmLabel": "Remove"
-      },
+      "confirm": null,
       "control": {
-       "kind": "prompt",
-       "title": "github",
-       "message": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
-       "fields": [],
-       "toggle": {
-        "label": "Enable github",
-        "isOn": true
-       },
-       "confirmLabel": "Save",
-       "removeLabel": "Remove",
-       "asksFirst": false
+       "kind": "open",
+       "target": {
+        "kind": "sheet",
+        "page": "machine-mcp-server",
+        "environmentId": "studio",
+        "projectId": null,
+        "instanceId": "codex:home",
+        "itemId": "github"
+       }
       }
      },
      {
@@ -52,23 +48,17 @@
       "symbol": null,
       "isEnabled": true,
       "isDestructive": false,
-      "confirm": {
-       "title": "Remove a-server-with-quite-a-long-name?",
-       "message": "It is removed from Codex's MCP configuration on Studio.",
-       "confirmLabel": "Remove"
-      },
+      "confirm": null,
       "control": {
-       "kind": "prompt",
-       "title": "a-server-with-quite-a-long-name",
-       "message": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
-       "fields": [],
-       "toggle": {
-        "label": "Enable a-server-with-quite-a-long-name",
-        "isOn": false
-       },
-       "confirmLabel": "Save",
-       "removeLabel": "Remove",
-       "asksFirst": false
+       "kind": "open",
+       "target": {
+        "kind": "sheet",
+        "page": "machine-mcp-server",
+        "environmentId": "studio",
+        "projectId": null,
+        "instanceId": "codex:home",
+        "itemId": "a-server-with-quite-a-long-name"
+       }
       }
      },
      {
@@ -79,23 +69,37 @@
       "symbol": null,
       "isEnabled": true,
       "isDestructive": false,
-      "confirm": {
-       "title": "Remove broken?",
-       "message": "It is removed from Codex's MCP configuration on Studio.",
-       "confirmLabel": "Remove"
-      },
+      "confirm": null,
       "control": {
-       "kind": "prompt",
-       "title": "broken",
-       "message": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
-       "fields": [],
-       "toggle": {
-        "label": "Enable broken",
-        "isOn": true
-       },
-       "confirmLabel": "Save",
-       "removeLabel": "Remove",
-       "asksFirst": false
+       "kind": "open",
+       "target": {
+        "kind": "sheet",
+        "page": "machine-mcp-server",
+        "environmentId": "studio",
+        "projectId": null,
+        "instanceId": "codex:home",
+        "itemId": "broken"
+       }
+      }
+     },
+     {
+      "id": "mcp.add",
+      "label": "Add server",
+      "detail": null,
+      "value": null,
+      "symbol": "plus",
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": null,
+      "control": {
+       "kind": "open",
+       "target": {
+        "kind": "sheet",
+        "page": "machine-mcp-server",
+        "environmentId": "studio",
+        "projectId": null,
+        "instanceId": "codex:home"
+       }
       }
      },
      {
@@ -201,6 +205,7 @@
        "toggle": null,
        "confirmLabel": "Save",
        "removeLabel": "Remove",
+       "removeIsDestructive": true,
        "asksFirst": false
       }
      }

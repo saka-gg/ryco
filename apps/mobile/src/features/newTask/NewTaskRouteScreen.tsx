@@ -64,7 +64,7 @@ import { nodeMethodBlockReason } from "@ryco/mobile-core/connection/nodeRoleAcce
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import {
   NEW_TASK_PREFERENCES_ERROR,
-  TASK_NOTICE,
+  taskNotice,
   newProjectDisplayTitle,
   newTaskAttemptOf,
   newTaskChoicesComplete,
@@ -688,6 +688,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
     environment,
     environments,
     settingsReady: tokenModeReady && preferencesReady,
+    provider: selectedProvider,
   });
   const { queueing, queueNotice } = readiness;
   const choices: NewTaskChoices = {
@@ -1034,7 +1035,9 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
           {taskLink ? (
             <View className="mb-4 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3">
               <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-xs font-sans text-foreground-muted">{TASK_NOTICE.title}</Text>
+                <Text className="text-xs font-sans text-foreground-muted">
+                  {taskNotice().title}
+                </Text>
                 <Text className="font-ryco-medium text-sm text-foreground" numberOfLines={2}>
                   {taskLink.title}
                 </Text>
@@ -1046,7 +1049,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
                 onPress={() => setTaskLink(null)}
               >
                 <Text className="font-ryco-medium text-sm text-foreground">
-                  {TASK_NOTICE.action}
+                  {taskNotice().action}
                 </Text>
               </Pressable>
             </View>

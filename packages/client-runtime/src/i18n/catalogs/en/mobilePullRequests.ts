@@ -161,4 +161,5 @@ export const mobilePullRequestsMessages = defineMessages("mobilePullRequests", {
   "review.confirm.approve": "Approve",
   "review.confirm.request_changes": "Request changes",
   insert: "Insert {name}",
+  "detail.addTask": "Add to Tasks",
 });

@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@ryco/contracts";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
+import { machinesForNewTask } from "@ryco/mobile-core/features/newTask/model/newTaskModel";
 
 const connectionLabels = {
   connected: "Ready for changes",
@@ -24,18 +25,13 @@ export function NewTaskDeviceMenu(props: {
       title="Devices"
       menuWidth={300}
       className="max-w-full shrink"
-      actions={props.environments
-        .toSorted(
-          (a, b) =>
-            Number(b.connectionState === "connected") - Number(a.connectionState === "connected"),
-        )
-        .map((environment) => ({
-          id: environment.environmentId,
-          title: environment.label,
-          subtitle: connectionLabels[environment.connectionState],
-          state: environment.environmentId === props.environmentId ? "on" : "off",
-          attributes: { disabled: props.disabled || environment.connectionState !== "connected" },
-        }))}
+      actions={machinesForNewTask(props.environments).map((environment) => ({
+        id: environment.environmentId,
+        title: environment.label,
+        subtitle: connectionLabels[environment.connectionState],
+        state: environment.environmentId === props.environmentId ? "on" : "off",
+        attributes: { disabled: props.disabled || environment.connectionState !== "connected" },
+      }))}
       renderIcon={(action) => {
         const environment = props.environments.find((entry) => entry.environmentId === action.id);
         return environment ? (

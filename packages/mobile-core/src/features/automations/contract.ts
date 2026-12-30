@@ -84,6 +84,39 @@ const DueRun = Schema.Struct({
   isEnabled: Schema.Boolean,
 }).annotate({ identifier: "DueRun" });
 
+/** What one machine did not run while it was off. */
+const Missed = Schema.Struct({
+  /** The machine's environment id. */
+  id: Schema.String,
+  title: Schema.String,
+  text: Schema.String,
+  dismiss: Schema.String,
+  /** The runs it tells of, for `dismissMissed`. */
+  proposalIds: Schema.Array(Schema.String),
+  /** The one run that can still be started from here, for `decide`. */
+  run: Schema.NullOr(
+    Schema.Struct({
+      proposalId: Schema.String,
+      reference: Reference,
+      label: Schema.String,
+      isEnabled: Schema.Boolean,
+    }).annotate({ identifier: "MissedRun" }),
+  ),
+}).annotate({ identifier: "Missed" });
+
+/** A line of the Tasks tab's section. */
+const Preview = Schema.Struct({
+  id: Schema.String,
+  reference: Reference,
+  title: Schema.String,
+  /** "Every weekday at 09:00 · ryco". */
+  detail: Schema.String,
+  next: Schema.String,
+  nextTone: Tone,
+  /** An SF Symbol. */
+  icon: Schema.String,
+}).annotate({ identifier: "Preview" });
+
 const Card = Schema.Struct({
   id: Schema.String,
   symbol: Schema.String,
@@ -153,6 +186,8 @@ const Detail = Schema.Struct({
   /** The one chat every run continues. */
   chat: Schema.NullOr(Chat),
   openChatLabel: Schema.String,
+  /** A webhook starts it: the `webhook` topic says how it is called. */
+  hasWebhook: Schema.Boolean,
   canChange: Schema.Boolean,
   editLabel: Schema.String,
   /** Null for one that is not there yet. */
@@ -173,7 +208,9 @@ const Detail = Schema.Struct({
 const Field = Schema.Literals(["title", "start", "interval", "end", "prompt", "model"]).annotate({
   identifier: "Field",
 });
-const Repeat = Schema.Literals(["days", "interval", "once"]).annotate({ identifier: "Repeat" });
+const Repeat = Schema.Literals(["days", "interval", "once", "webhook"]).annotate({
+  identifier: "Repeat",
+});
 const Unit = Schema.Literals(["minutes", "hours", "days"]).annotate({ identifier: "Unit" });
 
 const Option = Schema.Struct({
@@ -201,6 +238,9 @@ const Form = Schema.Struct({
     /** What the rows about each run are about, and where it goes. */
     eachRun: Schema.String,
     runsIn: Schema.String,
+    branch: Schema.String,
+    branchPlaceholder: Schema.String,
+    branchNote: Schema.String,
     chat: Schema.String,
     searchChats: Schema.String,
     noChats: Schema.String,
@@ -216,8 +256,11 @@ const Form = Schema.Struct({
   projectLabel: Schema.String,
   /** A saved automation stays in its project. */
   canChangeProject: Schema.Boolean,
-  /** Null for one a webhook starts, which this form leaves as it is. */
-  repeat: Schema.NullOr(Repeat),
+  repeat: Repeat,
+  /** What a webhook that starts it does; null for the other kinds. */
+  webhookNote: Schema.NullOr(Schema.String),
+  /** What each run's worktree starts from; null where a run makes none. */
+  branch: Schema.NullOr(Schema.String),
   repeats: Schema.Array(
     Schema.Struct({ id: Repeat, label: Schema.String }).annotate({ identifier: "RepeatChoice" }),
   ),
@@ -267,6 +310,14 @@ const Form = Schema.Struct({
       identifier: "TokenMode",
     }),
   ),
+  /** The owner's standing approval; null where the machine knows none. */
+  unattended: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      detail: Schema.String,
+      isOn: Schema.Boolean,
+    }).annotate({ identifier: "Unattended" }),
+  ),
   problems: Schema.Array(
     Schema.Struct({
       field: Field,
@@ -291,12 +342,57 @@ const Form = Schema.Struct({
   canSave: Schema.Boolean,
 }).annotate({ identifier: "Form" });
 
+/** How an automation's webhook is called. The secret itself is never in here. */
+const Webhook = Schema.Struct({
+  note: Schema.String,
+  addresses: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      /** The address, or what stands in for one this phone does not know. */
+      value: Schema.NullOr(Schema.String),
+      /** What the button puts on the pasteboard. */
+      copy: Schema.NullOr(Schema.String),
+      copyLabel: Schema.String,
+      note: Schema.NullOr(Schema.String),
+    }).annotate({ identifier: "WebhookAddress" }),
+  ),
+  secret: Schema.Struct({
+    label: Schema.String,
+    /** Dots, however long the secret is. */
+    masked: Schema.String,
+    hidden: Schema.String,
+    show: Schema.String,
+    showLabel: Schema.String,
+    hide: Schema.String,
+    hideLabel: Schema.String,
+    copy: Schema.String,
+    copyLabel: Schema.String,
+    /** Why it cannot be shown now: the screen is shared or recorded. */
+    blocked: Schema.NullOr(Schema.String),
+    regenerate: Schema.String,
+    isRegenerating: Schema.Boolean,
+    /** The question before that. */
+    question: Schema.Struct({
+      title: Schema.String,
+      message: Schema.String,
+      confirm: Schema.String,
+      keep: Schema.String,
+    }).annotate({ identifier: "RegenerateWords" }),
+  }).annotate({ identifier: "WebhookSecret" }),
+  lastRequest: Schema.Struct({
+    label: Schema.String,
+    value: Schema.String,
+    isRefused: Schema.Boolean,
+  }).annotate({ identifier: "WebhookRequest" }),
+}).annotate({ identifier: "Webhook" });
+
 const FormId = { formId: Schema.String };
 
 const Edit = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("text"),
-    field: Schema.Literals(["title", "prompt"]).annotate({ identifier: "TextField" }),
+    field: Schema.Literals(["title", "prompt", "branch"]).annotate({ identifier: "TextField" }),
     text: Schema.String,
   }),
   Schema.Struct({ kind: Schema.Literal("project"), id: Schema.String }),
@@ -317,6 +413,7 @@ const Edit = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("permission"), id: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("token-mode"), id: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("unattended"), isOn: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("fix"), field: Field }),
 ]).annotate({ identifier: "Edit" });
 export type AutomationEdit = typeof Edit.Type;
@@ -357,6 +454,8 @@ export const automationsContract = defineFeature("automations", {
             dismiss: Schema.String,
           }).annotate({ identifier: "Failure" }),
         ),
+        /** What machines did not run while they were off. */
+        missed: Schema.Array(Missed),
         notice: Schema.NullOr(Schema.String),
         empty: Schema.NullOr(
           Schema.Struct({
@@ -374,6 +473,34 @@ export const automationsContract = defineFeature("automations", {
       }),
       lists: { rows: list(Row) },
     }),
+    /** The Tasks tab's few lines of them, of the machine and project its list is narrowed to. */
+    section: topic({
+      params: Schema.Struct({
+        environmentId: Schema.NullOr(Schema.String),
+        projectId: Schema.NullOr(Schema.String),
+      }),
+      state: Schema.Struct({
+        /** Null while no machine can have automations. */
+        section: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            /** "2 waiting". */
+            waitingCount: Schema.NullOr(Schema.String),
+            missed: Schema.Array(Missed),
+            waiting: Schema.Array(DueRun),
+            rows: Schema.Array(Preview),
+            /** The row to all of them, or to the first one. */
+            all: Schema.Struct({
+              label: Schema.String,
+              /** "7 automations"; null when it has nothing to add. */
+              value: Schema.NullOr(Schema.String),
+              icon: Schema.String,
+            }).annotate({ identifier: "AllRow" }),
+          }).annotate({ identifier: "Section" }),
+        ),
+      }),
+      lists: {},
+    }),
     detail: topic({
       params: Reference,
       state: Schema.Struct({
@@ -386,6 +513,23 @@ export const automationsContract = defineFeature("automations", {
         detail: Schema.NullOr(Detail),
       }),
       lists: { runs: list(Run) },
+    }),
+    /** The webhook of an automation one starts; its machine is asked while this is open. */
+    webhook: topic({
+      params: Reference,
+      state: Schema.Struct({
+        title: Schema.String,
+        /** Being read, not approved yet, or on a machine that is away. */
+        notice: Schema.NullOr(Schema.String),
+        /** It could not be read; `retry` reads it again. */
+        failure: Schema.NullOr(
+          Schema.Struct({ text: Schema.String, retry: Schema.String }).annotate({
+            identifier: "WebhookFailure",
+          }),
+        ),
+        webhook: Schema.NullOr(Webhook),
+      }),
+      lists: {},
     }),
     /**
      * One form, which exists while this is subscribed; a short interruption keeps it. The
@@ -434,6 +578,30 @@ export const automationsContract = defineFeature("automations", {
     }),
     /** Takes a change that expired or failed out of sight. */
     dismiss: command({ payload: Schema.Struct({ proposalId: Schema.String }), result: Empty }),
+    /** Takes a notice of missed runs out of sight: the runs it told of, not what came since. */
+    dismissMissed: command({
+      payload: Schema.Struct({ proposalIds: Schema.Array(Schema.String) }),
+      result: Empty,
+    }),
+    readWebhook: command({ payload: Schema.Struct({ reference: Reference }), result: Empty }),
+    /**
+     * The secret of a webhook, for the tap that shows or copies it; the core does not keep it.
+     * `show` is refused while the screen is shared or recorded.
+     */
+    webhookSecret: command({
+      payload: Schema.Struct({
+        reference: Reference,
+        use: Schema.Literals(["show", "copy"]).annotate({ identifier: "SecretUse" }),
+      }),
+      result: Schema.Struct({ secret: Schema.String }),
+      errors: REFUSED,
+    }),
+    /** Makes a new secret; the old one stops working. The screen asked before. */
+    regenerateWebhookSecret: command({
+      payload: Schema.Struct({ reference: Reference }),
+      result: Empty,
+      errors: REFUSED,
+    }),
     /** Proposes to end one for good. The screen asked before. */
     cancel: command({
       payload: Schema.Struct({ reference: Reference }),
