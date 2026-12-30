@@ -1,6 +1,6 @@
 # Native iPhone merge train
 
-Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `3746078395`.
+Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `686481fb86`.
 This report follows it. Remove this file before merging into main.
 
 Git confirmed all six remote tips. The Linux checkout has Bun 1.4.3 and no Xcode, so no Swift
@@ -14,10 +14,11 @@ The columns count passing tests from `bun run --cwd <path> test` in
 Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 `bun run --cwd packages/mobile-core generate:swift` after regenerating the bridge.
 
-| Source      | Merge     | Core                         | Runtime | Expo            | Scripts        | Check | Generated files rewritten |
-| ----------- | --------- | ---------------------------- | ------- | --------------- | -------------- | ----- | ------------------------- |
-| temporary   | 35acb1592 | 3683 + 1 retry, 1 skipped    | 6362    | 1810, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
-| saved-lists | dddadd3d0 | 3729 + 4 on rerun, 1 skipped | 6362    | 1784, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| Source                       | Merge     | Core                         | Runtime | Expo            | Scripts        | Check | Generated files rewritten |
+| ---------------------------- | --------- | ---------------------------- | ------- | --------------- | -------------- | ----- | ------------------------- |
+| temporary                    | 35acb1592 | 3683 + 1 retry, 1 skipped    | 6362    | 1810, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| saved-lists                  | dddadd3d0 | 3729 + 4 on rerun, 1 skipped | 6362    | 1784, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| hide-temporary-while-sharing | 686481fb8 | 3735, 1 skipped              | 6366    | 1785, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 
 ## Integration decisions
 
@@ -64,6 +65,20 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
   catch-up failed before that fix and all 11 tests in `src/features/scripts/scripts.test.ts`
   passed after it. The Hub case selecting a machine saw the same stale session during setup
   as above and passed alone. Both launch race tests passed in the full run.
+
+### Sharing privacy
+
+- The shared rule in `client-runtime/state/threads/sharingPrivacy.ts` covers private tags
+  and temporary chats. It now also masks stored titles whose source cannot be checked.
+  Web and desktop changed across tabs, linked chats, project cards, agents, approvals
+  and Undo. Expo also hides mentions, parent links, forks and alert attribution.
+  Native chat and notification code uses the same helpers. No actual screen recording
+  was tested. Content already in a message or approval is unchanged.
+- Kept the deferred web import and sidebar adapter. `RYCO_WEB_SOURCEMAP=hidden bun run build --filter=@ryco/web`
+  and `bun run perf:bundle-budget` passed. Boot used 527.0 of 527.6 KiB and chat used
+  807.9 of 808.5 KiB gzip. No limits changed. The four changed Chromium files passed
+  25 tests and the four changed web unit files passed 46 with the web package's
+  `test:browser` and `test` scripts.
 
 ## Unbuilt Swift
 
