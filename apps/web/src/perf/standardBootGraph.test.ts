@@ -391,14 +391,14 @@ describe("standard build static import graph", () => {
   });
 
   it("loads the missed-runs notice's words with the first notice", () => {
-    // They share the Automations dialog's schedule vocabulary, which the shell
-    // otherwise loads only with the dialog. This walk follows every re-export
+    // They share the Automations page's schedule vocabulary, which the shell
+    // otherwise loads only with the page. This walk follows every re-export
     // of the agent control barrel, so it cannot tell whether the badge reaches
     // the schedule rows; the bundle budget's RootAppShell rules check that on
     // the build.
     expect(
       forbiddenChains("components/RootAppShell.tsx", [
-        /^apps\/web\/src\/components\/automations\/dialog\//u,
+        /^apps\/web\/src\/components\/automations\/page\//u,
         /^packages\/client-runtime\/src\/state\/automations\//u,
       ]),
     ).toEqual([]);

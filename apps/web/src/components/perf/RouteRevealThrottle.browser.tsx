@@ -222,6 +222,7 @@ describe("app route tree", () => {
         "/_chat/$environmentId/$threadId",
         "/_chat/draft/$draftId",
         "/statistics",
+        "/automations",
         "/projects",
         "/kanban",
         "/pull-requests",

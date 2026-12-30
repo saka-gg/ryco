@@ -32,7 +32,7 @@ import {
   selectSidebarWorktreesForProjectRef,
   useStore,
 } from "../../../store";
-import { useMinuteNow } from "../../automations/dialog/clock";
+import { useMinuteNow } from "../../automations/page/clock";
 import {
   useAutomationCentre,
   type AutomationCommandDraft,
@@ -85,7 +85,7 @@ export interface MapCheckoutDetail {
   readonly threads: ReadonlyMap<string, SidebarTreeThread>;
   readonly automations: ReadonlyMap<string, AgentControlAutomation>;
   readonly runs: readonly AutomationCentreRun[];
-  /** The checkout's automation centre read (null until it lands): the dialog's counts. */
+  /** The checkout's automation snapshot for the schedule counts, or null until loaded. */
   readonly automationSnapshot: AutomationCentreSnapshot | null;
   readonly inspection: WorkspaceInspection;
   /** How much disk the checkout's workspaces take on the device. */
@@ -222,7 +222,7 @@ function CheckoutSource(props: {
     }
     const snapshotAutomations = centre.snapshot?.automations ?? [];
     const runs = centre.snapshot?.runs ?? [];
-    // The dialog's rows, so a schedule's state reads the same on both surfaces.
+    // Use the same schedule rows as the Automations page.
     const scheduleRows = new Map(
       (centre.snapshot
         ? deriveScheduleRows({

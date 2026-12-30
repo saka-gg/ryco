@@ -7,7 +7,7 @@ to the agent as data. The wire contracts live in `@ryco/contracts/automation-hoo
 
 ## For the user
 
-In the Automations dialog, a schedule's trigger can be **When its webhook is called** instead of a
+On the Automations page, a schedule's trigger can be **When its webhook is called** instead of a
 time. Saving it gives the automation a hook: a public id and a secret. The editor then shows:
 
 - **The Cloud URL**, `https://<hub>/hooks/<hookId>`, when the machine is connected to a Hub that

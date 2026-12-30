@@ -3,7 +3,7 @@
  * worktrees and threads, the lifecycle inspection, and the automation
  * centre's schedules and runs. Thread status uses the inbox's own
  * resolution, so a dot on the map means what the same dot means in the inbox;
- * schedule words and run states are the Automations dialog's (the shared
+ * schedule words and run states are the Automations page's (the shared
  * schedule model), so a schedule reads the same in both.
  */
 import {
@@ -139,9 +139,8 @@ export function summaryOnlyWorkspace(
 }
 
 /**
- * A schedule as the map shows it, from the dialog's own row (the shared
- * schedule model), its runs folded in. Null for a row that is only a
- * proposal (a proposed or expired new schedule): the map draws schedules.
+ * The map includes runs from the shared schedule row. Return null for
+ * new schedule proposals that have no schedule yet.
  */
 export function toMapAutomation(row: ScheduleRow, nowMs: number): MapAutomation | null {
   const automation = row.automation;
@@ -162,9 +161,9 @@ export function toMapAutomation(row: ScheduleRow, nowMs: number): MapAutomation 
     title: execution.title,
     // Paused is the user's word (the definition); a finished schedule isn't paused.
     enabled: automation.definition.enabled && !automation.cancelled,
-    // What the dialog's row says when there is no next run to count down to.
+    // What the Automations page shows when there is no next run to count down to.
     stateLabel: scheduleRowPresentation(row, nowMs).meta,
-    // "Every 2 h · until Oct 31" · "Once · today 16:00", as the dialog says it.
+    // "Every 2 h · until Oct 31" · "Once · today 16:00", as on the Automations page.
     scheduleLabel: scheduleLabel(schedule, nowMs),
     nextRunAt: automation.enabled && !automation.cancelled ? automation.nextRunAt : null,
     intervalMs: schedule.kind === "fixed-interval" ? schedule.intervalMs : null,
@@ -178,9 +177,8 @@ export function toMapAutomation(row: ScheduleRow, nowMs: number): MapAutomation 
 }
 
 /**
- * "in 7m" · "in 3h 20m" · "tomorrow" · "in 4 days" — the dialog's words;
- * without a next run, the dialog's word for the schedule's state ("Paused"
- * only when it is paused; "Finished", "Waiting for approval", "Starting").
+ * Use the same relative time as the Automations page. Schedules with no
+ * next run show a state like "Paused" or "Waiting for approval" instead.
  */
 export function nextRunLabel(
   automation: Pick<MapAutomation, "nextRunAt" | "stateLabel">,

@@ -17,7 +17,7 @@ import {
   type AgentControlProposalId,
   type EnvironmentId,
 } from "@ryco/contracts";
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   CalendarClockIcon,
   ChevronRightIcon,
@@ -40,6 +40,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ensureArchivedThreadShells } from "../../../environments/runtime/service";
 import { isArchivedThreadStub } from "../../../types";
 
+import { AUTOMATIONS_ROUTE_PATH } from "../../../automationsRoute";
 import { canOpenInEditor, openPathInEditor } from "../../../editorPreferences";
 import { usePrimaryEnvironmentId } from "../../../environments/primary";
 import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
@@ -57,11 +58,10 @@ import {
   runWorkspaceLifecycleAction,
 } from "../../../workspaceLifecycle";
 import { DeviceIcon } from "../../DeviceIcon";
-import { openAutomationsDialog } from "../../automations/automationsDialogStore";
 import { checkoutAutomationCounts } from "@ryco/client-runtime/state/automations/projectCounts";
 import { plural, proposalHead } from "@ryco/client-runtime/state/automations/words";
 import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
-import { useMinuteNow } from "../../automations/dialog/clock";
+import { useMinuteNow } from "../../automations/page/clock";
 import { InboxStatusGlyph } from "../../inboxSidebar/InboxStatusGlyph";
 import { RelativeTime } from "../../pullRequests/primitives";
 import {
@@ -270,10 +270,6 @@ function ProjectPanel(props: {
   );
 }
 
-/**
- * The project's schedules in one line — "3 schedules · 1 waiting ›" — that
- * opens the Automations dialog on this project (it grows out of the line).
- */
 /** What the project takes on each device's disk, and a way to measure again. */
 function DiskUsageSection(props: {
   readonly details: readonly MapCheckoutDetail[];
@@ -329,6 +325,7 @@ function AutomationsEntry(props: {
   readonly snapshot: SidebarProjectSnapshot;
   readonly details: readonly MapCheckoutDetail[];
 }) {
+  const navigate = useNavigate();
   const nowMs = useMinuteNow();
   let schedules = 0;
   let waiting = 0;
@@ -348,10 +345,10 @@ function AutomationsEntry(props: {
       type="button"
       data-testid="map-automations-entry"
       aria-label={`Automations for ${name}: ${schedules ? plural(schedules, "schedule") : "none yet"}${waiting ? `, ${waiting} waiting for approval` : ""}`}
-      onClick={(event) =>
-        openAutomationsDialog({
-          projectKey: props.snapshot.projectKey,
-          origin: event.currentTarget,
+      onClick={() =>
+        void navigate({
+          to: AUTOMATIONS_ROUTE_PATH,
+          search: { env: props.snapshot.environmentId, project: props.snapshot.id },
         })
       }
       className="mt-3 flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-border/70 px-2.5 text-left text-[12.5px] outline-hidden transition-colors duration-(--app-motion-duration-chip) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
@@ -422,6 +419,7 @@ function DevicePanel(props: {
   readonly onSelect: (selection: MapSelection) => void;
 }) {
   const { detail } = props;
+  const navigate = useNavigate();
   const { nav } = useProjectsPage();
   const access = useProjectEditAccess(detail.member.environmentId);
   const { copyPathToClipboard } = useThreadClipboardActions();
@@ -493,12 +491,10 @@ function DevicePanel(props: {
           size="sm"
           variant="outline"
           disabled={detail.automationDisabledReason !== null}
-          onClick={(event) =>
-            openAutomationsDialog({
-              environmentId: detail.member.environmentId,
-              projectId,
-              mode: "new",
-              origin: event.currentTarget,
+          onClick={() =>
+            void navigate({
+              to: AUTOMATIONS_ROUTE_PATH,
+              search: { env: detail.member.environmentId, project: projectId, mode: "new" },
             })
           }
         >
@@ -879,7 +875,7 @@ function AutomationPanel(props: {
   readonly onSelect: (selection: MapSelection) => void;
 }) {
   const { detail } = props;
-  const router = useRouter();
+  const navigate = useNavigate();
   const nowMs = useNowMs();
   const automation = detail.checkout.automations.find((candidate) => candidate.id === props.id);
   const record = detail.automations.get(props.id);
@@ -1023,13 +1019,15 @@ function AutomationPanel(props: {
           size="sm"
           variant="outline"
           disabled={!canChange}
-          onClick={(event) =>
-            openAutomationsDialog({
-              environmentId: detail.member.environmentId,
-              projectId,
-              automationId,
-              mode: "edit",
-              origin: event.currentTarget,
+          onClick={() =>
+            void navigate({
+              to: AUTOMATIONS_ROUTE_PATH,
+              search: {
+                env: detail.member.environmentId,
+                project: projectId,
+                automation: automationId,
+                mode: "edit",
+              },
             })
           }
         >
@@ -1057,7 +1055,7 @@ function AutomationPanel(props: {
             size="sm"
             variant="ghost"
             onClick={() =>
-              void router.navigate({
+              void navigate({
                 to: "/$environmentId/$threadId",
                 params: buildThreadRouteParams(
                   scopeThreadRef(

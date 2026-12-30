@@ -16,7 +16,6 @@ import {
 import { ContextMenuActionSheetHost } from "./shell/phone/ContextMenuActionSheetHost";
 import { SshPasswordPromptDialog } from "./desktop/SshPasswordPromptDialog";
 import { useWorkspaceReviewDialog } from "../workspaceLifecycle";
-import { useAutomationsDialogStore } from "./automations/automationsDialogStore";
 import { useSessionImportDialogStore } from "./sessionImport/sessionImportDialogStore";
 import { usePromoteChatDialogStore } from "./chat/promoteChatDialogStore";
 import { useContinueElsewhereDialogStore } from "./chat/continueElsewhereDialogStore";
@@ -170,7 +169,6 @@ export function RootAppShell({ authGateState }: RootAppShellProps) {
         <ContextMenuActionSheetHost />
         <SshPasswordPromptDialog />
         <WorkspaceReviewDialogMount />
-        {chatAvailable ? <AutomationsDialogMount /> : null}
         {chatAvailable ? <PromoteChatDialogMount /> : null}
         {chatAvailable ? <ForkThreadDialogMount /> : null}
         {chatAvailable ? <ContinueElsewhereDialogMount /> : null}
@@ -232,17 +230,6 @@ function WorkspaceReviewDialogMount() {
   const wanted = useWorkspaceReviewDialog((state) => state.target !== null);
   if (!useMountedOnceWanted(WorkspaceReviewDialog, wanted)) return null;
   return <WorkspaceReviewDialog />;
-}
-
-const AutomationsDialog = preloadableLazy(() =>
-  import("./automations/dialog/AutomationsDialog").then((module) => module.AutomationsDialog),
-);
-
-/** The Automations dialog loads the first time something opens it, then stays mounted. */
-function AutomationsDialogMount() {
-  const open = useAutomationsDialogStore((state) => state.open);
-  if (!useMountedOnceWanted(AutomationsDialog, open)) return null;
-  return <AutomationsDialog />;
 }
 
 const PromoteChatDialog = preloadableLazy(() =>

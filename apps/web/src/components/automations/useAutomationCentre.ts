@@ -54,7 +54,7 @@ export interface AutomationCentreState {
 /**
  * One checkout's automations, runs and pending approvals, kept live: it
  * re-reads when the device's connection changes, when its proposal queue
- * changes, and when the window regains focus. The Automations dialog and the
+ * changes, and when the window regains focus. The Automations page and the
  * project map share it, so both see the same schedule and decide through the
  * same path. Proposal changes come from the device's one shared queue
  * subscription (`retainAgentControlProposalSync`), never a stream of its own.

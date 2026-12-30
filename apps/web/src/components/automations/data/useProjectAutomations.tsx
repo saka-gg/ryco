@@ -127,7 +127,7 @@ export interface ProjectAutomations {
 }
 
 /**
- * Every checkout of a logical project, read live side by side, so one dialog
+ * Every checkout of a logical project, read live side by side, so one page
  * can show a project's schedules across its devices. Each checkout keeps its
  * device's Agent Control queue synced. Identities are stable: a checkout
  * object changes only when its own data does.

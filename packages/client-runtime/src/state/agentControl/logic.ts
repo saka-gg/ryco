@@ -263,7 +263,7 @@ export function selectRecentAgentControlProposals(
  * projects (the sidebar's badge) read it from here. It lives with the queue
  * logic, not in `automationCentre.ts`: that module imports the schedule rows
  * (`automationSchedules.ts`), which the web shell loads only with the
- * Automations dialog.
+ * Automations page.
  */
 export function isWaitingAutomationRun(proposal: AgentControlProposalView): boolean {
   return proposal.status === "pending-user-approval" && proposal.plan.kind === "automationRun";

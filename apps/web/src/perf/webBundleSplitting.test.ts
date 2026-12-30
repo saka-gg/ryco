@@ -29,6 +29,7 @@ describe("web bundle splitting boundaries", () => {
       "../routes/_chat.$environmentId.$threadId.tsx",
       "../routes/_chat.draft.$draftId.tsx",
       "../routes/statistics.tsx",
+      "../routes/automations.tsx",
       "../routes/pull-requests.tsx",
       "../routes/projects.tsx",
       "../routes/tasks.tsx",
@@ -112,7 +113,7 @@ describe("web bundle splitting boundaries", () => {
       ["../components/pullRequests/workspace/WorkspacePullRequestPanel.tsx", "../pullRequests.css"],
       ["../components/projects/ProjectsPage.tsx", "./projects.css"],
       ["../components/tasks/TasksView.tsx", "./tasks.css"],
-      ["../components/automations/dialog/AutomationsDialog.tsx", "../styles/automations.css"],
+      ["../components/automations/page/AutomationsPage.tsx", "../styles/automations.css"],
       ["../components/overview/crown/CrownOverview.tsx", "../overview.css"],
     ];
     for (const sheet of [
@@ -168,6 +169,7 @@ describe("web bundle splitting boundaries", () => {
 
   it("keeps heavy route bodies out of the eager route registration graph", async () => {
     const statisticsRoute = await readSource("../routes/statistics.tsx");
+    const automationsRoute = await readSource("../routes/automations.tsx");
     const pullRequestsRoute = await readSource("../routes/pull-requests.tsx");
     const projectsRoute = await readSource("../routes/projects.tsx");
     const tasksRoute = await readSource("../routes/tasks.tsx");
@@ -185,6 +187,8 @@ describe("web bundle splitting boundaries", () => {
     expect(statisticsRoute).not.toMatch(
       /from "\.\.\/components\/(statistics\/(statisticsPrefetch|useUsageSummary)|settings\/statistics\/useStatistics)"/,
     );
+    expect(automationsRoute).toContain('import("../components/routeViews/AutomationsRouteView")');
+    expect(automationsRoute).not.toContain("components/automations/page/");
     expect(pullRequestsRoute).toContain('import("../components/routeViews/PullRequestsRouteView")');
     expect(pullRequestsRoute).not.toContain("components/pullRequests/PullRequestsPage");
     expect(projectsRoute).toContain('import("../components/routeViews/ProjectsRouteView")');
@@ -304,17 +308,6 @@ describe("web bundle splitting boundaries", () => {
         /^import \{[^}]*\} from "[./]+(?:worktrees\/)?WorkspacePullRequestsPopover";$/mu,
       );
     }
-  });
-
-  it("preloads the shell's on-demand dialogs from their entry points", async () => {
-    const primaryActions = await readSource("../components/sidebar/SidebarPrimaryActions.tsx");
-    const automationsStore = await readSource(
-      "../components/automations/automationsDialogStore.ts",
-    );
-
-    expect(automationsStore).toContain('import("./dialog/AutomationsDialog")');
-    expect(primaryActions).toContain("onPointerEnter={preloadAutomationsDialog}");
-    expect(primaryActions).toContain("onFocus={preloadAutomationsDialog}");
   });
 
   it("loads the usage model detail on its first open and preloads it on intent", async () => {

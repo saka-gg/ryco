@@ -458,7 +458,7 @@ describe("bundle budgets", () => {
     }
   });
 
-  it("forbids the Automations dialog's schedule vocabulary in the app shell", () => {
+  it("forbids the Automations page's schedule vocabulary in the app shell", () => {
     const closure = DEFAULT_BUNDLE_BUDGET_POLICY.closures.find(
       (entry) => entry.name === "RootAppShell",
     )!;
@@ -467,18 +467,18 @@ describe("bundle budgets", () => {
     for (const source of [
       "packages/shared/src/automationSchedule.ts",
       "packages/client-runtime/src/state/agentControl/automationSchedules.ts",
-      "apps/web/src/components/automations/dialog/ScheduleDetail.tsx",
+      "apps/web/src/components/automations/page/ScheduleDetail.tsx",
       "packages/client-runtime/src/state/automations/words.ts",
       "packages/client-runtime/src/state/automations/missedRunsNotice.ts",
     ]) {
       assert.isTrue(forbidden(source), source);
     }
     for (const source of [
-      // The badge, the notice and the dialog's open state stay in the shell.
+      // The badge, the notice and the page link stay in the shell.
       "packages/client-runtime/src/state/agentControl/logic.ts",
       "packages/client-runtime/src/state/agentControl/missedAutomationRuns.ts",
       "apps/web/src/components/automations/MissedAutomationRunsNotice.tsx",
-      "apps/web/src/components/automations/automationsDialogStore.ts",
+      "apps/web/src/automationsRoute.ts",
     ]) {
       assert.isFalse(forbidden(source), source);
     }

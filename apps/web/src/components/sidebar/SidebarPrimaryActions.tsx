@@ -17,6 +17,7 @@ import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useTranslation } from "../../i18n";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { cn } from "../../lib/utils";
+import { AUTOMATIONS_ROUTE_PATH } from "../../automationsRoute";
 import { ISSUES_ROUTE_PATH } from "../../issuesRoute";
 import { PROJECTS_ROUTE_PATH } from "../../projectsRoute";
 import { PULL_REQUESTS_ROUTE_PATH } from "../../pullRequestsRoute";
@@ -24,10 +25,6 @@ import { KANBAN_ROUTE_PATH } from "../../kanbanRoute";
 import { TASKS_ROUTE_PATH } from "../../tasksRoute";
 import { type SidebarMode, useUiStateStore } from "../../uiStateStore";
 
-import {
-  openAutomationsDialog,
-  preloadAutomationsDialog,
-} from "../automations/automationsDialogStore";
 import { useWaitingAutomationRuns } from "../automations/useWaitingAutomationRuns";
 import type { InboxSidebarEnvironment } from "../inboxSidebar/inboxSidebarModel";
 import { KanbanSidebarEntry } from "../tasks/KanbanSidebarEntry";
@@ -63,10 +60,9 @@ export interface SidebarPrimaryActionsProps {
  * The Omnifield narrows the Inbox list (or, in Projects mode, searches) and
  * hands any text to the command palette as "Search everywhere"; its ⌘K chip
  * opens the palette, the one place for everything else. "+" starts a thread in
- * the project you last worked in. "Automations" opens the schedules dialog,
- * with a badge for runs waiting for approval on any connected device; "Kanban"
- * (with a badge for tasks whose chat needs you), "Issues", "Pull requests" and "Projects"
- * open their pages.
+ * the project you last worked in. The page links below it include badges for
+ * runs waiting for approval on any connected device (Automations) and tasks
+ * whose chat needs you (Kanban).
  *
  * While a list is scrolled, all of it folds into one toolbar row
  * (sidebarFold.ts) and the list gets the space back.
@@ -177,7 +173,13 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
           ) : null}
         </TooltipPopup>
       </Tooltip>
-      {showAutomations ? <AutomationsEntry tooltipSide={tooltipSide} index={0} /> : null}
+      {showAutomations ? (
+        <AutomationsEntry
+          tooltipSide={tooltipSide}
+          index={0}
+          current={pathname === AUTOMATIONS_ROUTE_PATH}
+        />
+      ) : null}
       {showKanban ? (
         <KanbanSidebarEntry
           tooltipSide={tooltipSide}
@@ -242,6 +244,7 @@ export function destinationStyle(index: number): CSSProperties {
 }
 
 const DESTINATIONS = {
+  automations: { icon: CalendarClockIcon, labelKey: "destination.automations" },
   issues: { icon: CircleDotIcon, labelKey: "destination.issues" },
   "pull-requests": { icon: GitPullRequestIcon, labelKey: "destination.pullRequests" },
   kanban: { icon: Columns3Icon, labelKey: "destination.kanban" },
@@ -273,36 +276,38 @@ export function FoldedTooltip(props: {
   );
 }
 
-/** The Automations dialog's entry, with the waiting-run badge. */
+/** Keep waiting-run count updates local to the Automations link. */
 function AutomationsEntry(props: {
   readonly tooltipSide: DestinationTooltipSide;
   readonly index: number;
+  readonly current: boolean;
 }) {
   const t = useTranslation(sidebarMessages);
   const waiting = useWaitingAutomationRuns();
-  const label = t("destination.automations");
   return (
-    <Tooltip disabled={!props.tooltipSide}>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            data-testid="sidebar-automations-button"
-            aria-label={waiting ? t("destination.automationsWaiting", { count: waiting }) : label}
-            onClick={(event) => openAutomationsDialog({ origin: event.currentTarget })}
-            onPointerEnter={preloadAutomationsDialog}
-            onFocus={preloadAutomationsDialog}
-            style={destinationStyle(props.index)}
-            className={cn(DESTINATION_CLASS_NAME, "text-muted-foreground/70")}
-          />
+    <FoldedTooltip
+      tooltipSide={props.tooltipSide}
+      destination="automations"
+      badge={waiting ? <WaitingBadge>{waiting}</WaitingBadge> : null}
+    >
+      <Link
+        to={AUTOMATIONS_ROUTE_PATH}
+        aria-current={props.current ? "page" : undefined}
+        aria-label={
+          waiting
+            ? t("destination.automationsWaiting", { count: waiting })
+            : t("destination.automations")
         }
-      >
-        <CalendarClockIcon className="size-3.5 shrink-0" />
-        <span className="sidebar-fold-label min-w-0 flex-1">{label}</span>
-        {waiting ? <WaitingBadge>{waiting}</WaitingBadge> : null}
-      </TooltipTrigger>
-      <TooltipPopup side={props.tooltipSide ?? "bottom"}>{label}</TooltipPopup>
-    </Tooltip>
+        data-testid="sidebar-automations-link"
+        style={destinationStyle(props.index)}
+        className={cn(
+          DESTINATION_CLASS_NAME,
+          props.current
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "text-muted-foreground/70",
+        )}
+      />
+    </FoldedTooltip>
   );
 }
 

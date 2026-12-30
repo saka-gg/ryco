@@ -1,5 +1,5 @@
 /**
- * The Automations dialog's view model, pure: a project's checkouts (one per
+ * The Automations page's view model, pure: a project's checkouts (one per
  * device) folded into the lab's list (device groups of rows), its selection
  * fallback, the header's queue line and the active-schedule limit.
  *
@@ -268,7 +268,7 @@ export function liveProjectCounts(rows: readonly DialogRow[]): {
   };
 }
 
-/** What an open request (`openAutomationsDialog`) asks of the rows. */
+/** What a link to a schedule or editor asks of the rows. */
 export interface DialogRequestInput {
   readonly automationId: string | null;
   readonly mode: "view" | "edit" | "new";

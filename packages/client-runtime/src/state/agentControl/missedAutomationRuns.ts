@@ -20,7 +20,7 @@ import type {
  */
 export const MISSED_AUTOMATION_RUN_LATENESS_MS = 2 * 60_000;
 
-/** Catch-up runs proposed longer ago are history the Automations dialog keeps, not news. */
+/** Catch-up runs proposed longer ago are history the Automations page keeps, not news. */
 export const MISSED_AUTOMATION_RUN_NOTICE_WINDOW_MS = 3 * 24 * 60 * 60_000;
 
 export interface MissedAutomationRun {

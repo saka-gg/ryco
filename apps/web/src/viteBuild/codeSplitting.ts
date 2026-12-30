@@ -47,11 +47,11 @@ import path from "node:path";
  */
 export const CODE_SPLITTING_MERGE_THRESHOLD_BYTES = 12 * 1024;
 /**
- * Icons are some 300 bytes each and compress together, so a file of its own per set of entries
- * costs more than the few icons an entry then loads without using: at 40 KiB instead of the
- * shared threshold the thread route is 2 KiB gzip and seven files smaller, and the shell with it.
+ * The shell and thread together load all the shared icons. The Automations route split
+ * those same icons across three files at 40 KiB. Merge the small groups so the first
+ * thread doesn't pay for an extra request when a new page shares existing icons.
  */
-export const ICON_MERGE_THRESHOLD_BYTES = 40 * 1024;
+export const ICON_MERGE_THRESHOLD_BYTES = 64 * 1024;
 
 const SEP = String.raw`[\\/]`;
 const NODE_MODULES = String.raw`[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?`;

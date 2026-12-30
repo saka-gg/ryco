@@ -54,7 +54,7 @@ const proposalSyncs = createAgentControlSyncRegistry({
 
 /**
  * One queue subscription per environment however many surfaces show it (the
- * chat's approvals, the Automations dialog, the sidebar badge). See
+ * chat's approvals, the Automations page, the sidebar badge). See
  * `createAgentControlSyncRegistry` for the hand-over and refusal rules.
  */
 export function retainAgentControlProposalSync(environmentId: EnvironmentId): () => void {

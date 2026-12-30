@@ -45,10 +45,6 @@ import { toastManager } from "../ui/toast";
 import { WorkspaceReviewDialog } from "../worktrees/WorkspaceReviewDialog";
 import { openWorkspaceReviewDialog, useWorkspaceReviewDialog } from "../../workspaceLifecycle";
 import { sourceControlRpcMock } from "../pullRequests/testing/sourceControlRpcMock";
-import {
-  resetAutomationsDialogStoreForTests,
-  useAutomationsDialogStore,
-} from "../automations/automationsDialogStore";
 import { automationCentreFixture } from "./testing/automationFixtures";
 import type { ProjectsSearch } from "./projectsSearch";
 import {
@@ -315,7 +311,6 @@ describe("Project page sections", () => {
     seedProjectsFixtureStore();
     installDispatch();
     automationCentreFixture.reset();
-    resetAutomationsDialogStoreForTests();
   });
   afterEach(() => {
     resetProjectsFixtureState();
@@ -436,19 +431,16 @@ describe("Project page sections", () => {
   });
 
   describe("Automations", () => {
-    it("says the checkout's schedules in one line and opens the Automations dialog on them", async () => {
+    it("summarizes the checkout's schedules and opens its Automations page", async () => {
       const screen = await renderPage({ env: LOCAL_ENV, project: RYCO_LOCAL });
       await expect
         .element(screen.getByText(/^3 schedules · 1 waiting for approval$/))
         .toBeInTheDocument();
       await screen.getByRole("button", { name: "Open automations" }).click();
-      const state = useAutomationsDialogStore.getState();
-      expect(state.open).toBe(true);
-      expect(state.request).toMatchObject({
-        project: { kind: "checkout", environmentId: LOCAL_ENV, projectId: RYCO_LOCAL },
-        mode: "view",
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/automations",
+        search: { env: LOCAL_ENV, project: RYCO_LOCAL },
       });
-      expect(state.origin?.textContent).toBe("Open automations");
     });
   });
 
@@ -797,34 +789,35 @@ describe("Project page sections", () => {
       });
     });
 
-    it("reaches the Automations dialog from its cards: the project's line, a device's New schedule, a schedule's Edit", async () => {
+    it("links to Automations from the project, device and schedule cards", async () => {
       const screen = await renderPage({ env: LOCAL_ENV, project: RYCO_LOCAL, view: "map" });
       await clickNode("project", "ryco");
       const inspector = screen.getByRole("complementary", { name: "Details" });
       const entry = inspector.getByTestId("map-automations-entry");
       await expect.element(entry).toMatchTextContent(/3 schedules.*1 waiting/);
       await entry.click();
-      expect(useAutomationsDialogStore.getState().request).toMatchObject({
-        project: { kind: "key" },
-        mode: "view",
+      expect(navigate).toHaveBeenLastCalledWith({
+        to: "/automations",
+        search: { env: LOCAL_ENV, project: RYCO_LOCAL },
       });
 
-      resetAutomationsDialogStoreForTests();
       await clickNode("device", "This device");
       await inspector.getByRole("button", { name: "New schedule" }).click();
-      expect(useAutomationsDialogStore.getState().request).toMatchObject({
-        project: { kind: "checkout", environmentId: LOCAL_ENV, projectId: RYCO_LOCAL },
-        mode: "new",
-        environmentId: LOCAL_ENV,
+      expect(navigate).toHaveBeenLastCalledWith({
+        to: "/automations",
+        search: { env: LOCAL_ENV, project: RYCO_LOCAL, mode: "new" },
       });
 
-      resetAutomationsDialogStoreForTests();
       await clickNode("automation", "Nightly dependency check");
       await inspector.getByRole("button", { name: "Edit" }).click();
-      expect(useAutomationsDialogStore.getState().request).toMatchObject({
-        project: { kind: "checkout", environmentId: LOCAL_ENV, projectId: RYCO_LOCAL },
-        automationId: "auto-nightly",
-        mode: "edit",
+      expect(navigate).toHaveBeenLastCalledWith({
+        to: "/automations",
+        search: {
+          env: LOCAL_ENV,
+          project: RYCO_LOCAL,
+          automation: "auto-nightly",
+          mode: "edit",
+        },
       });
     });
 
