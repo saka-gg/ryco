@@ -1303,10 +1303,10 @@ describe("comments on lines", () => {
   it("keeps an unsent review when the cache is cleared, not when the machine is forgotten", async () => {
     const { topic } = await both();
     await write(topic, "Mine.");
-    await purgeEnvironmentDeviceData(STUDIO, "clear");
+    await machines.core.savedContent.clearEnvironment(STUDIO);
     await settle();
     expect(drafts(topic)).toHaveLength(1);
-    await purgeEnvironmentDeviceData(STUDIO);
+    machines.core.savedContent.forgetEnvironment(STUDIO);
     await eventually(() => expect(drafts(topic)).toHaveLength(0));
   });
 
