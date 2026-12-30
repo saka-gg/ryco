@@ -16,6 +16,8 @@ final class WidgetTests: UITestCase {
 
   func testTheCardShowsWhatRunsAndOpensIt() async throws {
     let node = try ScratchNode()
+    // The latest to finish, whichever chats the tests before this one left on the machine.
+    _ = try await node.start("Sort the imports")
     try await startCard(node)
     screenshotInBothAppearances("widgets settings")
 
@@ -48,7 +50,7 @@ final class WidgetTests: UITestCase {
     showLockScreen()
     try requireSystem(shown("Which database?"), "The card went with the app.")
     // Finished chats come before those that work, so either can be the second row.
-    let other = ["First chat", "Second chat", "Migrate the queue"].first { shown($0).exists }
+    let other = ["Sort the imports", "Migrate the queue"].first { shown($0).exists }
     guard let other else { return XCTFail("The card has one row.") }
     shown(other).tap()
     try requireChat(other)
