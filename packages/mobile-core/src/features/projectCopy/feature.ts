@@ -108,6 +108,9 @@ function progressPage(entry: ProjectCopyEntry, started: StartedCopy | null): Pag
     t,
   );
   const isRunning = entry.running && view.kind === "progress";
+  // Following an accepted import again needs only its saved IDs, never another clone request.
+  const canRetry =
+    entry.hasPlan || (entry.record.stage === "importing" && progress.error?.retry === "resume");
   const copied = view.kind === "done" ? entry.project : null;
   return {
     state: {
@@ -122,7 +125,7 @@ function progressPage(entry: ProjectCopyEntry, started: StartedCopy | null): Pag
         footer: isRunning ? copyProgressFooter(progress, machine, throughput, t) : null,
         background: isRunning ? t("copy.background") : null,
         cancel: isRunning ? t("copy.cancel") : null,
-        retry: view.kind === "failed" && entry.hasPlan ? view.retryLabel : null,
+        retry: view.kind === "failed" && canRetry ? view.retryLabel : null,
         startTask: copied && t("copy.startTask", { machine }),
         openProject: copied && t("copy.openProject"),
         done: isRunning ? null : t("copy.done"),
@@ -414,9 +417,9 @@ export function projectCopyFeature(core: PhoneCore): Feature {
     const copyId = copyIdOf(params);
     return copyId === null ? null : manager.readProjectCopyEntry(copyId);
   };
-  /** A cancelled copy goes back to the form. */
-  const wasCancelled = (entry: ProjectCopyEntry | null) =>
-    entry !== null && !entry.running && entry.progress.phase === "cancelled";
+  /** A tracked import has no form to return to. The project it would create may not exist. */
+  const returnsToForm = (entry: ProjectCopyEntry | null) =>
+    entry !== null && entry.hasPlan && !entry.running && entry.progress.phase === "cancelled";
 
   const onForm = (params: PageParams, run: (form: CopyForm) => void) => {
     run(pageOf(params).form);
@@ -429,19 +432,20 @@ export function projectCopyFeature(core: PhoneCore): Feature {
         read: () => {
           const { form, started } = pageOf(params);
           const entry = entryOf(params);
-          return entry !== null && !wasCancelled(entry)
+          return entry !== null && !returnsToForm(entry)
             ? progressPage(entry, started.read())
-            : formPage(form.read(), wasCancelled(entry));
+            : formPage(form.read(), returnsToForm(entry));
         },
         subscribe: (onChange) => {
           const { form, started } = pageOf(params);
-          let shown: string | null = null;
+          // Undefined before the first reading, null while showing the form.
+          let shown: string | null | undefined;
           let leaveCopy = () => {};
           let leaveForm = () => {};
           /** Either the copy is followed, or the machines are held for the form. */
           const follow = () => {
             const entry = entryOf(params);
-            const next = entry === null || wasCancelled(entry) ? null : entry.copyId;
+            const next = entry === null || returnsToForm(entry) ? null : entry.copyId;
             if (next === shown) return;
             leaveCopy();
             leaveForm();
@@ -449,7 +453,6 @@ export function projectCopyFeature(core: PhoneCore): Feature {
             leaveForm = next === null ? form.subscribe(onChange) : () => {};
             shown = next;
           };
-          leaveForm = form.subscribe(onChange);
           const stop = subscribeAll(
             [(changed) => manager.store.subscribe(changed), started.subscribe, i18n.subscribe],
             () => {

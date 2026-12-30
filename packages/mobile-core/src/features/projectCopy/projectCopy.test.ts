@@ -200,6 +200,23 @@ async function readyPage(params: typeof PAGE = PAGE) {
 }
 const notice = () => host.open("notice", {});
 
+/** Add Project already started this clone on the machine. The phone follows its import by ID. */
+async function trackClone() {
+  const projectId = ProjectId.make("new-checkout");
+  const importId = ProjectImportId.make(crypto.randomUUID());
+  await host.core.copies.whenLoaded();
+  const tracked = await host.core.copies.manager.trackProjectImport({
+    environmentId: LAPTOP,
+    projectId,
+    importId,
+    title: "Roadmap",
+    action: "clone",
+    sourceRef: null,
+  });
+  const params = { ...PAGE, environmentId: LAPTOP, projectId, copyId: tracked.copyId };
+  return { tracked, params, importId };
+}
+
 beforeEach(async () => {
   projects.exportInspect.mockReset().mockResolvedValue(INSPECTION);
   projects.pathHints.mockReset().mockResolvedValue(HINTS);
@@ -399,6 +416,73 @@ describe("copying a project to another machine", () => {
         canStart: true,
       }),
     );
+  });
+
+  it("keeps a cancelled clone on its progress page when there was no copy form", async () => {
+    const { tracked, params } = await trackClone();
+    const page = host.open("page", params);
+    const run = host.runs[0]!;
+    run.report({ phase: "import", canCloseClient: true });
+    expect(page.read().state).toMatchObject({ title: "Clone Roadmap", form: null, missing: null });
+    await host.run("cancel", params);
+    run.end({ phase: "cancelled", canCloseClient: true });
+    await tracked.done;
+    await eventually(() =>
+      expect(page.read().state).toMatchObject({
+        form: null,
+        missing: null,
+        progress: {
+          heading: "Stopped cloning Roadmap",
+          detail: "Laptop cancelled the clone.",
+          done: "Done",
+          cancel: null,
+          retry: null,
+          project: null,
+        },
+      }),
+    );
+    const previous = i18n.getSnapshot().selection;
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      await eventually(() =>
+        expect(page.read().state.progress).toMatchObject({
+          heading: "Klonen von Roadmap gestoppt",
+          done: "Fertig",
+        }),
+      );
+    } finally {
+      await i18n.select(previous);
+    }
+    expect(projects.exportInspect).not.toHaveBeenCalled();
+  });
+
+  it("resumes a tracked clone by its accepted import ID, then opens the new project", async () => {
+    const { tracked, params, importId } = await trackClone();
+    const page = host.open("page", params);
+    host.runs[0]!.end({
+      phase: "failed",
+      canCloseClient: true,
+      error: { code: "node-unavailable", message: "Offline", retry: "resume" },
+    });
+    await tracked.done;
+    await eventually(() => expect(page.read().state.progress?.retry).toBe("Resume"));
+    await host.run("retry", params);
+    expect(host.runs).toHaveLength(2);
+    const resumed = host.runs[1]!;
+    expect(resumed.input).toMatchObject({
+      plan: null,
+      resume: { copyId: tracked.copyId, importId, projectId: params.projectId, stage: "importing" },
+    });
+    const project = { environmentId: LAPTOP, projectId: params.projectId };
+    resumed.end({ phase: "done" }, { project: { ...project, workspaceRoot: null, warnings: [] } });
+    await eventually(() =>
+      expect(page.read().state.progress).toMatchObject({
+        heading: "Roadmap is ready on Laptop",
+        retry: null,
+        project,
+      }),
+    );
+    expect(projects.exportInspect).not.toHaveBeenCalled();
   });
 
   it("tells how a copy goes once its page is closed, and opens it again", async () => {
