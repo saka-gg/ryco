@@ -16,6 +16,10 @@ import { newTaskContract } from "./features/newTask/contract.ts";
 import { notesContract } from "./features/notes/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
 import { projectsContract } from "./features/projects/contract.ts";
+import { projectWorkItemsContract } from "./features/projectWorkItems/contract.ts";
+import { projectWorkflowsContract } from "./features/projectWorkflows/contract.ts";
+import { projectIssuesContract } from "./features/projectIssues/contract.ts";
+import { projectExplorerContract } from "./features/projectExplorer/contract.ts";
 import { projectCloneContract } from "./features/projectClone/contract.ts";
 import { projectNodeSettingsContract } from "./features/projectNodeSettings/contract.ts";
 import { projectWorkspacesContract } from "./features/projectWorkspaces/contract.ts";
@@ -53,6 +57,10 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   notesContract,
   notificationsContract,
   projectsContract,
+  projectWorkItemsContract,
+  projectWorkflowsContract,
+  projectIssuesContract,
+  projectExplorerContract,
   projectCloneContract,
   projectNodeSettingsContract,
   projectWorkspacesContract,
