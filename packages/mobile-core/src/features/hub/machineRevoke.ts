@@ -14,10 +14,12 @@ import {
   hostedNodeRevokeRetryable,
 } from "@ryco/client-runtime/machineAccess/hostedNodeRevoke";
 
+import { hubText } from "./texts.ts";
 import {
   deriveHubRevokeAvailability,
   hubNodePlatformLabel,
 } from "../connection/model/machineAccessModel.ts";
+import { connectionText } from "../connection/texts.ts";
 import { attemptHostedNodeRevoke } from "../connection/model/machineAccessOperations.ts";
 import type { HubMachineReference } from "./hubMachines.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
@@ -26,27 +28,28 @@ const translator = () => i18n.translator(i18n.getSnapshot(), nodeRevokeMessages)
 
 const availability = (node: HostedHubNode) => {
   const { accountStatus, account } = hostedHubStore.getState();
-  return deriveHubRevokeAvailability({
-    node,
-    signedIn: accountStatus === "authenticated",
-    accountRole: account?.role ?? null,
-  });
+  return deriveHubRevokeAvailability(
+    {
+      node,
+      signedIn: accountStatus === "authenticated",
+      accountRole: account?.role ?? null,
+    },
+    connectionText(),
+  );
 };
 
 /** Whether this person can take the machine off the Hub, and what they are asked first. */
 export function readRevocation(node: HostedHubNode) {
   const allowed = availability(node);
   const t = translator();
+  const hub = hubText();
   const { title, subjectId, subjectPrompt, consequences, ...labels } = hostedNodeRevokeConfirmation(
     node,
     t,
   );
   return {
-    revokeLabel: allowed.kind === "available" ? "Revoke from Hub…" : "Revoke from Hub",
-    detail:
-      allowed.kind === "available"
-        ? "Removes this node from the Hub for every account. It cannot be undone."
-        : allowed.detail,
+    revokeLabel: allowed.kind === "available" ? hub("machine.revokeAction") : hub("machine.revoke"),
+    detail: allowed.kind === "available" ? hub("machine.revokeDetail") : allowed.detail,
     question:
       allowed.kind !== "available"
         ? null
@@ -58,7 +61,7 @@ export function readRevocation(node: HostedHubNode) {
               { label: t("subject.id"), value: subjectId, isIdentifier: true },
               {
                 label: t("subject.platform"),
-                value: hubNodePlatformLabel(node),
+                value: hubNodePlatformLabel(node, connectionText()),
                 isIdentifier: false,
               },
             ],
@@ -67,7 +70,7 @@ export function readRevocation(node: HostedHubNode) {
             pendingLabel: labels.pendingLabel,
             cancelLabel: labels.cancelLabel,
             dismissLabel: labels.dismissLabel,
-            doneLabel: "Done",
+            doneLabel: hub("action.done"),
             unanswered: hostedNodeRevokeFailure({ status: 0 }, "app", t).message,
           },
   };
@@ -81,7 +84,7 @@ export type RevokeOutcome =
 export async function revokeMachine(reference: HubMachineReference): Promise<RevokeOutcome> {
   const target = resolveExactNodeRoute(reference, hostedHubStore.getState().nodes);
   if (target === null) {
-    return { code: "not-allowed", message: "Your Hub does not list this machine." };
+    return { code: "not-allowed", message: hubText()("machine.notListed") };
   }
   const { node } = target;
   const allowed = availability(node);
@@ -98,5 +101,5 @@ export async function revokeMachine(reference: HubMachineReference): Promise<Rev
   }
   // A list that cannot be read again must not hide that the machine is revoked.
   void hostedHubController.refreshDirectory().catch(() => undefined);
-  return { notice: hostedNodeRevokedNotice(node.label) };
+  return { notice: hostedNodeRevokedNotice(node.label, translator()) };
 }

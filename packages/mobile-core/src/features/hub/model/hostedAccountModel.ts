@@ -9,6 +9,7 @@ import {
   type HostedHubState,
 } from "@ryco/client-runtime/authorization";
 
+import { englishHubText, type HubText } from "../texts.ts";
 import { hostedStateErrorMessage, type HostedStatusTone } from "./hostedAuthModel.ts";
 
 /**
@@ -280,19 +281,6 @@ function button(
 /* Passkey rows                                                                */
 /* -------------------------------------------------------------------------- */
 
-const SYNCED_TONE: HostedStatusTone = {
-  label: "Synced",
-  tone: "neutral",
-};
-const DEVICE_ONLY_TONE: HostedStatusTone = {
-  label: "This device only",
-  tone: "neutral",
-};
-const REVOKED_TONE: HostedStatusTone = {
-  label: "Revoked",
-  tone: "danger",
-};
-
 export interface HostedPasskeyRow {
   /**
    * The Hub's public credential handle. Carried so the row can name its own
@@ -308,22 +296,22 @@ export interface HostedPasskeyRow {
   readonly revoke: (() => void) | undefined;
 }
 
-/** A coarse, locale-free age. Full-ICU `Intl` is not guaranteed on Hermes. */
-function ageLabel(timestamp: number | null, now: number): string | null {
+/** A coarse age in the phone's compact units. Full-ICU `Intl` is not guaranteed on Hermes. */
+function ageLabel(timestamp: number | null, now: number, t: HubText): string | null {
   if (timestamp === null || !Number.isFinite(timestamp)) return null;
   const delta = now - timestamp;
   // Clock skew between device and Hub is ordinary; a negative age is not an
   // error worth surfacing, it is simply "now".
-  if (delta < 60_000) return "just now";
+  if (delta < 60_000) return t("time.now");
   const minutes = Math.floor(delta / 60_000);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return t("time.minutes", { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("time.hours", { count: hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
+  if (days < 30) return t("time.days", { count: days });
   const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.floor(days / 365)}y ago`;
+  if (months < 12) return t("time.months", { count: months });
+  return t("time.years", { count: Math.floor(days / 365) });
 }
 
 /**
@@ -345,35 +333,35 @@ function emailCodeDigits(value: string): string {
 }
 
 /** How long until a pending verification mail stops working, e.g. "in 23h". */
-function untilLabel(timestamp: number, now: number): string {
+function untilLabel(timestamp: number, now: number, t: HubText): string {
   const minutes = Math.floor((timestamp - now) / 60_000);
-  if (minutes < 1) return "within a minute";
-  if (minutes < 60) return `in ${minutes}m`;
-  return `in ${Math.floor(minutes / 60)}h`;
+  if (minutes < 1) return t("time.soon");
+  if (minutes < 60) return t("time.inMinutes", { count: minutes });
+  return t("time.inHours", { count: Math.floor(minutes / 60) });
 }
 
-function passkeyLabel(passkey: HostedHubPasskey): string {
+function passkeyLabel(passkey: HostedHubPasskey, t: HubText): string {
   const label = passkey.label === null ? "" : passkey.label.trim();
-  return label.length > 0 ? label : "Unnamed passkey";
+  return label.length > 0 ? label : t("passkey.unnamed");
 }
 
-function passkeyDetail(passkey: HostedHubPasskey, now: number): string {
+function passkeyDetail(passkey: HostedHubPasskey, now: number, t: HubText): string {
   if (passkey.revokedAt !== null) {
-    const age = ageLabel(passkey.revokedAt, now);
-    return age === null ? "Revoked" : `Revoked ${age}`;
+    const age = ageLabel(passkey.revokedAt, now, t);
+    return age === null ? t("short.revoked") : t("passkey.revoked", { age });
   }
   const parts: string[] = [];
-  const added = ageLabel(passkey.createdAt, now);
-  if (added !== null) parts.push(`Added ${added}`);
-  const used = ageLabel(passkey.lastUsedAt, now);
-  parts.push(used === null ? "Never used" : `Last used ${used}`);
+  const added = ageLabel(passkey.createdAt, now, t);
+  if (added !== null) parts.push(t("passkey.added", { age: added }));
+  const used = ageLabel(passkey.lastUsedAt, now, t);
+  parts.push(used === null ? t("passkey.never") : t("passkey.used", { age: used }));
   return parts.join(" · ");
 }
 
-function passkeyTone(passkey: HostedHubPasskey): HostedStatusTone | null {
-  if (passkey.revokedAt !== null) return REVOKED_TONE;
-  if (passkey.backupState === true) return SYNCED_TONE;
-  if (passkey.backupState === false) return DEVICE_ONLY_TONE;
+function passkeyTone(passkey: HostedHubPasskey, t: HubText): HostedStatusTone | null {
+  if (passkey.revokedAt !== null) return { label: t("short.revoked"), tone: "danger" };
+  if (passkey.backupState === true) return { label: t("passkey.synced"), tone: "neutral" };
+  if (passkey.backupState === false) return { label: t("passkey.local"), tone: "neutral" };
   return null;
 }
 
@@ -603,6 +591,7 @@ export interface HostedAccountManagementInput {
   readonly readDraft: () => HostedAccountPromptDraft | null;
   /** `null` closes the prompt. */
   readonly onDraftChange: (draft: HostedAccountPromptDraft | null) => void;
+  readonly t?: HubText;
   /** Injected so age labels are deterministic under test. */
   readonly now?: number;
 }
@@ -614,20 +603,8 @@ export interface HostedAccountManagementInput {
  * the list can show and claims no hardware binding for the credential itself —
  * the only key this app can attest never leaves the device is its own DPoP key.
  */
-const PASSKEY_FOOTNOTE =
-  "A passkey is the strongest way to sign in. Whether one stays on this device or syncs through your password manager is the platform's decision — each entry below says which. Add one here so this device stops depending on the browser.";
-const RECOVERY_FOOTNOTE =
-  "Recovery codes are a last resort for getting back in. Generating a new set replaces the old one.";
-const PASSWORD_FOOTNOTE =
-  "A password is a fallback credential. It is weaker than a passkey and never replaces one.";
-const TOTP_FOOTNOTE =
-  "An authenticator app protects the fallback ways of signing in. Setting one up needs a passkey session on this device.";
-const EMAIL_DISABLED_FOOTNOTE =
-  "This Hub has no mail transport configured, so no message will arrive. The request is accepted and recorded either way.";
-const EMAIL_CONFIGURED_FOOTNOTE =
-  "Used for account recovery after verification. The Hub accepts the request without confirming whether an address is already known.";
-const DELETE_ACCOUNT_FOOTNOTE =
-  "Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there.";
+const passkeyFootnote = (t: HubText, last: boolean) =>
+  last ? [t("passkey.note"), t("passkey.last")].join(" ") : t("passkey.note");
 
 const MAX_LABEL_LENGTH = 64;
 const MAX_PASSWORD_LENGTH = 256;
@@ -665,7 +642,7 @@ async function settle(value: unknown): Promise<void> {
 export function deriveHostedAccountManagementView(
   input: HostedAccountManagementInput,
 ): HostedAccountManagementView {
-  const { state, accountState, draft } = input;
+  const { state, accountState, draft, t = englishHubText } = input;
   const now = input.now ?? Date.now();
   const busy = accountState.actionStatus !== "idle";
   const signedIn = state.accountStatus === "authenticated" && state.account !== null;
@@ -702,15 +679,15 @@ export function deriveHostedAccountManagementView(
     const revocable = passkey.revokedAt === null && canRevoke && !busy;
     return {
       id: passkey.id,
-      label: passkeyLabel(passkey),
-      detail: passkeyDetail(passkey, now),
-      tone: passkeyTone(passkey),
+      label: passkeyLabel(passkey, t),
+      detail: passkeyDetail(passkey, now, t),
+      tone: passkeyTone(passkey, t),
       revoked: passkey.revokedAt !== null,
       revoke: revocable
         ? () =>
             open("revoke-passkey", {
               credentialId: passkey.id,
-              passkeyLabel: passkeyLabel(passkey),
+              passkeyLabel: passkeyLabel(passkey, t),
             })
         : undefined,
     };
@@ -733,14 +710,14 @@ export function deriveHostedAccountManagementView(
   const securityStale = accountState.securityStatus === "stale";
   const securityMessage =
     accountState.securityStatus === "loading" || accountState.securityStatus === "idle"
-      ? "Checking which sign-in methods are configured."
+      ? t("account.checking")
       : securityStale
         ? securityKnown
-          ? "This account-security state may be out of date."
-          : "Account security could not be loaded."
+          ? t("account.stale")
+          : t("account.failed")
         : null;
   const securityRetry = securityStale
-    ? button("Retry account security", () => {
+    ? button(t("account.retry"), () => {
         void input.actions.refreshAccountSecurity({ force: true });
       })
     : null;
@@ -752,29 +729,54 @@ export function deriveHostedAccountManagementView(
   const enterEmailCode =
     emailCodeAddress(accountState, now) === null
       ? []
-      : [row("confirm-email-code", "Enter the code from the email")];
-  const emailFootnote =
-    security === null
-      ? EMAIL_DISABLED_FOOTNOTE
-      : `${security.email === null ? "" : `${security.email.verified ? "Verified" : "Verification pending"} for ${security.email.address}. `}${emailChange === null ? "" : `Change to ${emailChange.address} pending, awaiting confirmation (the link expires ${untilLabel(emailChange.expiresAt, now)}). ${security.email?.address ?? "The current address"} stays in use until then. `}${security.emailDeliveryConfigured ? EMAIL_CONFIGURED_FOOTNOTE : EMAIL_DISABLED_FOOTNOTE}`;
+      : [row("confirm-email-code", t("email.enterCode"))];
+  const emailFootnote = [
+    security?.email
+      ? t(security.email.verified ? "email.verified" : "email.pending", {
+          address: security.email.address,
+        })
+      : null,
+    emailChange
+      ? t("email.changing", {
+          address: emailChange.address,
+          until: untilLabel(emailChange.expiresAt, now, t),
+          current: security?.email?.address ?? t("email.previous"),
+        })
+      : null,
+    t(security?.emailDeliveryConfigured ? "email.enabled" : "email.disabled"),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const githubPolicy =
     accountState.externalIdentityConfiguration?.providers.find(
       (provider) => provider.provider === "github",
     ) ?? null;
   const githubIdentity =
     security?.externalIdentities.find((identity) => identity.provider === "github") ?? null;
+  const githubDetail = () => {
+    if (githubIdentity === null) return t("github.note");
+    const age = ageLabel(githubIdentity.connectedAt, now, t) ?? t("github.previously");
+    const connected =
+      githubIdentity.lastUsedAt === null
+        ? t("github.connected", { age })
+        : t("github.used", {
+            age,
+            used: ageLabel(githubIdentity.lastUsedAt, now, t) ?? t("github.previously"),
+          });
+    return githubIdentity.displayName ? `${githubIdentity.displayName}. ${connected}` : connected;
+  };
   const externalIdentityStale = accountState.externalIdentityConfigurationStatus === "stale";
   const externalIdentityMessage =
     accountState.externalIdentityConfigurationStatus === "loading" ||
     accountState.externalIdentityConfigurationStatus === "idle"
-      ? "Checking which connected accounts this Hub supports."
+      ? t("github.checking")
       : externalIdentityStale
         ? githubIdentity === null
-          ? "Connected-account support could not be loaded."
-          : "This connected-account status may be out of date."
+          ? t("github.failed")
+          : t("github.stale")
         : null;
   const externalIdentityRetry = externalIdentityStale
-    ? button("Retry connected accounts", () => {
+    ? button(t("github.retry"), () => {
         void input.actions.refreshExternalIdentityConfiguration({ force: true });
         void input.actions.refreshAccountSecurity({ force: true });
       })
@@ -785,18 +787,15 @@ export function deriveHostedAccountManagementView(
       ? [
           {
             id: "external-identities",
-            title: "GitHub",
-            status: githubIdentity === null ? "Not connected" : `@${githubIdentity.login}`,
-            footnote:
-              githubIdentity === null
-                ? "Connect GitHub as another way to sign in. Repository access remains separate."
-                : `${githubIdentity.displayName ? `${githubIdentity.displayName}. ` : ""}Connected ${ageLabel(githubIdentity.connectedAt, now) ?? "previously"}${githubIdentity.lastUsedAt === null ? "" : ` · last used ${ageLabel(githubIdentity.lastUsedAt, now) ?? "previously"}`}. Repository access remains separate.`,
+            title: t("github.title"),
+            status: githubIdentity === null ? t("github.disconnected") : `@${githubIdentity.login}`,
+            footnote: githubDetail(),
             rows:
               githubPolicy?.link !== true
                 ? []
                 : githubIdentity === null
-                  ? [row("connect-github", "Connect GitHub")]
-                  : [row("disconnect-github", "Disconnect GitHub", { destructive: true })],
+                  ? [row("connect-github", t("github.connect"))]
+                  : [row("disconnect-github", t("github.disconnect"), { destructive: true })],
           },
         ]
       : [];
@@ -805,61 +804,64 @@ export function deriveHostedAccountManagementView(
     ...externalIdentitySections,
     {
       id: "passkeys",
-      title: "Passkeys",
+      title: t("passkey.title"),
       status: null,
-      footnote:
-        activePasskeys.length === 1
-          ? `${PASSKEY_FOOTNOTE} This is the only one left, so it cannot be removed yet.`
-          : PASSKEY_FOOTNOTE,
-      rows: [row("add-passkey", "Add a passkey for this device")],
+      footnote: passkeyFootnote(t, activePasskeys.length === 1),
+      rows: [row("add-passkey", t("passkey.add"))],
     },
     {
       id: "recovery-codes",
-      title: "Recovery codes",
+      title: t("recovery.title"),
       status: null,
-      footnote: RECOVERY_FOOTNOTE,
-      rows: [
-        row("regenerate-recovery-codes", "Generate new recovery codes", { destructive: true }),
-      ],
+      footnote: t("recovery.note"),
+      rows: [row("regenerate-recovery-codes", t("recovery.generate"), { destructive: true })],
     },
     {
       id: "password",
-      title: "Password",
-      status: securityKnown ? (security.passwordConfigured ? "Set" : "Not set") : "Checking…",
-      footnote: PASSWORD_FOOTNOTE,
+      title: t("password.title"),
+      status: securityKnown
+        ? security.passwordConfigured
+          ? t("password.set")
+          : t("password.unset")
+        : t("account.check"),
+      footnote: t("password.note"),
       rows: !securityKnown
         ? []
         : security.passwordConfigured
           ? [
-              row("set-password", "Change password"),
-              row("remove-password", "Remove password", { destructive: true }),
+              row("set-password", t("password.change")),
+              row("remove-password", t("password.remove"), { destructive: true }),
             ]
-          : [row("set-password", "Set password")],
+          : [row("set-password", t("password.create"))],
     },
     {
       id: "two-factor",
-      title: "Two-factor authentication",
-      status: securityKnown ? (security.totpEnrolled ? "On" : "Off") : "Checking…",
-      footnote: TOTP_FOOTNOTE,
+      title: t("totp.title"),
+      status: securityKnown
+        ? security.totpEnrolled
+          ? t("totp.on")
+          : t("totp.off")
+        : t("account.check"),
+      footnote: t("totp.note"),
       rows: !securityKnown
         ? []
         : security.totpEnrolled
-          ? [row("revoke-totp", "Turn off two-factor authentication", { destructive: true })]
-          : [row("enroll-totp", "Set up an authenticator app")],
+          ? [row("revoke-totp", t("totp.turnOff"), { destructive: true })]
+          : [row("enroll-totp", t("totp.setup"))],
     },
     {
       id: "email",
-      title: "Email",
+      title: t("email.title"),
       status:
         security === null
-          ? "Checking…"
+          ? t("account.check")
           : security.email === null
-            ? "Not set"
+            ? t("password.unset")
             : emailChange !== null
-              ? "Change pending"
+              ? t("email.changePending")
               : security.email.verified
-                ? "Verified"
-                : "Pending",
+                ? t("email.verifiedStatus")
+                : t("email.pendingStatus"),
       footnote: emailFootnote,
       rows:
         security === null
@@ -867,19 +869,19 @@ export function deriveHostedAccountManagementView(
           : emailChange !== null
             ? [
                 ...enterEmailCode,
-                row("resend-email", "Resend verification email"),
-                row("verify-email", "Change to a different address"),
-                row("cancel-email-change", "Cancel email change", { destructive: true }),
+                row("resend-email", t("email.resend")),
+                row("verify-email", t("email.different")),
+                row("cancel-email-change", t("email.cancel"), { destructive: true }),
               ]
             : [
                 ...enterEmailCode,
                 row(
                   "verify-email",
                   security.email === null
-                    ? "Send a verification email"
+                    ? t("email.send")
                     : security.email.verified
-                      ? "Change email address"
-                      : "Resend or change verification email",
+                      ? t("email.change")
+                      : t("email.resendOrChange"),
                 ),
               ],
     },
@@ -892,17 +894,17 @@ export function deriveHostedAccountManagementView(
       passkeyRows.length > 0
         ? null
         : accountState.passkeysStatus === "ready"
-          ? "No passkeys are registered on this account yet."
+          ? t("passkey.empty")
           : accountState.passkeysStatus === "stale"
-            ? "The passkey list could not be loaded."
-            : "Loading your passkeys.",
+            ? t("passkey.failed")
+            : t("passkey.loading"),
     sections,
     deleteAccount: {
       id: "delete-account",
-      title: "Delete account",
+      title: t("delete.title"),
       status: null,
-      footnote: DELETE_ACCOUNT_FOOTNOTE,
-      rows: [row("delete-account", "Delete account…", { destructive: true })],
+      footnote: t("delete.note"),
+      rows: [row("delete-account", t("delete.action"), { destructive: true })],
     },
     securityMessage,
     securityRetry,
@@ -974,7 +976,7 @@ function derivePrompt(
   draft: HostedAccountPromptDraft,
   busy: boolean,
 ): HostedAccountPromptView {
-  const { actions, accountState } = input;
+  const { actions, accountState, t = englishHubText } = input;
 
   /**
    * This prompt as it is *now*, or `null` once it has been closed or replaced.
@@ -1034,7 +1036,7 @@ function derivePrompt(
     },
   });
 
-  const stepUpField = field("stepUpCode", "Authenticator code", "123456", draft.stepUpCode, {
+  const stepUpField = field("stepUpCode", t("totp.authenticatorCode"), "123456", draft.stepUpCode, {
     keyboardType: "number-pad",
     maxLength: MAX_CODE_LENGTH,
   });
@@ -1109,9 +1111,11 @@ function derivePrompt(
     errorMessage: draft.attempted && !draft.completed ? accountState.errorMessage : null,
     busy,
     submit,
-    dismiss: button(draft.completed ? "Done" : "Cancel", close, { disabled: busy }),
+    dismiss: button(draft.completed ? t("action.done") : t("action.cancel"), close, {
+      disabled: busy,
+    }),
     cancel: busy
-      ? button("Stop waiting", () => {
+      ? button(t("action.stop"), () => {
           actions.cancelAccountAction();
           abandonAttempt();
         })
@@ -1137,7 +1141,7 @@ function promptSpec(
   draft: HostedAccountPromptDraft,
   helpers: PromptHelpers,
 ): PromptSpec {
-  const { actions, state } = input;
+  const { actions, state, t = englishHubText } = input;
   const { field, withStepUp, stepUp, set } = helpers;
   const enrollment = state.totpEnrollment ?? null;
 
@@ -1145,15 +1149,14 @@ function promptSpec(
     case "add-passkey": {
       const label = draft.text.trim();
       return {
-        title: "Add a passkey for this device",
-        message:
-          "Ryco asks this device for a new passkey and registers it with your Hub. Whether that passkey stays here or syncs through your password manager is the platform's decision — the list says which. Ryco's own request is signed with a separate key that never leaves this device's secure hardware.",
+        title: t("passkey.add"),
+        message: t("passkey.addDetail"),
         notice: null,
         destructive: false,
-        submitLabel: "Add passkey",
+        submitLabel: t("passkey.addAction"),
         completionMessage: null,
         fields: withStepUp([
-          field("text", "Name (optional)", "iPhone", draft.text, { maxLength: MAX_LABEL_LENGTH }),
+          field("text", t("passkey.name"), "iPhone", draft.text, { maxLength: MAX_LABEL_LENGTH }),
         ]),
         incomplete: false,
         enrollment: null,
@@ -1167,13 +1170,13 @@ function promptSpec(
     }
 
     case "revoke-passkey": {
-      const name = draft.passkeyLabel ?? "This passkey";
+      const name = draft.passkeyLabel ?? t("passkey.this");
       return {
-        title: "Remove this passkey?",
-        message: `${name} stops working for signing in to your Hub. If it is the passkey this device signed in with, this device has to sign in again.`,
+        title: t("passkey.remove"),
+        message: t("passkey.removeMessage", { name }),
         notice: null,
         destructive: true,
-        submitLabel: "Remove passkey",
+        submitLabel: t("passkey.removeAction"),
         completionMessage: null,
         fields: [],
         incomplete: draft.credentialId === null,
@@ -1187,12 +1190,11 @@ function promptSpec(
 
     case "regenerate-recovery-codes":
       return {
-        title: "Generate new recovery codes?",
-        message:
-          "This replaces your recovery codes. Every code you saved before stops working immediately, and the new set is shown once.",
-        notice: "There is no way to undo this, and no way to see the old codes again.",
+        title: t("recovery.confirm"),
+        message: t("recovery.detail"),
+        notice: t("recovery.warning"),
         destructive: true,
-        submitLabel: "Generate new codes",
+        submitLabel: t("recovery.action"),
         completionMessage: null,
         fields: withStepUp([]),
         incomplete: false,
@@ -1206,19 +1208,18 @@ function promptSpec(
       const password = draft.text;
       const mismatch = draft.secondary.length > 0 && draft.secondary !== password;
       return {
-        title: "Set or replace your password",
-        message:
-          "A password lets you sign in on a device that has no passkey. It is a fallback, not a replacement: a passkey stays the strongest way in.",
-        notice: mismatch ? "The two entries do not match." : null,
+        title: t("password.replace"),
+        message: t("password.detail"),
+        notice: mismatch ? t("password.mismatch") : null,
         destructive: false,
-        submitLabel: "Save password",
-        completionMessage: "Your password was saved.",
+        submitLabel: t("password.save"),
+        completionMessage: t("password.saved"),
         fields: withStepUp([
-          field("text", "New password", "At least 8 characters", draft.text, {
+          field("text", t("password.new"), t("password.minimum"), draft.text, {
             secureTextEntry: true,
             maxLength: MAX_PASSWORD_LENGTH,
           }),
-          field("secondary", "Repeat password", "Repeat it", draft.secondary, {
+          field("secondary", t("password.repeat"), t("password.again"), draft.secondary, {
             secureTextEntry: true,
             maxLength: MAX_PASSWORD_LENGTH,
           }),
@@ -1233,13 +1234,12 @@ function promptSpec(
 
     case "remove-password":
       return {
-        title: "Remove your password?",
-        message:
-          "Password sign-in stops working for this account. Your passkeys, recovery codes, and any authenticator app are unaffected.",
+        title: t("password.removeTitle"),
+        message: t("password.removeDetail"),
         notice: null,
         destructive: true,
-        submitLabel: "Remove password",
-        completionMessage: "Password sign-in is off.",
+        submitLabel: t("password.remove"),
+        completionMessage: t("password.disabled"),
         fields: withStepUp([]),
         incomplete: false,
         enrollment: null,
@@ -1254,12 +1254,11 @@ function promptSpec(
       // to the "get a setup key" copy while it is meant to be reporting success.
       if (enrollment === null && !draft.completed) {
         return {
-          title: "Set up an authenticator app",
-          message:
-            "Ryco asks your Hub for a new setup key and shows it once, as a code you can scan. Setting this up needs a passkey session on this device.",
+          title: t("totp.setup"),
+          message: t("totp.setupDetail"),
           notice: null,
           destructive: false,
-          submitLabel: "Get a setup key",
+          submitLabel: t("totp.keyAction"),
           completionMessage: null,
           fields: [],
           incomplete: false,
@@ -1273,16 +1272,14 @@ function promptSpec(
         };
       }
       return {
-        title: "Scan this in your authenticator app",
-        message:
-          "Scan the code, or type the setup key in by hand, then enter the six digits your app shows. The key is displayed once and is not stored on this device.",
+        title: t("totp.scan"),
+        message: t("totp.scanDetail"),
         notice: null,
         destructive: false,
-        submitLabel: "Turn on two-factor",
-        completionMessage:
-          "Two-factor authentication is on. Keep your recovery codes somewhere safe.",
+        submitLabel: t("totp.turnOn"),
+        completionMessage: t("totp.enabled"),
         fields: [
-          field("text", "Code from the app", "123456", draft.text, {
+          field("text", t("totp.appCode"), "123456", draft.text, {
             keyboardType: "number-pad",
             maxLength: MAX_CODE_LENGTH,
           }),
@@ -1302,13 +1299,12 @@ function promptSpec(
 
     case "revoke-totp":
       return {
-        title: "Turn off two-factor authentication?",
-        message:
-          "Signing in with a password or a recovery code stops asking for a code from your authenticator app.",
+        title: t("totp.disable"),
+        message: t("totp.disableDetail"),
         notice: null,
         destructive: true,
-        submitLabel: "Turn off",
-        completionMessage: "Two-factor authentication is off.",
+        submitLabel: t("totp.disableAction"),
+        completionMessage: t("totp.disabled"),
         fields: withStepUp([]),
         incomplete: false,
         enrollment: null,
@@ -1321,24 +1317,20 @@ function promptSpec(
       const email = draft.text.trim();
       const deliveryConfigured = input.accountState.security?.emailDeliveryConfigured === true;
       return {
-        title: "Send a verification email",
+        title: t("email.send"),
         // A Hub that reports pending verifications keeps a verified address in
         // use until the new one is confirmed; an older one replaced it at once.
         message:
           input.accountState.accountEmail != null &&
           input.accountState.security?.email?.verified === true
-            ? "Your Hub mails a verification link to the new address. Your current address stays in use until you open it."
-            : "Your Hub records the address and generates a verification link for it.",
-        notice: deliveryConfigured
-          ? null
-          : "This Hub has no mail transport configured, so the message is discarded rather than delivered. Nothing will arrive in your inbox until an operator wires one up.",
+            ? t("email.sendNew")
+            : t("email.sendDetail"),
+        notice: deliveryConfigured ? null : t("email.noDelivery"),
         destructive: false,
-        submitLabel: "Send",
-        completionMessage: deliveryConfigured
-          ? "Your Hub accepted the request. Check your inbox and spam folder; delivery may take a moment."
-          : "Your Hub accepted the request. It cannot deliver mail yet, so no message will arrive.",
+        submitLabel: t("email.sendAction"),
+        completionMessage: deliveryConfigured ? t("email.accepted") : t("email.notDelivered"),
         fields: withStepUp([
-          field("text", "Email address", "you@example.com", draft.text, {
+          field("text", t("email.field"), "you@example.com", draft.text, {
             keyboardType: "email-address",
             maxLength: MAX_EMAIL_LENGTH,
           }),
@@ -1359,22 +1351,24 @@ function promptSpec(
         pendingEmailVerification(input.accountState.accountEmail, now) === null;
       const digits = emailCodeDigits(draft.text);
       return {
-        title: "Enter the verification code",
+        title: t("email.confirm"),
         message:
           address === null
-            ? "Nothing is waiting for confirmation any more."
+            ? t("email.none")
             : expired
-              ? `The last verification email for ${address} is no longer valid. Send a new code.`
-              : `Enter the six-digit code from the email sent to ${address}.`,
+              ? t("email.invalid", { address })
+              : t("email.enter", { address }),
         notice: null,
         destructive: false,
-        submitLabel: "Verify",
+        submitLabel: t("email.verify"),
         // By the time the prompt reports completion the controller has re-read
         // the account, so the pending change is gone and the confirmed address
         // is the account's own.
-        completionMessage: `${address ?? input.accountState.security?.email?.address ?? "The address"} is verified.`,
+        completionMessage: t("email.confirmed", {
+          address: address ?? input.accountState.security?.email?.address ?? t("email.address"),
+        }),
         fields: [
-          field("text", "Code from the email", "123456", draft.text, {
+          field("text", t("email.code"), "123456", draft.text, {
             keyboardType: "number-pad",
             maxLength: EMAIL_CODE_LENGTH,
           }),
@@ -1396,17 +1390,15 @@ function promptSpec(
       );
       const deliveryConfigured = input.accountState.security?.emailDeliveryConfigured === true;
       return {
-        title: "Resend the verification email?",
+        title: t("email.resendQuestion"),
         message:
           pending === null
-            ? "Nothing is waiting for confirmation any more."
-            : `Your Hub mails a new link to ${pending.address}. The earlier one stops working.`,
+            ? t("email.none")
+            : t("email.resendDetail", { address: pending.address }),
         notice: null,
         destructive: false,
-        submitLabel: "Resend",
-        completionMessage: deliveryConfigured
-          ? "Your Hub accepted the request. Check your inbox and spam folder; delivery may take a moment."
-          : "Your Hub accepted the request. It cannot deliver mail yet, so no message will arrive.",
+        submitLabel: t("email.resendAction"),
+        completionMessage: deliveryConfigured ? t("email.accepted") : t("email.notDelivered"),
         fields: withStepUp([]),
         incomplete: pending === null,
         enrollment: null,
@@ -1418,13 +1410,13 @@ function promptSpec(
     }
 
     case "cancel-email-change": {
-      const current = input.accountState.security?.email?.address ?? "your current address";
+      const current = input.accountState.security?.email?.address ?? t("email.current");
       return {
-        title: "Cancel the email change?",
-        message: `The link already sent stops working, and ${current} stays your address.`,
+        title: t("email.cancelQuestion"),
+        message: t("email.cancelDetail", { current }),
         notice: null,
         destructive: true,
-        submitLabel: "Cancel change",
+        submitLabel: t("email.cancelAction"),
         completionMessage: null,
         fields: [],
         incomplete: false,
@@ -1437,12 +1429,11 @@ function promptSpec(
 
     case "connect-github":
       return {
-        title: "Connect GitHub?",
-        message:
-          "Ryco opens your system browser for GitHub authorization, then returns here. This adds a sign-in method and requests no repository access.",
+        title: t("github.connectQuestion"),
+        message: t("github.connectDetail"),
         notice: null,
         destructive: false,
-        submitLabel: "Continue with GitHub",
+        submitLabel: t("session.github"),
         completionMessage: null,
         fields: withStepUp([]),
         incomplete: false,
@@ -1454,12 +1445,11 @@ function promptSpec(
 
     case "disconnect-github":
       return {
-        title: "Disconnect GitHub?",
-        message:
-          "GitHub stops working as a Ryco sign-in method. Your Hub refuses this change when GitHub is the only primary sign-in method left.",
-        notice: "Repository access is separate and is not changed here.",
+        title: t("github.disconnectQuestion"),
+        message: t("github.disconnectDetail"),
+        notice: t("github.access"),
         destructive: true,
-        submitLabel: "Disconnect GitHub",
+        submitLabel: t("github.disconnect"),
         completionMessage: null,
         fields: withStepUp([]),
         incomplete: false,
@@ -1475,15 +1465,14 @@ function promptSpec(
     // error. A committed deletion signs this device out, which ends the surface.
     case "delete-account":
       return {
-        title: "Delete your Hub account?",
-        message:
-          "This can't be undone. Type your account's email, or its username if it has no email, to confirm.",
-        notice: "Chats and projects on your nodes stay there.",
+        title: t("delete.confirm"),
+        message: t("delete.detail"),
+        notice: t("delete.noteProjects"),
         destructive: true,
-        submitLabel: "Delete account",
+        submitLabel: t("delete.title"),
         completionMessage: null,
         fields: withStepUp([
-          field("text", "Email or username", "you@example.com", draft.text, {
+          field("text", t("delete.field"), "you@example.com", draft.text, {
             keyboardType: "email-address",
             maxLength: MAX_DELETE_IDENTIFIER_LENGTH,
           }),

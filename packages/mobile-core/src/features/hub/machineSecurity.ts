@@ -1,5 +1,7 @@
+import { i18n } from "@ryco/client-runtime/i18n";
 import { hostedHubStore } from "@ryco/client-runtime/authorization";
 
+import { hubText } from "./texts.ts";
 import { subscribeAll } from "../../bridge/source.ts";
 import {
   isMobileHostedModeAvailable,
@@ -12,7 +14,6 @@ import { channelSessions, subscribeChannelSessions, trustModel } from "./lazy.ts
 import { CLAIM_SYMBOLS } from "./model/e2eeTrustSymbols.ts";
 import type { E2eeTrustAction } from "./model/e2eeTrustUiModel.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
-import { UNKNOWN_MACHINE } from "./model/verificationCopy.ts";
 
 const NOTHING = {
   loading: true,
@@ -39,6 +40,7 @@ function readView(reference: HubMachineReference) {
   return {
     target,
     view: model.deriveE2eeSecurityView({
+      t: hubText(),
       session: sessions.getMobileE2eeSessionState(target.environmentId),
       hostedModeAvailable: isMobileHostedModeAvailable(),
       // The trust store reports a document it cannot read only by refusing each change to it.
@@ -59,12 +61,22 @@ function decisionOf(action: E2eeTrustAction): SecurityDecision | null {
 export function machineSecuritySource(reference: HubMachineReference) {
   return {
     read: () => {
+      const t = hubText();
+      const titles = {
+        machineTitle: t("security.machine"),
+        diagnosticsTitle: t("security.thisDevice"),
+      };
       const current = readView(reference);
       if (current === null) {
         const known = resolveExactNodeRoute(reference, hostedHubStore.getState().nodes) !== null;
         const loading = known || isDirectoryPending();
         return {
-          state: { ...NOTHING, loading, unavailable: loading ? null : UNKNOWN_MACHINE },
+          state: {
+            ...NOTHING,
+            ...titles,
+            loading,
+            unavailable: loading ? null : t("verify.missing"),
+          },
           lists: { diagnostics: [] },
         };
       }
@@ -99,6 +111,7 @@ export function machineSecuritySource(reference: HubMachineReference) {
       });
       return {
         state: {
+          ...titles,
           loading: false,
           unavailable: view.available ? null : view.unavailableMessage,
           machineLabel: target.node.label,
@@ -123,12 +136,20 @@ export function machineSecuritySource(reference: HubMachineReference) {
           ],
           diagnosticsCaption: view.diagnosticsCaption,
         },
-        lists: { diagnostics: view.diagnostics },
+        lists: {
+          diagnostics: view.diagnostics.map(({ id, label, count }) => ({
+            id,
+            label,
+            count,
+            attempts: t("security.attempts", { count }),
+          })),
+        },
       };
     },
     subscribe: (listener: () => void) =>
       subscribeAll(
         [
+          i18n.subscribe,
           trustModel.subscribe,
           subscribeChannelSessions,
           (changed) => hostedHubStore.subscribe(changed),

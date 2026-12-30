@@ -29,7 +29,7 @@ struct NodeSecurityScreen: View {
                 .accessibilityIdentifier("security.unavailable")
             } else {
               sections(state)
-              diagnostics(store.lists.diagnostics.rows.map(\.value), state.diagnosticsCaption)
+              diagnostics(store.lists.diagnostics.rows.map(\.value), state)
             }
           }
           .padding(.horizontal, .ryco.pageInset)
@@ -43,7 +43,7 @@ struct NodeSecurityScreen: View {
 
   @ViewBuilder private func sections(_ state: HubSecurityTopic.State) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x1) {
-      Text("Machine").rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
+      Text(state.machineTitle).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
       Text(state.machineLabel).rycoFont(.footnote, .bold).foregroundStyle(.ryco.foreground)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,10 +76,10 @@ struct NodeSecurityScreen: View {
   }
 
   @ViewBuilder
-  private func diagnostics(_ rows: [HubDiagnostic], _ caption: String) -> some View {
+  private func diagnostics(_ rows: [HubDiagnostic], _ state: HubSecurityTopic.State) -> some View {
     if !rows.isEmpty {
       VStack(alignment: .leading, spacing: .ryco.x2_5) {
-        Text("On this device")
+        Text(state.diagnosticsTitle)
           .rycoFont(.footnote, .medium)
           .foregroundStyle(.ryco.foregroundMuted)
           .accessibilityAddTraits(.isHeader)
@@ -91,7 +91,7 @@ struct NodeSecurityScreen: View {
                 .foregroundStyle(.ryco.foregroundMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
               if row.count > 1 {
-                Text("\(row.count) attempts")
+                Text(row.attempts)
                   .rycoFont(.label)
                   .foregroundStyle(.ryco.foregroundTertiary)
               }
@@ -102,7 +102,7 @@ struct NodeSecurityScreen: View {
           }
         }
         .rycoSurface(.ryco.card, border: .ryco.border)
-        Text(caption)
+        Text(state.diagnosticsCaption)
           .rycoFont(.label, leading: .relaxed)
           .foregroundStyle(.ryco.foregroundMuted)
       }

@@ -11,6 +11,7 @@ import {
 } from "@ryco/client-runtime/rpc";
 import type { WorkspaceNativeTrustState } from "@ryco/client-runtime/state/workspace";
 
+import { hubText, type HubText } from "./texts.ts";
 import { every, subscribeAll } from "../../bridge/source.ts";
 import { mobileHostedConnectionsStore } from "../../connection/hostedConnectionCoordinator.ts";
 import {
@@ -29,15 +30,10 @@ import type { PhoneCore } from "../../runtime.ts";
 import { resolveMachineKind } from "../chats/model/machineKindModel.ts";
 import { factRow, iconLabel, machineTexts, NOTICE_CLOCK_MS } from "../connection/machines.ts";
 import { hubNodePlatformLabel } from "../connection/model/machineAccessModel.ts";
+import { connectionText } from "../connection/texts.ts";
 import { machineSettingsSummary } from "../connection/model/machineSettingsModel.ts";
 import { machineDetail, machineListRow } from "../connection/model/machinesSheetModel.ts";
-import {
-  channelStatus,
-  CONTINUE_IN_BROWSER,
-  isCheckingSavedSignIn,
-  NOT_REACHED,
-  readHubState,
-} from "./hubSession.ts";
+import { channelStatus, isCheckingSavedSignIn, readHubState } from "./hubSession.ts";
 import { subscribeChannelSessions } from "./lazy.ts";
 import { readRevocation } from "./machineRevoke.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
@@ -74,15 +70,15 @@ const OFFERED: HubNodeSectionActions = {
   removeDirectAccess: () => undefined,
 };
 
-const WORDS = {
-  leave: "All nodes",
-  refresh: "Refresh",
-  retry: "Retry",
-  notLeft: "Could not leave the machine",
-  notRefreshed: "Not refreshed",
-  notConnected: "Could not connect",
-  notReached: NOT_REACHED,
-};
+const words = (t: HubText) => ({
+  leave: t("machine.all"),
+  refresh: t("machine.refresh"),
+  retry: t("machine.retry"),
+  notLeft: t("machine.notLeft"),
+  notRefreshed: t("machine.notRefreshed"),
+  notConnected: t("machine.notConnected"),
+  notReached: t("session.notReached"),
+});
 
 type Trust = ReadonlyMap<string, WorkspaceNativeTrustState>;
 
@@ -107,6 +103,7 @@ function readSection(trust: Trust, tracker: SettledHostedStatusTracker | null) {
   const current = statusOf(state);
   tracker?.update({ ...current, selectionKey: hostedSelectionKey(state.selectedNode) });
   const model = deriveHubNodeSectionModel({
+    t: hubText(),
     state,
     available: isMobileHostedModeAvailable(),
     connections: mobileHostedConnectionsStore.getState().selectedNodes,
@@ -146,7 +143,7 @@ function describe(section: Section, trust: Trust, { row, node }: Found) {
       catalogKind: null,
       platformOs: row.platformOs,
     }),
-    blocker: hubMachineBlocker(section.state, node, trust.get(row.environmentId)),
+    blocker: hubMachineBlocker(section.state, node, trust.get(row.environmentId), hubText()),
   };
 }
 
@@ -159,7 +156,7 @@ function machineRow(section: Section, trust: Trust, found: Found) {
     id: row.nodeId,
     environmentId: row.environmentId,
     ...described,
-    ...machineListRow(row.facts),
+    ...machineListRow(row.facts, connectionText()),
     selected: row.selected,
     online: node.presence.online && node.revokedAt === null,
     trust: trust.get(row.environmentId) ?? null,
@@ -167,6 +164,7 @@ function machineRow(section: Section, trust: Trust, found: Found) {
 }
 
 function machinePage(section: Section, trust: Trust, found: Found) {
+  const t = hubText();
   const { row, node } = found;
   const { config, ...described } = describe(section, trust, found);
   const iconEditable = row.canEditIcon === true;
@@ -176,7 +174,7 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     accessFooter: _accessFooter,
     forget: _forget,
     ...page
-  } = machineDetail(row.facts, { iconEditable });
+  } = machineDetail(row.facts, { iconEditable }, connectionText());
   const summary = machineSettingsSummary(config, machineTexts.read());
   const icon = config?.settings.environmentIcon ?? null;
   return {
@@ -186,11 +184,14 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     notices: page.notices.filter((notice) => notice !== described.blocker?.message),
     connection: connection.map(factRow),
     securityEnabled: security,
+    renameNote: t("machine.renameNote"),
+    accessTitle: t("machine.access"),
+    securityTitle: t("machine.security"),
     enrollment: {
-      title: "Hub",
-      idLabel: "Node ID",
-      platform: hubNodePlatformLabel(node),
-      copyLabel: "Copy ID",
+      title: t("machine.hub"),
+      idLabel: t("machine.id"),
+      platform: hubNodePlatformLabel(node, connectionText()),
+      copyLabel: t("machine.copy"),
       ...readRevocation(node),
     },
     providersSummary: summary.providers,
@@ -198,10 +199,10 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     systemSummary: summary.system,
     settingsFooter:
       node.effectiveRole !== "owner"
-        ? "Connect as the node owner to change this."
+        ? t("machine.owner")
         : iconEditable
           ? null
-          : "Reconnect to change this.",
+          : t("machine.reconnect"),
     icon,
     iconLabel: iconLabel(icon),
     iconEditable,
@@ -219,18 +220,19 @@ function machinesPhase({ state, model }: Section) {
 
 /** What stands in place of the rows, with the one thing the person can do about it. */
 function emptyMachines({ model }: Section, phase: ReturnType<typeof machinesPhase>) {
+  const t = hubText();
   switch (phase) {
     case "starting":
       return {
-        title: "Connecting to your Hub",
-        message: "Checking this device's sign-in.",
+        title: t("session.starting"),
+        message: t("session.checking"),
         action: null,
       };
     case "unreachable":
       return {
-        title: "Hub unavailable",
-        message: "Ryco could not reach your Hub. Check your connection and try again.",
-        action: { id: "retry" as const, label: "Try again" },
+        title: t("session.away"),
+        message: t("session.awayDetail"),
+        action: { id: "retry" as const, label: t("action.tryAgain") },
       };
     default:
       if (model.empty === null) return null;
@@ -238,7 +240,7 @@ function emptyMachines({ model }: Section, phase: ReturnType<typeof machinesPhas
         title: model.empty.title,
         message: model.empty.detail,
         action:
-          phase === "signed-out" ? { id: "sign-in" as const, label: CONTINUE_IN_BROWSER } : null,
+          phase === "signed-out" ? { id: "sign-in" as const, label: t("session.browser") } : null,
       };
   }
 }
@@ -249,6 +251,7 @@ export function hubMachinesSource(core: PhoneCore) {
   const trust = core.hub.trust.read;
   return {
     machines: () => {
+      const t = hubText();
       const section = readSection(trust(), tracker);
       const { model } = section;
       const phase = machinesPhase(section);
@@ -256,7 +259,8 @@ export function hubMachinesSource(core: PhoneCore) {
       return {
         state: {
           phase,
-          title: "Hub nodes",
+          title: t("machine.nodes"),
+          missing: { title: t("machine.missing"), message: t("machine.unpaired") },
           status:
             ready && model.statusTone !== null
               ? { ...model.statusTone, text: model.statusText }
@@ -266,7 +270,7 @@ export function hubMachinesSource(core: PhoneCore) {
           canRefresh: ready,
           canLeave: ready && model.allNodes !== undefined,
           canRetry: ready && model.retry !== undefined,
-          words: WORDS,
+          words: words(t),
         },
         rows: model.rows.flatMap((row) => {
           const found = findMachine(section, row);
@@ -275,10 +279,12 @@ export function hubMachinesSource(core: PhoneCore) {
       };
     },
     machine: (reference: HubMachineReference) => {
+      const t = hubText();
       const section = readSection(trust(), tracker);
       const found = findMachine(section, reference);
       return {
         loading: found === null && isDirectoryPending(),
+        missing: { title: t("machine.missing"), message: t("machine.notListed") },
         page: found === null ? null : machinePage(section, trust(), found),
       };
     },

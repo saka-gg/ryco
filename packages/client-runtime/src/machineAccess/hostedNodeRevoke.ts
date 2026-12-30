@@ -213,8 +213,8 @@ export const HOSTED_NODE_REVOKE_ACTION_LABEL = "Revoke";
  * It names the node. "Node revoked" over a list of near-identical rows is the
  * same failure the confirmation's own title exists to avoid.
  */
-export function hostedNodeRevokedNotice(label: string): string {
-  return `${label} was revoked. It is gone from this Hub's directory for every account, and this cannot be undone.`;
+export function hostedNodeRevokedNotice(label: string, t: NodeRevokeTranslator = english): string {
+  return t("revokedNotice", { label });
 }
 
 /**

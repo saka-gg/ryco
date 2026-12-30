@@ -1,3 +1,4 @@
+import { englishHubText, type HubText } from "../texts.ts";
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import type { ExternalIdentityConfigResponse } from "@ryco/contracts/hosted-identity";
 import {
@@ -176,6 +177,7 @@ export interface HostedAccountView {
 }
 
 export interface HostedSignInViewInput {
+  readonly t?: HubText;
   readonly state: HostedHubState;
   readonly externalIdentityConfiguration: ExternalIdentityConfigResponse | null;
   /** `isMobileHostedModeAvailable()` — hosted config plus a usable hardware key. */
@@ -200,6 +202,7 @@ export interface HostedSignInViewInput {
 }
 
 export interface HostedAccountViewInput {
+  readonly t?: HubText;
   readonly state: HostedHubState;
   readonly hostedModeAvailable: boolean;
   /** §4.4's locked mode, for the same reason {@link HostedSignInViewInput} takes it. */
@@ -227,11 +230,7 @@ export interface HostedAccountViewInput {
  * independently of the Hub, so the copy names both outcomes rather than
  * promising the first.
  */
-export const HOSTED_DEVICE_REMOVED_MESSAGE =
-  "This device was removed from your Hub's encrypted devices, so it cannot reach your nodes. Sign out, then sign in again to set it up again. If it still shows Device encryption unavailable after that, your Hub cannot re-enroll this installation; reinstalling Ryco sets it up with new keys.";
-
-const DELIVERY_UNKNOWN_MESSAGE =
-  "A request may or may not have reached the node. Ryco did not resend it automatically.";
+export const HOSTED_DEVICE_REMOVED_MESSAGE = englishHubText("session.removed");
 
 function action(
   id: HostedAuthActionId,
@@ -258,17 +257,18 @@ const signInAction = (label: string): HostedAuthAction =>
 
 /** Generic system-browser handoff for native surfaces that also offer direct credentials. */
 export const deriveHostedBrowserSignInAction = (): HostedAuthAction =>
-  signInAction("Continue in browser");
+  signInAction(englishHubText("session.browser"));
 
 /** Provider-specific native handoffs. Policy absence means no affordance. */
 export function deriveHostedProviderSignInActions(
   configuration: ExternalIdentityConfigResponse | null,
+  t: HubText = englishHubText,
 ): ReadonlyArray<HostedAuthAction> {
   const github =
     configuration?.providers.find((provider) => provider.provider === "github") ?? null;
   return github?.login === true
     ? [
-        action("sign-in-github", "Continue with GitHub", () =>
+        action("sign-in-github", t("session.github"), () =>
           hostedHubController.signInWithExternalProvider("github"),
         ),
       ]
@@ -414,24 +414,24 @@ export function hostedMachineTone(
   return "connecting";
 }
 
-function deliveryUnknownView(state: HostedHubState): HostedDeliveryUnknownView | null {
+function deliveryUnknownView(state: HostedHubState, t: HubText): HostedDeliveryUnknownView | null {
   if (state.sessionStatus !== "delivery-unknown") return null;
   const recovered = state.sessionRecoveredAfterUnknown;
   return {
-    message: DELIVERY_UNKNOWN_MESSAGE,
+    message: t("session.deliveryUnknown"),
     action: action(
       "acknowledge-delivery-unknown",
-      recovered ? "Acknowledge" : "Synchronizing…",
+      recovered ? t("session.acknowledge") : t("session.sync"),
       () => hostedHubController.acknowledgeDeliveryUnknown(),
       { disabled: !recovered },
     ),
   };
 }
 
-function roleLabel(state: HostedHubState): string | null {
+function roleLabel(state: HostedHubState, t: HubText): string | null {
   const role = state.account?.role ?? null;
   if (role === null) return null;
-  return `${role.charAt(0).toUpperCase()}${role.slice(1)}`;
+  return t(`role.${role}`);
 }
 
 /** The surface the sign-in sheet shows, in strict precedence order. */
@@ -452,9 +452,10 @@ function resolveSignInSurface(input: HostedSignInViewInput): HostedSignInSurface
 
 /** The hosted sign-in sheet (`Onboarding`), as a bounded view model. */
 export function deriveHostedSignInView(input: HostedSignInViewInput): HostedSignInView {
+  const t = input.t ?? englishHubText;
   const { state } = input;
   const surface = resolveSignInSurface(input);
-  const pairDevice = action("pair-device", "Add a machine directly", input.onPairDevice);
+  const pairDevice = action("pair-device", t("session.direct"), input.onPairDevice);
   const base = {
     surface,
     busy: false,
@@ -472,9 +473,8 @@ export function deriveHostedSignInView(input: HostedSignInViewInput): HostedSign
     case "unavailable":
       return {
         ...base,
-        title: "Hub sign-in unavailable",
-        detail:
-          "This build has no Ryco Hub, or this device cannot create the hardware-backed key a Hub session requires. Pair a Ryco node directly instead.",
+        title: t("session.unavailable"),
+        detail: t("session.unavailableDetail"),
         // Deliberately no error text: `errorMessage` describes the hosted
         // session, and there is no hosted session to describe.
         errorMessage: null,
@@ -483,52 +483,55 @@ export function deriveHostedSignInView(input: HostedSignInViewInput): HostedSign
     case "hub-unreachable":
       return {
         ...base,
-        title: "Hub unavailable",
-        detail: "Ryco could not reach your Hub. Check your connection and try again.",
-        primaryAction: action("retry-hub", "Try again", () => void hostedHubController.bootstrap()),
+        title: t("session.away"),
+        detail: t("session.awayDetail"),
+        primaryAction: action(
+          "retry-hub",
+          t("action.tryAgain"),
+          () => void hostedHubController.bootstrap(),
+        ),
         secondaryAction: pairDevice,
       };
     case "authenticating":
       return {
         ...base,
-        title: "Finish in your browser",
-        detail: "Sign in to your Hub and approve this device. Ryco will return here automatically.",
+        title: t("session.finish"),
+        detail: t("session.finishDetail"),
         busy: true,
-        primaryAction: action("cancel-authentication", "Cancel", () =>
+        primaryAction: action("cancel-authentication", t("action.cancel"), () =>
           hostedHubController.cancelAuthentication(),
         ),
       };
     case "signing-out":
       return {
         ...base,
-        title: "Signing out",
-        detail: "Ending this device's Hub session.",
+        title: t("session.signingOut"),
+        detail: t("session.ending"),
         busy: true,
       };
     case "session-expired":
       return {
         ...base,
-        title: "Your session expired",
-        detail: "Continue in your browser to reconnect this device to your Hub.",
-        primaryAction: signInAction("Continue in browser"),
-        providerActions: deriveHostedProviderSignInActions(input.externalIdentityConfiguration),
+        title: t("session.expired"),
+        detail: t("session.reconnect"),
+        primaryAction: signInAction(t("session.browser")),
+        providerActions: deriveHostedProviderSignInActions(input.externalIdentityConfiguration, t),
       };
     case "first-run":
       return {
         ...base,
-        title: "Set up your Hub",
-        detail:
-          "This Hub has no account yet. Continue in your browser to create the first owner, then approve this device.",
-        primaryAction: signInAction("Continue in browser"),
-        providerActions: deriveHostedProviderSignInActions(input.externalIdentityConfiguration),
+        title: t("session.firstRun"),
+        detail: t("session.firstRunDetail"),
+        primaryAction: signInAction(t("session.browser")),
+        providerActions: deriveHostedProviderSignInActions(input.externalIdentityConfiguration, t),
       };
     case "recovery-codes":
       return {
         ...base,
-        title: "Save your recovery codes",
-        detail: "These codes are shown once. Ryco does not store them on this device.",
+        title: t("account.saveCodes"),
+        detail: t("account.saveDetail"),
         recoveryCodes: state.recoveryCodes,
-        primaryAction: action("dismiss-recovery-codes", "I saved the codes", () =>
+        primaryAction: action("dismiss-recovery-codes", t("account.savedCodes"), () =>
           hostedHubController.dismissRecoveryCodes(),
         ),
       };
@@ -536,25 +539,24 @@ export function deriveHostedSignInView(input: HostedSignInViewInput): HostedSign
       const status = statusOf(state, input.e2eeStatus, input.nativeDeviceSecurityStatus);
       return {
         ...base,
-        title: "Connected to your Hub",
+        title: t("session.connected"),
         detail:
           state.account === null
-            ? "This device has a Hub session."
-            : `Signed in as ${state.account.displayName}.`,
+            ? t("session.active")
+            : t("session.signedInAs", { name: state.account.displayName }),
         statusText: status.text,
         statusIndicator: status.indicator,
-        deliveryUnknown: deliveryUnknownView(state),
-        primaryAction: action("done", "Done", input.onDone),
+        deliveryUnknown: deliveryUnknownView(state, t),
+        primaryAction: action("done", t("action.done"), input.onDone),
       };
     }
     case "signed-out":
       return {
         ...base,
-        title: "Log in or sign up",
-        detail:
-          "Continue in your browser, choose any sign-in method your Hub supports, then approve this device.",
-        primaryAction: signInAction("Continue in browser"),
-        providerActions: deriveHostedProviderSignInActions(input.externalIdentityConfiguration),
+        title: t("session.signIn"),
+        detail: t("session.signInDetail"),
+        primaryAction: signInAction(t("session.browser")),
+        providerActions: deriveHostedProviderSignInActions(input.externalIdentityConfiguration, t),
       };
   }
 }
@@ -568,7 +570,7 @@ export function deriveHostedSignInView(input: HostedSignInViewInput): HostedSign
  * `hostedAccountModel.ts` alongside password, two-factor, and email, and this
  * model no longer reaches the browser at all from an authenticated session.
  */
-function accountRows(state: HostedHubState): ReadonlyArray<HostedAccountRow> {
+function accountRows(state: HostedHubState, t: HubText): ReadonlyArray<HostedAccountRow> {
   const row = (
     id: HostedAuthActionId,
     label: string,
@@ -588,15 +590,15 @@ function accountRows(state: HostedHubState): ReadonlyArray<HostedAccountRow> {
   });
 
   return [
-    row("sign-out", "Sign out", () => void hostedHubController.signOut(), {
+    row("sign-out", t("session.signOut"), () => void hostedHubController.signOut(), {
       destructive: true,
       confirm: {
-        title: "Sign out of your Hub?",
+        title: t("session.confirmSignOut"),
         message:
           state.selectedNode === null
-            ? "This device's Hub session ends. Directly paired devices are unaffected."
-            : `This device's Hub session ends and ${state.selectedNode.label} disconnects. Directly paired devices are unaffected.`,
-        confirmText: "Sign out",
+            ? t("session.signOutDetail")
+            : t("session.signOutMachine", { machine: state.selectedNode.label }),
+        confirmText: t("session.signOut"),
         destructive: true,
       },
     }),
@@ -605,7 +607,7 @@ function accountRows(state: HostedHubState): ReadonlyArray<HostedAccountRow> {
 
 /** The hosted account surface in Settings, as a bounded view model. */
 export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAccountView {
-  const { state } = input;
+  const { state, t = englishHubText } = input;
   // With no node selected (the phone's "All machines") there is no node
   // connection to report on: the surface is the account's, and it is current
   // once the account and the directory are.
@@ -649,8 +651,8 @@ export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAc
       capabilityNotice: null,
       errorMessage: null,
       signedIn: false,
-      title: "Hub unavailable",
-      detail: "This build has no Ryco Hub.",
+      title: t("session.away"),
+      detail: t("session.noHub"),
     };
   }
 
@@ -658,12 +660,12 @@ export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAc
     return {
       ...base,
       signedIn: false,
-      title: "Not signed in",
+      title: t("session.signedOut"),
       detail:
         state.accountStatus === "session-expired"
-          ? "Your Hub session expired. Continue in your browser to reconnect this device."
-          : "Continue in your browser to sign in and reach the nodes on your Hub.",
-      signInAction: action("sign-in", "Continue in browser", input.onSignIn),
+          ? t("session.expiredDetail")
+          : t("session.signedOutDetail"),
+      signInAction: action("sign-in", t("session.browser"), input.onSignIn),
     };
   }
 
@@ -683,24 +685,22 @@ export function deriveHostedAccountView(input: HostedAccountViewInput): HostedAc
     // do. The DPoP binding, by contrast, is true of every session this app
     // holds.
     detail:
-      input.nativeDeviceSecurityStatus === "revoked"
-        ? HOSTED_DEVICE_REMOVED_MESSAGE
-        : "Every request from this device is signed with a key held in its secure hardware.",
+      input.nativeDeviceSecurityStatus === "revoked" ? t("session.removed") : t("session.signed"),
     displayName: state.account.displayName,
-    roleLabel: roleLabel(state),
+    roleLabel: roleLabel(state, t),
     statusText: status?.text ?? null,
     statusIndicator: status?.indicator ?? null,
-    rows: accountRows(state),
+    rows: accountRows(state, t),
     recoveryCodes: state.recoveryCodes,
     dismissRecoveryCodes:
       state.recoveryCodes.length > 0
         ? action(
             "dismiss-recovery-codes",
-            "I saved the codes",
+            t("account.savedCodes"),
             () => hostedHubController.dismissRecoveryCodes(),
             { disabled: input.actionStatus === "regenerating-recovery-codes" },
           )
         : null,
-    deliveryUnknown: deliveryUnknownView(state),
+    deliveryUnknown: deliveryUnknownView(state, t),
   };
 }

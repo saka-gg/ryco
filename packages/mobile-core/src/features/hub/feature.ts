@@ -5,15 +5,16 @@ import {
 } from "@ryco/client-runtime/authorization";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 
+import { hubText } from "./texts.ts";
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { acquireMobileHostedNode } from "../../hostedHub/acquireNode.ts";
 import { mobileLinkedDirectAccessStore } from "../../hostedHub/linkedDirectAccessState.ts";
 import type { PhoneCore } from "../../runtime.ts";
-import { ICON_CHOICES, saveMachineIcon } from "../connection/machines.ts";
+import { iconChoices, saveMachineIcon } from "../connection/machines.ts";
 import type { MachineActionId } from "../connection/model/machinesSheetModel.ts";
 import { hubContract, type AccountPageState } from "./contract.ts";
 import { hubMachinesSource, readHubMachine, type HubMachineReference } from "./hubMachines.ts";
-import { ACCOUNT_WORDS, createHubSession } from "./hubSession.ts";
+import { accountWords, createHubSession } from "./hubSession.ts";
 import { lazyModule } from "./lazy.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
 import { revokeMachine } from "./machineRevoke.ts";
@@ -36,7 +37,7 @@ const renameItemFailure = failureOf(hubContract.commands.renameAccountItem);
 
 /** The account's page and every decision on it: no part of a launch. */
 const accountPage = lazyModule(() => import("./account.ts"));
-const ACCOUNT_LOADING: AccountPageState = {
+const accountLoading = (): AccountPageState => ({
   loading: true,
   sections: [],
   deleteAccount: null,
@@ -45,8 +46,8 @@ const ACCOUNT_LOADING: AccountPageState = {
   retryLabel: null,
   recoveryCodes: null,
   prompt: null,
-  words: ACCOUNT_WORDS,
-};
+  words: accountWords(hubText()),
+});
 
 function subscribeAccount(listener: () => void): () => void {
   let stop: (() => void) | null = null;
@@ -78,8 +79,6 @@ async function accountStep(
     throw fail("failed", error instanceof Error ? error.message : String(error), error);
   }
 }
-
-const NOT_OFFERED = "This machine does not offer that right now.";
 
 /** Ends a sign-in under way. One that already succeeded stays signed in. */
 function cancelSignIn(): void {
@@ -125,7 +124,7 @@ async function runAction(
     }
     default:
       // The others open a screen.
-      throw actionFailure("not-allowed", NOT_OFFERED);
+      throw actionFailure("not-allowed", hubText()("machine.notOffered"));
   }
 }
 
@@ -141,7 +140,7 @@ export function hubFeature(core: PhoneCore): Feature {
       }),
       account: () => ({
         read: () => ({
-          state: accountPage.read()?.readAccountPage() ?? ACCOUNT_LOADING,
+          state: accountPage.read()?.readAccountPage() ?? accountLoading(),
           lists: {},
         }),
         subscribe: subscribeAccount,
@@ -160,7 +159,7 @@ export function hubFeature(core: PhoneCore): Feature {
         const source = hubMachinesSource(core);
         return {
           read: () => ({
-            state: { ...source.machine(reference), iconChoices: ICON_CHOICES },
+            state: { ...source.machine(reference), iconChoices: iconChoices() },
             lists: {},
           }),
           subscribe: source.subscribe,
@@ -179,12 +178,12 @@ export function hubFeature(core: PhoneCore): Feature {
       signIn: async ({ method }, { signal }) => {
         const { accountStatus } = hostedHubStore.getState();
         if (accountStatus === "authenticating" || accountStatus === "signing-out") {
-          throw signInFailure("busy", "Another sign-in is under way.");
+          throw signInFailure("busy", hubText()("session.busy"));
         }
         if (!(await session.prepare())) {
-          throw signInFailure("unavailable", "This device cannot sign in to a Hub.");
+          throw signInFailure("unavailable", hubText()("session.cannotSignIn"));
         }
-        if (signal.aborted) throw signInFailure("closed", "The sign-in was cancelled.");
+        if (signal.aborted) throw signInFailure("closed", hubText()("session.cancelled"));
         // The saved sign-in may have come back while the key was loading.
         if (hostedHubStore.getState().accountStatus !== "authenticated") {
           signal.addEventListener("abort", cancelSignIn);
@@ -201,7 +200,7 @@ export function hubFeature(core: PhoneCore): Feature {
           return { displayName: state.account.displayName };
         }
         if (state.errorMessage === null) {
-          throw signInFailure("closed", "The sign-in was cancelled.");
+          throw signInFailure("closed", hubText()("session.cancelled"));
         }
         throw signInFailure(state.errorReason ?? "failed", state.errorMessage);
       },
@@ -265,7 +264,8 @@ export function hubFeature(core: PhoneCore): Feature {
           machine?.page.actions.some((entry) => entry.id === action && entry.enabled) === true ||
           machine?.page.connection.some((entry) => entry.action === action && entry.enabled) ===
             true;
-        if (machine === null || !offered) throw actionFailure("not-allowed", NOT_OFFERED);
+        if (machine === null || !offered)
+          throw actionFailure("not-allowed", hubText()("machine.notOffered"));
         const problem = await runAction(reference, machine.row.label, action);
         if (problem !== null) throw actionFailure("failed", problem);
         return {};
@@ -273,7 +273,7 @@ export function hubFeature(core: PhoneCore): Feature {
       prepareSecurity: async (reference) => {
         const target = resolveExactNodeRoute(reference, hostedHubStore.getState().nodes);
         if (target === null) {
-          throw prepareFailure("not-allowed", "Your Hub does not list this machine.");
+          throw prepareFailure("not-allowed", hubText()("machine.notListed"));
         }
         await acquireMobileHostedNode(target.nodeId);
         return {};
@@ -288,17 +288,17 @@ export function hubFeature(core: PhoneCore): Feature {
       },
       renameMachine: async ({ label, ...reference }) => {
         if ((await readHubMachine(reference))?.page.renameEnabled !== true) {
-          throw renameFailure("not-allowed", "Only the node's owner can rename it.");
+          throw renameFailure("not-allowed", hubText()("machine.onlyOwner"));
         }
         if (label.trim() === "") {
-          throw renameFailure("not-allowed", "Enter a name for this machine.");
+          throw renameFailure("not-allowed", hubText()("machine.enterName"));
         }
         try {
           await getHostedHubApi().renameNode(reference.nodeId, label);
         } catch (error) {
           throw renameFailure(
             "failed",
-            error instanceof Error ? error.message : "The name could not be saved. Try again.",
+            error instanceof Error ? error.message : hubText()("machine.nameFailed"),
             error,
           );
         }
@@ -316,23 +316,20 @@ export function hubFeature(core: PhoneCore): Feature {
           editable &&
           (await saveMachineIcon(core, EnvironmentId.make(reference.environmentId), kind).catch(
             (error: unknown) => {
-              throw iconFailure(
-                "failed",
-                "Could not save the icon. Reconnect to the machine and try again.",
-                error,
-              );
+              throw iconFailure("failed", hubText()("machine.iconFailed"), error);
             },
           ));
         if (!saved) {
-          throw iconFailure("not-allowed", "Connect as the device owner to change its icon.");
+          throw iconFailure("not-allowed", hubText()("machine.iconOwner"));
         }
         return {};
       },
       runSecurityAction: async ({ action, ...reference }) => {
         const outcome = await runSecurityDecision(reference, action);
-        if (outcome === "not-offered") throw securityFailure("not-offered", NOT_OFFERED);
+        if (outcome === "not-offered")
+          throw securityFailure("not-offered", hubText()("machine.notOffered"));
         if (outcome === "failed") {
-          throw securityFailure("failed", "This phone could not save that. Nothing was changed.");
+          throw securityFailure("failed", hubText()("security.notSaved"));
         }
         return {};
       },

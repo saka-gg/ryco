@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
 import {
   hostedAccountStore,
   hostedHubController,
@@ -124,9 +126,9 @@ it("shows every state of the account the app's UI tests are given", async () => 
   const account = host.subscribe("hub.account", {});
   await eventually(() => host.value(session));
   const read = () => host.value<Topics["account"]>(account).state;
-  await vi.waitFor(() => expect(read().loading).toBe(false));
+  await eventually(() => expect(read().loading).toBe(false));
   const readSession = () => host.value<Topics["session"]>(session).state;
-  await vi.waitFor(() => expect(readSession().phase).not.toBe("starting"));
+  await eventually(() => expect(readSession().phase).not.toBe("starting"));
 
   const states: Record<string, unknown> = {
     session: readSession(),
@@ -232,10 +234,10 @@ it("shows every state of the account the app's UI tests are given", async () => 
   await keep("codes");
 
   // Times are in the language and time zone of whoever runs this.
-  const times = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const times = localeFormatters(i18n.getSnapshot().selection);
   let text = `${JSON.stringify({ ...states, prompts }, null, 1)}\n`;
   for (const time of [device.createdAt, NOW - DAY]) {
-    text = text.replaceAll(times.format(new Date(time)), "Apr 1, 2036 at 10:00 AM");
+    text = text.replaceAll(times.date(time, "dateTime"), "Apr 1, 2036 at 10:00 AM");
   }
   await expect(text).toMatchFileSnapshot(STATES);
 });

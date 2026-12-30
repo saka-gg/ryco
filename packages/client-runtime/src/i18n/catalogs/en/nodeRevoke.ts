@@ -8,6 +8,8 @@ export const nodeRevokeMessages = defineMessages("nodeRevoke", {
   title: "Revoke {node}?",
   subjectPrompt:
     "Check the identifier below against the machine you meant. Two nodes can carry the same name, and this is the only value that tells them apart.",
+  revokedNotice:
+    "{label} was revoked. It is gone from this Hub's directory for every account, and this cannot be undone.",
   "subject.node": "Node",
   "subject.id": "Node ID",
   "subject.platform": "Platform",

@@ -161,6 +161,9 @@ const HubMachinePage = Schema.Struct({
   blocker: Schema.NullOr(MachineBlocker),
   /** Whether the page leads to `hub.security`. */
   securityEnabled: Schema.Boolean,
+  renameNote: Schema.String,
+  accessTitle: Schema.String,
+  securityTitle: Schema.String,
 }).annotate({ identifier: "MachinePage" });
 
 const Identity = Schema.Struct({
@@ -459,6 +462,7 @@ export const hubContract = defineFeature("hub", {
         /** Whether the connection to the machine in use failed for good. */
         canRetry: Schema.Boolean,
         words: MachinesWords,
+        missing: Notice,
       }),
       lists: { rows: list(HubMachineRow) },
     }),
@@ -468,6 +472,7 @@ export const hubContract = defineFeature("hub", {
       state: Schema.Struct({
         loading: Schema.Boolean,
         page: Schema.NullOr(HubMachinePage),
+        missing: Notice,
         iconChoices: Schema.Array(IconChoice),
       }),
       lists: {},
@@ -480,6 +485,8 @@ export const hubContract = defineFeature("hub", {
         /** Shown in place of everything else, when it is not null. */
         unavailable: Schema.NullOr(Schema.String),
         machineLabel: Schema.String,
+        machineTitle: Schema.String,
+        diagnosticsTitle: Schema.String,
         channel: Schema.Struct({
           /** Whether nobody but the machine can read it: what may be drawn as good. */
           encrypted: Schema.Boolean,
@@ -503,7 +510,12 @@ export const hubContract = defineFeature("hub", {
       }),
       lists: {
         diagnostics: list(
-          Schema.Struct({ id: Schema.String, label: Schema.String, count: Schema.Int }).annotate({
+          Schema.Struct({
+            id: Schema.String,
+            label: Schema.String,
+            count: Schema.Int,
+            attempts: Schema.String,
+          }).annotate({
             identifier: "Diagnostic",
           }),
         ),
@@ -522,6 +534,15 @@ export const hubContract = defineFeature("hub", {
         /** Shown in place of everything else, when it is not null. */
         unavailable: Schema.NullOr(Schema.String),
         path: VerificationPath,
+        words: Schema.Struct({
+          notTaken: Schema.String,
+          close: Schema.String,
+          noCamera: Schema.String,
+          copyNumber: Schema.String,
+          notClosed: Schema.String,
+          requesting: Schema.String,
+          verifying: Schema.String,
+        }).annotate({ identifier: "VerificationWords" }),
         title: Schema.String,
         machineLabel: Schema.NullOr(Schema.String),
         message: Schema.String,
@@ -547,6 +568,7 @@ export const hubContract = defineFeature("hub", {
         identities: Schema.Array(Identity),
         fingerprint: Schema.NullOr(
           Schema.Struct({
+            label: Schema.String,
             placeholder: Schema.String,
             value: Schema.String,
             error: Schema.NullOr(Schema.String),

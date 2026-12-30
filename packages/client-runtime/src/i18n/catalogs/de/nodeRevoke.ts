@@ -10,6 +10,8 @@ export default {
   title: "{node} widerrufen?",
   subjectPrompt:
     "Vergleiche die ID unten mit dem Gerät, das du meinst. Zwei Geräte können gleich heißen, und nur dieser Wert unterscheidet sie.",
+  revokedNotice:
+    "Der Zugriff von {label} wurde widerrufen. Der Rechner wurde für alle Konten dieses Hubs entfernt. Das lässt sich nicht rückgängig machen.",
   "subject.node": "Gerät",
   "subject.id": "Geräte-ID",
   "subject.platform": "Plattform",

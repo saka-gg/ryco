@@ -32,7 +32,7 @@ import Testing
         enrollment: .init(
           title: "Hub", idLabel: "Node ID", platform: "Linux", copyLabel: "Copy ID",
           revokeLabel: "Revoke", detail: "", question: nil),
-        blocker: nil, securityEnabled: true))
+        blocker: nil, securityEnabled: true, renameNote: "", accessTitle: "", securityTitle: ""))
     #expect(page.kind == .miniPc && page.tone == .connecting && page.dimmed)
     #expect(page.actions.map(\.id) == [.verify] && page.actions.map(\.enabled) == [false])
     #expect(page.connection.map(\.action) == [.removeDirect])

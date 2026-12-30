@@ -4,9 +4,12 @@ import {
   hostedHubStore,
   hostedRecoveryCodeDisplayStore,
 } from "@ryco/client-runtime/authorization";
-import { ACCOUNT_E2EE_TRUST_EXPLANATION } from "@ryco/client-runtime/machineAccess/accountE2eeDevices";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
+import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
 import { NATIVE_E2EE_DEVICE_LABEL_MAX_CHARS } from "@ryco/contracts/native-e2ee";
 
+import { hubText } from "./texts.ts";
 import { subscribeAll } from "../../bridge/source.ts";
 import {
   getMobileNativeDeviceSecurityStatus,
@@ -14,7 +17,7 @@ import {
 } from "../../hostedHub/e2eeEnrollment.ts";
 import { isMobileHostedModeAvailable } from "../../hostedHub/runtimeAvailability.ts";
 import type { AccountPageState } from "./contract.ts";
-import { ACCOUNT_WORDS, channelStatus, confirmation, readHubState } from "./hubSession.ts";
+import { accountWords, channelStatus, confirmation, readHubState } from "./hubSession.ts";
 import {
   deriveHostedAccountManagementView,
   hostedAccountDraftSurvives,
@@ -28,7 +31,6 @@ import {
 import { deriveHostedAccountView, hostedStateErrorMessage } from "./model/hostedAuthModel.ts";
 import {
   deriveEncryptedDevicesView,
-  RENAME_ENCRYPTED_DEVICE_COPY,
   requireCommitted,
   revokeEncryptedDeviceConfirm,
   type EncryptedDeviceRow,
@@ -40,12 +42,12 @@ type Item = Section["items"][number];
 /** What the person asked for is not on the page now. */
 export class NotOffered extends Error {
   constructor() {
-    super("This is no longer available. Try again.");
+    super(hubText()("account.notOffered"));
   }
 }
 
 const nothing = () => undefined;
-const timestamps = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const deviceText = () => i18n.translator(i18n.getSnapshot(), settingsAccountMessages);
 
 let draft: HostedAccountPromptDraft | null = null;
 /** Counts how often the core emptied what the person had entered, as after a refused code. */
@@ -75,6 +77,7 @@ const setDraft = (next: HostedAccountPromptDraft | null): void => {
 
 const management = (): HostedAccountManagementView =>
   deriveHostedAccountManagementView({
+    t: hubText(),
     state: hostedHubStore.getState(),
     accountState: hostedAccountStore.getState(),
     draft,
@@ -87,17 +90,20 @@ const management = (): HostedAccountManagementView =>
 
 const devicesView = () => {
   const { e2eeDevices, e2eeDevicesStatus, actionStatus } = hostedAccountStore.getState();
+  const times = localeFormatters(i18n.getSnapshot().selection);
   return deriveEncryptedDevicesView({
+    t: deviceText(),
     devices: e2eeDevices ?? [],
     status: e2eeDevicesStatus ?? "idle",
     actionStatus,
-    formatTime: (value) => timestamps.format(new Date(value)),
+    formatTime: (value) => times.date(value, "dateTime"),
   });
 };
 
 const sessionView = () => {
   const state = readHubState();
   return deriveHostedAccountView({
+    t: hubText(),
     state,
     hostedModeAvailable: isMobileHostedModeAvailable(),
     e2eeStatus: channelStatus(state.selectedNode?.environmentId ?? null),
@@ -141,18 +147,18 @@ const deviceItem = (row: EncryptedDeviceRow): Item => ({
   })),
   rename: row.active
     ? {
-        label: "Rename",
-        title: RENAME_ENCRYPTED_DEVICE_COPY.title,
-        message: RENAME_ENCRYPTED_DEVICE_COPY.description,
+        label: deviceText()("e2ee.rename"),
+        title: deviceText()("e2ee.renameDialog.title"),
+        message: deviceText()("e2ee.renameDialog.description"),
         maxLength: NATIVE_E2EE_DEVICE_LABEL_MAX_CHARS,
         isEnabled: row.canChange,
       }
     : null,
   remove: row.active
     ? {
-        label: "Revoke",
+        label: deviceText()("e2ee.revoke"),
         isEnabled: row.canChange,
-        confirm: confirmation(revokeEncryptedDeviceConfirm(row.title)),
+        confirm: confirmation(revokeEncryptedDeviceConfirm(row.title, deviceText())),
       }
     : null,
 });
@@ -163,11 +169,11 @@ const MAX_CODE_LENGTH = 1024;
 const authenticatorSetup = ({ provisioningUri, secretBase32 }: HostedTotpEnrollmentView) => ({
   code:
     provisioningUri !== "" && provisioningUri.length <= MAX_CODE_LENGTH ? provisioningUri : null,
-  codeLabel: "Two-factor setup QR code",
-  noCode: "This setup key could not be drawn as a code. Enter it by hand instead.",
+  codeLabel: hubText()("totp.qr"),
+  noCode: hubText()("totp.noQr"),
   key: secretBase32,
-  keyLabel: "Setup key",
-  copyLabel: "Copy setup key",
+  keyLabel: hubText()("totp.key"),
+  copyLabel: hubText()("totp.copy"),
 });
 
 const promptOf = (prompt: HostedAccountPromptView): NonNullable<AccountPageState["prompt"]> => ({
@@ -205,6 +211,7 @@ export function readAccountPage(): AccountPageState {
   const view = management();
   const session = sessionView();
   const devices = devicesView();
+  const t = deviceText();
   const messages = [view.securityMessage, view.externalIdentityMessage, devices.notice];
   return {
     loading: false,
@@ -226,16 +233,16 @@ export function readAccountPage(): AccountPageState {
                     remove:
                       row.revoke === undefined
                         ? null
-                        : { label: "Remove", isEnabled: true, confirm: null },
+                        : { label: hubText()("account.remove"), isEnabled: true, confirm: null },
                   })),
                   view.passkeysEmptyDetail,
                 ),
           ),
           {
             id: "devices",
-            title: "Encrypted devices",
+            title: t("e2ee.title"),
             status: null,
-            footnote: `${ACCOUNT_E2EE_TRUST_EXPLANATION} A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.`,
+            footnote: [t("e2ee.trust"), t("e2ee.automatic.status")].join(" "),
             empty:
               devices.empty === null
                 ? null
@@ -251,13 +258,15 @@ export function readAccountPage(): AccountPageState {
     error: view.errorMessage,
     messages: view.available ? messages.filter((message) => message !== null) : [],
     retryLabel:
-      view.securityRetry !== null || view.externalIdentityRetry !== null ? "Try again" : null,
+      view.securityRetry !== null || view.externalIdentityRetry !== null
+        ? hubText()("action.tryAgain")
+        : null,
     recoveryCodes:
       session.dismissRecoveryCodes === null
         ? null
         : { codes: [...session.recoveryCodes], label: session.dismissRecoveryCodes.label },
     prompt: view.prompt === null ? null : promptOf(view.prompt),
-    words: ACCOUNT_WORDS,
+    words: accountWords(hubText()),
   };
 }
 
@@ -298,6 +307,7 @@ export function subscribeAccountPage(listener: () => void): () => void {
       (next) => hostedAccountStore.subscribe(next),
       (next) => hostedRecoveryCodeDisplayStore.subscribe(next),
       subscribeMobileNativeE2eeEnrollment,
+      i18n.subscribe,
     ],
     () => {
       // A question belongs to the session it was asked in.
@@ -336,6 +346,7 @@ export async function removeAccountItem(id: string): Promise<void> {
       expectedEnrollmentRevision: device.enrollmentRevision,
       reasonCode: "owner_requested",
     }),
+    deviceText(),
   );
 }
 
@@ -346,6 +357,7 @@ export async function renameAccountItem(id: string, label: string): Promise<void
       expectedEnrollmentRevision: device.enrollmentRevision,
       deviceLabel: label.trim(),
     }),
+    deviceText(),
   );
 }
 

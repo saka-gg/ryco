@@ -224,8 +224,9 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
     public var canLeave: Bool
     public var canRetry: Bool
     public var words: HubMachinesWords
+    public var missing: HubNotice
 
-    public init(phase: HubMachinesPhase, title: String, status: HubStatus?, loading: Bool, empty: HubEmptyMachines?, canRefresh: Bool, canLeave: Bool, canRetry: Bool, words: HubMachinesWords) {
+    public init(phase: HubMachinesPhase, title: String, status: HubStatus?, loading: Bool, empty: HubEmptyMachines?, canRefresh: Bool, canLeave: Bool, canRetry: Bool, words: HubMachinesWords, missing: HubNotice) {
       self.phase = phase
       self.title = title
       self.status = status
@@ -235,6 +236,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       self.canLeave = canLeave
       self.canRetry = canRetry
       self.words = words
+      self.missing = missing
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -247,6 +249,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       case canLeave
       case canRetry
       case words
+      case missing
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -260,6 +263,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.canLeave, forKey: .canLeave)
       try container.encode(self.canRetry, forKey: .canRetry)
       try container.encode(self.words, forKey: .words)
+      try container.encode(self.missing, forKey: .missing)
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -272,6 +276,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       guard left.canLeave == right.canLeave else { return false }
       guard left.canRetry == right.canRetry else { return false }
       guard left.words == right.words else { return false }
+      guard left.missing == right.missing else { return false }
       return true
     }
   }
@@ -319,17 +324,20 @@ public struct HubMachineTopic: BridgeTopic, Codable, Hashable {
   public struct State: Codable, Hashable, Sendable {
     public var loading: Bool
     public var page: HubMachinePage?
+    public var missing: HubNotice
     public var iconChoices: [HubIconChoice]
 
-    public init(loading: Bool, page: HubMachinePage?, iconChoices: [HubIconChoice]) {
+    public init(loading: Bool, page: HubMachinePage?, missing: HubNotice, iconChoices: [HubIconChoice]) {
       self.loading = loading
       self.page = page
+      self.missing = missing
       self.iconChoices = iconChoices
     }
 
     private enum CodingKeys: String, CodingKey {
       case loading
       case page
+      case missing
       case iconChoices
     }
 
@@ -337,6 +345,7 @@ public struct HubMachineTopic: BridgeTopic, Codable, Hashable {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.page, forKey: .page)
+      try container.encode(self.missing, forKey: .missing)
       try container.encode(self.iconChoices, forKey: .iconChoices)
     }
   }
@@ -379,16 +388,20 @@ public struct HubSecurityTopic: BridgeTopic, Codable, Hashable {
     public var loading: Bool
     public var unavailable: String?
     public var machineLabel: String
+    public var machineTitle: String
+    public var diagnosticsTitle: String
     public var channel: HubChannel
     public var situation: HubNotice?
     public var unverifiedHub: HubUnverifiedHub?
     public var actions: [HubSecurityAction]
     public var diagnosticsCaption: String
 
-    public init(loading: Bool, unavailable: String?, machineLabel: String, channel: HubChannel, situation: HubNotice?, unverifiedHub: HubUnverifiedHub?, actions: [HubSecurityAction], diagnosticsCaption: String) {
+    public init(loading: Bool, unavailable: String?, machineLabel: String, machineTitle: String, diagnosticsTitle: String, channel: HubChannel, situation: HubNotice?, unverifiedHub: HubUnverifiedHub?, actions: [HubSecurityAction], diagnosticsCaption: String) {
       self.loading = loading
       self.unavailable = unavailable
       self.machineLabel = machineLabel
+      self.machineTitle = machineTitle
+      self.diagnosticsTitle = diagnosticsTitle
       self.channel = channel
       self.situation = situation
       self.unverifiedHub = unverifiedHub
@@ -400,6 +413,8 @@ public struct HubSecurityTopic: BridgeTopic, Codable, Hashable {
       case loading
       case unavailable
       case machineLabel
+      case machineTitle
+      case diagnosticsTitle
       case channel
       case situation
       case unverifiedHub
@@ -412,6 +427,8 @@ public struct HubSecurityTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.unavailable, forKey: .unavailable)
       try container.encode(self.machineLabel, forKey: .machineLabel)
+      try container.encode(self.machineTitle, forKey: .machineTitle)
+      try container.encode(self.diagnosticsTitle, forKey: .diagnosticsTitle)
       try container.encode(self.channel, forKey: .channel)
       try container.encode(self.situation, forKey: .situation)
       try container.encode(self.unverifiedHub, forKey: .unverifiedHub)
@@ -423,6 +440,8 @@ public struct HubSecurityTopic: BridgeTopic, Codable, Hashable {
       guard left.loading == right.loading else { return false }
       guard ExactText.equal(left.unavailable, right.unavailable) else { return false }
       guard ExactText.equal(left.machineLabel, right.machineLabel) else { return false }
+      guard ExactText.equal(left.machineTitle, right.machineTitle) else { return false }
+      guard ExactText.equal(left.diagnosticsTitle, right.diagnosticsTitle) else { return false }
       guard left.channel == right.channel else { return false }
       guard left.situation == right.situation else { return false }
       guard left.unverifiedHub == right.unverifiedHub else { return false }
@@ -476,6 +495,7 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
     public var loading: Bool
     public var unavailable: String?
     public var path: HubVerificationPath
+    public var words: HubVerificationWords
     public var title: String
     public var machineLabel: String?
     public var message: String
@@ -492,10 +512,11 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
     public var confirmLabel: String?
     public var notes: [String]
 
-    public init(loading: Bool, unavailable: String?, path: HubVerificationPath, title: String, machineLabel: String?, message: String, messageTone: HubMessageTone, busy: Bool, error: String?, switchPathLabel: String?, approval: HubApproval?, cancelRequestLabel: String?, safetyNumber: HubSafetyNumber?, identities: [HubIdentity], fingerprint: HubFingerprintEntry?, comparison: HubComparison?, confirmLabel: String?, notes: [String]) {
+    public init(loading: Bool, unavailable: String?, path: HubVerificationPath, words: HubVerificationWords, title: String, machineLabel: String?, message: String, messageTone: HubMessageTone, busy: Bool, error: String?, switchPathLabel: String?, approval: HubApproval?, cancelRequestLabel: String?, safetyNumber: HubSafetyNumber?, identities: [HubIdentity], fingerprint: HubFingerprintEntry?, comparison: HubComparison?, confirmLabel: String?, notes: [String]) {
       self.loading = loading
       self.unavailable = unavailable
       self.path = path
+      self.words = words
       self.title = title
       self.machineLabel = machineLabel
       self.message = message
@@ -517,6 +538,7 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
       case loading
       case unavailable
       case path
+      case words
       case title
       case machineLabel
       case message
@@ -539,6 +561,7 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.unavailable, forKey: .unavailable)
       try container.encode(self.path, forKey: .path)
+      try container.encode(self.words, forKey: .words)
       try container.encode(self.title, forKey: .title)
       try container.encode(self.machineLabel, forKey: .machineLabel)
       try container.encode(self.message, forKey: .message)
@@ -560,6 +583,7 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
       guard left.loading == right.loading else { return false }
       guard ExactText.equal(left.unavailable, right.unavailable) else { return false }
       guard left.path == right.path else { return false }
+      guard left.words == right.words else { return false }
       guard ExactText.equal(left.title, right.title) else { return false }
       guard ExactText.equal(left.machineLabel, right.machineLabel) else { return false }
       guard ExactText.equal(left.message, right.message) else { return false }
@@ -2185,6 +2209,22 @@ public struct HubMachinesWords: Codable, Hashable, Sendable {
   }
 }
 
+public struct HubNotice: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String
+
+  public init(title: String, message: String) {
+    self.title = title
+    self.message = message
+  }
+
+  public static func == (left: HubNotice, right: HubNotice) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
+  }
+}
+
 public enum HubMachineActionId: String, Codable, Hashable, Sendable, CaseIterable {
   case use
   case connect
@@ -2402,8 +2442,11 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
   public var enrollment: HubEnrollment
   public var blocker: HubMachineBlocker?
   public var securityEnabled: Bool
+  public var renameNote: String
+  public var accessTitle: String
+  public var securityTitle: String
 
-  public init(label: String, kind: HubMachineKind, tone: HubMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [HubMachineAction], connection: [HubMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, systemSummary: String, settingsFooter: String?, renameEnabled: Bool, icon: HubMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, enrollment: HubEnrollment, blocker: HubMachineBlocker?, securityEnabled: Bool) {
+  public init(label: String, kind: HubMachineKind, tone: HubMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [HubMachineAction], connection: [HubMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, systemSummary: String, settingsFooter: String?, renameEnabled: Bool, icon: HubMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, enrollment: HubEnrollment, blocker: HubMachineBlocker?, securityEnabled: Bool, renameNote: String, accessTitle: String, securityTitle: String) {
     self.label = label
     self.kind = kind
     self.tone = tone
@@ -2426,6 +2469,9 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     self.enrollment = enrollment
     self.blocker = blocker
     self.securityEnabled = securityEnabled
+    self.renameNote = renameNote
+    self.accessTitle = accessTitle
+    self.securityTitle = securityTitle
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2451,6 +2497,9 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     case enrollment
     case blocker
     case securityEnabled
+    case renameNote
+    case accessTitle
+    case securityTitle
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -2477,6 +2526,9 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     try container.encode(self.enrollment, forKey: .enrollment)
     try container.encode(self.blocker, forKey: .blocker)
     try container.encode(self.securityEnabled, forKey: .securityEnabled)
+    try container.encode(self.renameNote, forKey: .renameNote)
+    try container.encode(self.accessTitle, forKey: .accessTitle)
+    try container.encode(self.securityTitle, forKey: .securityTitle)
   }
 
   public static func == (left: HubMachinePage, right: HubMachinePage) -> Bool {
@@ -2502,6 +2554,9 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     guard left.enrollment == right.enrollment else { return false }
     guard left.blocker == right.blocker else { return false }
     guard left.securityEnabled == right.securityEnabled else { return false }
+    guard ExactText.equal(left.renameNote, right.renameNote) else { return false }
+    guard ExactText.equal(left.accessTitle, right.accessTitle) else { return false }
+    guard ExactText.equal(left.securityTitle, right.securityTitle) else { return false }
     return true
   }
 }
@@ -2537,17 +2592,20 @@ public struct HubDiagnostic: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
   public var count: Int
+  public var attempts: String
 
-  public init(id: String, label: String, count: Int) {
+  public init(id: String, label: String, count: Int, attempts: String) {
     self.id = id
     self.label = label
     self.count = count
+    self.attempts = attempts
   }
 
   public static func == (left: HubDiagnostic, right: HubDiagnostic) -> Bool {
     guard ExactText.equal(left.id, right.id) else { return false }
     guard ExactText.equal(left.label, right.label) else { return false }
     guard left.count == right.count else { return false }
+    guard ExactText.equal(left.attempts, right.attempts) else { return false }
     return true
   }
 }
@@ -2571,22 +2629,6 @@ public struct HubChannel: Codable, Hashable, Sendable {
     guard left.encrypted == right.encrypted else { return false }
     guard ExactText.equal(left.symbol, right.symbol) else { return false }
     guard ExactText.equal(left.label, right.label) else { return false }
-    guard ExactText.equal(left.message, right.message) else { return false }
-    return true
-  }
-}
-
-public struct HubNotice: Codable, Hashable, Sendable {
-  public var title: String
-  public var message: String
-
-  public init(title: String, message: String) {
-    self.title = title
-    self.message = message
-  }
-
-  public static func == (left: HubNotice, right: HubNotice) -> Bool {
-    guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
     return true
   }
@@ -2677,6 +2719,37 @@ public enum HubVerificationPath: String, Codable, Hashable, Sendable, CaseIterab
   case recovery
 }
 
+public struct HubVerificationWords: Codable, Hashable, Sendable {
+  public var notTaken: String
+  public var close: String
+  public var noCamera: String
+  public var copyNumber: String
+  public var notClosed: String
+  public var requesting: String
+  public var verifying: String
+
+  public init(notTaken: String, close: String, noCamera: String, copyNumber: String, notClosed: String, requesting: String, verifying: String) {
+    self.notTaken = notTaken
+    self.close = close
+    self.noCamera = noCamera
+    self.copyNumber = copyNumber
+    self.notClosed = notClosed
+    self.requesting = requesting
+    self.verifying = verifying
+  }
+
+  public static func == (left: HubVerificationWords, right: HubVerificationWords) -> Bool {
+    guard ExactText.equal(left.notTaken, right.notTaken) else { return false }
+    guard ExactText.equal(left.close, right.close) else { return false }
+    guard ExactText.equal(left.noCamera, right.noCamera) else { return false }
+    guard ExactText.equal(left.copyNumber, right.copyNumber) else { return false }
+    guard ExactText.equal(left.notClosed, right.notClosed) else { return false }
+    guard ExactText.equal(left.requesting, right.requesting) else { return false }
+    guard ExactText.equal(left.verifying, right.verifying) else { return false }
+    return true
+  }
+}
+
 public enum HubMessageTone: String, Codable, Hashable, Sendable, CaseIterable {
   case neutral
   case success
@@ -2764,17 +2837,20 @@ public struct HubIdentity: Codable, Hashable, Sendable {
 }
 
 public struct HubFingerprintEntry: Codable, Hashable, Sendable {
+  public var label: String
   public var placeholder: String
   public var value: String
   public var error: String?
 
-  public init(placeholder: String, value: String, error: String?) {
+  public init(label: String, placeholder: String, value: String, error: String?) {
+    self.label = label
     self.placeholder = placeholder
     self.value = value
     self.error = error
   }
 
   private enum CodingKeys: String, CodingKey {
+    case label
     case placeholder
     case value
     case error
@@ -2782,12 +2858,14 @@ public struct HubFingerprintEntry: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
     try container.encode(self.placeholder, forKey: .placeholder)
     try container.encode(self.value, forKey: .value)
     try container.encode(self.error, forKey: .error)
   }
 
   public static func == (left: HubFingerprintEntry, right: HubFingerprintEntry) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
     guard ExactText.equal(left.placeholder, right.placeholder) else { return false }
     guard ExactText.equal(left.value, right.value) else { return false }
     guard ExactText.equal(left.error, right.error) else { return false }
@@ -2833,5 +2911,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "850236f64ef5f4ec"
+  public static let fingerprint = "c684543e8e12a5bb"
 }

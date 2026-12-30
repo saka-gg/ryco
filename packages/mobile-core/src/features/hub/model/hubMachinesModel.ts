@@ -15,32 +15,15 @@ import {
   type HostedNativeDeviceSecurityStatus,
 } from "@ryco/client-runtime/authorization";
 import type { WorkspaceNativeTrustState } from "@ryco/client-runtime/state/workspace";
-import type { RelayEffectiveRole, ServerEventLoopStall } from "@ryco/contracts";
+import type { ServerEventLoopStall } from "@ryco/contracts";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 
+import { englishHubText, type HubText } from "../texts.ts";
 import type { MobileHostedConnectionState } from "../../../connection/hostedConnectionCoordinator.ts";
 import type { HubMachineFacts } from "../../connection/model/machinesSheetModel.ts";
+import { localizeStatus } from "../status.ts";
 import { hostedMachineTone, hostedStatusTone, type HostedStatusTone } from "./hostedAuthModel.ts";
 import type { SettledHostedStatus } from "./settledHostedStatus.ts";
-
-const ROLE_LABELS: Record<RelayEffectiveRole, string> = {
-  viewer: "Viewer",
-  operator: "Operator",
-  owner: "Owner",
-};
-
-const ONLINE_TONE: HostedStatusTone = {
-  label: "Online",
-  tone: "success",
-};
-const OFFLINE_TONE: HostedStatusTone = {
-  label: "Offline",
-  tone: "neutral",
-};
-const REVOKED_TONE: HostedStatusTone = {
-  label: "Revoked",
-  tone: "danger",
-};
 
 /** Actions the section drives. Structural so tests can pass a fake controller. */
 export interface HubNodeSectionActions {
@@ -149,44 +132,49 @@ export function hubMachineBlocker(
   state: HostedHubState,
   node: HostedHubNode,
   trust: WorkspaceNativeTrustState | undefined,
+  t: HubText = englishHubText,
 ): { readonly code: (typeof HUB_MACHINE_BLOCKERS)[number]; readonly message: string } | null {
   if (node.revokedAt !== null) {
-    return { code: "revoked", message: `${node.label} was revoked from your Hub.` };
+    return { code: "revoked", message: t("machine.revoked", { name: node.label }) };
   }
   switch (trust) {
     case "unverified":
-      return { code: "not-verified", message: `Verify ${node.label} before you use it.` };
+      return { code: "not-verified", message: t("machine.verify", { name: node.label }) };
     case "identity-conflict":
       return {
         code: "identity-changed",
-        message: `${node.label} presents a different identity. Verify it before you use it.`,
+        message: t("machine.identity", { name: node.label }),
       };
     case "unknown":
       return {
         code: "verification-unavailable",
-        message: "This phone cannot read what it verified about this machine.",
+        message: t("machine.unreadable"),
       };
   }
   return canSelectHubNode(state, node)
     ? null
-    : { code: "list-not-current", message: "Waiting for the current list of machines." };
+    : { code: "list-not-current", message: t("machine.waiting") };
 }
 
-function rowDetail(node: HostedHubNode, nowMs: number | undefined): string {
-  const role = ROLE_LABELS[node.effectiveRole];
-  if (node.revokedAt !== null) return `Revoked · ${role}`;
-  if (node.presence.online) return `Online · ${role}`;
+function rowDetail(node: HostedHubNode, nowMs: number | undefined, t: HubText): string {
+  const role = t(`role.${node.effectiveRole}`);
+  const status = rowTone(node, t).label;
   const since =
-    nowMs === undefined ? null : describeOfflineSince(node.presence.lastHeartbeatAt, { nowMs });
-  return `${since === null ? "Offline" : `Offline ${since}`} · ${role}`;
+    node.revokedAt !== null || node.presence.online || nowMs === undefined
+      ? null
+      : describeOfflineSince(node.presence.lastHeartbeatAt, { nowMs });
+  return [since ? t("machine.offlineSince", { since }) : status, role].join(" · ");
 }
 
-function rowTone(node: HostedHubNode): HostedStatusTone {
-  if (node.revokedAt !== null) return REVOKED_TONE;
-  return node.presence.online ? ONLINE_TONE : OFFLINE_TONE;
+function rowTone(node: HostedHubNode, t: HubText): HostedStatusTone {
+  if (node.revokedAt !== null) return { label: t("short.revoked"), tone: "danger" };
+  return node.presence.online
+    ? { label: t("short.online"), tone: "success" }
+    : { label: t("short.offline"), tone: "neutral" };
 }
 
 export function deriveHubNodeSectionModel(input: {
+  readonly t?: HubText;
   readonly state: HostedHubState;
   /** `useHostedModeAvailable()` — hosted config plus a usable hardware key. */
   readonly available: boolean;
@@ -219,7 +207,7 @@ export function deriveHubNodeSectionModel(input: {
     readonly nowMs: number;
   };
 }): HubNodeSectionModel {
-  const { state, available, actions, onSignIn } = input;
+  const { state, available, actions, onSignIn, t = englishHubText } = input;
   const statusInput = {
     browserStatus: state.browserStatus,
     sessionStatus: state.sessionStatus,
@@ -244,13 +232,16 @@ export function deriveHubNodeSectionModel(input: {
     accountText !== null
       ? HOSTED_CONNECTION_STATUS_INDICATORS[accountText]
       : (input.settledStatus?.indicator ?? deriveHostedConnectionStatusIndicator(statusInput));
+  const localized = localizeStatus(statusText, t);
   const base = {
-    statusLabel: indicator.shortLabel,
-    statusText,
+    statusLabel: localized.label,
+    statusText: localized.text,
     // Shared with every other hosted surface so a pill here can never contradict
     // the same state rendered on the sign-in or account screen.
     statusTone:
-      state.selectedNode === null && accountText === null ? null : hostedStatusTone(indicator),
+      state.selectedNode === null && accountText === null
+        ? null
+        : { ...hostedStatusTone(indicator), label: localized.label },
     rows: [] as ReadonlyArray<HubNodeRowModel>,
     signIn: undefined,
     refresh: undefined,
@@ -263,9 +254,8 @@ export function deriveHubNodeSectionModel(input: {
       ...base,
       kind: "unavailable",
       empty: {
-        title: "Hub nodes unavailable",
-        detail:
-          "This build has no Hub configured, or this device has no hardware key for a Hub session. Pair a device directly to keep working.",
+        title: t("machine.unavailable"),
+        detail: t("machine.unavailableDetail"),
       },
     };
   }
@@ -275,8 +265,9 @@ export function deriveHubNodeSectionModel(input: {
       ...base,
       kind: "signed-out",
       empty: {
-        title: state.accountStatus === "session-expired" ? "Hub session expired" : "Not signed in",
-        detail: "Continue in your browser, then approve this device to reach your Hub nodes.",
+        title:
+          state.accountStatus === "session-expired" ? t("machine.expired") : t("session.signedOut"),
+        detail: t("machine.continue"),
       },
       signIn: onSignIn,
     };
@@ -287,8 +278,9 @@ export function deriveHubNodeSectionModel(input: {
       ...base,
       kind: "busy",
       empty: {
-        title: state.accountStatus === "signing-out" ? "Signing out" : "Signing in",
-        detail: "Finish signing in and approving this device in your browser.",
+        title:
+          state.accountStatus === "signing-out" ? t("session.signingOut") : t("machine.signingIn"),
+        detail: t("machine.finish"),
       },
     };
   }
@@ -298,7 +290,7 @@ export function deriveHubNodeSectionModel(input: {
     .filter(
       (node) =>
         !query ||
-        `${node.label} ${rowDetail(node, input.hostFreeze?.nowMs)}`
+        `${node.label} ${rowDetail(node, input.hostFreeze?.nowMs, t)}`
           .toLocaleLowerCase()
           .includes(query),
     )
@@ -313,13 +305,13 @@ export function deriveHubNodeSectionModel(input: {
       const canVerify = node.revokedAt === null && !trusted && actions.openNodeSecurity;
       const trustDetail =
         trust === "identity-conflict"
-          ? "Identity changed"
+          ? t("machine.identityChanged")
           : trust === "unknown"
-            ? "Verification unavailable"
+            ? t("machine.noVerification")
             : trust === "unverified"
-              ? "Not verified"
+              ? t("short.unverified")
               : trust === "account-trusted"
-                ? "Encrypted · Account trusted"
+                ? t("status.trusted")
                 : null;
       const connection = input.connections?.find(
         (current) => current.environmentId === node.environmentId && current.nodeId === node.id,
@@ -333,7 +325,7 @@ export function deriveHubNodeSectionModel(input: {
       const directAccess =
         linked && actions.removeDirectAccess
           ? {
-              label: "Remove direct access",
+              label: t("machine.removeDirect"),
               onPress: () => void actions.removeDirectAccess?.(node),
             }
           : !linked &&
@@ -343,10 +335,10 @@ export function deriveHubNodeSectionModel(input: {
               connection?.transportStatus === "online" &&
               connection.sessionStatus === "ready" &&
               actions.addDirectAccess
-            ? { label: "Add direct access", onPress: () => void actions.addDirectAccess?.(node) }
+            ? { label: t("machine.addDirect"), onPress: () => void actions.addDirectAccess?.(node) }
             : undefined;
       const directDetail = linking
-        ? "Adding direct access…"
+        ? t("machine.addingDirect")
         : (direct?.notice[node.environmentId] ?? null);
       const selected = state.selectedNode?.id === node.id;
       const revoked = node.revokedAt !== null;
@@ -382,7 +374,7 @@ export function deriveHubNodeSectionModel(input: {
       const facts: HubMachineFacts = {
         plane: "hub",
         label: node.label,
-        role: ROLE_LABELS[node.effectiveRole],
+        role: t(`role.${node.effectiveRole}`),
         // The selected node shows its live connection; every other node its presence.
         tone:
           revoked || !node.presence.online
@@ -390,7 +382,7 @@ export function deriveHubNodeSectionModel(input: {
             : selected
               ? hostedMachineTone(indicator)
               : "connected",
-        status: selected && !revoked ? indicator.shortLabel : rowTone(node).label,
+        status: selected && !revoked ? localized.label : rowTone(node, t).label,
         revoked,
         offline: !node.presence.online,
         offlineSince:
@@ -438,18 +430,18 @@ export function deriveHubNodeSectionModel(input: {
         directAccess,
         access: actions.openAccess ? () => void actions.openAccess?.(node) : undefined,
         label: node.label,
-        detail: [trustDetail, rowDetail(node, input.hostFreeze?.nowMs), directDetail]
+        detail: [trustDetail, rowDetail(node, input.hostFreeze?.nowMs, t), directDetail]
           .filter((part): part is string => part !== null)
           .join(" · "),
         routeNotice,
         freezeNotice,
-        transportLabel: onDirectRoute ? "Direct" : "Hub relay",
+        transportLabel: facts.reach,
         // The selected node's row shows the live connection status; every other
         // row shows directory presence, which is all the directory knows.
         tone:
           state.selectedNode?.id === node.id && node.revokedAt === null
-            ? (base.statusTone ?? rowTone(node))
-            : rowTone(node),
+            ? (base.statusTone ?? rowTone(node, t))
+            : rowTone(node, t),
         selected: state.selectedNode?.id === node.id,
         disabled: !selectable && !canVerify,
         onPress: selectable
@@ -467,13 +459,13 @@ export function deriveHubNodeSectionModel(input: {
     empty:
       rows.length === 0
         ? {
-            title: query && state.nodes.length > 0 ? "No matching Hub nodes" : "No Hub nodes",
+            title: query && state.nodes.length > 0 ? t("machine.noMatch") : t("machine.noNodes"),
             detail:
               query && state.nodes.length > 0
-                ? "Change the search to see other Hub nodes."
+                ? t("machine.trySearch")
                 : state.directoryStatus === "ready"
-                  ? "Enroll a Ryco node with your Hub to reach it from anywhere."
-                  : "Loading the node directory.",
+                  ? t("machine.enroll")
+                  : t("machine.loading"),
           }
         : null,
     refresh: () => void actions.refreshDirectory(),

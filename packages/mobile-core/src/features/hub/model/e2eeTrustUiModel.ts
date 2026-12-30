@@ -4,6 +4,7 @@ import {
 } from "@ryco/shared/relayE2eeConstants";
 import { verifyNativeTrustApprovalQr } from "@ryco/client-runtime/authorization/e2ee";
 
+import { englishHubText, type HubText } from "../texts.ts";
 import {
   attachMobileE2eeLocalNodeHandle,
   clearMobileE2eeTrustEvent,
@@ -103,10 +104,12 @@ export function isE2eeSafetyNumberDisplay(display: string): boolean {
  * The entropy floor is quoted from the constant rather than written into the
  * sentence, so a change to §13.4's length cannot leave a stale claim behind.
  */
-export const E2EE_SAFETY_NUMBER_CAPTION =
-  `Compare all ${E2EE_SAFETY_NUMBER_DIGITS.groups} groups with the number your node shows. ` +
-  `They are ${E2EE_SAFETY_NUMBER_MIN_DISPLAYED_BITS} bits of check value in a fixed order — ` +
-  "there is no shortcut, and no check digit to read instead.";
+const safetyNumberCaption = (t: HubText) =>
+  t("verify.caption", {
+    groups: E2EE_SAFETY_NUMBER_DIGITS.groups,
+    bits: E2EE_SAFETY_NUMBER_MIN_DISPLAYED_BITS,
+  });
+export const E2EE_SAFETY_NUMBER_CAPTION = safetyNumberCaption(englishHubText);
 
 /* -------------------------------------------------------------------------- */
 /* The four messages §13.2.1 and §13.3 require to differ                       */
@@ -125,16 +128,15 @@ export const E2EE_SAFETY_NUMBER_CAPTION =
  */
 export const E2EE_UNEXPECTED_NODE_MESSAGES = {
   /** Situation 1: a new node on an account that already has verified ones. */
-  1: "You have other verified nodes on this account, but this one is new. Pair it before this device will send anything to it.",
+  1: englishHubText("security.situation1"),
   /** Situation 2: a first-contact identity under an account holding a pin. */
-  2: "This account already has a verified node, and this connection is presenting a different identity. Compare both sets below before you continue — if the fingerprint and number on the right are not the ones your node shows, do not pair it.",
+  2: englishHubText("security.situation2"),
   /** Situation 3: the account-scope change. Deliberately NOT an identity change. */
-  3: "This device has verified nodes on this Hub, but not for this account. Nothing you verified before is being contradicted — this account simply has no verified node yet.",
+  3: englishHubText("security.situation3"),
 } as const satisfies Record<1 | 2 | 3, string>;
 
 /** §13.3's message, and the only one of the four that reports a contradiction. */
-export const E2EE_IDENTITY_CHANGE_MESSAGE =
-  "The node you previously verified is presenting a different identity, and it did not prove that the change was a legitimate rotation. This device is sending nothing to it. Verify the new fingerprint and number against your node before pairing again.";
+export const E2EE_IDENTITY_CHANGE_MESSAGE = englishHubText("security.changed");
 
 /**
  * The heading each of those four carries, one per situation.
@@ -145,13 +147,13 @@ export const E2EE_IDENTITY_CHANGE_MESSAGE =
  * change, in the heading as well as in the body.
  */
 export const E2EE_UNEXPECTED_NODE_TITLES = {
-  1: "A node this device has not paired",
-  2: "This connection is presenting a different identity",
-  3: "No verified node for this account",
+  1: englishHubText("security.title1"),
+  2: englishHubText("security.title2"),
+  3: englishHubText("security.title3"),
 } as const satisfies Record<1 | 2 | 3, string>;
 
 /** §13.3's heading, and the only one of the four that reports a contradiction. */
-export const E2EE_IDENTITY_CHANGE_TITLE = "The node you verified changed identity";
+export const E2EE_IDENTITY_CHANGE_TITLE = englishHubText("security.changedTitle");
 
 /** All four, for the surface and for the test that asserts they differ. */
 export const E2EE_TRUST_SITUATION_MESSAGES: readonly string[] = [
@@ -171,13 +173,11 @@ export const E2EE_TRUST_SITUATION_MESSAGES: readonly string[] = [
  * in the same breath — a device that has verified nothing has verified nothing,
  * and reinstalling is one of the ordinary ways to get here.
  */
-export const E2EE_NO_VERIFIED_NODE_TITLE = "No verified node on this Hub";
-export const E2EE_NO_VERIFIED_NODE_MESSAGE =
-  "This device has not verified any node on this Hub, so it claims no protection against the Hub itself for anything it sends. Verification lives only on this device: reinstalling Ryco, restoring a backup, or moving to a new phone clears it, and this is what that looks like afterwards.";
+export const E2EE_NO_VERIFIED_NODE_TITLE = englishHubText("security.noneTitle");
+export const E2EE_NO_VERIFIED_NODE_MESSAGE = englishHubText("security.none");
 
 /** §12.2's honest message for a channel that fell back, in the words a screen uses. */
-export const E2EE_LEGACY_CHANNEL_MESSAGE =
-  "This connection is legacy: Ryco is not encrypting it end to end, and your Hub can read what crosses it. Pair the node to change that.";
+export const E2EE_LEGACY_CHANNEL_MESSAGE = englishHubText("security.channel.legacy");
 
 /**
  * §6.3's other legacy channel, which is NOT the one pairing fixes.
@@ -188,16 +188,13 @@ export const E2EE_LEGACY_CHANNEL_MESSAGE =
  * action that cannot deliver what it implies, which is the same overclaim §2.2
  * forbids wearing different clothes.
  */
-export const E2EE_NO_KEY_CUSTODY_MESSAGE =
-  "This connection is legacy: Ryco is not encrypting it end to end, and your Hub can read what crosses it. This device cannot hold the key end-to-end encryption needs, so pairing a node will not change that here.";
+export const E2EE_NO_KEY_CUSTODY_MESSAGE = englishHubText("security.channel.legacy-no-custody");
 
 /** §13.1's release gate, stated as the reason nothing is flowing. */
-export const E2EE_PAIRING_ONLY_MESSAGE =
-  "This connection is carrying the pairing ceremony and nothing else. No project, conversation, or terminal data is sent to a node this device has not verified.";
+export const E2EE_PAIRING_ONLY_MESSAGE = englishHubText("security.channel.pairing-only");
 
 /** §2.2's bottom row, and no word of it beyond what that row grants. */
-export const E2EE_VERIFIED_CHANNEL_MESSAGE =
-  "This connection is encrypted end to end to a node you verified on this device. Your Hub relays it and cannot read it.";
+export const E2EE_VERIFIED_CHANNEL_MESSAGE = englishHubText("security.channel.verified");
 
 /**
  * The pre-key limit, said out loud.
@@ -206,8 +203,7 @@ export const E2EE_VERIFIED_CHANNEL_MESSAGE =
  * genuinely cannot tell the owner why a pairing attempt ended. Saying so is the
  * only truthful copy; inventing a likely cause would be the app guessing.
  */
-export const E2EE_PAIRING_OUTCOME_MESSAGE =
-  "A pairing attempt always ends without the node accepting this device — that is what the ceremony is. Ryco is not told why any attempt ended, so it cannot tell you whether the node has your key on file yet. Approve this device on the node, then reconnect.";
+export const E2EE_PAIRING_OUTCOME_MESSAGE = englishHubText("verify.outcome");
 
 /**
  * The §13.2 first-contact ceremony, enrollment-fingerprint-first.
@@ -219,12 +215,10 @@ export const E2EE_PAIRING_OUTCOME_MESSAGE =
  * trust anchor the owner carries from the node itself, rather than one that
  * depends on a round trip the Hub sits in the middle of.
  */
-export const E2EE_ENROLLMENT_FINGERPRINT_TITLE = "Enter the node's fingerprint";
-export const E2EE_ENROLLMENT_FINGERPRINT_MESSAGE =
-  "Run the enrollment command on the node itself and type the fingerprint it prints. Ryco compares it against the identity this connection advertised — on this device, without asking the node or the Hub. Pairing does not start until they match.";
-export const E2EE_ENROLLMENT_FINGERPRINT_MISMATCH =
-  "That is not the fingerprint this connection advertised. Nothing was sent. Check that you read it from the node you meant to reach.";
-export const E2EE_ENROLLMENT_FINGERPRINT_PLACEHOLDER = "SHA256:…";
+export const E2EE_ENROLLMENT_FINGERPRINT_TITLE = englishHubText("verify.enter");
+export const E2EE_ENROLLMENT_FINGERPRINT_MESSAGE = englishHubText("verify.enterDetail");
+export const E2EE_ENROLLMENT_FINGERPRINT_MISMATCH = englishHubText("verify.mismatch");
+export const E2EE_ENROLLMENT_FINGERPRINT_PLACEHOLDER = englishHubText("verify.placeholder");
 
 /**
  * §13.2 step 4's affirmation, and the two column titles it is read against.
@@ -235,35 +229,29 @@ export const E2EE_ENROLLMENT_FINGERPRINT_PLACEHOLDER = "SHA256:…";
  * with the rest of the copy — a `.tsx` cannot be loaded by the node runner, so a
  * future edit weakening it there would be invisible to every test.
  */
-export const E2EE_COMPARISON_AFFIRMATION =
-  "I compared every group with the number my node shows, and they are the same.";
-export const E2EE_PREVIOUSLY_VERIFIED_COLUMN_TITLE = "Verified before";
-export const E2EE_PRESENTED_COLUMN_TITLE = "Presented now";
+export const E2EE_COMPARISON_AFFIRMATION = englishHubText("verify.affirm");
+export const E2EE_PREVIOUSLY_VERIFIED_COLUMN_TITLE = englishHubText("verify.previous");
+export const E2EE_PRESENTED_COLUMN_TITLE = englishHubText("verify.current");
 
 /** What a build with no hosted plane says instead of a security surface. */
-export const E2EE_NO_HOSTED_PLANE_MESSAGE =
-  "This build has no Ryco Hub, so there is no relay connection to secure.";
+export const E2EE_NO_HOSTED_PLANE_MESSAGE = englishHubText("security.noHub");
 
 /** The approve-on-node alternative, offered second rather than instead. */
-export const E2EE_NODE_APPROVAL_MESSAGE =
-  "If you would rather start from the node: pair from here, then run the pending-client command on the node, compare the number it lists for this device, and approve it there.";
+export const E2EE_NODE_APPROVAL_MESSAGE = englishHubText("verify.fromNode");
 
 /**
  * §13.3's owner-initiated re-pair. "It is owner-initiated by requirement:
  * nothing the Hub sends may trigger, suggest, or pre-select it."
  */
-export const E2EE_REPAIR_TITLE = "Forget this node's identity?";
-export const E2EE_REPAIR_MESSAGE =
-  "Ryco clears what it verified about this node — the pinned identity, the recorded chain, and any legacy exception you recorded for it — and asks you to pair it again from scratch. Other nodes are unaffected.";
+export const E2EE_REPAIR_TITLE = englishHubText("security.forgetTitle");
+export const E2EE_REPAIR_MESSAGE = englishHubText("security.forgetDetail");
 
 /** §13.2.1's second resolution, when local policy still permits legacy. */
-export const E2EE_LEGACY_CONSENT_TITLE = "Connect without encryption?";
-export const E2EE_LEGACY_CONSENT_MESSAGE =
-  "Ryco will send this node's traffic unencrypted from now on, and your Hub can read it. This applies to this node only, it is remembered until you clear it, and it is never assumed from a dismissed screen.";
+export const E2EE_LEGACY_CONSENT_TITLE = englishHubText("security.legacyTitle");
+export const E2EE_LEGACY_CONSENT_MESSAGE = englishHubText("security.legacyDetail");
 
 /** §11.4, stated as the limit it is. */
-export const E2EE_DIAGNOSTICS_CAPTION =
-  "What this device concluded on its own. None of it is sent anywhere, and none of it came from the node — the relay reports the same thing for every failure.";
+export const E2EE_DIAGNOSTICS_CAPTION = englishHubText("security.diagnostics");
 
 /* -------------------------------------------------------------------------- */
 /* Actions                                                                     */
@@ -401,6 +389,7 @@ export interface E2eeVerificationView {
 }
 
 export interface E2eeVerificationInput {
+  readonly t?: HubText;
   readonly session: MobileE2eeSessionState;
   readonly draft: E2eeVerificationDraft;
   readonly onDraftChange: (draft: E2eeVerificationDraft) => void;
@@ -437,7 +426,7 @@ function fingerprintEntryComplete(entered: string, advertised: string): boolean 
  * value, which is §13.2 step 5's own wording.
  */
 export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVerificationView {
-  const { session, draft } = input;
+  const { session, draft, t = englishHubText } = input;
   const selection = session.selection;
   const presented = session.presented;
   const situation = session.event?.kind === "unexpected-node" ? session.event.situation : null;
@@ -446,7 +435,7 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
   const set = (patch: Partial<E2eeVerificationDraft>) =>
     input.onDraftChange({ ...draft, ...patch });
 
-  const dismiss = action("dismiss", "Close", () => {
+  const dismiss = action("dismiss", t("action.close"), () => {
     clearMobileE2eeTrustEvent(selection?.environmentId);
     input.onCompleted();
   });
@@ -456,8 +445,8 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
     // §13.2.1 situation 3 is the one case that must NOT display a previously
     // verified fingerprint, and situation 2 is the one that must.
     previouslyVerified: situation === 2 ? session.previouslyVerified : null,
-    safetyNumberCaption: E2EE_SAFETY_NUMBER_CAPTION,
-    fingerprintPlaceholder: E2EE_ENROLLMENT_FINGERPRINT_PLACEHOLDER,
+    safetyNumberCaption: safetyNumberCaption(t),
+    fingerprintPlaceholder: t("verify.placeholder"),
     fingerprintValue: draft.enteredFingerprint,
     fingerprintError: null,
     // Another fingerprint is another comparison: what was acknowledged before does not carry over.
@@ -467,16 +456,16 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
     onAcknowledgeComparison: (value: boolean) => set({ comparisonAcknowledged: value }),
     errorMessage: draft.errorMessage,
     busy: draft.busy,
-    nodeApprovalMessage: E2EE_NODE_APPROVAL_MESSAGE,
-    outcomeMessage: E2EE_PAIRING_OUTCOME_MESSAGE,
+    nodeApprovalMessage: t("verify.fromNode"),
+    outcomeMessage: t("verify.outcome"),
     dismiss,
   };
 
   const headline = identityChanged
-    ? E2EE_IDENTITY_CHANGE_MESSAGE
+    ? t("security.changed")
     : situation !== null
-      ? E2EE_UNEXPECTED_NODE_MESSAGES[situation]
-      : E2EE_ENROLLMENT_FINGERPRINT_MESSAGE;
+      ? t(`security.situation${situation}`)
+      : t("verify.enterDetail");
 
   if (selection === null || presented === null) {
     // Rows K23/K24: the carrier never arrived, or `T_ADV` expired. There is no
@@ -485,7 +474,7 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
     return {
       ...base,
       stage: "no-evidence",
-      title: E2EE_NO_VERIFIED_NODE_TITLE,
+      title: t("security.noneTitle"),
       message: headline,
       presented: null,
       safetyNumberGroups: [],
@@ -498,13 +487,13 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
     return {
       ...base,
       stage: "enrollment-fingerprint",
-      title: E2EE_ENROLLMENT_FINGERPRINT_TITLE,
+      title: t("verify.enter"),
       message: headline,
       fingerprintError: fingerprintEntryComplete(
         draft.enteredFingerprint,
         presented.display.fingerprint,
       )
-        ? E2EE_ENROLLMENT_FINGERPRINT_MISMATCH
+        ? t("verify.mismatch")
         : null,
       presented: presented.display,
       // Nothing of §13.4 is shown before the anchor matches: the number is only
@@ -517,17 +506,17 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
   return {
     ...base,
     stage: "compare",
-    title: "Compare the safety number",
+    title: t("verify.compare"),
     message: headline,
     presented: presented.display,
     safetyNumberGroups: e2eeSafetyNumberGroups(presented.display.safetyNumber),
     // The explicit user act, as a surface property: there is no disabled button
     // to re-enable, no default to fall through, and no other construction site.
     confirm: draft.comparisonAcknowledged
-      ? action("confirm-verification", "The numbers match — verify this node", async () => {
+      ? action("confirm-verification", t("verify.confirm"), async () => {
           if (draft.busy) return false;
           set({ busy: true, errorMessage: null });
-          const failed = await confirmE2eeVerification({ session, decidedAt: input.now() });
+          const failed = await confirmE2eeVerification({ session, decidedAt: input.now(), t });
           if (failed !== null) {
             input.onDraftChange({ ...draft, busy: false, errorMessage: failed });
             return false;
@@ -574,12 +563,13 @@ async function ceremonyIndex(selection: MobileE2eeSelection): Promise<E2eeTrustR
 async function confirmE2eeVerification(input: {
   readonly session: MobileE2eeSessionState;
   readonly decidedAt: number;
+  readonly t?: HubText;
 }): Promise<string | null> {
-  const { session } = input;
+  const { session, t = englishHubText } = input;
   const selection = session.selection;
   const presented = session.presented;
   if (selection === null || selection.clientIdentityPublicKey === null || presented === null) {
-    return E2EE_VERIFICATION_UNAVAILABLE;
+    return t("verify.failed");
   }
   try {
     const index = await ceremonyIndex(selection);
@@ -598,7 +588,7 @@ async function confirmE2eeVerification(input: {
     await mobileE2eeTrustStore.promote(decision);
     return null;
   } catch {
-    return E2EE_VERIFICATION_UNAVAILABLE;
+    return t("verify.failed");
   }
 }
 
@@ -611,8 +601,9 @@ export async function confirmE2eeApprovalQr(input: {
   readonly session: MobileE2eeSessionState;
   readonly payload: string;
   readonly decidedAt: number;
+  readonly t?: HubText;
 }): Promise<string | null> {
-  const { session } = input;
+  const { session, t = englishHubText } = input;
   const selection = session.selection;
   const presented = session.presented;
   if (
@@ -621,7 +612,7 @@ export async function confirmE2eeApprovalQr(input: {
     selection.clientIdentityPublicKey === null ||
     presented === null
   ) {
-    return E2EE_VERIFICATION_UNAVAILABLE;
+    return t("verify.failed");
   }
   const verification = verifyNativeTrustApprovalQr({
     payload: input.payload,
@@ -636,7 +627,7 @@ export async function confirmE2eeApprovalQr(input: {
     requiredRole: "owner",
     requiredCapability: "ryco.rpc",
   });
-  if (!verification.ok) return E2EE_APPROVAL_QR_INVALID;
+  if (!verification.ok) return t("verify.invalid");
   const { approval } = verification;
 
   try {
@@ -655,7 +646,7 @@ export async function confirmE2eeApprovalQr(input: {
     clearMobileE2eeTrustEvent(selection.environmentId);
     return null;
   } catch {
-    return E2EE_VERIFICATION_UNAVAILABLE;
+    return t("verify.failed");
   }
 }
 
@@ -666,7 +657,10 @@ export async function confirmE2eeApprovalQr(input: {
  * authenticate this phone's client key and create the pending record the owner
  * will approve.
  */
-export async function requestE2eeApproval(session: MobileE2eeSessionState): Promise<string | null> {
+export async function requestE2eeApproval(
+  session: MobileE2eeSessionState,
+  t: HubText = englishHubText,
+): Promise<string | null> {
   const selection = session.selection;
   if (
     selection === null ||
@@ -675,7 +669,7 @@ export async function requestE2eeApproval(session: MobileE2eeSessionState): Prom
     session.pinVerified ||
     selection.localRecordState === "verified"
   ) {
-    return E2EE_VERIFICATION_UNAVAILABLE;
+    return t("verify.failed");
   }
   // Already requested: the caller's reconnect is the whole retry.
   if (selection.localRecordState === "unverified") return null;
@@ -697,12 +691,11 @@ export async function requestE2eeApproval(session: MobileE2eeSessionState): Prom
     );
     return null;
   } catch {
-    return E2EE_VERIFICATION_UNAVAILABLE;
+    return t("verify.failed");
   }
 }
 
-export const E2EE_APPROVAL_CANCEL_UNAVAILABLE =
-  "Ryco could not cancel the request on this device. Nothing was changed. Try again.";
+export const E2EE_APPROVAL_CANCEL_UNAVAILABLE = englishHubText("verify.cancelFailed");
 
 /**
  * Withdraw a pending approval request. The record leaves pairing, so the next
@@ -711,6 +704,7 @@ export const E2EE_APPROVAL_CANCEL_UNAVAILABLE =
  */
 export async function cancelE2eeApprovalRequest(
   session: MobileE2eeSessionState,
+  t: HubText = englishHubText,
 ): Promise<string | null> {
   const selection = session.selection;
   if (
@@ -718,7 +712,7 @@ export async function cancelE2eeApprovalRequest(
     selection.localNodeHandle === null ||
     !isE2eeApprovalRequested(session)
   ) {
-    return E2EE_APPROVAL_CANCEL_UNAVAILABLE;
+    return t("verify.cancelFailed");
   }
   try {
     await mobileE2eeTrustStore.cancelPairing({
@@ -728,7 +722,7 @@ export async function cancelE2eeApprovalRequest(
     });
     return null;
   } catch {
-    return E2EE_APPROVAL_CANCEL_UNAVAILABLE;
+    return t("verify.cancelFailed");
   }
 }
 
@@ -758,19 +752,18 @@ export interface E2eeApprovalComparison {
   readonly caption: string;
 }
 
-export const E2EE_APPROVAL_REQUESTED_MESSAGE =
-  "Approval requested. In Ryco Desktop, approve only the row for this phone whose safety number matches the one below.";
+export const E2EE_APPROVAL_REQUESTED_MESSAGE = englishHubText("verify.requested");
 
 /** Approval was requested, but no channel has presented the node's identity yet. */
-export const E2EE_APPROVAL_AWAITING_NUMBER_MESSAGE =
-  "Approval requested. This phone's safety number appears here once the node answers; do not approve a Desktop row before you can compare it.";
+export const E2EE_APPROVAL_AWAITING_NUMBER_MESSAGE = englishHubText("verify.waitNumber");
 
-export const E2EE_APPROVAL_SAFETY_NUMBER_CAPTION =
-  `This phone's safety number. The row you approve on Desktop must show all ${E2EE_SAFETY_NUMBER_DIGITS.groups} groups, in this order. ` +
-  "If any group differs, do not approve it.";
+const approvalCaption = (t: HubText) =>
+  t("verify.comparePhone", { groups: E2EE_SAFETY_NUMBER_DIGITS.groups });
+export const E2EE_APPROVAL_SAFETY_NUMBER_CAPTION = approvalCaption(englishHubText);
 
 export function deriveE2eeApprovalComparison(
   session: MobileE2eeSessionState,
+  t: HubText = englishHubText,
 ): E2eeApprovalComparison | null {
   const selection = session.selection;
   const presented = session.presented;
@@ -788,20 +781,18 @@ export function deriveE2eeApprovalComparison(
   return {
     groups,
     value: presented.display.safetyNumber,
-    caption: E2EE_APPROVAL_SAFETY_NUMBER_CAPTION,
+    caption: approvalCaption(t),
   };
 }
 
 /** The fast path's lead line before this phone has asked for approval. */
-export const E2EE_APPROVAL_INTRO_MESSAGE =
-  "Ask an already trusted owner to approve this phone, then scan the one-time code it shows.";
+export const E2EE_APPROVAL_INTRO_MESSAGE = englishHubText("verify.intro");
 
 /**
  * Before any request, with no node identity presented yet. "Request approval"
  * needs that identity, so this line must not invite an approval either.
  */
-export const E2EE_APPROVAL_AWAITING_NODE_MESSAGE =
-  "Waiting for the node to present its identity. This phone can ask for approval once it does; do not approve a Desktop row for it before then.";
+export const E2EE_APPROVAL_AWAITING_NODE_MESSAGE = englishHubText("verify.waitNode");
 
 export type E2eeApprovalRequestTone = "neutral" | "success" | "warning";
 
@@ -826,36 +817,33 @@ export interface E2eeApprovalRequestStatus {
  * the generic invitation.
  */
 export function deriveE2eeApprovalRequestStatus(input: {
+  readonly t?: HubText;
   readonly session: MobileE2eeSessionState;
   readonly stage: E2eeVerificationStage;
   readonly approvalRequested: boolean;
 }): E2eeApprovalRequestStatus {
+  const t = input.t ?? englishHubText;
   if (!input.approvalRequested) {
     return {
-      message:
-        input.stage === "no-evidence"
-          ? E2EE_APPROVAL_AWAITING_NODE_MESSAGE
-          : E2EE_APPROVAL_INTRO_MESSAGE,
+      message: input.stage === "no-evidence" ? t("verify.waitNode") : t("verify.intro"),
       tone: "neutral",
       comparison: null,
     };
   }
-  const comparison = deriveE2eeApprovalComparison(input.session);
+  const comparison = deriveE2eeApprovalComparison(input.session, t);
   return comparison === null
-    ? { message: E2EE_APPROVAL_AWAITING_NUMBER_MESSAGE, tone: "warning", comparison: null }
-    : { message: E2EE_APPROVAL_REQUESTED_MESSAGE, tone: "success", comparison };
+    ? { message: t("verify.waitNumber"), tone: "warning", comparison: null }
+    : { message: t("verify.requested"), tone: "success", comparison };
 }
 
-export const E2EE_APPROVAL_QR_INVALID =
-  "That approval code does not match this phone, node, account, or current node security state. Ask the node to show a new code and scan it again.";
+export const E2EE_APPROVAL_QR_INVALID = englishHubText("verify.invalid");
 
 /**
  * One fixed message, for the reason the trust store has one: an origin, an
  * account scope, a handle, or a fingerprint must not reach a view through an
  * error. It is also honest about the next step, which is always the same.
  */
-export const E2EE_VERIFICATION_UNAVAILABLE =
-  "Ryco could not record this verification on this device. Nothing was sent and nothing was changed. Try again.";
+export const E2EE_VERIFICATION_UNAVAILABLE = englishHubText("verify.failed");
 
 /* -------------------------------------------------------------------------- */
 /* The security surface                                                        */
@@ -929,6 +917,7 @@ export interface E2eeSecurityView {
 }
 
 export interface E2eeSecurityInput {
+  readonly t?: HubText;
   readonly session: MobileE2eeSessionState;
   readonly hostedModeAvailable: boolean;
   /** True only when the durable document was read and would not parse. */
@@ -937,35 +926,39 @@ export interface E2eeSecurityInput {
   readonly now: () => number;
 }
 
-export const CHANNEL_LABELS: Record<E2eeChannelClaim, string> = {
-  verified: "Encrypted · Verified locally",
-  "account-trusted": "Encrypted · Account trusted",
-  "pairing-only": "Not verified",
-  // §12.2: "MUST label the channel legacy in every user-facing surface and
-  // diagnostic". One word, and both legacy claims carry it.
-  legacy: "Legacy connection",
-  "legacy-no-custody": "Legacy connection",
-  none: "No connection",
-};
+const labelKeys = {
+  verified: "status.verified",
+  "account-trusted": "status.trusted",
+  "pairing-only": "short.unverified",
+  legacy: "status.legacy",
+  "legacy-no-custody": "status.legacy",
+  none: "security.noConnection",
+} as const satisfies Record<E2eeChannelClaim, string>;
 
+export const CHANNEL_LABELS = {
+  verified: englishHubText(labelKeys.verified),
+  "account-trusted": englishHubText(labelKeys["account-trusted"]),
+  "pairing-only": englishHubText(labelKeys["pairing-only"]),
+  legacy: englishHubText(labelKeys.legacy),
+  "legacy-no-custody": englishHubText(labelKeys["legacy-no-custody"]),
+  none: englishHubText(labelKeys.none),
+} satisfies Record<E2eeChannelClaim, string>;
 export const CHANNEL_MESSAGES: Record<E2eeChannelClaim, string> = {
   verified: E2EE_VERIFIED_CHANNEL_MESSAGE,
-  "account-trusted":
-    "This channel is end-to-end encrypted and authorized by your signed-in Ryco account. Verify independently for protection from an active Hub.",
+  "account-trusted": englishHubText("security.channel.account-trusted"),
   "pairing-only": E2EE_PAIRING_ONLY_MESSAGE,
   legacy: E2EE_LEGACY_CHANNEL_MESSAGE,
   "legacy-no-custody": E2EE_NO_KEY_CUSTODY_MESSAGE,
-  none: "There is no node connection to describe yet.",
+  none: englishHubText("security.channel.none"),
 };
 
-const DIAGNOSTIC_LABELS: Record<string, string> = {
-  e2ee_message_too_large: "A message was larger than this channel's ceiling. Nothing was sent.",
-  e2ee_send_unavailable: "This device could not queue a message. The connection is unaffected.",
-  e2ee_prekey_expired: "This device's own key certificate was outside its validity window.",
-  e2ee_policy_generation_regressed:
-    "The node presented an older policy generation than this device already accepted.",
-  pre_key_local: "This device ended a connection attempt before any key was agreed.",
-};
+const DIAGNOSTIC_LABELS = {
+  e2ee_message_too_large: "diagnostic.large",
+  e2ee_send_unavailable: "diagnostic.queue",
+  e2ee_prekey_expired: "diagnostic.expired",
+  e2ee_policy_generation_regressed: "diagnostic.older",
+  pre_key_local: "diagnostic.ended",
+} as const;
 
 function claimFor(session: MobileE2eeSessionState): E2eeChannelClaim {
   switch (session.channel) {
@@ -1033,7 +1026,7 @@ function claimFor(session: MobileE2eeSessionState): E2eeChannelClaim {
  * that dismisses into a verified-looking state".
  */
 export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityView {
-  const { session } = input;
+  const { session, t = englishHubText } = input;
   const claim = claimFor(session);
   const selection = session.selection;
   const classification = session.classification;
@@ -1042,10 +1035,10 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
   const event = session.event;
   const base = {
     available: input.hostedModeAvailable,
-    unavailableMessage: E2EE_NO_HOSTED_PLANE_MESSAGE,
+    unavailableMessage: t("security.noHub"),
     claim,
-    channelLabel: CHANNEL_LABELS[claim],
-    channelMessage: CHANNEL_MESSAGES[claim],
+    channelLabel: t(labelKeys[claim]),
+    channelMessage: t(`security.channel.${claim}`),
     // §13.2.1 / §13.3: the surface names the selection and says which situation
     // it is, on the same screen as the resolutions and never only on the other
     // one. The situation is chosen in `e2eeSession`, from client-anchored state.
@@ -1053,27 +1046,27 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
       event === null
         ? null
         : event.kind === "identity-change"
-          ? E2EE_IDENTITY_CHANGE_TITLE
-          : E2EE_UNEXPECTED_NODE_TITLES[event.situation],
+          ? t("security.changedTitle")
+          : t(`security.title${event.situation}`),
     situationMessage:
       event === null
         ? null
         : event.kind === "identity-change"
-          ? E2EE_IDENTITY_CHANGE_MESSAGE
-          : E2EE_UNEXPECTED_NODE_MESSAGES[event.situation],
+          ? t("security.changed")
+          : t(`security.situation${event.situation}`),
     nodeLabel: selection?.nodeLabel ?? null,
-    unverifiedHubTitle: E2EE_NO_VERIFIED_NODE_TITLE,
-    unverifiedHubMessage: E2EE_NO_VERIFIED_NODE_MESSAGE,
-    diagnostics: diagnosticRows(session.diagnostics),
-    diagnosticsCaption: E2EE_DIAGNOSTICS_CAPTION,
+    unverifiedHubTitle: t("security.noneTitle"),
+    unverifiedHubMessage: t("security.none"),
+    diagnostics: diagnosticRows(session.diagnostics, t),
+    diagnosticsCaption: t("security.diagnostics"),
   };
 
   if (!input.hostedModeAvailable) {
     return {
       ...base,
       claim: "none",
-      channelLabel: CHANNEL_LABELS.none,
-      channelMessage: CHANNEL_MESSAGES.none,
+      channelLabel: t(labelKeys.none),
+      channelMessage: t("security.channel.none"),
       situationTitle: null,
       situationMessage: null,
       nodeLabel: null,
@@ -1088,7 +1081,7 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
   const pair =
     selection === null
       ? null
-      : action("open-verification", "Verify this node", input.onOpenVerification);
+      : action("open-verification", t("security.verify"), input.onOpenVerification);
 
   // §13.2.1: exactly two resolutions, and the consent one is unavailable — not
   // defaulted — where local policy forbids legacy. A latched pin is not offered
@@ -1101,21 +1094,21 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
   if (event !== null && selection !== null) {
     for (const resolution of offered) {
       if (resolution === "pair") {
-        resolutions.push(action("start-pairing", "Pair this node", input.onOpenVerification));
+        resolutions.push(action("start-pairing", t("security.pair"), input.onOpenVerification));
         continue;
       }
       if (latched) continue;
       resolutions.push(
         action(
           "record-legacy-consent",
-          "Connect without encryption",
+          t("security.connectLegacy"),
           () => recordE2eeLegacyConsent(session, input.now()),
           {
             destructive: true,
             confirm: {
-              title: E2EE_LEGACY_CONSENT_TITLE,
-              message: E2EE_LEGACY_CONSENT_MESSAGE,
-              confirmText: "Connect unencrypted",
+              title: t("security.legacyTitle"),
+              message: t("security.legacyDetail"),
+              confirmText: t("security.connect"),
               destructive: true,
             },
           },
@@ -1148,14 +1141,14 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
         ? null
         : action(
             "re-pair",
-            "Forget this node's identity",
+            t("security.forgetIdentity"),
             () => changed(mobileE2eeTrustStore.clearSelection(rePairIndex)),
             {
               destructive: true,
               confirm: {
-                title: E2EE_REPAIR_TITLE,
-                message: E2EE_REPAIR_MESSAGE,
-                confirmText: "Forget",
+                title: t("security.forgetTitle"),
+                message: t("security.forgetDetail"),
+                confirmText: t("security.forget"),
                 destructive: true,
               },
             },
@@ -1163,15 +1156,14 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
     destroyUnreadable: input.trustStateUnreadable
       ? action(
           "destroy-unreadable-trust-state",
-          "Clear this device's verification state",
+          t("security.clearState"),
           () => changed(mobileE2eeTrustStore.destroyUnreadableTrustState()),
           {
             destructive: true,
             confirm: {
-              title: "Clear verification state?",
-              message:
-                "Ryco cannot read what this device recorded about any node on any Hub. Clearing it starts this device over: every node has to be verified again, and until then Ryco claims no protection against a Hub anywhere.",
-              confirmText: "Clear",
+              title: t("security.clearTitle"),
+              message: t("security.clearDetail"),
+              confirmText: t("security.clear"),
               destructive: true,
             },
           },
@@ -1182,15 +1174,14 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
 
 function diagnosticRows(
   diagnostics: readonly MobileE2eeLocalDiagnostic[],
+  t: HubText,
 ): readonly E2eeDiagnosticRow[] {
   const grouped = new Map<string, E2eeDiagnosticRow>();
   for (const [index, diagnostic] of diagnostics.entries()) {
     // Bounded by construction: the label comes from a fixed table keyed on the
     // closed diagnostic set, and an unrecognised id renders the neutral line
     // rather than the id itself.
-    const label =
-      DIAGNOSTIC_LABELS[diagnostic.id] ??
-      "This device ended a connection attempt before any key was agreed.";
+    const label = t(DIAGNOSTIC_LABELS[diagnostic.id] ?? "diagnostic.ended");
     const current = grouped.get(label);
     if (current) {
       grouped.set(label, { ...current, count: current.count + 1 });

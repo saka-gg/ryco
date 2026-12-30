@@ -1,55 +1,46 @@
 import { NATIVE_E2EE_DEVICE_LABEL_MAX_CHARS } from "@ryco/contracts/native-e2ee";
+
 import type { HostedAccountE2eeDevice } from "../authorization/types.ts";
+import { settingsAccountMessages } from "../i18n/catalogs/en/settingsAccount.ts";
+import { sourceTranslator, type Translator } from "../i18n/runtime.ts";
 
-export const ACCOUNT_E2EE_TRUST_EXPLANATION =
-  "Signed-in native apps use these device keys to establish encrypted connections automatically. " +
-  "The Hub authorizes account-trusted connections, so this does not protect against a malicious Hub; " +
-  "independent node verification remains the stronger option.";
+type DeviceText = Translator<typeof settingsAccountMessages.source>;
+const english: DeviceText = sourceTranslator(settingsAccountMessages);
 
-const PLATFORM_LABELS: Record<HostedAccountE2eeDevice["platform"], string> = {
+export const ACCOUNT_E2EE_TRUST_EXPLANATION = english("e2ee.trust");
+
+const PLATFORM_LABELS = {
   darwin: "macOS",
   linux: "Linux",
   windows: "Windows",
-  ios: "iPhone or iPad",
   android: "Android",
 };
 
-const BACKING_LABELS: Record<HostedAccountE2eeDevice["reportedKeyBacking"], string> = {
-  "secure-enclave": "Secure Enclave",
-  strongbox: "StrongBox",
-  tee: "Hardware-backed TEE",
-  tpm: "TPM",
-  "hardware-backed": "Hardware backed",
-  unavailable: "No security chip",
-};
-
-function accountE2eeDevicePlatformLabel(device: HostedAccountE2eeDevice): string {
-  return PLATFORM_LABELS[device.platform];
-}
-
 /** What a device's row says under its name; one without a security chip says so there. */
-export function accountE2eeDeviceSummary(device: HostedAccountE2eeDevice): string {
+export function accountE2eeDeviceSummary(
+  device: HostedAccountE2eeDevice,
+  t: DeviceText = english,
+): string {
   return [
-    accountE2eeDevicePlatformLabel(device),
+    device.platform === "ios" ? t("e2ee.ios") : PLATFORM_LABELS[device.platform],
     `Ryco ${device.appVersion}`,
-    ...(device.reportedKeyBacking === "unavailable" ? [BACKING_LABELS.unavailable] : []),
+    ...(device.reportedKeyBacking === "unavailable" ? [t("e2ee.backing.unavailable")] : []),
   ].join(" · ");
 }
 
 /** Web can report what a native client enrolled; it cannot remotely attest that claim. */
-export function accountE2eeDeviceBackingLabel(device: HostedAccountE2eeDevice): string {
-  return `${BACKING_LABELS[device.reportedKeyBacking]} · reported by device`;
+export function accountE2eeDeviceBackingLabel(
+  device: HostedAccountE2eeDevice,
+  t: DeviceText = english,
+): string {
+  return t("e2ee.backing", { backing: t(`e2ee.backing.${device.reportedKeyBacking}`) });
 }
 
-export function accountE2eeDeviceStatusLabel(device: HostedAccountE2eeDevice): string {
-  switch (device.status) {
-    case "active":
-      return "Active";
-    case "revoked":
-      return "Revoked";
-    case "superseded":
-      return "Superseded";
-  }
+export function accountE2eeDeviceStatusLabel(
+  device: HostedAccountE2eeDevice,
+  t: DeviceText = english,
+): string {
+  return t(`e2ee.status.${device.status}`);
 }
 
 export function normalizeAccountE2eeDeviceLabel(value: string): string | null {
@@ -68,19 +59,31 @@ export interface AccountE2eeDeviceFact {
 export function accountE2eeDeviceFacts(
   device: HostedAccountE2eeDevice,
   formatTime: (value: number) => string,
+  t: DeviceText = english,
 ): ReadonlyArray<AccountE2eeDeviceFact> {
   return [
-    { label: "Enrollment", value: device.enrollmentId },
-    { label: "Identity fingerprint", value: device.identityFingerprint, fingerprint: true },
-    { label: "Agreement fingerprint", value: device.agreementFingerprint, fingerprint: true },
-    { label: "Key backing", value: accountE2eeDeviceBackingLabel(device) },
-    { label: "First enrolled", value: formatTime(device.createdAt) },
+    { label: t("e2ee.enrollment"), value: device.enrollmentId },
     {
-      label: "Last used",
-      value: device.lastUsedAt === null ? "Not used yet" : formatTime(device.lastUsedAt),
+      label: t("e2ee.identity"),
+      value: device.identityFingerprint,
+      fingerprint: true,
+    },
+    {
+      label: t("e2ee.agreement"),
+      value: device.agreementFingerprint,
+      fingerprint: true,
+    },
+    {
+      label: t("e2ee.keyBacking"),
+      value: accountE2eeDeviceBackingLabel(device, t),
+    },
+    { label: t("e2ee.first"), value: formatTime(device.createdAt) },
+    {
+      label: t("e2ee.last"),
+      value: device.lastUsedAt === null ? t("e2ee.unused") : formatTime(device.lastUsedAt),
     },
     ...(device.revokedAt === null
       ? []
-      : [{ label: "Revoked", value: formatTime(device.revokedAt) }]),
+      : [{ label: t("e2ee.status.revoked"), value: formatTime(device.revokedAt) }]),
   ];
 }

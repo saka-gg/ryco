@@ -53,7 +53,7 @@ private struct VerificationContent: View {
               core.send(
                 HubEnterFingerprintCommand(
                   nodeId: nodeId, environmentId: environmentId, fingerprint: text),
-                orSay: "The fingerprint was not taken")
+                orSay: state.words.notTaken)
             }
           }
           if let number = state.safetyNumber {
@@ -74,7 +74,7 @@ private struct VerificationContent: View {
               .foregroundStyle(.ryco.foregroundMuted)
           }
         }
-        Button("Close", action: close)
+        Button(state.words.close, action: close)
           .buttonStyle(.rycoDecision())
           .accessibilityIdentifier("verification.close")
       }
@@ -120,7 +120,7 @@ private struct VerificationContent: View {
           .foregroundStyle(.ryco.foregroundMuted)
       }
       if let request = approval.requestLabel {
-        Button(isBusy ? "Requesting…" : request) {
+        Button(isBusy ? state.words.requesting : request) {
           runner.run(
             HubRequestApprovalCommand(nodeId: nodeId, environmentId: environmentId), on: core)
         }
@@ -130,11 +130,11 @@ private struct VerificationContent: View {
       }
       CodeScanner(
         id: "verification", isScanning: $isScanning,
-        noCamera: "The camera is not available. Compare the safety number instead.",
+        noCamera: state.words.noCamera,
         scanned: approve
       ) { open in
         Button(
-          isBusy && isApproving && approval.canScan ? "Verifying…" : approval.scanLabel,
+          isBusy && isApproving && approval.canScan ? state.words.verifying : approval.scanLabel,
           action: open
         )
         .buttonStyle(.rycoDecision(isPrimary: true))
@@ -150,7 +150,7 @@ private struct VerificationContent: View {
       RycoCodeGroups(number.groups).accessibilityIdentifier("verification.number")
       HStack(spacing: .ryco.x2_5) {
         RycoCopyButton(
-          "Copy safety number", text: number.value, appearance: .bordered,
+          state.words.copyNumber, text: number.value, appearance: .bordered,
           to: { UIPasteboard.general.putPrivately($0) })
         Text(number.caption)
           .rycoFont(.label, leading: .relaxed)
@@ -241,7 +241,7 @@ private struct VerificationContent: View {
   private func close() {
     core.send(
       HubDismissVerificationCommand(nodeId: nodeId, environmentId: environmentId),
-      orSay: "Not closed on the machine's side")
+      orSay: state.words.notClosed)
     router.close(.settingsNodeVerification)
   }
 }
@@ -264,7 +264,7 @@ private struct FingerprintField: View {
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
       TextField(
-        "Node enrollment fingerprint", text: $text,
+        entry.label, text: $text,
         prompt: Text(entry.placeholder).foregroundStyle(.ryco.placeholder), axis: .vertical
       )
       .textFieldStyle(.plain)

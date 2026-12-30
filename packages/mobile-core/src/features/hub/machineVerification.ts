@@ -1,5 +1,7 @@
+import { i18n } from "@ryco/client-runtime/i18n";
 import { hostedHubStore } from "@ryco/client-runtime/authorization";
 
+import { hubText } from "./texts.ts";
 import { subscribeAll } from "../../bridge/source.ts";
 import { readMobileHostedConnectionCoordinator } from "../../connection/hostedConnectionCoordinator.ts";
 import { subscribeHubLaunchState } from "../../hostedHub/retainedSessionAccess.ts";
@@ -8,24 +10,6 @@ import { isDirectoryPending, type HubMachineReference } from "./hubMachines.ts";
 import { channelSessions, subscribeChannelSessions, trustModel } from "./lazy.ts";
 import type { E2eeVerificationDraft } from "./model/e2eeTrustUiModel.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
-import {
-  APPROVAL_DETAIL,
-  APPROVAL_PATH_TITLE,
-  APPROVAL_TITLE,
-  CANCEL_REQUEST_LABEL,
-  CANCELLED_NOT_CONNECTED,
-  REQUEST_APPROVAL_LABEL,
-  REQUESTED_NOT_CONNECTED,
-  SCAN_APPROVAL_LABEL,
-  UNKNOWN_MACHINE,
-  USE_APPROVAL_LABEL,
-  USE_RECOVERY_LABEL,
-  VERIFIED_NOT_CONNECTED,
-} from "./model/verificationCopy.ts";
-
-const NOT_OFFERED = "This step is not available right now.";
-const NUMBER_CHANGED = "The safety number changed. Compare the one shown now.";
-
 type Path = "approval" | "recovery";
 
 export class CeremonyError extends Error {
@@ -103,6 +87,7 @@ function createCeremony(reference: HubMachineReference) {
     }
     const recovery = model.deriveE2eeVerificationView({
       session,
+      t: hubText(),
       draft,
       onDraftChange: (next) => {
         draft = next;
@@ -128,11 +113,21 @@ function createCeremony(reference: HubMachineReference) {
     const current = view();
     const known = current?.target ?? findTarget();
     const loading = current === null && (known !== null || isDirectoryPending());
+    const t = hubText();
     const base = {
       loading,
-      unavailable: current === null && !loading ? UNKNOWN_MACHINE : null,
+      words: {
+        notTaken: t("verify.notTaken"),
+        close: t("action.close"),
+        noCamera: t("verify.noCamera"),
+        copyNumber: t("verify.copyNumber"),
+        notClosed: t("verify.notClosed"),
+        requesting: t("verify.requesting"),
+        verifying: t("verify.verifying"),
+      },
+      unavailable: current === null && !loading ? t("verify.missing") : null,
       path,
-      title: APPROVAL_PATH_TITLE,
+      title: t("verify.title"),
       machineLabel: known?.node.label ?? null,
       message: "",
       messageTone: "neutral" as const,
@@ -153,6 +148,7 @@ function createCeremony(reference: HubMachineReference) {
     if (path === "approval") {
       const status = model.deriveE2eeApprovalRequestStatus({
         session: current.session,
+        t,
         stage: recovery.stage,
         approvalRequested: current.approvalRequested,
       });
@@ -160,17 +156,17 @@ function createCeremony(reference: HubMachineReference) {
         ...base,
         message: status.message,
         messageTone: status.tone,
-        switchPathLabel: current.choosing ? USE_RECOVERY_LABEL : null,
+        switchPathLabel: current.choosing ? t("verify.recovery") : null,
         approval: current.choosing
           ? {
-              title: APPROVAL_TITLE,
-              detail: APPROVAL_DETAIL,
-              requestLabel: current.approvalRequested ? null : REQUEST_APPROVAL_LABEL,
-              scanLabel: SCAN_APPROVAL_LABEL,
+              title: t("verify.fast"),
+              detail: t("verify.detail"),
+              requestLabel: current.approvalRequested ? null : t("verify.request"),
+              scanLabel: t("verify.scan"),
               canScan: current.approvalRequested,
             }
           : null,
-        cancelRequestLabel: current.requested ? CANCEL_REQUEST_LABEL : null,
+        cancelRequestLabel: current.requested ? t("verify.cancel") : null,
         safetyNumber: status.comparison,
       };
     }
@@ -180,8 +176,8 @@ function createCeremony(reference: HubMachineReference) {
       ...base,
       title: recovery.title,
       message: recovery.message,
-      error: numberChanged && comparing ? NUMBER_CHANGED : base.error,
-      switchPathLabel: current.choosing ? USE_APPROVAL_LABEL : null,
+      error: numberChanged && comparing ? hubText()("verify.numberChanged") : base.error,
+      switchPathLabel: current.choosing ? t("verify.useCode") : null,
       safetyNumber:
         comparing && presented !== null
           ? {
@@ -194,12 +190,13 @@ function createCeremony(reference: HubMachineReference) {
         previouslyVerified === null || presented === null
           ? []
           : [
-              { title: model.E2EE_PREVIOUSLY_VERIFIED_COLUMN_TITLE, ...previouslyVerified },
-              { title: model.E2EE_PRESENTED_COLUMN_TITLE, ...presented },
+              { title: t("verify.previous"), ...previouslyVerified },
+              { title: t("verify.current"), ...presented },
             ],
       fingerprint:
         recovery.stage === "enrollment-fingerprint"
           ? {
+              label: t("verify.field"),
               placeholder: recovery.fingerprintPlaceholder,
               value: recovery.fingerprintValue,
               error: recovery.fingerprintError,
@@ -207,7 +204,7 @@ function createCeremony(reference: HubMachineReference) {
           : null,
       comparison: comparing
         ? {
-            affirmation: model.E2EE_COMPARISON_AFFIRMATION,
+            affirmation: t("verify.affirm"),
             acknowledged: recovery.comparisonAcknowledged,
           }
         : null,
@@ -224,7 +221,7 @@ function createCeremony(reference: HubMachineReference) {
   ): Promise<void> => {
     const current = view();
     if (current === null || busy || draft.busy || !offered(current)) {
-      throw new CeremonyError("not-offered", NOT_OFFERED);
+      throw new CeremonyError("not-offered", hubText()("verify.notOffered"));
     }
     busy = true;
     error = null;
@@ -256,6 +253,7 @@ function createCeremony(reference: HubMachineReference) {
         stop = subscribeAll(
           [
             trustModel.subscribe,
+            i18n.subscribe,
             subscribeChannelSessions,
             (next) => hostedHubStore.subscribe(next),
             subscribeHubLaunchState,
@@ -278,7 +276,8 @@ function createCeremony(reference: HubMachineReference) {
       };
     },
     choosePath: (next: Path) => {
-      if (view()?.choosing !== true) throw new CeremonyError("not-offered", NOT_OFFERED);
+      if (view()?.choosing !== true)
+        throw new CeremonyError("not-offered", hubText()("verify.notOffered"));
       path = next;
       error = null;
       numberChanged = false;
@@ -287,13 +286,13 @@ function createCeremony(reference: HubMachineReference) {
     requestApproval: () =>
       step(
         (current) => path === "approval" && current.choosing && !current.approvalRequested,
-        ({ model, session }) => model.requestE2eeApproval(session),
+        ({ model, session }) => model.requestE2eeApproval(session, hubText()),
         {
           saved: () => {
             // Until a connection carries it.
             requestNotSent = true;
           },
-          notConnected: REQUESTED_NOT_CONNECTED,
+          notConnected: hubText()("verify.requestSaved"),
         },
       ).then(() => {
         requestNotSent = false;
@@ -302,25 +301,30 @@ function createCeremony(reference: HubMachineReference) {
     cancelRequest: () =>
       step(
         (current) => path === "approval" && current.requested,
-        ({ model, session }) => model.cancelE2eeApprovalRequest(session),
+        ({ model, session }) => model.cancelE2eeApprovalRequest(session, hubText()),
         {
           saved: () => {
             requestNotSent = false;
           },
-          notConnected: CANCELLED_NOT_CONNECTED,
+          notConnected: hubText()("verify.cancelSaved"),
         },
       ),
     approveWithCode: (code: string) =>
       step(
         (current) => path === "approval" && current.choosing && current.approvalRequested,
         ({ model, session }) =>
-          model.confirmE2eeApprovalQr({ session, payload: code, decidedAt: Date.now() }),
-        { notConnected: VERIFIED_NOT_CONNECTED },
+          model.confirmE2eeApprovalQr({
+            session,
+            t: hubText(),
+            payload: code,
+            decidedAt: Date.now(),
+          }),
+        { notConnected: hubText()("verify.saved") },
       ),
     enterFingerprint: (value: string) => {
       const current = view();
       if (current === null || path !== "recovery" || busy || current.recovery.presented === null) {
-        throw new CeremonyError("not-offered", NOT_OFFERED);
+        throw new CeremonyError("not-offered", hubText()("verify.notOffered"));
       }
       error = null;
       comparedNumber = null;
@@ -331,12 +335,12 @@ function createCeremony(reference: HubMachineReference) {
     acknowledge: (shown: string, acknowledged: boolean) => {
       const current = view();
       if (path !== "recovery" || busy || current?.recovery.stage !== "compare") {
-        throw new CeremonyError("not-offered", NOT_OFFERED);
+        throw new CeremonyError("not-offered", hubText()("verify.notOffered"));
       }
       if (shown !== current.recovery.presented?.safetyNumber) {
         numberChanged = true;
         changed();
-        throw new CeremonyError("number-changed", NUMBER_CHANGED);
+        throw new CeremonyError("number-changed", hubText()("verify.numberChanged"));
       }
       comparedNumber = acknowledged ? shown : null;
       error = null;
@@ -345,13 +349,15 @@ function createCeremony(reference: HubMachineReference) {
     },
     confirm: async () => {
       if (view()?.recovery.stage === "compare" && numberChanged) {
-        throw new CeremonyError("number-changed", NUMBER_CHANGED);
+        throw new CeremonyError("number-changed", hubText()("verify.numberChanged"));
       }
       await step(
         (current) => path === "recovery" && current.recovery.confirm !== null,
         async ({ recovery }) =>
-          (await recovery.confirm?.run()) === true ? null : (draft.errorMessage ?? NOT_OFFERED),
-        { notConnected: VERIFIED_NOT_CONNECTED },
+          (await recovery.confirm?.run()) === true
+            ? null
+            : (draft.errorMessage ?? hubText()("verify.notOffered")),
+        { notConnected: hubText()("verify.saved") },
       );
     },
     dismiss: () => {
@@ -392,7 +398,8 @@ export function createCeremonies() {
     /** The open screen's ceremony. A closed one offers no step. */
     require: (reference: HubMachineReference): Ceremony => {
       const entry = open.get(keyOf(reference));
-      if (entry === undefined) throw new CeremonyError("not-offered", NOT_OFFERED);
+      if (entry === undefined)
+        throw new CeremonyError("not-offered", hubText()("verify.notOffered"));
       return entry.ceremony;
     },
     find: (reference: HubMachineReference): Ceremony | null =>

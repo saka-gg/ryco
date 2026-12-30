@@ -24,7 +24,7 @@ struct HubMachineScreen: View {
         } else if state.loading {
           ProgressView().tint(.ryco.spinner)
         } else {
-          MachineMissing(detail: "Your Hub does not list this machine.")
+          MachineMissing(notice: state.missing)
         }
       }
       .sheet(item: $revoking) { revocation in
@@ -54,18 +54,17 @@ struct HubMachineLookup: View {
       } else if state.loading {
         ProgressView().tint(.ryco.spinner)
       } else {
-        MachineMissing(
-          detail: "This phone is not paired with this machine, and your Hub does not list it.")
+        MachineMissing(notice: state.missing)
       }
     }
   }
 }
 
 struct MachineMissing: View {
-  let detail: String
+  let notice: HubNotice
 
   var body: some View {
-    RycoEmptyState("Machine not found", detail: detail, variant: .plain)
+    RycoEmptyState(notice.title, detail: notice.message, variant: .plain)
       .frame(maxHeight: .infinity)
       .accessibilityIdentifier("machine.missing")
   }
@@ -86,7 +85,7 @@ private struct HubMachinePageView: View {
     MachinePageView(
       environmentId: environmentId, page: .init(page), iconChoices: iconChoices, runner: runner,
       blocker: page.blocker?.message,
-      renaming: "The new name shows for everyone who can reach this machine.",
+      renaming: page.renameNote,
       run: run,
       rename: { name in
         await core.problem(
@@ -99,8 +98,8 @@ private struct HubMachinePageView: View {
             nodeId: nodeId, environmentId: environmentId, kind: kind.map { .init($0) }))
       }
     ) {
-      MachineGroup(title: "Access") {
-        MachinePageRow(title: "Node security", action: openSecurity)
+      MachineGroup(title: page.accessTitle) {
+        MachinePageRow(title: page.securityTitle, action: openSecurity)
           .disabled(!page.securityEnabled)
           .accessibilityIdentifier("machine.security")
       }
