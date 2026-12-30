@@ -89,7 +89,7 @@ private struct MachineAccessContent: View {
     .sheet(isPresented: $isAddingDevice) {
       AddDeviceSheet(environmentId: environmentId) { isAddingDevice = false }
     }
-    .sheet(item: $shared) { ShareSheet(text: $0.id).presentationDetents([.medium, .large]) }
+    .sheet(item: $shared) { ShareSheet(item: $0.id).presentationDetents([.medium, .large]) }
     .modifier(ConfirmationQuestion(question: $question, confirmed: { confirmed() }))
   }
 
@@ -372,15 +372,4 @@ private struct AccessEntry: View {
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x3_5)
   }
-}
-
-/// The system's share sheet, for a link that is read only when it is asked for.
-private struct ShareSheet: UIViewControllerRepresentable {
-  let text: String
-
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    UIActivityViewController(activityItems: [text], applicationActivities: nil)
-  }
-
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
