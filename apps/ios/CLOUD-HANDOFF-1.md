@@ -1,6 +1,6 @@
 # Native iPhone merge train
 
-Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `dea56b0a20`.
+Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `73a29223b6`.
 This report follows it. Remove this file before merging into main.
 
 Git confirmed all six remote tips. The Linux checkout has Bun 1.4.3 and no Xcode, so no Swift
@@ -21,6 +21,7 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 | hide-temporary-while-sharing | 686481fb8 | 3735, 1 skipped              | 6366    | 1785, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 | pr-diff                      | 3a3e6efac | 3802, 1 skipped              | 6366    | 1762, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 | thread-more                  | f35fed54b | 3864, 1 skipped              | 6366    | 1740, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| settings-more                | 73a29223b | 3915, 1 skipped              | 6374    | 1733, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 
 ## Integration decisions
 
@@ -111,6 +112,19 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
   The shared and server test scripts also passed 35 cases in `src/threadActivity.test.ts`
   and 6 in `src/orchestration/Layers/ProjectionSnapshotQuery.boundedReads.test.ts` respectively.
 
+### Settings, automations and Tasks
+
+- Kept both the token selector and the machine's unattended approval control. The shared
+  token saving rule still determines whether the selector is offered. Combined task
+  capture with the diff screen's navigation and forms. Kept the simulator runner's
+  appearance control and integrated the demo ACP agent with the existing scratch tools.
+- Retained `78368d30fe`, which adds the long-list regression test. The diagnostic variants
+  are absent from the source tip and the archive. There is no speculative Swift fix.
+- Web uses the same webhook helper from client-runtime. Expo gets the shared model
+  eligibility check, blocks sending with disabled agents, imports Pi conversations with Pi,
+  and localizes the New Task notices, link question and MCP errors. A queued task for an
+  offline machine still cannot check the current agent state.
+
 ## Unbuilt Swift
 
 Start with the composer height at the largest text size, Keep from the banner and menu,
@@ -121,11 +135,18 @@ For diffs, share a patch, cancel, then share again. Check the file is removed af
 dismissal, including a relaunch after interruption. Check a line comment remains a draft.
 For threads, check the project buttons alongside Goal and Watch, small touch targets,
 and the two races below. The fixes for those races are absent from this revision.
+For settings, exercise the task sheet over both a chat and a PR, changing machines,
+the token selector with unattended approval on and off, and the long Tasks list.
+Check webhook visibility while sharing, backgrounding and resuming, including VoiceOver.
+A real device, live Hub, ACP login, registry install and full conversation import still
+need private testing on a Mac with owner-approved accounts.
 
-These 96 files include imported changes, manually resolved files and generated contracts.
+These 125 files include imports, contracts and merge resolutions, even files restored to their integration version.
 
 ```text
+apps/ios/App/AppModel.swift
 apps/ios/App/Chats/ChatsList.swift
+apps/ios/App/Chats/ChatsScreen.swift
 apps/ios/App/Composer/ComposerAttachButton.swift
 apps/ios/App/Composer/ComposerDictation.swift
 apps/ios/App/Composer/ComposerFooter.swift
@@ -137,7 +158,12 @@ apps/ios/App/Composer/ComposerTuningDial.swift
 apps/ios/App/Composer/ComposerView.swift
 apps/ios/App/Composer/Editor/ComposerEditor.swift
 apps/ios/App/Connection/MachineAccessScreen.swift
+apps/ios/App/Connection/MachineScreen.swift
+apps/ios/App/Hub/HubTypes.swift
+apps/ios/App/MachineSettings/MachineSettingsRoutes.swift
 apps/ios/App/Navigation/RootTabs.swift
+apps/ios/App/Navigation/Router.swift
+apps/ios/App/Navigation/StageView.swift
 apps/ios/App/Platform/BuildConfiguration.swift
 apps/ios/App/PullRequests/PullRequestActionBar.swift
 apps/ios/App/PullRequests/PullRequestCards.swift
@@ -157,12 +183,25 @@ apps/ios/App/Review/DiffRows.swift
 apps/ios/App/Review/DiffScreen.swift
 apps/ios/App/Review/DiffSearch.swift
 apps/ios/App/Review/DiffView.swift
+apps/ios/App/RootView.swift
 apps/ios/App/RycoApp.swift
+apps/ios/App/Schedules/AutomationWebhookSection.swift
+apps/ios/App/Schedules/ScheduleDetailScreen.swift
 apps/ios/App/Schedules/ScheduleEditorScreen.swift
+apps/ios/App/Schedules/ScheduledScreen.swift
+apps/ios/App/Schedules/ScheduledSection.swift
 apps/ios/App/Search/SearchScreen.swift
+apps/ios/App/Settings/SettingsPageView.swift
+apps/ios/App/Settings/SettingsPromptView.swift
+apps/ios/App/Settings/SettingsRowView.swift
 apps/ios/App/Support/AppLook.swift
 apps/ios/App/Support/LaunchMark.swift
 apps/ios/App/Support/ShareSheet.swift
+apps/ios/App/Support/TopicReader.swift
+apps/ios/App/Tasks/NewTaskPickers.swift
+apps/ios/App/Tasks/TaskCaptureView.swift
+apps/ios/App/Tasks/TasksList.swift
+apps/ios/App/Tasks/TasksScreen.swift
 apps/ios/App/Thread/Extras/PageModel.swift
 apps/ios/App/Thread/Extras/PageQuestion.swift
 apps/ios/App/Thread/Extras/PageView.swift
@@ -190,6 +229,7 @@ apps/ios/App/Thread/ThreadScreen.swift
 apps/ios/App/Voice/ReplyReaderBar.swift
 apps/ios/Packages/RycoDesign/Sources/RycoDesign/Components/RycoButtonStyles.swift
 apps/ios/Packages/RycoDesign/Sources/RycoDesign/Components/RycoControls.swift
+apps/ios/Packages/RycoDesign/Sources/RycoDesign/Components/RycoText.swift
 apps/ios/Packages/RycoDesign/Sources/RycoDesign/Gallery/GalleryComponents.swift
 apps/ios/Packages/RycoDesign/Sources/RycoDesign/Tokens/RycoPalette.swift
 apps/ios/Packages/RycoDesign/Tests/RycoDesignTests/ComponentTests.swift
@@ -198,24 +238,32 @@ apps/ios/Packages/RycoPlatform/Sources/RycoPlatform/Storage/SQLiteDatabase.swift
 apps/ios/Packages/RycoPlatform/Tests/RycoPlatformTests/StorageTests.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/AutomationsContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ComposerContract.swift
+apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ConnectionContract.swift
+apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/HubContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/PullRequestsContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ReviewContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/SearchContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/SettingsContract.swift
+apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/TasksContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ThreadContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Core/RycoCore.swift
 apps/ios/Tests/DiffViewTests.swift
+apps/ios/Tests/HubTypesTests.swift
 apps/ios/Tests/Thread/PageViewTests.swift
 apps/ios/UITests/AccessTests.swift
 apps/ios/UITests/AutomationsTests.swift
 apps/ios/UITests/ForgeTestCase.swift
 apps/ios/UITests/HomeTestCase.swift
+apps/ios/UITests/MachineSettingsTests.swift
+apps/ios/UITests/NewTaskTests.swift
 apps/ios/UITests/PullRequestDiffTests.swift
 apps/ios/UITests/PullRequestsTests.swift
 apps/ios/UITests/ReviewTests.swift
 apps/ios/UITests/SavedListsTests.swift
 apps/ios/UITests/ScratchNode.swift
+apps/ios/UITests/SettingsMoreTests.swift
 apps/ios/UITests/SettingsTests.swift
+apps/ios/UITests/TasksTests.swift
 apps/ios/UITests/Thread/TemporaryChatTests.swift
 apps/ios/UITests/Thread/ThreadExtrasTests.swift
 apps/ios/UITests/Thread/ThreadMoreTests.swift
@@ -283,3 +331,79 @@ node apps/ios/scripts/e2e.ts --only RycoUITests/ThreadCardTests --only RycoUITes
 node apps/ios/scripts/e2e.ts --only RycoUITests/ThreadExtrasTests --only RycoUITests/ThreadFeedTests
 node apps/ios/scripts/e2e.ts --only RycoUITests/ComposerTests --only RycoUITests/VoiceTests
 ```
+
+### Tasks scrolling and settings
+
+The branch note reports that the list jumps to the end when scrolling up. There is
+no bottom scroll in `TasksList`. Both versions bind a typed `ScrollPosition` to a
+`LazyVStack` with `.scrollTargetLayout()`. SwiftUI might keep a row anchored while
+earlier variable-height rows are measured. The new `ScheduledSection` may instead
+shift those rows when its empty stack gains content. The row views and keyed list
+are unchanged. Whether the old version jumps remains unverified.
+
+Use disposable checkouts of the settings merge and its first parent. Run the same
+25-task case against both, preserving the app's English launch arguments. The
+scheduled button only exists after the merge, so use Today as a common return
+marker. Check No date is in view before attempting to scroll back.
+
+```bash
+m=73a29223b
+d=$(mktemp -d)
+f=apps/ios/UITests/TasksTests.swift
+git worktree add --detach "$d/pre" "$m^1"
+git worktree add --detach "$d/post" "$m"
+{
+  echo 'extension TasksTests {'
+  sed -n '/^  func testScrollsBackUpALongList()/,/^  }$/p
+          /^  private func scrollToTop()/,/^  }$/p' "$d/post/$f"
+  echo '}'
+} >> "$d/pre/$f"
+for w in pre post
+do
+  (
+    set -e
+    cd "$d/$w"
+    perl -pi -e '
+      if (/^  (?:private )?func (?:testScrollsBackUpALongList|scrollToTop)\(/ .. /^  }$/) {
+        s/app\.buttons\["tasks\.scheduled\.all"\]/app.staticTexts["Today"].firstMatch/g;
+        s/^    app\.swipeUp\(velocity: \.fast\)/    XCTAssertTrue(last.exists \&\& last.isHittable)\n$&/;
+      }' "$f"
+    bun install --frozen-lockfile
+    bash apps/ios/scripts/generate.sh
+    node apps/ios/scripts/e2e.ts --only RycoUITests/TasksTests/testScrollsBackUpALongList
+  )
+done
+```
+
+If only the new one jumps, omit the scheduled section and then try a fixed-height
+placeholder. If both jump, test removing the target layout, using an untyped position,
+and removing the binding separately. Check that inserting rows above a visible task
+keeps it in view and tapping the tab still goes to the top. Do not commit variants.
+If the case passes, also reproduce with the full set of tasks from the due-day test.
+Back in the unmodified integration checkout, run these suites.
+
+```bash
+node apps/ios/scripts/e2e.ts --only RycoUITests/TasksTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/AutomationsTests --only RycoUITests/NewTaskTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/SettingsMoreTests --only RycoUITests/MachineSettingsTests --only RycoUITests/SettingsTests
+node apps/ios/scripts/e2e.ts --only RycoUITests/PullRequestsTests/testCapturesATaskFromIt
+```
+
+## Questions for the owner
+
+- Should temporary drafts survive closing the app, or should New Task offer temporary chats?
+  Keep drafts memory-only and leave creation out of New Task for Expo parity.
+- Keep Lock Screen titles hidden and temporary chats out of Hub counts? I recommend both.
+- Change device protection or the saved fields? Keep protection until first unlock while
+  background writes are needed. Remove prompts, scripts and goals once offline consumers
+  can get them separately.
+- Should Clear cache keep unsent reviews? Keep them as user-authored drafts.
+- May a message wait on the phone during a temporary Hub outage? Keep local queuing with
+  a visible status. Dispatch still requires live authorization.
+- Offer Continue as thread for side chats? Defer until there is a cross-client decision.
+- Should copying a webhook secret work during sharing? I recommend disabling Copy while
+  sharing, consistent with hiding the value.
+- Carry unattended approval to another project on the same machine? Ask again when the
+  project changes. This would need coordination with Expo.
+- Mask MCP commands, arguments and URLs that look like tokens? Prefer dedicated secure
+  fields for secrets, with a warning and redacted previews for these free-form fields.
