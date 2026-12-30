@@ -2,8 +2,10 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
 import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import {
+  guideSectionOf,
   splitFilePath,
   type ChangeRequestChecksSummary,
+  type GuideSection,
 } from "@ryco/client-runtime/state/pull-request-review";
 import {
   isUnarchivedThreadEntry,
@@ -17,6 +19,7 @@ import type { TopicValue } from "../../bridge/implement.ts";
 import type { NodeSessionRole } from "../../connection/nodeRoleAccess.ts";
 import { relativeTime } from "../../model/relativeTime.ts";
 import type { Workspace } from "../chats/sources.ts";
+import { diffWords } from "../review/diffWire.ts";
 import type { pullRequestsContract } from "./contract.ts";
 import {
   pullRequestThreadActions,
@@ -40,6 +43,7 @@ import type {
   PullRequestReviewVerdict,
   PullRequestThreadModel,
 } from "./model/pullRequestDetailModel.ts";
+import type { PullRequestReviewProgress } from "./model/pullRequestFileReviewModel.ts";
 import { pullRequestStateGlyph } from "./model/pullRequestGlyphModel.ts";
 import { pullRequestCheckCounts } from "./model/pullRequestListModel.ts";
 import {
@@ -97,7 +101,7 @@ export interface ThreadRules {
   readonly busy: boolean;
 }
 
-function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
+export function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
   const words = reviewText();
   const source = rules.threads.find((entry) => entry.id === thread.id);
   const chosen = rules.chosen.get(thread.id);
@@ -109,6 +113,14 @@ function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
   return {
     id: thread.id,
     location: thread.location,
+    opens:
+      source === undefined || !rules.capabilities.diff
+        ? null
+        : {
+            path: source.path,
+            line: source.isOutdated || source.line === null ? null : String(source.line),
+            side: source.isOutdated || source.line === null ? null : source.side,
+          },
     resolved: resolved ? words("thread.resolved") : null,
     outdated: thread.outdated ? words("thread.outdated") : null,
     comments: thread.comments.map((comment) => ({
@@ -177,7 +189,96 @@ function conversationOf(row: PullRequestConversationRow, rules: ThreadRules): De
   }
 }
 
-export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): DetailRow {
+/** What the reader may do with the files now. */
+export interface FileRules {
+  /** Null where no host keeps which files were viewed. */
+  readonly progress: PullRequestReviewProgress | null;
+  readonly canMark: boolean;
+  /** Marks on their way. */
+  readonly marking: ReadonlySet<string>;
+  readonly canOpenCommits: boolean;
+  /** What was said about each file, in words. */
+  readonly comments: ReadonlyMap<string, string>;
+}
+
+export const viewedMark = (
+  path: string,
+  rules: Pick<FileRules, "progress" | "canMark" | "marking">,
+) =>
+  rules.progress && {
+    label: pullRequestText()("files.viewed"),
+    on: rules.progress.stateByPath.get(path) === "viewed",
+    enabled: rules.canMark && !rules.marking.has(path),
+  };
+
+/** Null without marks: nothing says how far the reader is. */
+export function filesProgress(progress: PullRequestReviewProgress | null): DetailState["progress"] {
+  if (progress === null || progress.total === 0) return null;
+  const t = pullRequestText();
+  const { viewed, total, firstUnviewed } = progress;
+  return {
+    label: t("files.progress", { viewed, total }),
+    viewed,
+    total,
+    openLabel:
+      firstUnviewed === null
+        ? null
+        : viewed === 0
+          ? t("files.start")
+          : t("files.continue", { name: splitFilePath(firstUnviewed).name }),
+    path: firstUnviewed,
+  };
+}
+
+export function commitHeader(
+  detail: SourceControlChangeRequestDetail | null,
+  sha: string | undefined,
+): DetailState["commit"] {
+  if (sha === undefined || detail === null) return null;
+  const commit = detail.commits?.find((entry) => entry.oid === sha);
+  const shortId = commit?.shortOid ?? sha.slice(0, 8);
+  return {
+    title: commit?.messageHeadline || shortId,
+    detail: [shortId, commit?.author].filter(Boolean).join(" · "),
+    allLabel: pullRequestText()("commit.all", { reference: `#${detail.number}` }),
+  };
+}
+
+/** The files under the headings of the review guide, where there is more than one group. */
+export function withGuideSections(
+  items: ReadonlyArray<PullRequestDetailItem>,
+): ReadonlyArray<PullRequestDetailItem> {
+  const sectionOf = (item: PullRequestDetailItem) =>
+    // Before the changes are here only names are known, in another order.
+    item.kind === "file" && item.row.status !== null ? guideSectionOf(item.row) : null;
+  const counts = new Map<GuideSection, number>();
+  for (const item of items) {
+    const section = sectionOf(item);
+    if (section !== null) counts.set(section, (counts.get(section) ?? 0) + 1);
+  }
+  if (counts.size < 2) return items;
+  const t = pullRequestText();
+  let last: GuideSection | null = null;
+  return items.flatMap((item) => {
+    const section = sectionOf(item);
+    if (section === null || section === last) return [item];
+    last = section;
+    return [
+      {
+        kind: "section" as const,
+        key: `guide:${section}`,
+        title: t(`files.${section}`),
+        detail: String(counts.get(section)),
+      },
+      item,
+    ];
+  });
+}
+
+export function detailRowOf(
+  item: PullRequestDetailItem,
+  rules: ThreadRules & FileRules,
+): DetailRow {
   const id = item.key;
   switch (item.kind) {
     case "section":
@@ -207,6 +308,7 @@ export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): De
           author: item.row.author || null,
           id: item.row.oid,
           copyLabel: shortcutText()("pull.copyCommit"),
+          opens: rules.canOpenCommits,
         },
       };
     case "file": {
@@ -217,7 +319,15 @@ export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): De
           kind: "file",
           name,
           directory: directory || null,
-          changes: item.row.binary ? pullRequestText()("detail.binary") : item.row.diffStat,
+          status: item.row.status && {
+            kind: item.row.status,
+            label: diffWords()(`review.status.${item.row.status}`),
+          },
+          additions: item.row.binary ? null : item.row.additions,
+          deletions: item.row.binary ? null : item.row.deletions,
+          binaryLabel: item.row.binary ? pullRequestText()("detail.binary") : null,
+          viewed: viewedMark(item.row.path, rules),
+          comments: rules.comments.get(item.row.path) ?? null,
           path: item.row.path,
           copyLabel: shortcutText()("pull.copyPath"),
         },

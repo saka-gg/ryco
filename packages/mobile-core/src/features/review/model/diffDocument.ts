@@ -97,6 +97,79 @@ export function readHunks(patch: string): ReadonlyArray<Hunk> {
   return hunks;
 }
 
+/** `left` is the side before the change, `right` the one after it. */
+export type DiffSide = "left" | "right";
+
+export interface DiffAnchor {
+  readonly line: number;
+  readonly side: DiffSide;
+}
+
+/** Which lines of either side a hunk shows; the ends are behind the last one. */
+export type DiffRange = Pick<Hunk, "oldStart" | "oldEnd" | "newStart" | "newEnd">;
+
+export const diffRanges = (patch: string): ReadonlyArray<DiffRange> =>
+  readHunks(patch).map(({ oldStart, oldEnd, newStart, newEnd }) => ({
+    oldStart,
+    oldEnd,
+    newStart,
+    newEnd,
+  }));
+
+export const showsLine = (range: DiffRange, { line, side }: DiffAnchor): boolean =>
+  side === "left"
+    ? range.oldStart <= line && line < range.oldEnd
+    : range.newStart <= line && line < range.newEnd;
+
+export interface DiffExcerpt {
+  readonly kinds: string;
+  readonly text: string;
+}
+
+/**
+ * The lines from one place to another, whatever side each is on; null unless one hunk shows them
+ * all in that order, which is what a comment on them needs.
+ */
+export function diffExcerpt(patch: string, from: DiffAnchor, to: DiffAnchor): DiffExcerpt | null {
+  const hunk = readHunks(patch).find((entry) => showsLine(entry, from) && showsLine(entry, to));
+  if (hunk === undefined) return null;
+  const kinds: string[] = [];
+  const texts: string[] = [];
+  let [left, right] = [hunk.oldStart, hunk.newStart];
+  for (const { kind, text } of hunk.lines) {
+    if (kind === "!") continue;
+    const isAt = ({ line, side }: DiffAnchor) =>
+      side === "left" ? kind !== "+" && left === line : kind !== "-" && right === line;
+    if (kinds.length > 0 || isAt(from)) {
+      kinds.push(kind);
+      texts.push(text.slice(0, MAX_LINE_CHARS));
+    }
+    if (isAt(to))
+      return kinds.length > 0 ? { kinds: kinds.join(""), text: texts.join("\n") } : null;
+    if (kind !== "+") left += 1;
+    if (kind !== "-") right += 1;
+  }
+  return null;
+}
+
+/**
+ * The place on the side a range ends on, where the line is on both: hosts take a range across the
+ * sides only from an old line to a new one. An added line has no old number and stays.
+ */
+export function onSideOf(patch: string, from: DiffAnchor, to: DiffAnchor): DiffAnchor {
+  if (from.side !== "right" || to.side !== "left") return from;
+  const hunk = readHunks(patch).find((entry) => showsLine(entry, from));
+  let [left, right] = [hunk?.oldStart ?? 0, hunk?.newStart ?? 0];
+  for (const { kind } of hunk?.lines ?? []) {
+    if (kind === "!") continue;
+    if (kind !== "-" && right === from.line)
+      return kind === " " ? { line: left, side: "left" } : from;
+    if (kind !== "+") left += 1;
+    if (kind !== "-") right += 1;
+  }
+  return from;
+}
+
 const END = "end";
 
 /** The file as read now fits the patch's new side, so what lies between the hunks can be shown. */

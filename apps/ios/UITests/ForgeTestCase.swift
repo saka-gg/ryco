@@ -10,7 +10,9 @@ import XCTest
 
   override func tearDown() async throws {
     // Whatever a test had go wrong is over with it.
-    for what in ["resolve", "rerun", "issues", "pulls", "fetch"] {
+    for what in [
+      "resolve", "rerun", "issues", "pulls", "fetch", "diff", "viewed", "review",
+    ] {
       try? await node?.setForge(what, nil)
     }
   }

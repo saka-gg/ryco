@@ -190,7 +190,7 @@ struct PullRequestMenu: ToolbarContent {
 
   private func copyWebLink() {
     Task {
-      let answer = await core.attempt(PullRequestsWebLinkCommand(viewId: viewId))
+      let answer = await core.attempt(PullRequestsWebLinkCommand(viewId: viewId, path: nil, line: nil, side: nil))
       if let url = answer?.url { copy(url) }
     }
   }

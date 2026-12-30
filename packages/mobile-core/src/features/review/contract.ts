@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { Diff, DiffLabels } from "./diffSchema.ts";
 
 // The files something changed and one file's diff. What changed them is a chat (all of it, or one
 // turn) or a workspace's uncommitted work; both screens read either.
@@ -52,42 +53,6 @@ const ChangedFile = Schema.Struct({
   accessibilityLabel: Schema.String,
 }).annotate({ identifier: "ChangedFile" });
 
-const Section = Schema.Struct({
-  /** The line it stands before, or the separator itself. */
-  line: Schema.Int,
-  oldLine: Schema.Int,
-  newLine: Schema.Int,
-  heading: Schema.String,
-  /** What a separator says. */
-  label: Schema.String,
-  /** For `expand`; null when nothing hides here. */
-  gap: Text,
-}).annotate({ identifier: "Section" });
-
-/** `kinds` has one character per line: a space, `+`, `-`, `@` for a separator, `!` for a remark. */
-const Diff = Schema.Struct({
-  /** Another one when anything in it changed. */
-  revision: Schema.String,
-  language: Schema.String,
-  kinds: Schema.String,
-  text: Schema.String,
-  sections: Schema.Array(Section),
-  longestLine: Schema.Int,
-}).annotate({ identifier: "Diff" });
-
-const Labels = Schema.Struct({
-  previous: Schema.String,
-  next: Schema.String,
-  wrap: Schema.String,
-  share: Schema.String,
-  shareFailed: Schema.String,
-  copyPath: Schema.String,
-  copyLine: Schema.String,
-  copyBlock: Schema.String,
-  more: Schema.String,
-  expandHint: Schema.String,
-}).annotate({ identifier: "FileLabels" });
-
 export const reviewContract = defineFeature("review", {
   topics: {
     changes: topic({
@@ -126,7 +91,7 @@ export const reviewContract = defineFeature("review", {
         /** In place of the diff. */
         message: Schema.NullOr(Message),
         canShare: Schema.Boolean,
-        labels: Labels,
+        labels: DiffLabels,
       }),
       // One row at most: a diff is large, and the state around it changes more often.
       lists: { diff: list(Schema.Struct({ id: Schema.String, value: Diff })) },

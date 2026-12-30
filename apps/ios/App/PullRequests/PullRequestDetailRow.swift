@@ -7,11 +7,13 @@ struct PullRequestDetailRowView: View {
   let row: KeyedRow<PullRequestsDetailRow>
   let viewId: String
   let route: ProjectPullRequestRoute
-  /// What VoiceOver says after something was copied.
-  let copied: String
+  let state: PullRequestsDetailTopic.State
 
+  /// The resolved threads that were opened again.
+  @State private var unfolded: Set<String> = []
   @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     content
@@ -42,7 +44,11 @@ struct PullRequestDetailRowView: View {
       VStack(alignment: .leading, spacing: .ryco.x1_5) {
         ActorLine(actor: post.actor)
         if let body = post.body { PullRequestText(body) }
-        ForEach(post.threads, id: \.id) { ReviewThread(thread: $0, viewId: viewId) }
+        ForEach(post.threads, id: \.id) { thread in
+          ReviewThread(
+            thread: thread, viewId: viewId, unfolded: $unfolded,
+            open: thread.opens.map { place in { router.open(route.place(place, in: state)) } })
+        }
       }
       .modifier(PostSurface())
     case .event(let event): eventView(event)
@@ -59,22 +65,9 @@ struct PullRequestDetailRowView: View {
       .allowsHitTesting(check.url != nil)
       .accessibilityElement(children: .combine)
       .accessibilityRemoveTraits(check.url == nil ? .isButton : [])
-    case .commit(let commit):
-      VStack(alignment: .leading, spacing: .ryco.x1) {
-        Text(commit.title).rycoFont(.footnote, .medium).foregroundStyle(.ryco.foreground)
-        HStack(spacing: .ryco.x2) {
-          Text(commit.shortId).rycoMono(.label)
-          if let author = commit.author { Text(author).rycoFont(.label).lineLimit(1) }
-        }
-        .foregroundStyle(.ryco.foregroundMuted)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, .ryco.x4)
-      .padding(.vertical, .ryco.x3)
-      .background(.ryco.card, in: .ryco(.card))
-      .contextMenu { copyButton(commit.copyLabel, commit.id) }
-      .accessibilityElement(children: .combine)
+    case .commit(let commit): commitView(commit)
     case .file(let file): fileView(file)
+    case .draft(let draft): DraftCard(draft: draft.value, viewId: viewId)
     case .note(let note):
       Text(note.text)
         .rycoFont(.label)
@@ -85,7 +78,7 @@ struct PullRequestDetailRowView: View {
   }
 
   private func copyButton(_ title: String, _ text: String) -> some View {
-    Button(title, systemImage: "doc.on.doc") { copyPullRequestText(text, said: copied) }
+    Button(title, systemImage: "doc.on.doc") { copyPullRequestText(text, said: state.header?.copiedLabel ?? "") }
   }
 
   private func lines(_ title: String, detail: String) -> some View {
@@ -115,31 +108,82 @@ struct PullRequestDetailRowView: View {
     .padding(.vertical, .ryco.x1)
   }
 
-  private func fileView(_ file: PullRequestsDetailContentFile) -> some View {
+  private func commitView(_ commit: PullRequestsDetailContentCommit) -> some View {
     Button {
-      router.open(
-        ProjectPullRequestFileRoute(
-          environmentId: route.environmentId, projectId: route.projectId, number: route.number,
-          path: file.path))
+      if let route = route.commit(commit.id, in: state) { router.open(route) }
     } label: {
       HStack(spacing: .ryco.x3) {
-        VStack(alignment: .leading, spacing: .ryco.x0_5) {
-          Text(file.name).rycoMono(.footnote).foregroundStyle(.ryco.foreground)
-          if let directory = file.directory {
-            Text(directory).rycoMono(.caption).foregroundStyle(.ryco.foregroundTertiary)
+        VStack(alignment: .leading, spacing: .ryco.x1) {
+          Text(commit.title).rycoFont(.footnote, .medium).foregroundStyle(.ryco.foreground)
+          HStack(spacing: .ryco.x2) {
+            Text(commit.shortId).rycoMono(.label)
+            if let author = commit.author { Text(author).rycoFont(.label).lineLimit(1) }
           }
+          .foregroundStyle(.ryco.foregroundMuted)
         }
-        .lineLimit(1)
-        .truncationMode(.middle)
+        .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        Text(file.changes).rycoMono(.caption).foregroundStyle(.ryco.foregroundTertiary).fixedSize()
-        RycoRowChevron()
+        if commit.opens { RycoRowChevron() }
       }
     }
     .buttonStyle(.rycoCard)
-    .contextMenu { copyButton(file.copyLabel, file.path) }
+    .allowsHitTesting(commit.opens)
+    .contextMenu { copyButton(commit.copyLabel, commit.id) }
     .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("pullrequest.file.\(file.path)")
+    .accessibilityRemoveTraits(commit.opens ? [] : .isButton)
+    .accessibilityIdentifier("pullrequest.commit.\(commit.shortId)")
+  }
+
+  private func fileView(_ file: PullRequestsDetailContentFile) -> some View {
+    HStack(spacing: 0) {
+      Button {
+        router.open(route.file(file.path, in: state))
+      } label: {
+        HStack(spacing: .ryco.x3) {
+          if let status = file.status {
+            FileStatusMark(status: status.kind.rawValue).accessibilityLabel(status.label)
+          }
+          VStack(alignment: .leading, spacing: .ryco.x0_5) {
+            Text(file.name).rycoFont(.footnote, .medium).foregroundStyle(.ryco.foreground)
+              .lineLimit(2)
+            if let directory = file.directory {
+              Text(directory).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+                .lineLimit(1).truncationMode(.head)
+            }
+            if let comments = file.comments {
+              Text(comments).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+                .lineLimit(2)
+            }
+            if textSize.isAccessibilitySize { counts(file) }
+          }
+          .multilineTextAlignment(.leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          if !textSize.isAccessibilitySize { counts(file) }
+        }
+        .opacity(file.viewed?.on == true ? 0.6 : 1)
+        .padding(.leading, .ryco.x4)
+        .padding(.trailing, file.viewed == nil ? .ryco.x4 : .ryco.x1)
+        .padding(.vertical, .ryco.x2)
+        .frame(minHeight: 52)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("pullrequest.file.\(file.path)")
+      if let viewed = file.viewed {
+        ViewedButton(viewed: viewed, path: file.path, viewId: viewId).padding(.trailing, .ryco.x1)
+      }
+    }
+    .background(.ryco.card, in: .ryco(.card))
+    .contextMenu { copyButton(file.copyLabel, file.path) }
+  }
+
+  @ViewBuilder private func counts(_ file: PullRequestsDetailContentFile) -> some View {
+    if let binary = file.binaryLabel {
+      Text(binary).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+    } else {
+      ChangeCounts(additions: file.additions, deletions: file.deletions)
+    }
   }
 }
 
@@ -181,23 +225,43 @@ private struct ActorLine: View {
 }
 
 /// The comments on one line of the code.
-private struct ReviewThread: View {
+struct ReviewThread: View {
   let thread: PullRequestsThread
   let viewId: String
+  /// A resolved one is folded until it is asked for; one resolved here stays as it is read. Kept
+  /// outside: a row that scrolls away forgets.
+  @Binding var unfolded: Set<String>
+  /// Shows the lines it is about; nil where they are on screen.
+  var open: (() -> Void)?
 
   @Environment(RycoCore.self) private var core
-  /// A resolved one is folded until it is asked for; one resolved here stays as it is read.
-  @State private var isUnfolded = false
 
-  private var isFolded: Bool { thread.resolved != nil && !isUnfolded }
+  private var isFolded: Bool { thread.resolved != nil && !unfolded.contains(thread.id) }
+
+  private func fold(_ isFolded: Bool) {
+    if isFolded { unfolded.remove(thread.id) } else { unfolded.insert(thread.id) }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
       if thread.resolved == nil {
-        head
+        if let open, !thread.location.isEmpty {
+          Button(action: open) {
+            HStack(spacing: .ryco.x2) {
+              head.frame(maxWidth: .infinity, alignment: .leading)
+              RycoRowChevron()
+            }
+            .frame(minHeight: .ryco.touchTarget)
+            .contentShape(.rect)
+          }
+          .buttonStyle(.rycoPress)
+          .accessibilityIdentifier("pullrequest.thread.lines")
+        } else {
+          head
+        }
       } else {
         Button {
-          withAnimation(.snappy(duration: 0.2)) { isUnfolded.toggle() }
+          withAnimation(.snappy(duration: 0.2)) { fold(!isFolded) }
         } label: {
           HStack(spacing: .ryco.x2) {
             head.frame(maxWidth: .infinity, alignment: .leading)
@@ -211,8 +275,10 @@ private struct ReviewThread: View {
         .buttonStyle(.rycoPress)
         .accessibilityIdentifier("pullrequest.thread.fold")
       }
-      if !isFolded { conversation }
-      if thread.replyLabel != nil || thread.resolve != nil { actions }
+      if !isFolded {
+        conversation
+        if thread.replyLabel != nil || thread.resolve != nil { actions }
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, .ryco.x3)
@@ -225,8 +291,10 @@ private struct ReviewThread: View {
 
   private var head: some View {
     RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x0_5) {
-      Text(thread.location).rycoMono(.caption).foregroundStyle(.ryco.foregroundMuted)
-        .lineLimit(2)
+      if !thread.location.isEmpty {
+        Text(thread.location).rycoMono(.caption).foregroundStyle(.ryco.foregroundMuted)
+          .lineLimit(2)
+      }
       if let resolved = thread.resolved {
         Text(resolved).rycoFont(.caption, .medium).foregroundStyle(.ryco.success)
       }
@@ -260,7 +328,7 @@ private struct ReviewThread: View {
       }
       if let resolve = thread.resolve {
         action(resolve.label) {
-          isUnfolded = !isFolded
+          fold(isFolded)
           core.send(
             PullRequestsResolveThreadCommand(
               viewId: viewId, threadId: thread.id, resolved: resolve.resolves))

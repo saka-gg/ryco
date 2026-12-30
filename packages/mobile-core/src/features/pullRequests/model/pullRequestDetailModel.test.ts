@@ -333,6 +333,8 @@ describe("derivePullRequestFileRows", () => {
         statusLetter: "A",
         status: "added",
         diffStat: "+1",
+        additions: 1,
+        deletions: 0,
         binary: false,
       },
     ]);

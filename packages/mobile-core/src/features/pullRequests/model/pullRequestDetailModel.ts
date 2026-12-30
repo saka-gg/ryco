@@ -283,7 +283,7 @@ function people(logins: ReadonlyArray<string>, actor: string | undefined): strin
   return andList(logins.map((login) => (login === actor ? "themselves" : `@${login}`)));
 }
 
-function threadModel(thread: ChangeRequestReviewThread): PullRequestThreadModel {
+export function threadModel(thread: ChangeRequestReviewThread): PullRequestThreadModel {
   const line = thread.line ?? thread.originalLine ?? null;
   return {
     id: thread.id,
@@ -481,6 +481,8 @@ export interface PullRequestFileRow {
   readonly statusLetter: string | null;
   readonly status: PullRequestFileStatus | null;
   readonly diffStat: string;
+  readonly additions: number;
+  readonly deletions: number;
   readonly binary: boolean;
 }
 
@@ -500,6 +502,8 @@ export function derivePullRequestFileRows(
       statusLetter: FILE_STATUS_LETTER[file.status],
       status: file.status,
       diffStat: formatPullRequestDiffStat(file.additions, file.deletions),
+      additions: file.additions,
+      deletions: file.deletions,
       binary: file.binary,
     }));
   }
@@ -509,6 +513,8 @@ export function derivePullRequestFileRows(
     statusLetter: null,
     status: null,
     diffStat: formatPullRequestDiffStat(file.additions, file.deletions),
+    additions: file.additions,
+    deletions: file.deletions,
     binary: false,
   }));
 }

@@ -46,6 +46,7 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "file.more": "More",
   "file.unchanged": { one: "{count} unchanged line", other: "{count} unchanged lines" },
   "file.unchangedEnd": "Show the rest of the file",
+  "file.unchangedRest": "Unchanged to the end of the file",
   "file.expandHint": "Shows the hidden lines",
   "file.binaryTitle": "Binary file",
   "file.binaryDetail": "There is no text to compare.",

@@ -3,7 +3,6 @@ import {
   derivePullRequestsCapabilities,
   derivePullRequestSelectionChecks,
   derivePullRequestSelectionNextAction,
-  isOversizedDiffError,
   type ChangeRequestChecksSummary,
   type ChangeRequestNextAction,
   type PullRequestListFilters,
@@ -59,6 +58,10 @@ import {
   splitPullRequestPatch,
   type PullRequestPatchFile,
 } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
+import {
+  pullRequestDiffInput,
+  pullRequestDiffStatus,
+} from "@ryco/mobile-core/features/pullRequests/pullRequestDiff";
 import {
   derivePullRequestListScreen,
   pullRequestListReadInputs,
@@ -362,16 +365,14 @@ export function usePullRequestDiff(input: {
 }): PullRequestDiffData {
   const { environmentId, cwd, number, detail } = input;
   const enabled = input.enabled && detail !== null;
-  const diffInput = {
+  const diffInput = pullRequestDiffInput({
     environmentId,
     cwd,
     number,
-    headSha: detail?.headSha ?? null,
-    baseRefName: detail?.baseRefName ?? null,
-    baseSha: detail?.baseSha ?? null,
-    commitSha: input.commitSha ?? null,
+    detail,
+    commitSha: input.commitSha,
     enabled,
-  };
+  });
   const query = useMobileQuery(pullRequestDiffQuery, diffInput, environmentId);
   // Split once per screen and patch. Nothing outside the bounded cache keeps
   // the patch: a module-level copy would outlive the node's teardown, a Storage
@@ -381,15 +382,7 @@ export function usePullRequestDiff(input: {
     [query.data],
   );
   const error = query.error?.message ?? null;
-  const status: PullRequestDiffReadStatus = !enabled
-    ? "waiting"
-    : files !== null
-      ? "ready"
-      : error !== null
-        ? isOversizedDiffError(error)
-          ? "oversized"
-          : "error"
-        : "loading";
+  const status = pullRequestDiffStatus({ enabled, hasFiles: files !== null, error });
   return {
     patch: input.commitSha ? null : query.data,
     current: query.isCurrent,

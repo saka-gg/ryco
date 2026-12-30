@@ -16,8 +16,8 @@ struct PullRequestScreen: View {
     TopicReader(
       PullRequestsDetailTopic(
         viewId: viewId, environmentId: route.environmentId, projectId: route.projectId,
-        number: route.number, tab: route.tab, commit: route.commit, line: route.line,
-        side: route.side, reviewHead: route.reviewHead, reviewBase: route.reviewBase,
+        number: route.number, tab: route.tab, commit: route.commit, file: nil,
+        line: route.line, side: route.side, reviewHead: route.reviewHead, reviewBase: route.reviewBase,
         reviewTarget: route.reviewTarget)
     ) { store, state in
       PullRequestDetail(store: store, state: state, viewId: viewId, route: route)
@@ -40,6 +40,7 @@ private struct PullRequestDetail: View {
   let route: ProjectPullRequestRoute
 
   @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
 
   var body: some View {
     Group {
@@ -58,15 +59,7 @@ private struct PullRequestDetail: View {
         PullRequestMenu(header: header, viewId: viewId)
       }
     }
-    .sheet(
-      isPresented: Binding {
-        state.sheet != nil
-      } set: {
-        if !$0 { core.send(PullRequestsCloseSheetCommand(viewId: viewId)) }
-      }
-    ) { PullRequestSheet(store: store, viewId: viewId) }
-    // Over the form it is the form's.
-    .pullRequestQuestion(state.sheet == nil ? state.confirmation : nil, viewId: viewId)
+    .pullRequestForms(store, viewId: viewId)
   }
 
   /// The form says it itself.
@@ -75,32 +68,13 @@ private struct PullRequestDetail: View {
   private var content: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
-        VStack(alignment: .leading, spacing: .ryco.x3) {
-          if let notice = state.notice {
-            PullRequestNoticeRow(text: notice.text, action: notice.action?.label) {
-              core.send(PullRequestsAnswerNoticeCommand(viewId: viewId))
-            }
-          }
-          if let header = state.header {
-            PullRequestHeaderView(header: header, viewId: viewId, route: route)
-          }
-          if let error = state.loadError { RycoErrorBanner(error) }
-          if let checks = state.checks {
-            ChecksCard(
-              checks: checks, rerun: state.tab == .checks ? nil : state.rerun, viewId: viewId)
-          }
-          if let people = state.people { PeopleCard(people: people, viewId: viewId) }
-          if !state.chats.isEmpty { LinkedChats(title: state.chatsTitle, chats: state.chats) }
-        }
-        .padding(.horizontal, .ryco.listInset)
-        .padding(.top, .ryco.x2)
-        if let stack = state.stack {
-          StackCard(stack: stack, route: route).padding(.top, .ryco.x4)
-        }
-        tabs.padding(.vertical, .ryco.x3)
+        if let commit = state.commit { commitHead(commit) } else { pullRequestHead }
         VStack(alignment: .leading, spacing: .ryco.x3) {
           if let prompt = state.commentPrompt { commentButton(prompt) }
-          if let note = state.filesNote { PullRequestNoticeRow(text: note, symbol: "doc.text") }
+          if let progress = state.progress {
+            FilesProgress(progress: progress) { router.open(route.file($0, in: state)) }
+          }
+          if let note = state.filesNote { PullRequestNoticeRow(text: note, symbol: "eye.slash") }
           if state.tab == .checks, let rerun = state.rerun {
             PullRequestRerunButton(rerun: rerun, viewId: viewId)
           }
@@ -110,13 +84,60 @@ private struct PullRequestDetail: View {
         .padding(.bottom, .ryco.x2)
         ForEach(store.lists.rows.rows) {
           PullRequestDetailRowView(
-            row: $0, viewId: viewId, route: route, copied: state.header?.copiedLabel ?? "")
+            row: $0, viewId: viewId, route: route, state: state)
         }
       }
       .padding(.bottom, .ryco.x6)
     }
     .refreshable { await core.attempt(PullRequestsRefreshCommand(viewId: viewId)) }
     .accessibilityIdentifier("pullrequest.detail")
+  }
+
+  @ViewBuilder private var pullRequestHead: some View {
+    VStack(alignment: .leading, spacing: .ryco.x3) {
+      notice
+      if let header = state.header {
+        PullRequestHeaderView(header: header, viewId: viewId, route: route)
+      }
+      if let error = state.loadError { RycoErrorBanner(error) }
+      if let checks = state.checks {
+        ChecksCard(
+          checks: checks, rerun: state.tab == .checks ? nil : state.rerun, viewId: viewId)
+      }
+      if let people = state.people { PeopleCard(people: people, viewId: viewId) }
+      if !state.chats.isEmpty { LinkedChats(title: state.chatsTitle, chats: state.chats) }
+    }
+    .padding(.horizontal, .ryco.listInset)
+    .padding(.top, .ryco.x2)
+    if let stack = state.stack {
+      StackCard(stack: stack, route: route).padding(.top, .ryco.x4)
+    }
+    tabs.padding(.vertical, .ryco.x3)
+  }
+
+  /// One commit is only its files: the rest is the pull request's.
+  private func commitHead(_ commit: PullRequestsCommitHeader) -> some View {
+    VStack(alignment: .leading, spacing: .ryco.x2) {
+      notice
+      Text(commit.title).rycoFont(.headline, .bold).foregroundStyle(.ryco.foreground)
+      Text(commit.detail).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted)
+      Button(commit.allLabel) { core.send(PullRequestsOpenCurrentCommand(viewId: viewId)) }
+        .buttonStyle(.rycoQuiet)
+        .accessibilityIdentifier("pullrequest.commit.all")
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, .ryco.listInset)
+    .padding(.vertical, .ryco.x3)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("pullrequest.commit")
+  }
+
+  @ViewBuilder private var notice: some View {
+    if let notice = state.notice {
+      PullRequestNoticeRow(text: notice.text, action: notice.action?.label) {
+        core.send(PullRequestsAnswerNoticeCommand(viewId: viewId))
+      }
+    }
   }
 
   private var tabs: some View {
@@ -147,8 +168,36 @@ private struct PullRequestDetail: View {
   }
 }
 
+/// How many files the reader has seen, and the next one.
+private struct FilesProgress: View {
+  let progress: PullRequestsProgress
+  let open: (String) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .ryco.x2_5) {
+      Text(progress.label).rycoFont(.footnote, .medium).foregroundStyle(.ryco.foregroundSecondary)
+        .accessibilityIdentifier("pullrequest.progress")
+      ProgressView(value: Double(progress.viewed), total: Double(max(1, progress.total)))
+        .tint(.ryco.success)
+        .accessibilityHidden(true)
+      if let label = progress.openLabel, let path = progress.path {
+        Button {
+          open(path)
+        } label: {
+          Text(label).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.rycoPrimary(.compact))
+        .accessibilityIdentifier("pullrequest.files.review")
+      }
+    }
+    .padding(.horizontal, .ryco.x4)
+    .padding(.vertical, .ryco.x3)
+    .rycoSurface(.ryco.card, border: .ryco.border)
+  }
+}
+
 /// In place of everything: the checkout is not known, or a link's revision is not the current one.
-private struct BlockedPullRequest: View {
+struct BlockedPullRequest: View {
   let blocked: PullRequestsBlocked
   let viewId: String
 
@@ -176,9 +225,35 @@ private struct BlockedPullRequest: View {
 }
 
 extension View {
+  /// The form and the question over a pull request's screen, or over one of its files'.
+  func pullRequestForms(_ store: TopicStore<PullRequestsDetailTopic>, viewId: String) -> some View {
+    modifier(PullRequestForms(store: store, viewId: viewId))
+  }
+
   /// Asks before something goes out. Only its buttons answer it.
   func pullRequestQuestion(_ question: PullRequestsConfirmation?, viewId: String) -> some View {
     modifier(PullRequestQuestion(question: question, viewId: viewId))
+  }
+}
+
+private struct PullRequestForms: ViewModifier {
+  let store: TopicStore<PullRequestsDetailTopic>
+  let viewId: String
+
+  @Environment(RycoCore.self) private var core
+
+  func body(content: Content) -> some View {
+    let state = store.state
+    content
+      .sheet(
+        isPresented: Binding {
+          state?.sheet != nil
+        } set: {
+          if !$0 { core.send(PullRequestsCloseSheetCommand(viewId: viewId)) }
+        }
+      ) { PullRequestSheet(store: store, viewId: viewId) }
+      // Over the form it is the form's.
+      .pullRequestQuestion(state?.sheet == nil ? state?.confirmation : nil, viewId: viewId)
   }
 }
 
@@ -209,42 +284,5 @@ private struct PullRequestQuestion: ViewModifier {
     } message: { question in
       if let message = question.message { Text(message) }
     }
-  }
-}
-
-/// A link to one file of a pull request: its changes cannot be read here yet.
-struct PullRequestFileScreen: View {
-  let route: ProjectPullRequestFileRoute
-
-  @Environment(Stage.self) private var stage
-
-  var body: some View {
-    TopicReader(PullRequestsFileTopic(number: route.number, path: route.path)) { _, state in
-      ScrollView {
-        RycoEmptyState(
-          state.heading, detail: state.detail, variant: .plain, actionTitle: state.openLabel,
-          action: openPullRequest
-        )
-        .padding(.horizontal, .ryco.x5)
-        .padding(.vertical, 64)
-      }
-      .navigationTitle(state.title)
-      .accessibilityIdentifier("pullrequest.file")
-    }
-  }
-
-  /// Back to it when it is under this screen, otherwise in this one's place.
-  private func openPullRequest() {
-    guard let last = stage.path.indices.last else { return }
-    let below = last > 0 ? stage.path[last - 1].route as? ProjectPullRequestRoute : nil
-    if let below, below.environmentId == route.environmentId,
-      below.projectId == route.projectId, below.number == route.number
-    {
-      stage.path.removeLast()
-      return
-    }
-    stage.path[last] = AnyRoute(
-      ProjectPullRequestRoute(
-        environmentId: route.environmentId, projectId: route.projectId, number: route.number))
   }
 }

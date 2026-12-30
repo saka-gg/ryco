@@ -6,12 +6,15 @@ import type {
   SourceControlLabel,
 } from "@ryco/contracts";
 
+import { splitFilePath } from "@ryco/client-runtime/state/pull-request-review";
+
 import type { DetailValue } from "./detailPresentation.ts";
 import {
   legacyReviewDraftNote,
   REVIEW_DRAFT_HIDDEN,
   reviewCommentsNote,
 } from "./model/pullRequestConfirmations.ts";
+import type { LineTarget } from "./lineComments.ts";
 import { pullRequestLabelColor } from "./model/pullRequestGlyphModel.ts";
 import {
   pullRequestDetailsEdit,
@@ -45,6 +48,8 @@ export interface OpenSheet {
   readonly initial: ReadonlyArray<string>;
   readonly chosen: ReadonlyArray<string>;
   readonly query: string;
+  /** What a comment on lines is about. */
+  readonly target: LineTarget | null;
 }
 
 export function openSheetFor(
@@ -61,7 +66,7 @@ export function openSheetFor(
       : kind === "labels"
         ? (detail.labels ?? []).map((label) => label.name)
         : [];
-  return { id, kind, threadId, start, ...start, initial, chosen: initial, query: "" };
+  return { id, kind, threadId, start, ...start, initial, chosen: initial, query: "", target: null };
 }
 
 export interface PickerAnswer {
@@ -114,6 +119,8 @@ export function sheetState(
     /** What is on screen is being read again: typing goes on, sending waits. */
     readonly rechecking: boolean;
     readonly canReply: boolean;
+    /** The review on this phone takes comments now. */
+    readonly canWrite: boolean;
     readonly picker: PickerAnswer;
     readonly rows: number;
   },
@@ -130,6 +137,7 @@ export function sheetState(
     busy: control.pending !== null,
     notes: control.blockedReason === null || context.rechecking ? [] : [control.blockedReason],
     error: hostReason(control.error),
+    quote: null,
     titleText: null,
     titleLabel: t("edit.titleField"),
     bodyText: null,
@@ -237,6 +245,30 @@ export function sheetState(
         bodyPlaceholder: reviewText()("thread.reply"),
         editable: control.pending !== "thread-reply",
       };
+    case "line-comment": {
+      const { target } = sheet;
+      if (target === null) return base;
+      const isNew = target.commentId === null;
+      const isWritten = sheet.body.trim() !== "" && (isNew || sheet.body !== sheet.start.body);
+      return {
+        ...base,
+        title: t(isNew ? "comment" : "line.edit"),
+        submitLabel: t(isNew ? "line.add" : "save"),
+        // Nothing is sent, so nothing on its way is in the way.
+        busy: false,
+        error: context.canWrite ? null : hostReason(control.blockedReason),
+        canSubmit: context.canWrite && isWritten,
+        notes: [t("line.note")],
+        quote: {
+          label: [splitFilePath(target.path).name, target.label].filter(Boolean).join(" · "),
+          kinds: target.quote?.kinds ?? "",
+          text: target.quote?.text ?? "",
+        },
+        bodyText: sheet.body,
+        bodyPlaceholder: t("line.prompt"),
+        discardLabel: isNew || !context.canWrite ? null : t("line.delete"),
+      };
+    }
     case "reviewers":
     case "labels": {
       return {

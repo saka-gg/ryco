@@ -52,6 +52,7 @@ const mobileGit: TranslationCatalog<(typeof mobileGitMessages)["source"]> = {
   "file.more": "Mehr",
   "file.unchanged": { one: "{count} unveränderte Zeile", other: "{count} unveränderte Zeilen" },
   "file.unchangedEnd": "Rest der Datei anzeigen",
+  "file.unchangedRest": "Unverändert bis zum Ende der Datei",
   "file.expandHint": "Zeigt die ausgeblendeten Zeilen",
   "file.binaryTitle": "Binärdatei",
   "file.binaryDetail": "Es gibt keinen Text zum Vergleichen.",

@@ -1,4 +1,3 @@
-import { createPullRequestReviewController } from "@ryco/client-runtime/state/pull-request-review";
 import type { EnvironmentId } from "@ryco/contracts";
 import { useEffect, useRef, useState } from "react";
 
@@ -6,24 +5,16 @@ import { readRpcClient, readEnvironmentSession } from "../../connection/environm
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { canMarkPullRequestFilesViewed } from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionsModel";
+import {
+  createPullRequestFilesViewed,
+  NO_FILES_VIEWED,
+  pullRequestFilesViewedSettled,
+  type PullRequestFilesViewedSnapshot,
+} from "@ryco/mobile-core/features/pullRequests/pullRequestFilesViewed";
 
-type Controller = ReturnType<typeof createPullRequestReviewController>;
-export type PullRequestFilesViewedSnapshot = ReturnType<Controller["getSnapshot"]>;
+type Controller = ReturnType<typeof createPullRequestFilesViewed>;
 
-const EMPTY: PullRequestFilesViewedSnapshot = {
-  data: null,
-  error: null,
-  pendingPaths: new Set(),
-  isLoading: false,
-};
-
-const OFFLINE = "This node is not connected. Reconnect to it to mark files viewed.";
-
-function sourceControl(environmentId: EnvironmentId) {
-  const client = readRpcClient(environmentId);
-  if (client === null) throw new Error(OFFLINE);
-  return client.sourceControl;
-}
+const CONNECTION = { readClient: readRpcClient, readSession: readEnvironmentSession };
 
 export interface PullRequestFilesViewed extends PullRequestFilesViewedSnapshot {
   /**
@@ -55,7 +46,8 @@ export function usePullRequestFilesViewed(input: {
   readonly readsStillCurrent: () => boolean;
   readonly session: object | null;
 }): PullRequestFilesViewed {
-  const { environmentId, cwd, number, headSha, active, session, viewer } = input;
+  const { environmentId, cwd, number, headSha, active, session, viewer, baseRefName, baseSha } =
+    input;
   const environment = useHomeEnvironments().find((entry) => entry.environmentId === environmentId);
   const allowed = canMarkPullRequestFilesViewed({
     mutationReady: environment?.mutationReady === true,
@@ -66,8 +58,8 @@ export function usePullRequestFilesViewed(input: {
     cwd,
     number,
     headSha,
-    input.baseRefName,
-    input.baseSha,
+    baseRefName,
+    baseSha,
     viewer,
     active,
   ]);
@@ -89,27 +81,15 @@ export function usePullRequestFilesViewed(input: {
       !headSha
     )
       return;
-    const reference = String(number);
-    const controller = createPullRequestReviewController({
-      read: () =>
-        readEnvironmentSession(environmentId) === session
-          ? sourceControl(environmentId).getChangeRequestFilesViewed({ cwd, reference })
-          : Promise.reject(new Error(OFFLINE)),
-      write: (payload) => {
-        if (
-          readEnvironmentSession(environmentId) !== session ||
-          payload.expectedHeadSha !== headSha
-        ) {
-          return Promise.reject(
-            new Error("The pull request changed. Refresh the files before marking them viewed."),
-          );
-        }
-        return sourceControl(environmentId).setChangeRequestFileViewed({
-          cwd,
-          reference,
-          ...payload,
-        });
-      },
+    const controller = createPullRequestFilesViewed(CONNECTION, {
+      environmentId,
+      cwd,
+      number,
+      headSha,
+      baseRefName,
+      baseSha,
+      viewer,
+      session,
     });
     current.current = { key, controller, session };
     const unsubscribe = controller.subscribe(() =>
@@ -125,16 +105,11 @@ export function usePullRequestFilesViewed(input: {
       controller.dispose();
       if (current.current?.controller === controller) current.current = null;
     };
-  }, [active, cwd, environmentId, headSha, key, number, session, viewer]);
+  }, [active, baseRefName, baseSha, cwd, environmentId, headSha, key, number, session, viewer]);
 
-  const snapshot = state?.key === key && state.session === session ? state.snapshot : EMPTY;
-  const canMark =
-    allowed &&
-    input.current &&
-    snapshot.data !== null &&
-    snapshot.data.headSha === headSha &&
-    !snapshot.isLoading &&
-    !snapshot.error;
+  const snapshot =
+    state?.key === key && state.session === session ? state.snapshot : NO_FILES_VIEWED;
+  const canMark = allowed && input.current && pullRequestFilesViewedSettled(snapshot, headSha);
   return {
     ...snapshot,
     canMark,

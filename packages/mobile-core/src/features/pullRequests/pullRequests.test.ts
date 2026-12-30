@@ -20,6 +20,8 @@ import {
   thread,
 } from "../../../test/support/chatsHost.ts";
 import { eventually, settle } from "../../../test/support/eventually.ts";
+import { purgeEnvironmentDeviceData } from "../../persistence/environmentDevicePurge.ts";
+import type { DiffAnchor } from "../review/model/diffDocument.ts";
 import { pullRequestsContract } from "./contract.ts";
 import { pullRequestsFeature } from "./feature.ts";
 
@@ -122,6 +124,30 @@ function activityOf(fields: Partial<ChangeRequestActivity> = {}): ChangeRequestA
   } as ChangeRequestActivity;
 }
 
+const PATCH = [
+  "diff --git a/src/list.ts b/src/list.ts",
+  "--- a/src/list.ts",
+  "+++ b/src/list.ts",
+  "@@ -10,4 +10,5 @@ export function list() {",
+  "   const rows = read();",
+  "-  return rows;",
+  "+  const shown = rows.filter(isShown);",
+  "+  return shown;",
+  " }",
+  " ",
+  "diff --git a/src/old.ts b/src/row.ts",
+  "similarity index 90%",
+  "rename from src/old.ts",
+  "rename to src/row.ts",
+  "--- a/src/old.ts",
+  "+++ b/src/row.ts",
+  "@@ -1 +1 @@",
+  "-export const a = 1;",
+  "+export const a = 2;",
+  "",
+].join("\n");
+
+let viewedFiles: Array<{ path: string; state: string }>;
 let detail: SourceControlChangeRequestDetail;
 let activity: ChangeRequestActivity;
 let provider: { kind: string; name: string; baseUrl: string } | null;
@@ -140,6 +166,19 @@ const host = {
   listChangeRequests: list,
   getChangeRequestDetail: vi.fn(async () => detail),
   getChangeRequestActivity: vi.fn(async () => activity),
+  getChangeRequestDiff: vi.fn(async (_input: { commitSha?: string }) => PATCH),
+  getChangeRequestFilesViewed: vi.fn(async () => ({
+    provider: "github",
+    number: 7,
+    headSha: HEAD,
+    capability: { storage: "host" },
+    files: viewedFiles,
+  })),
+  setChangeRequestFileViewed: vi.fn(async (input: { path: string; viewed: boolean }) => ({
+    path: input.path,
+    state: input.viewed ? "viewed" : "unviewed",
+    headSha: HEAD,
+  })),
   addChangeRequestComment: vi.fn(async () => ({})),
   replyToReviewThread: vi.fn(async () => ({})),
   setReviewThreadResolved: vi.fn(async () => ({})),
@@ -199,6 +238,7 @@ const DETAIL = {
   number: "7",
   tab: null,
   commit: null,
+  file: null,
   line: null,
   side: null,
   reviewHead: null,
@@ -233,10 +273,22 @@ const threadIn = (topic: Detail) =>
     .read()
     .lists.rows.flatMap(({ content }) => (content.kind === "post" ? content.threads : []))[0];
 
+/** Presses the button of the question on screen. */
+const answerQuestion = async (topic: Detail, title?: string) => {
+  await eventually(() => expect(topic.read().state.confirmation).not.toBeNull());
+  const { confirmation } = topic.read().state;
+  if (title !== undefined) expect(confirmation?.title).toBe(title);
+  await act("confirm", { id: confirmation!.id });
+};
+
 beforeEach(async () => {
   vi.clearAllMocks();
   detail = detailOf();
   activity = activityOf();
+  viewedFiles = [
+    { path: "src/list.ts", state: "unviewed" },
+    { path: "src/row.ts", state: "unviewed" },
+  ];
   provider = { kind: "github", name: "GitHub", baseUrl: "https://github.com" };
   machines = await start();
   machines.addMachine(STUDIO, "Mac Studio");
@@ -436,11 +488,8 @@ describe("one pull request", () => {
     expect(topic.read().state.rerun).toBeNull();
     await act("selectTab", { tab: "files" });
     await eventually(() =>
-      expect(topic.read().state.filesNote).toBe(
-        "Reading the changes is not in this app yet. Open them on GitHub.",
-      ),
+      expect(topic.read().lists.rows[0]?.content).toMatchObject({ kind: "file", name: "list.ts" }),
     );
-    expect(topic.read().lists.rows[0]?.content).toMatchObject({ kind: "file", name: "list.ts" });
   });
 
   it("lists the chats that work on it, on every machine with the repository", async () => {
@@ -528,13 +577,6 @@ describe("one pull request", () => {
     expect(topic.read().state.blocked).toBeNull();
   });
 
-  it("offers no change over one commit", async () => {
-    const topic = openDetail({ tab: "files", commit: "d".repeat(40) });
-    await eventually(() => expect(topic.read().state.header).not.toBeNull());
-    await eventually(() => expect(topic.read().state.filesNote).toContain("commit dddddddd"));
-    expect(topic.read().state).toMatchObject({ bar: null, message: null });
-  });
-
   it("keeps the screen as it is while it reads the same revision again", async () => {
     const topic = openDetail();
     await ready(topic);
@@ -588,6 +630,496 @@ describe("one pull request", () => {
     expect(topic.read().state.sheet).toBeNull();
     await act("answerNotice");
     await eventually(() => expect(topic.read().state.bar?.merge?.enabled).toBe(true));
+  });
+});
+
+describe("the files", () => {
+  const FILES = { tab: "files" } as const;
+  const openFile = (path: string, params: Partial<Params> = {}) =>
+    machines.open("file", { ...DETAIL, file: path, ...params, path });
+  const files = (topic: Detail) =>
+    topic.read().lists.rows.flatMap(({ content }) => (content.kind === "file" ? [content] : []));
+  const COMMIT = "d".repeat(40);
+  const withCommit = () => {
+    detail = detailOf({
+      commits: [
+        {
+          oid: COMMIT,
+          shortOid: "ddddddd",
+          messageHeadline: "Filter the list",
+          author: "alice",
+        },
+      ],
+    } as Partial<SourceControlChangeRequestDetail>);
+  };
+
+  it("lists every changed file with its counts, and marks one viewed on the host", async () => {
+    const topic = openDetail(FILES);
+    await eventually(() =>
+      expect(topic.read().state.progress).toMatchObject({
+        label: "0 of 2 files viewed",
+        openLabel: "Review the files",
+        path: "src/list.ts",
+      }),
+    );
+    expect(files(topic)).toMatchObject([
+      {
+        name: "list.ts",
+        directory: "src/",
+        status: { kind: "modified" },
+        additions: 2,
+        deletions: 1,
+        viewed: { on: false, enabled: true },
+      },
+      { name: "row.ts", status: { kind: "renamed" } },
+    ]);
+    await act("setViewed", { path: "src/list.ts", viewed: true });
+    expect(host.setChangeRequestFileViewed).toHaveBeenCalledWith({
+      cwd: "/work/app",
+      reference: "7",
+      path: "src/list.ts",
+      viewed: true,
+      expectedHeadSha: HEAD,
+    });
+    await eventually(() =>
+      expect(topic.read().state.progress).toMatchObject({
+        viewed: 1,
+        openLabel: "Continue with row.ts",
+      }),
+    );
+  });
+
+  it("groups them as the review guide does, with what needs a careful look first", async () => {
+    const patch = (path: string) =>
+      `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+b\n`;
+    host.getChangeRequestDiff.mockResolvedValueOnce(
+      ["src/list.ts", "src/auth/token.ts", "src/list.test.ts", "README.md"].map(patch).join(""),
+    );
+    const topic = openDetail(FILES);
+    await eventually(() =>
+      expect(
+        topic
+          .read()
+          .lists.rows.map(({ content }) =>
+            content.kind === "section" ? content.title : content.kind === "file" && content.path,
+          ),
+      ).toEqual([
+        "Review first",
+        "src/auth/token.ts",
+        "Code and configuration",
+        "src/list.ts",
+        "Tests",
+        "src/list.test.ts",
+        "Docs, generated files and metadata",
+        "README.md",
+      ]),
+    );
+    const file = openFile("src/auth/token.ts");
+    await eventually(() => expect(file.read().state.nextFile).toBe("src/list.ts"));
+  });
+
+  it("takes a mark back that the host refused, says why, and lets it be tried again", async () => {
+    const topic = openDetail(FILES);
+    await eventually(() => expect(files(topic)[0]?.viewed?.enabled).toBe(true));
+    host.setChangeRequestFileViewed.mockRejectedValueOnce(new Error("The server is busy."));
+    await act("setViewed", { path: "src/list.ts", viewed: true });
+    await eventually(() => expect(message(topic)).toBe("The server is busy."));
+    await eventually(() =>
+      expect(files(topic)[0]?.viewed).toMatchObject({ on: false, enabled: true }),
+    );
+  });
+
+  it("shows one file's lines and the way through the others", async () => {
+    const topic = openFile("src/list.ts");
+    await eventually(() => expect(topic.read().lists.diff).toHaveLength(1));
+    const { state, lists } = topic.read();
+    expect(state).toMatchObject({
+      title: "#7",
+      name: "list.ts",
+      detail: "1 of 2",
+      additions: 2,
+      deletions: 1,
+      previousFile: null,
+      nextFile: "src/row.ts",
+      message: null,
+      blocked: null,
+      canShare: true,
+    });
+    expect(lists.diff[0]?.value).toMatchObject({
+      kinds: "@ -++  ",
+      language: "ts",
+      sections: [{ line: 0, oldLine: 10, newLine: 10, gap: null, label: "9 unchanged lines" }],
+    });
+    await eventually(() =>
+      expect(topic.read().state.advance).toEqual({
+        label: "Viewed · Next",
+        marks: true,
+        path: "src/row.ts",
+      }),
+    );
+    await act("setViewed", { path: "src/list.ts", viewed: true });
+    await eventually(() => expect(topic.read().state.viewed?.on).toBe(true));
+    expect(topic.read().state.advance).toMatchObject({ label: "Next unviewed file" });
+    expect(await act("patch", { path: "src/list.ts" })).toMatchObject({
+      value: {
+        fileName: "list.ts.patch",
+        text: expect.stringContaining("+  return shown;"),
+      },
+    });
+  });
+
+  it("agrees with the list about what was viewed", async () => {
+    const list = openDetail({ ...FILES, viewId: "list" });
+    const topic = openFile("src/row.ts");
+    await eventually(() => expect(topic.read().state.viewed?.enabled).toBe(true));
+    await eventually(() => expect(files(list)[1]?.viewed?.on).toBe(false));
+    await act("setViewed", { path: "src/row.ts", viewed: true });
+    await eventually(() => expect(files(list)[1]?.viewed?.on).toBe(true));
+  });
+
+  it("opens one commit's changes, which cannot be marked", async () => {
+    withCommit();
+    const commits = openDetail({ tab: "commits", viewId: "commits" });
+    await eventually(() =>
+      expect(commits.read().lists.rows[0]?.content).toMatchObject({ kind: "commit", opens: true }),
+    );
+    const { revision } = commits.read().state;
+    const pins = {
+      ...FILES,
+      commit: COMMIT,
+      reviewHead: revision!.head,
+      reviewBase: revision!.base,
+      reviewTarget: revision!.target,
+    };
+    const topic = openDetail(pins);
+    await eventually(() => expect(files(topic)).toHaveLength(2));
+    expect(topic.read().state).toMatchObject({
+      commit: {
+        title: "Filter the list",
+        detail: "ddddddd · alice",
+        allLabel: "All changes of #7",
+      },
+      progress: null,
+      bar: null,
+      message: null,
+    });
+    expect(files(topic)[0]?.viewed).toBeNull();
+    expect(host.getChangeRequestDiff.mock.lastCall?.[0]).toMatchObject({ commitSha: COMMIT });
+    await act("openCurrent");
+    await eventually(() => expect(topic.read().state.commit).toBeNull());
+  });
+
+  it("shows a linked line only where the changes still have it", async () => {
+    const pins = { reviewHead: HEAD, reviewTarget: "main", side: "right" };
+    const topic = openFile("src/list.ts", { ...pins, line: "11", viewId: "there" });
+    await eventually(() =>
+      expect(topic.read().state).toMatchObject({
+        blocked: null,
+        linked: { line: 11, side: "right" },
+      }),
+    );
+    const gone = openFile("src/list.ts", { ...pins, line: "400", viewId: "gone" });
+    await eventually(() => expect(gone.read().state.blocked?.busy).toBe(false));
+    expect(gone.read().state.blocked?.openCurrentLabel).toBeTruthy();
+    expect(gone.read().lists.diff).toEqual([]);
+  });
+
+  it("says when the host does not send the changes, and where to read them", async () => {
+    host.getChangeRequestDiff.mockRejectedValue(
+      new Error("HTTP 406: the diff exceeded the maximum number of lines (20000)"),
+    );
+    try {
+      const topic = openFile("src/list.ts");
+      await eventually(() =>
+        expect(topic.read().state.message).toMatchObject({
+          title: "Too large to show",
+          retryLabel: null,
+          open: { label: "Open on GitHub", url: "https://git.example/acme/app/pull/7/files" },
+        }),
+      );
+    } finally {
+      host.getChangeRequestDiff.mockImplementation(async () => PATCH);
+    }
+  });
+});
+
+describe("comments on lines", () => {
+  const LIST = "src/list.ts";
+  const openFile = () =>
+    machines.open("file", { ...DETAIL, viewId: "pr", file: LIST, path: LIST, tab: "files" });
+  type File = ReturnType<typeof openFile>;
+  const right = (line: number) => ({ line, side: "right" as const });
+  const left = (line: number) => ({ line, side: "left" as const });
+  const comments = (topic: File) => topic.read().lists.comments;
+  const drafts = (topic: File) =>
+    comments(topic).flatMap(({ content }) => (content.kind === "draft" ? [content.value] : []));
+  const both = async () => {
+    const topic = openFile();
+    const screen = openDetail({ file: LIST, tab: "files" });
+    await ready(screen);
+    await eventually(() => expect(topic.read().state.commenting).not.toBeNull());
+    return { topic, screen };
+  };
+  const write = async (
+    topic: File,
+    body: string,
+    from: DiffAnchor = right(12),
+    to: DiffAnchor = right(12),
+  ) => {
+    const count = drafts(topic).length;
+    await act("commentOnLines", { path: LIST, from, to });
+    await act("submitSheet", { title: null, body });
+    await eventually(() => expect(drafts(topic)).toHaveLength(count + 1));
+  };
+
+  it("puts each thread under its line, and what has none at the ends", async () => {
+    activity = activityOf({
+      reviewThreads: [
+        reviewThread({ line: 12, startLine: 11 }),
+        reviewThread({ id: "t2", line: 300 }),
+        reviewThread({ id: "t3", line: 12, isOutdated: true }),
+        reviewThread({ id: "t4", line: 11, side: "left" }),
+        reviewThread({ id: "t5", line: null, subjectType: "file" }),
+        reviewThread({ id: "t6", path: "src/row.ts", line: 1 }),
+      ],
+    });
+    const { topic } = await both();
+    expect(
+      comments(topic).map(({ id, place, anchor, content }) => [
+        id,
+        place,
+        anchor,
+        content.kind === "thread" && content.value.location,
+      ]),
+    ).toEqual([
+      ["thread:t1", "line", right(12), "Lines 11–12"],
+      ["thread:t2", "end", null, "Line 300"],
+      ["thread:t3", "end", null, ""],
+      ["thread:t4", "line", left(11), "Old line 11"],
+      ["thread:t5", "top", null, ""],
+    ]);
+    expect(topic.read().state.comments).toMatchObject({ count: 5 });
+    const row = openDetail({ viewId: "list", tab: "files" });
+    await eventually(() =>
+      expect(
+        row.read().lists.rows.map(({ content }) => content.kind === "file" && content.comments),
+      ).toEqual(["5 comments", "1 comment"]),
+    );
+  });
+
+  it("leads from the conversation to a thread's line", async () => {
+    const topic = openDetail();
+    await ready(topic);
+    expect(threadIn(topic)?.opens).toEqual({ path: LIST, line: "12", side: "right" });
+  });
+
+  it("keeps a comment on this phone, quotes its lines, and changes and deletes it", async () => {
+    const { topic, screen } = await both();
+    await act("commentOnLines", { path: LIST, from: left(11), to: right(12) });
+    await eventually(() =>
+      expect(screen.read().state.sheet).toMatchObject({
+        kind: "line-comment",
+        canSubmit: false,
+        discardLabel: null,
+        quote: {
+          label: "list.ts · Old line 11 – Line 12",
+          kinds: "-++",
+          text: "  return rows;\n  const shown = rows.filter(isShown);\n  return shown;",
+        },
+      }),
+    );
+    await act("editSheet", { title: null, body: "Why twice?" });
+    await eventually(() => expect(screen.read().state.sheet?.canSubmit).toBe(true));
+    await act("submitSheet", { title: null, body: "Why twice?" });
+    await eventually(() => expect(screen.read().state.sheet).toBeNull());
+    expect(comments(topic)[1]).toMatchObject({
+      place: "line",
+      anchor: right(12),
+      content: { kind: "draft", value: { label: "In your review", body: "Why twice?" } },
+    });
+    expect(topic.read().state.reviewLabel).toBe("Review · 1");
+    expect(host.submitChangeRequestReview).not.toHaveBeenCalled();
+
+    const { commentId } = drafts(topic)[0]!;
+    await act("editComment", { commentId });
+    await eventually(() =>
+      expect(screen.read().state.sheet).toMatchObject({
+        title: "Edit comment",
+        bodyText: "Why twice?",
+        quote: { kinds: "-++" },
+      }),
+    );
+    await act("submitSheet", { title: null, body: "Once is enough." });
+    await eventually(() => expect(drafts(topic)[0]?.body).toBe("Once is enough."));
+
+    await act("editComment", { commentId });
+    await act("ask", { about: "discard-draft" });
+    await eventually(() => expect(screen.read().state.confirmation?.destructive).toBe(true));
+    expect(drafts(topic)).toHaveLength(1);
+    await act("confirm", { id: screen.read().state.confirmation!.id });
+    await eventually(() => expect(drafts(topic)).toHaveLength(0));
+    expect(screen.read().state.sheet).toBeNull();
+    expect(topic.read().state.reviewLabel).toBeNull();
+  });
+
+  it("takes no comment on lines that are not shown together", async () => {
+    const { screen } = await both();
+    await act("commentOnLines", { path: LIST, from: right(12), to: right(300) });
+    await settle();
+    expect(screen.read().state.sheet).toBeNull();
+  });
+
+  it("asks before a review with its comments goes out, and keeps it when the host refuses", async () => {
+    const { topic, screen } = await both();
+    await write(topic, "First.", right(11), right(12));
+    await write(topic, "Second.", left(11), left(11));
+    await act("openSheet", { kind: "review", threadId: null });
+    await act("submitSheet", { title: null, body: "" });
+    await eventually(() => expect(screen.read().state.confirmation).not.toBeNull());
+    expect(screen.read().state.confirmation?.message).toContain("2 line comments");
+    expect(host.submitChangeRequestReview).not.toHaveBeenCalled();
+    await act("cancelQuestion");
+    await eventually(() => expect(screen.read().state.confirmation).toBeNull());
+    expect(host.submitChangeRequestReview).not.toHaveBeenCalled();
+
+    host.submitChangeRequestReview.mockRejectedValueOnce(new Error("The server is busy."));
+    await act("submitSheet", { title: null, body: "" });
+    await answerQuestion(screen);
+    await eventually(() => expect(screen.read().state.sheet?.error).toBe("The server is busy."));
+    expect(drafts(topic)).toHaveLength(2);
+
+    await act("submitSheet", { title: null, body: "" });
+    await answerQuestion(screen);
+    await eventually(() => expect(drafts(topic)).toHaveLength(0));
+    expect(host.submitChangeRequestReview).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        event: "comment",
+        expectedHeadSha: HEAD,
+        comments: [
+          expect.objectContaining({
+            path: LIST,
+            line: 12,
+            side: "right",
+            startLine: 11,
+            startSide: "right",
+            body: "First.",
+          }),
+          expect.objectContaining({ path: LIST, line: 11, side: "left", body: "Second." }),
+        ],
+      }),
+    );
+  });
+
+  it("sends a review once, from whichever of its screens, and says there when it is refused", async () => {
+    const { topic, screen } = await both();
+    await write(topic, "Once.");
+    let refuse = () => {};
+    host.submitChangeRequestReview.mockImplementationOnce(
+      () => new Promise((_, reject) => (refuse = () => reject(new Error("The server is busy.")))),
+    );
+    await act("openSheet", { kind: "review", threadId: null });
+    await act("submitSheet", { title: null, body: "" });
+    await answerQuestion(screen);
+    await act("closeSheet");
+
+    const other = openDetail({ viewId: "other" });
+    await ready(other);
+    await act("openSheet", { viewId: "other", kind: "review", threadId: null });
+    await act("ask", { viewId: "other", about: "approve" });
+    await settle();
+    expect(other.read().state).toMatchObject({ sheet: null, confirmation: null });
+    // What is on its way is not changed under it.
+    expect(drafts(topic)[0]?.editLabel).toBeNull();
+
+    refuse();
+    await eventually(() => expect(message(other)).toBe("The server is busy."));
+    expect(host.submitChangeRequestReview).toHaveBeenCalledTimes(1);
+    expect(drafts(topic)[0]?.editLabel).not.toBeNull();
+  });
+
+  it("holds a file opened after a push to the commits the reader has seen", async () => {
+    const screen = openDetail({ viewId: "list" });
+    await ready(screen);
+    const next = "b".repeat(40);
+    detail = detailOf({ headSha: next } as Partial<SourceControlChangeRequestDetail>);
+    activity = activityOf({ headSha: next } as Partial<ChangeRequestActivity>);
+    await act("refresh", { viewId: "list" });
+    await eventually(() => expect(screen.read().state.notice?.action?.kind).toBe("use-latest"));
+
+    const topic = openFile();
+    const over = openDetail({ file: LIST, tab: "files" });
+    await eventually(() => expect(over.read().state.notice?.action?.kind).toBe("use-latest"));
+    expect(topic.read().state.commenting).toBeNull();
+    await act("answerNotice");
+    await eventually(() => expect(topic.read().state.commenting).not.toBeNull());
+    expect(screen.read().state.notice).toBeNull();
+  });
+
+  it("lists a comment whose file left the changes, to change or delete it", async () => {
+    const { topic } = await both();
+    await write(topic, "Where did it go?");
+    const screen = openDetail({ viewId: "list", tab: "files" });
+    const stray = () =>
+      screen
+        .read()
+        .lists.rows.flatMap(({ content }) => (content.kind === "draft" ? [content.value] : []));
+    await eventually(() => expect(screen.read().lists.rows).toHaveLength(2));
+    expect(stray()).toEqual([]);
+    host.getChangeRequestDiff.mockImplementation(async () => PATCH.slice(PATCH.indexOf("diff", 5)));
+    try {
+      await act("refresh", { viewId: "list" });
+      await eventually(() =>
+        expect(stray()).toMatchObject([{ detail: LIST, body: "Where did it go?" }]),
+      );
+      await act("editComment", { viewId: "list", commentId: stray()[0]!.commentId });
+      await eventually(() =>
+        expect(screen.read().state.sheet).toMatchObject({
+          bodyText: "Where did it go?",
+          discardLabel: "Delete comment",
+        }),
+      );
+    } finally {
+      host.getChangeRequestDiff.mockImplementation(async () => PATCH);
+    }
+  });
+
+  it("brings the comments back after the app was closed", async () => {
+    const { topic } = await both();
+    await write(topic, "Kept.");
+    await eventually(() => expect([...machines.storage.values()].join()).toContain("Kept."));
+    machines.dispose();
+    machines = await start(machines.storage);
+    machines.addMachine(STUDIO, "Mac Studio");
+    machines.sync([], { projects: [APP] });
+    const again = await both();
+    await eventually(() =>
+      expect(drafts(again.topic)[0]).toMatchObject({ body: "Kept.", detail: "Line 12" }),
+    );
+  });
+
+  it("keeps an unsent review when the cache is cleared, not when the machine is forgotten", async () => {
+    const { topic } = await both();
+    await write(topic, "Mine.");
+    await purgeEnvironmentDeviceData(STUDIO, "clear");
+    await settle();
+    expect(drafts(topic)).toHaveLength(1);
+    await purgeEnvironmentDeviceData(STUDIO);
+    await eventually(() => expect(drafts(topic)).toHaveLength(0));
+  });
+
+  it("shows a comment on older changes at the end, and leaves it out of the review", async () => {
+    const { topic } = await both();
+    await write(topic, "Old news.");
+    machines.dispose();
+    const next = "b".repeat(40);
+    detail = detailOf({ headSha: next } as Partial<SourceControlChangeRequestDetail>);
+    activity = activityOf({ headSha: next } as Partial<ChangeRequestActivity>);
+    machines = await start(machines.storage);
+    machines.addMachine(STUDIO, "Mac Studio");
+    machines.sync([], { projects: [APP] });
+    const again = await both();
+    await eventually(() => expect(drafts(again.topic)).toHaveLength(1));
+    expect(comments(again.topic).at(-1)).toMatchObject({ place: "end", anchor: null });
   });
 });
 
@@ -853,6 +1385,8 @@ describe("changes", () => {
       "request_changes",
     );
     await act("submitSheet", { title: null, body: "Please split this." });
+    // The form stays while it asks.
+    await answerQuestion(again, "Request changes on #7?");
     await eventually(() => expect(message(again)).toBe("Changes requested."));
 
     await ready(again);

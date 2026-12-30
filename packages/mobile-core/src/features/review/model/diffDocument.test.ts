@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildDiffDocument, readHunks, sourceFits, sourceLines } from "./diffDocument.ts";
+import {
+  buildDiffDocument,
+  diffExcerpt,
+  onSideOf,
+  readHunks,
+  sourceFits,
+  sourceLines,
+} from "./diffDocument.ts";
 
 const PATCH = [
   "diff --git a/a.ts b/a.ts",
@@ -85,4 +92,32 @@ describe("a file's diff", () => {
   it("reads files with either line ending", () => {
     expect(sourceLines("one\r\ntwo\n")).toEqual(["one", "two"]);
   });
+});
+
+describe("the lines a comment is about", () => {
+  const right = (line: number) => ({ line, side: "right" as const });
+  const left = (line: number) => ({ line, side: "left" as const });
+  const kindsOf = (from: Parameters<typeof diffExcerpt>[1], to: typeof from) =>
+    diffExcerpt(PATCH, from, to)?.kinds;
+
+  it("runs from one side to the other", () => {
+    expect(kindsOf(right(4), right(5))).toBe("++");
+    expect(kindsOf(left(4), right(4))).toBe("-+");
+    expect(kindsOf(left(3), right(3))).toBe(" ");
+  });
+
+  it("is empty backwards, over a gap, and where no hunk shows them", () => {
+    expect(kindsOf(right(5), left(4))).toBeUndefined();
+    expect(kindsOf(right(4), right(13))).toBeUndefined();
+    expect(kindsOf(right(9), right(9))).toBeUndefined();
+  });
+});
+
+it("names a line by its old number for a range that ends on the old side", () => {
+  const old = (line: number) => ({ line, side: "left" as const });
+  const now = (line: number) => ({ line, side: "right" as const });
+  expect(onSideOf(PATCH, now(3), old(4))).toEqual(old(3));
+  expect(onSideOf(PATCH, now(13), old(12))).toEqual(now(13));
+  expect(onSideOf(PATCH, now(3), now(5))).toEqual(now(3));
+  expect(onSideOf(PATCH, old(4), now(5))).toEqual(old(4));
 });
