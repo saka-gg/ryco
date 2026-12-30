@@ -43,6 +43,13 @@ import XCTest
     ).firstMatch
   }
 
+  /// The row's middle may be its button.
+  func tapTitle(of group: XCUIElement) {
+    group.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0)).withOffset(
+      CGVector(dx: 0, dy: 20)
+    ).tap()
+  }
+
   private static let isGroup =
     "(identifier BEGINSWITH 'chats.group:' OR identifier BEGINSWITH 'chats.found:')"
 

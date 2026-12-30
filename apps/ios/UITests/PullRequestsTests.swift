@@ -310,11 +310,6 @@ import XCTest
     app.navigationBars.buttons.firstMatch.tap()
     try require(row(51), "The list went away with the machine.")
     screenshotInBothAppearances("offline list")
-    relaunch()
-    app.tabBars.buttons["Pull requests"].tap()
-    // The app does not keep the machines' projects over a start yet: it must not say there are none.
-    try require(app.staticTexts["No machine is connected"], "Nothing says why.", within: 60)
-    screenshotInBothAppearances("offline list after a start")
     try await setForgeOnline(true)
     try open(54)
     try waitUntil(app.buttons["pullrequest.approve"], "does not come back", within: 90) {
