@@ -11,6 +11,11 @@ import mobileAutomations from "./mobileAutomations.ts";
 import mobileFiles from "./mobileFiles.ts";
 import mobileGit from "./mobileGit.ts";
 import mobileHome from "./mobileHome.ts";
+import mobileConnection from "./mobileConnection.ts";
+import mobileHub from "./mobileHub.ts";
+import mobileNavigation from "./mobileNavigation.ts";
+import mobileSearch from "./mobileSearch.ts";
+import mobileUsage from "./mobileUsage.ts";
 import mobileMachine from "./mobileMachine.ts";
 import mobilePullRequests from "./mobilePullRequests.ts";
 import mobileRemote from "./mobileRemote.ts";
@@ -67,6 +72,11 @@ const messages: LocaleMessages = {
   mobileFiles,
   mobileGit,
   mobileHome,
+  mobileConnection,
+  mobileHub,
+  mobileNavigation,
+  mobileSearch,
+  mobileUsage,
   mobileMachine,
   mobilePullRequests,
   mobileRemote,

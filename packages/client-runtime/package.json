@@ -755,6 +755,26 @@
       "types": "./src/i18n/catalogs/en/mobileHome.ts",
       "import": "./src/i18n/catalogs/en/mobileHome.ts"
     },
+    "./i18n/messages/mobileConnection": {
+      "types": "./src/i18n/catalogs/en/mobileConnection.ts",
+      "import": "./src/i18n/catalogs/en/mobileConnection.ts"
+    },
+    "./i18n/messages/mobileHub": {
+      "types": "./src/i18n/catalogs/en/mobileHub.ts",
+      "import": "./src/i18n/catalogs/en/mobileHub.ts"
+    },
+    "./i18n/messages/mobileNavigation": {
+      "types": "./src/i18n/catalogs/en/mobileNavigation.ts",
+      "import": "./src/i18n/catalogs/en/mobileNavigation.ts"
+    },
+    "./i18n/messages/mobileSearch": {
+      "types": "./src/i18n/catalogs/en/mobileSearch.ts",
+      "import": "./src/i18n/catalogs/en/mobileSearch.ts"
+    },
+    "./i18n/messages/mobileUsage": {
+      "types": "./src/i18n/catalogs/en/mobileUsage.ts",
+      "import": "./src/i18n/catalogs/en/mobileUsage.ts"
+    },
     "./i18n/messages/mobileMachine": {
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",
       "import": "./src/i18n/catalogs/en/mobileMachine.ts"
