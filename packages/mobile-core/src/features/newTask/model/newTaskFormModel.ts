@@ -1,4 +1,9 @@
-import { initialDraftModelSelection } from "@ryco/client-runtime/state/settings";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
+import {
+  initialDraftModelSelection,
+  resolveNewDraftModelSelection,
+} from "@ryco/client-runtime/state/settings";
 import {
   describeNewDraftUsageFallback,
   resolveNodeNewDraftUsageFallback,
@@ -139,11 +144,17 @@ export interface NewTaskUsageFallback {
   readonly copy: NewDraftUsageFallbackCopy;
 }
 
-/** The model a task opens on: the node's default, unless its account is out of usage. */
+/** This app keeps no last-used model. */
+const NO_LAST_MODEL = { stickyActiveProvider: null, stickyModelSelectionByProvider: {} } as const;
+
+/**
+ * The model a task opens on: the node's default, unless its agent cannot run there (it is turned
+ * off, signed out, gone) or its account is out of usage.
+ */
 export function newTaskDefaultModel(input: {
   readonly environmentId: EnvironmentId;
   readonly config: ServerConfig;
-  readonly effective: EffectiveProjectPreferences | null;
+  readonly effective: Pick<EffectiveProjectPreferences, "initialModelSelection"> | null;
   readonly fallback: ModelSelection;
   readonly favorites: Parameters<typeof resolveNodeNewDraftUsageFallback>[0]["favorites"];
   readonly runtimeMode: RuntimeMode;
@@ -151,15 +162,19 @@ export function newTaskDefaultModel(input: {
   readonly nowMs: number;
 }): { readonly selection: ModelSelection; readonly usageFallback: NewTaskUsageFallback | null } {
   const { config } = input;
-  const initial = initialDraftModelSelection({
-    effective: input.effective,
-    fallback: input.fallback,
-  });
+  const { effective } = input;
+  const initial =
+    resolveNewDraftModelSelection({
+      effective: effective ?? {
+        initialModelSelection: { value: input.fallback, source: "builtin" },
+      },
+      sticky: NO_LAST_MODEL,
+      providers: config.providers,
+    }) ?? initialDraftModelSelection({ effective, fallback: input.fallback });
   const fallback = resolveNodeNewDraftUsageFallback({
     config,
     selection: initial,
-    // This app keeps no last-used model; favorites still count.
-    sticky: { stickyActiveProvider: null, stickyModelSelectionByProvider: {} },
+    sticky: NO_LAST_MODEL,
     favorites: input.favorites,
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
@@ -185,6 +200,8 @@ export function newTaskReadiness(input: {
   readonly environments: ReadonlyArray<ProjectEnvironment>;
   /** The machine's settings and the project's defaults arrived. */
   readonly settingsReady: boolean;
+  /** The chosen model's agent as the machine reports it. Without one that is on nobody replies. */
+  readonly provider?: Pick<ServerProvider, "enabled"> | undefined;
 }): {
   readonly connected: boolean;
   readonly queueing: boolean;
@@ -198,9 +215,11 @@ export function newTaskReadiness(input: {
     connected,
     queueing,
     blockedReason: connected
-      ? input.settingsReady
-        ? null
-        : "Loading node settings"
+      ? !input.settingsReady
+        ? "Loading node settings"
+        : input.provider?.enabled === false
+          ? i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages)("blocked.agentOff")
+          : null
       : queueing || environments.some((candidate) => candidate.connectionState === "connected")
         ? null
         : "No verified machine available",

@@ -16,6 +16,7 @@ import {
   canQueueNewTaskFor,
   deriveNewTaskDefaults,
   inferTaskTitle,
+  machinesForNewTask,
   newTaskContextLabel,
   resolveNewTaskProjectChoice,
 } from "./newTaskModel.ts";
@@ -46,6 +47,15 @@ const worktree = {
   branch: "feat/mobile",
   archivedAt: null,
 } as SidebarWorktreeSummary;
+
+it("offers the machines that take a task now first", () => {
+  const other = { ...readyEnvironment, environmentId: EnvironmentId.make("other") };
+  expect(machinesForNewTask([readOnlyEnvironment, readyEnvironment, other])).toEqual([
+    readyEnvironment,
+    other,
+    readOnlyEnvironment,
+  ]);
+});
 
 describe("queueing a New Task for an away machine", () => {
   const offline = {

@@ -31,6 +31,73 @@ import XCTest
     try require(chatRow(titled: task), "The list does not show the task.")
   }
 
+  /// Codex, the default, is turned off on this machine: a task that opened on it never got a reply.
+  func testOpensOnAModelWhoseAgentIsTurnedOn() async throws {
+    try await launchPaired()
+    app.buttons["chats.new"].tap()
+    let model = app.buttons["composer.model"]
+    try waitUntil(model, "is not enabled", within: 40) { $0.exists && $0.isEnabled }
+    screenshot("new task default model")
+    model.tap()
+    let tabs = app.buttons.matching(identifier: "composer.models.tab")
+    try require(
+      tabs.matching(NSPredicate(format: "label CONTAINS 'Cursor'")).firstMatch,
+      "The picker does not offer the node's agent.")
+    XCTAssertFalse(
+      tabs.matching(NSPredicate(format: "label CONTAINS[c] 'codex'")).firstMatch.exists,
+      "An agent that is turned off is offered.")
+    tapTitle()
+    let task = unique("Say hello")
+    type(task)
+    try tapSend(within: 40)
+    try require(replies(containing: "Hello from").firstMatch, "The agent never replied.", within: 60)
+  }
+
+  func testChoosesTheMachineATaskRunsOn() async throws {
+    let node = try await launchPaired()
+    app.launchEnvironment["RYCO_PAIRING_URL"] = try await node.secondNodePairingLink()
+    relaunch()
+    app.launchEnvironment = [:]
+    try waitUntil(app.buttons["chats.machines"], "does not count both machines", within: 40) {
+      $0.exists && $0.label.contains("2 machines") && $0.label.contains("All online")
+    }
+    app.buttons["chats.new"].tap()
+    try waitUntil(project, "does not show the project") {
+      $0.exists && $0.label.contains("Demo project")
+    }
+    let task = unique("Say hello")
+    type(task)
+    machine.tap()
+    // Both have this Mac's name.
+    let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Direct'"))
+    try waitUntil(rows.element(boundBy: 1), "is not offered") { $0.exists }
+    screenshotInBothAppearances("new task machines")
+    let other = rows.element(boundBy: 0).isSelected ? 1 : 0
+    XCTAssertFalse(rows.element(boundBy: other).isSelected)
+    rows.element(boundBy: other).tap()
+    try requireGone(rows.firstMatch, "The machines stayed open.")
+    XCTAssertTrue(text(of: field).contains(task), "What was written went away.")
+    machine.tap()
+    try waitUntil(rows.element(boundBy: other), "was not chosen") { $0.exists && $0.isSelected }
+    rows.element(boundBy: 1 - other).tap()
+    try requireGone(rows.firstMatch, "The machines stayed open.")
+
+    // One that is away says so, and takes the task once it is back.
+    try await node.setOnline(false)
+    addTeardownBlock { try? await node.setOnline(true) }
+    machine.tap()
+    let online = rows.firstMatch
+    try require(online, "The machine that is there is not offered.")
+    let away = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Offline'")).firstMatch
+    try waitUntil(away, "is not listed as away", within: 60) { $0.exists }
+    XCTAssertLessThan(online.frame.minY, away.frame.minY, "The machine that is away comes first.")
+    screenshotInBothAppearances("new task machine away")
+    away.tap()
+    try waitUntil(machine, "does not say that it is away") {
+      ($0.value as? String).map { $0 != "Connected" } ?? false
+    }
+  }
+
   func testStartsAChatWithoutAProject() async throws {
     try await launchPaired()
     app.buttons["chats.new"].press(forDuration: 1)

@@ -306,6 +306,9 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
         environment,
         environments,
         settingsReady: config !== undefined && state.preferences === "ready",
+        provider: config?.providers.find(
+          (entry) => entry.instanceId === state.modelSelection.instanceId,
+        ),
       }),
       usageFallback:
         state.usageFallback?.copy.shownForInstanceId === state.modelSelection.instanceId &&

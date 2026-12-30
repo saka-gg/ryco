@@ -31,6 +31,7 @@ import {
   newTaskLocationLabels,
   newTaskWorktreeLabels,
 } from "./model/newTaskFormModel.ts";
+import { machinesForNewTask } from "./model/newTaskModel.ts";
 
 type Topics = (typeof newTaskContract)["topics"];
 type FormParams = Topics["form"]["params"]["Type"];
@@ -70,7 +71,7 @@ const iconOf = (project: Project, environment: InboxEnvironment | undefined) => 
 
 function machinesOf({ environments, state }: Reading, factsOf: MachineFactsOf) {
   const picker = buildMachinePickerModel({
-    environments,
+    environments: machinesForNewTask(environments),
     selected: state.environmentId,
     factsOf,
     now: Date.now(),

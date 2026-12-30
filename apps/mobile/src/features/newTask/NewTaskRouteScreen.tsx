@@ -688,6 +688,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
     environment,
     environments,
     settingsReady: tokenModeReady && preferencesReady,
+    provider: selectedProvider,
   });
   const { queueing, queueNotice } = readiness;
   const choices: NewTaskChoices = {

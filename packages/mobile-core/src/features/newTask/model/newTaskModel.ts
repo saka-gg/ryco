@@ -49,6 +49,14 @@ export function canQueueNewTaskFor(environment: ProjectEnvironment): boolean {
   );
 }
 
+/** The machines as a New Task offers them: those that take it now first, else in their order. */
+export function machinesForNewTask<T extends Pick<ProjectEnvironment, "connectionState">>(
+  environments: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  const isReady = (environment: T) => Number(environment.connectionState === "connected");
+  return environments.toSorted((a, b) => isReady(b) - isReady(a));
+}
+
 export function deriveNewTaskDefaults(input: {
   readonly launch?: NewTaskLaunchContext;
   readonly environments: ReadonlyArray<ProjectEnvironment>;

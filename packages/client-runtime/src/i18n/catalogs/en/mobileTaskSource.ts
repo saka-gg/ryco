@@ -35,6 +35,7 @@ export const mobileTaskSourceMessages = defineMessages("mobileTaskSource", {
   offlineDetail: "Its list appears here once it is back.",
   retry: "Try again",
   "blocked.action": "start from a pull request, issue or Jira item",
+  "blocked.agentOff": "This model's agent is turned off on the machine. Choose another model.",
   "blocked.files": "Attach files once the chat has started.",
   "blocked.unavailable":
     "This machine cannot make a worktree for it. Update Ryco there, or choose a branch.",

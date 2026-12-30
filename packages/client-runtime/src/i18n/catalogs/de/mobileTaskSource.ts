@@ -39,6 +39,8 @@ export default {
   offlineDetail: "Seine Liste erscheint hier, sobald er wieder da ist.",
   retry: "Erneut versuchen",
   "blocked.action": "von einem Pull Request, Issue oder Jira-Vorgang starten",
+  "blocked.agentOff":
+    "Der Agent dieses Modells ist auf dem Rechner ausgeschaltet. Wähle ein anderes Modell.",
   "blocked.files": "Hänge Dateien an, sobald der Chat gestartet ist.",
   "blocked.unavailable":
     "Dieser Rechner kann dafür keinen Worktree anlegen. Aktualisiere Ryco dort oder wähle einen Branch.",
