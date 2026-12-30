@@ -335,11 +335,13 @@ extension RycoMenuPanel where Icon == EmptyView {
 }
 
 /// A scroll view as tall as its content, up to the height it is offered.
-struct RycoFittingScrollView<Content: View>: View {
+public struct RycoFittingScrollView<Content: View>: View {
   @State private var contentHeight: CGFloat?
-  @ViewBuilder let content: Content
+  private let content: Content
 
-  var body: some View {
+  public init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+  public var body: some View {
     ScrollView {
       content.onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
     }

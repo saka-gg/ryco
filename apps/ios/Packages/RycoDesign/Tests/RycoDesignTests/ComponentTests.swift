@@ -298,6 +298,45 @@ import Testing
     #expect(height(RycoSlimLine("Checking 3 machines")) == 28)
   }
 
+  private func group(isExpanded: Bool = false) -> some View {
+    Button {
+    } label: {
+      RycoInboxRow(
+        "Native iPhone app", capsule: .init("Approval", glyph: .approval), isExpanded: isExpanded,
+        parts: [.init("mobile", glyph: .group), .init("6 chats")])
+    }
+    .buttonStyle(.rycoInboxRow(.compact))
+    .rycoInboxCapsule {}
+  }
+
+  private var member: some View {
+    Button {
+    } label: {
+      RycoInboxRow("Port the composer", now: .init("1 h ago", tone: .plain), parts: [])
+    }
+    .buttonStyle(.rycoInboxRow(.member, indent: 16))
+  }
+
+  @Test func aGroupAndItsChatsHaveTheirHeights() {
+    #expect(height(RycoInboxCapsule(.init("Approval", glyph: .approval))) == 26)
+    // Neither the capsule nor the arrow makes the row higher than a chat's.
+    #expect(height(group()) == 50)
+    #expect(height(group(isExpanded: true)) == 50)
+    #expect(height(member) == 44)
+    #expect(height(RycoInboxGroupEnd(more: "Show 15 finished", close: "Close") {} onClose: {}) == 44)
+    #expect(height(RycoInboxGroupEnd(more: nil, close: "Close") {} onClose: {}) == 44)
+  }
+
+  @Test(arguments: DynamicTypeSize.allCases) func aGroupGrowsWithTheText(size: DynamicTypeSize) {
+    #expect(height(group(), size) >= 50)
+    #expect(height(member, size) >= 44)
+    if size.isAccessibilitySize {
+      #expect(height(group(), size) > height(member, size))
+      let end = RycoInboxGroupEnd(more: "Show 15 finished", close: "Close") {} onClose: {}
+      #expect(height(end, size) >= 88)
+    }
+  }
+
   @Test(arguments: DynamicTypeSize.allCases) func growsWithTheText(size: DynamicTypeSize) {
     for kind in RycoInboxRowStyle.Kind.allCases {
       #expect(height(row(kind), size) >= kind.minHeight)
