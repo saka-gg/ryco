@@ -56,6 +56,7 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * and `POST /scene-online` with `{machine}` to stop one of them and start it again,
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
+ * `POST /record` with `{of}` for what its simulators or its agents' page were asked to do,
  * `POST /offline` and `POST /online` to stop the node and start it again, with `{node: "forge"}` the
  * one with the forge, and
  * `POST /freeze` and `POST /thaw` for what iOS does to an app in the background.
@@ -137,6 +138,9 @@ async function startControl(
     }
     if (request.url === "/pending-approval") {
       return node.pendingApproval((JSON.parse(body) as { threadId: string }).threadId);
+    }
+    if (request.url === "/record") {
+      return node.record((JSON.parse(body) as { of: "devices" | "page" }).of);
     }
     if (request.url === "/offline" || request.url === "/online") {
       const { node: which } = JSON.parse(body || "{}") as { node?: string };

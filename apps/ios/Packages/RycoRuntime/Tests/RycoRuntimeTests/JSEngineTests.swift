@@ -11,7 +11,8 @@ import Testing
 private func run(
   _ script: String, reportStack: Bool = false,
   inflater: any RelayPayloadInflater = UnavailableInflater(),
-  clock: DeviceClock = DeviceClock(), beforeStop: () async -> Void = {}
+  clock: DeviceClock = DeviceClock(), remoteFrames: RemoteFrames = RemoteFrames(),
+  beforeStop: () async -> Void = {}
 ) async throws -> String {
   let host = CoreHost()
   defer { host.stop() }
@@ -32,7 +33,7 @@ private func run(
       serviceCancel: { _ in },
       uncaughtException: { message, stack in
         continuation.yield(reportStack ? stack : "uncaught \(message)")
-      }),
+      }, remoteFrames: remoteFrames),
     inflater: inflater,
     clock: clock,
     onFault: { _ in })
@@ -67,6 +68,30 @@ struct JSEngineTests {
     let onEnd: () -> Void
     init(onEnd: @escaping () -> Void) { self.onEnd = onEnd }
     deinit { onEnd() }
+  }
+
+  @Test func picturesReachTheViewThatMadeUpTheirStream() async throws {
+    let frames = RemoteFrames()
+    let received = Mutex<[String]>([])
+    frames.connect("mine") { kind, data in
+      received.withLock { $0.append("\(kind.rawValue) \([UInt8](data))") }
+    }
+    let result = try await run(
+      """
+      const bytes = new Uint8Array([9, 1, 2, 9]).subarray(1, 3);
+      host.showRemoteFrame("mine", "video-key", bytes);
+      host.showRemoteFrame("another", "video-key", bytes);
+      host.showRemoteFrame("mine", "image", "AwQ=");
+      host.showRemoteFrame("mine", "clear", null);
+      report("sent");
+      """, remoteFrames: frames)
+    #expect(result == "\"sent\"")
+    #expect(received.withLock { $0 } == ["video-key [1, 2]", "image [3, 4]", "clear []"])
+    frames.disconnect("mine")
+    frames.show("mine", "image") {
+      Issue.record("Nobody wants this picture.")
+      return nil
+    }
   }
 
   @Test func textCrossesAsUTF8() async throws {

@@ -48,6 +48,7 @@ function install() {
     callService: vi.fn(),
     cancelService: vi.fn(),
     inflateStart: vi.fn(),
+    showRemoteFrame: vi.fn(),
   } satisfies NativeHost;
   const target: Record<PropertyKey, unknown> = {};
   const callbacks = installHostGlobals(target, host);

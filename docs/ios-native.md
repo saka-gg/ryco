@@ -519,6 +519,36 @@ paragraphs, as the system does, held the main thread for minutes. `BrokenLines` 
 paragraphs, which the system could not draw as one, and copying leaves the cuts out. A project's file has no
 link, so `ProjectFileRoute` is not in the route table and comes up as `ThreadFileRoute` does.
 
+### Remote screens
+
+`App/Devices` and `App/Browser` draw the `devices` and `browser` features: a chat's simulator or emulator, and
+a tab of the machine's own browser. Both stand on `App/RemoteScreen`.
+
+**Pictures do not cross the bridge.** The view makes up a `streamId`, connects to `RycoCore.remoteFrames` with it
+and subscribes to the topic. The core opens the stream for as long as the topic is open and the app in front, and
+passes each frame with `showRemoteFrame(streamId, kind, data)`, bytes and all, from the core's thread straight
+to `RemotePicture` (RycoPlatform). H.264 goes to an `AVSampleBufferDisplayLayer`, JPEG and PNG through ImageIO, off
+the main thread; of two images that wait only the newer is drawn. Which frame may be decoded, when a new keyframe
+is due and when to give up on video is decided in `features/devices/liveVideo.ts`; the view only reports
+`drawn` (a first picture, its size, or that the decoder stopped).
+
+**Nothing of it stays.** A frame lives in a layer, never in a file or a log. `RemoteScreenStage` ends the stream
+when the screen is left, covers it whenever the app is not active, so the app switcher has nothing to show, and
+stands inside `ChatPrivacyGate`, which hides a private chat while the screen is shared or recorded.
+
+**Input.** `RemoteTouchRecognizer` gives one finger to the remote and two to zooming. A device feels the finger
+itself (`touch` down, move, up), a page gets clicks and wheels (`tap`, `scroll`). Points run from 0 to 1 over the
+unturned picture, so rotation and zoom are the view's business only. The keyboard belongs to a view without
+a text (`RemoteKeys`): every letter goes on at once and iOS treats it like a password field. Who may drive is
+decided where it always was, by the machine and `deviceDriveAllowed`/`mutationReady` in the core. The core takes no
+key and no button before the picture they are meant for shows, and `udid`/`tabId` in the state end the reader's
+typing when another device or tab takes the place of the first.
+
+**A tab the agent hands over** is the same screen without address and tabs. The reader signs in on the page itself;
+the app has no field for it. A question of the page (`alert`, `prompt`) names the page's address in its title.
+
+While a tab shows here it has the phone's size, and it gets the size it had back afterwards.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -916,6 +946,11 @@ same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, `[todo]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen. That agent
 runs in place of the server's Grok Build worker, which `scripts/scratchAgentHook.ts` swaps in the scratch node's processes.
+The node has two made-up simulators (`scripts/scratchDevices.ts`): a stand-in for `ssh` answers as a Mac whose devices
+play a recorded H.264 clip. Stand-ins for `xcrun` and `adb` keep this Mac's own simulators away from every scratch node,
+also in its shells (`scripts/scratchShell.ts`). `[serve]` has the agent start a web page (`scripts/scratchPage.ts`) for the node's
+real browser, which is downloaded once into `~/Library/Caches/ryco-native/tools`. `ScratchNode.record(of:)` says
+what the simulators and the page were asked to do.
 `resetAutomations()` puts the automations of `scripts/scratchAutomations.ts` on the node, which restarts it: call
 it before the app starts, and take them away again after the test.
 `ScratchNode.addRepository` adds a project with a history and a remote on disk (`scripts/scratchRepository.ts`),
@@ -976,6 +1011,9 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 
 - **How full the context window is** comes from an activity of the chat. After a long stretch of subagent work it
   can lie outside the activities the phone holds, and the ring is empty until the agent reports again.
+- **Remote screens**: a tab handed over by a machine behind the Hub shows still pictures one after the other, not
+  the live stream (the Hub's connection has no `openHandoffFrameSource`). Only a desktop app hands tabs over, so
+  that path has core tests and no UI test. The app is portrait only, so a turned device is drawn small.
 - **Hub**: email and password sign-in without the browser is only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Live Activity and widgets**: never tried against the Hub's push, which takes a real iPhone. It needs the

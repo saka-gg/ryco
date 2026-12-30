@@ -42,6 +42,7 @@ beforeEach(() => {
   useDeviceStateStore.setState({
     environmentById: {},
     threadByKey: {},
+    threadGenerationByKey: {},
     pendingOpenByThreadKey: {},
   });
 });
@@ -84,6 +85,19 @@ describe("device state generation fencing", () => {
       .getState()
       .applyThreadSnapshot(environmentId, generation, snapshot(4, "new version"));
     expect(selectThreadDeviceState(environmentId, threadId)?.lastError).toBe("new version");
+  });
+
+  it("takes the lower version of a server that restarted", () => {
+    const before = useDeviceStateStore.getState().beginConnection(environmentId);
+    useDeviceStateStore.getState().applyThreadSnapshot(environmentId, before, snapshot(5));
+    const after = useDeviceStateStore.getState().beginConnection(environmentId);
+    expect(selectThreadDeviceState(environmentId, threadId)?.version).toBe(5);
+
+    useDeviceStateStore
+      .getState()
+      .applyThreadSnapshot(environmentId, after, { ...snapshot(0), attachedDeviceUdid: null });
+
+    expect(selectThreadDeviceState(environmentId, threadId)?.attachedDeviceUdid).toBeNull();
   });
 
   it("stores active-thread pane requests once and rejects stale requests", () => {

@@ -10,6 +10,8 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { writeShellSetup } from "./scratchShell.ts";
+
 /** Ryco takes any host with "github" in its name for one, and this one resolves nowhere. */
 const HOST = "github.example.invalid";
 const REPOSITORY = "demo/webshop";
@@ -330,8 +332,11 @@ export function publishToScratchForge(directory: string, project: string, env: N
   inProject("branch", "--quiet", "--set-upstream-to=origin/main", "main");
 }
 
-/** Puts `gh` and its forge into this folder. Returns the environment that makes a node use it. */
-export function writeScratchForge(directory: string): NodeJS.ProcessEnv {
+/**
+ * Puts `gh` and its forge into this folder. Returns the environment that makes a node use it, whose
+ * PATH also has the node's other programs.
+ */
+export function writeScratchForge(directory: string, programs: string): NodeJS.ProcessEnv {
   const bin = path.join(directory, "bin");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(directory, "forge.json"), JSON.stringify(seed()));
@@ -340,17 +345,14 @@ export function writeScratchForge(directory: string): NodeJS.ProcessEnv {
     `#!/bin/sh\nexport RYCO_SCRATCH_FORGE=${JSON.stringify(directory)}\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(import.meta.filename)} "$@"\n`,
     { mode: 0o755 },
   );
-  // The server takes its PATH from a login shell, which starts from the system's.
   const home = path.join(directory, "home");
   fs.mkdirSync(home, { recursive: true });
-  fs.writeFileSync(
-    path.join(home, ".bash_profile"),
-    `export PATH=${JSON.stringify(bin)}:"$PATH"\n`,
-  );
+  const found = writeShellSetup(home, [bin, programs]);
   return {
     HOME: home,
     SHELL: "/bin/bash",
-    PATH: [bin, process.env["PATH"]].join(path.delimiter),
+    ZDOTDIR: home,
+    PATH: found,
     GH_CONFIG_DIR: path.join(directory, "config"),
     // Whoever is signed in on this Mac stays out of it.
     GH_TOKEN: undefined,

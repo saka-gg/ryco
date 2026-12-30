@@ -1,9 +1,11 @@
 import type { FeatureContract } from "./bridge/define.ts";
 import { accessContract } from "./features/access/contract.ts";
 import { automationsContract } from "./features/automations/contract.ts";
+import { browserContract } from "./features/browser/contract.ts";
 import { chatsContract } from "./features/chats/contract.ts";
 import { composerContract } from "./features/composer/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
+import { devicesContract } from "./features/devices/contract.ts";
 import { diagnosticsContract } from "./features/diagnostics/contract.ts";
 import { filesContract } from "./features/files/contract.ts";
 import { hubContract } from "./features/hub/contract.ts";
@@ -26,9 +28,11 @@ import { voiceContract } from "./features/voice/contract.ts";
 export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   accessContract,
   automationsContract,
+  browserContract,
   chatsContract,
   composerContract,
   connectionContract,
+  devicesContract,
   diagnosticsContract,
   filesContract,
   hubContract,

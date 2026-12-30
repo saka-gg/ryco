@@ -49,8 +49,8 @@ import {
   type AttachedDeviceCard,
   type BootAttachOutcome,
   type DevicesNotice,
-} from "./devicePickerModel";
-import { deviceMethodAllowed } from "./deviceViewerModel";
+} from "@ryco/mobile-core/features/devices/model/devicePickerModel";
+import { deviceMethodAllowed } from "@ryco/mobile-core/features/devices/model/deviceViewerModel";
 import { useThreadDeviceInventory } from "./useThreadDeviceInventory";
 
 type ThreadDevicesRouteScreenProps = StaticScreenProps<{

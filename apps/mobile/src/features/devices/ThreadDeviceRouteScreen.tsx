@@ -35,7 +35,7 @@ import {
   devicePressInput,
   devicePreviewStatusText,
   viewPointToDevicePoint,
-} from "./deviceViewerModel";
+} from "@ryco/mobile-core/features/devices/model/deviceViewerModel";
 import { DeviceStreamWebView } from "./stream/DeviceStreamWebView";
 import { useDeviceLiveStream } from "./stream/useDeviceLiveStream";
 import { useThreadDevice } from "./useThreadDevice";

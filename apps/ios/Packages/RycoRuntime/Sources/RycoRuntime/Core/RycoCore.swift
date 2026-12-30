@@ -111,6 +111,9 @@ public struct CoreConfiguration: Sendable {
   /// Hears of every exception nothing in the core caught, with its stack.
   @ObservationIgnored public var onUncaughtException: ((_ message: String, _ stack: String) -> Void)?
 
+  /// The pictures of the remote screens, which do not come as messages.
+  public nonisolated let remoteFrames = RemoteFrames()
+
   @ObservationIgnored private let configuration: CoreConfiguration
   @ObservationIgnored private let services: PlatformServices
   @ObservationIgnored private let dispatcher: HostServiceDispatcher
@@ -224,7 +227,7 @@ public struct CoreConfiguration: Sendable {
         uncaughtException: { [weak self] message, stack in
           CoreLog.error("Uncaught \(message)\n\(stack)")
           Task { @MainActor in self?.onUncaughtException?(message, stack) }
-        }),
+        }, remoteFrames: remoteFrames),
       inflater: services.inflater,
       onFault: { [weak self, weak instance] fault in
         Task { @MainActor in

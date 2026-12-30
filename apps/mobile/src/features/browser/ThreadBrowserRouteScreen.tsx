@@ -52,7 +52,7 @@ import {
   tabsInScope,
   typingEvents,
   type ShownImage,
-} from "./browserPreviewModel";
+} from "@ryco/mobile-core/features/browser/model/browserPreviewModel";
 import { useNodeBrowserClient, useNodeBrowserTabs, type NodeBrowserClient } from "./useNodeBrowser";
 
 type ThreadBrowserRouteProps = StaticScreenProps<{

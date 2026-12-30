@@ -7,6 +7,7 @@ struct UserActionCard: View {
   let action: ThreadUserAction
 
   @Environment(ThreadActions.self) private var actions
+  @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
   @State private var copiedCode: String?
 
@@ -29,11 +30,23 @@ struct UserActionCard: View {
         Text(outcome).rycoFont(.footnote, .medium).padding(.top, .ryco.x3)
           .accessibilityIdentifier("thread.user-action.outcome")
       } else {
+        if let tab = action.openTab {
+          // The page the agent stopped at: the reader signs in there, not in this app.
+          Button(tab.label) {
+            router.open(
+              ThreadBrowserRoute(
+                environmentId: actions.environmentId, threadId: actions.threadId, url: nil,
+                tabId: tab.tabId))
+          }
+          .buttonStyle(.rycoDecision(isPrimary: true))
+          .padding(.top, .ryco.x4)
+          .accessibilityIdentifier("thread.user-action.open-tab")
+        }
         Button(action.sendingLabel ?? action.doneLabel) {
           actions.finishUserAction(action.id, done: true)
         }
-        .buttonStyle(.rycoDecision(isPrimary: true))
-        .padding(.top, .ryco.x4)
+        .buttonStyle(.rycoDecision(isPrimary: action.openTab == nil))
+        .padding(.top, action.openTab == nil ? .ryco.x4 : .ryco.x2)
         .disabled(!action.canAnswer)
         .accessibilityIdentifier("thread.user-action.done")
         CardPlainButton(action.declineLabel) { actions.finishUserAction(action.id, done: false) }

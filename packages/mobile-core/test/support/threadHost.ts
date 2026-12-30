@@ -6,6 +6,7 @@ import {
   writeEnvironmentServerConfig,
   type WsRpcClient,
 } from "@ryco/client-runtime/rpc";
+import type { AppLifecycleService } from "@ryco/client-runtime/platform";
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
 import {
   demoteEnvironmentStateToCachedSnapshot,
@@ -27,6 +28,7 @@ import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
 
 import type { TopicDefinition } from "../../src/bridge/define.ts";
+import type { Feature } from "../../src/bridge/implement.ts";
 import { createBridgeServer } from "../../src/bridge/server.ts";
 import {
   threadComposerSeat,
@@ -37,8 +39,9 @@ import { reviewFeature } from "../../src/features/review/feature.ts";
 import { sourceControlFeature } from "../../src/features/sourceControl/feature.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import type { NotificationDevice } from "../../src/host/notificationDevice.ts";
-import { createPhoneCore } from "../../src/runtime.ts";
 import { createFakeWidgetDevice } from "./fakeWidgetDevice.ts";
+import type { RemoteFrameSink } from "../../src/remoteScreens/remoteFrames.ts";
+import { createPhoneCore, type PhoneCore } from "../../src/runtime.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
@@ -183,7 +186,15 @@ function createMachine() {
 }
 
 /** The thread feature over the real bridge, stores and rules, with one machine in memory. */
-export function startThreadHost(notifications: NotificationDevice = createFakeNotifications()) {
+export function startThreadHost(
+  notifications: NotificationDevice = createFakeNotifications(),
+  options: {
+    /** Features beside the chat's. */
+    readonly features?: (core: PhoneCore) => ReadonlyArray<Feature>;
+    /** Groups of calls the machine answers beside `createMachine`'s. */
+    readonly calls?: Fields;
+  } = {},
+) {
   resetWsConnectionStateForTests();
   useStore.setState(useStore.getInitialState(), true);
   useAgentControlStore.setState({ queueByEnvironmentId: {} });
@@ -195,14 +206,20 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
     removeItem: async (key: string) => void storage.delete(key),
   };
   const scheduleFrame = (callback: () => void) => queueMicrotask(callback);
+  let inFront = true;
+  const lifecycleListeners = new Set<Parameters<AppLifecycleService["subscribe"]>[0]>();
+  const showFrame = vi.fn<RemoteFrameSink["show"]>();
   const core = createPhoneCore({
     config: { clientMode: "standard" },
     httpClient: { fetch: () => Promise.reject(new Error("No network.")) },
     socket: { webSocketConstructor: () => ({}) },
     appLifecycle: {
-      isForeground: () => true,
+      isForeground: () => inFront,
       isOnline: () => true,
-      subscribe: () => () => undefined,
+      subscribe: (listener) => {
+        lifecycleListeners.add(listener);
+        return () => lifecycleListeners.delete(listener);
+      },
     },
     kv,
     openClientCache: async () => createTestClientCache(),
@@ -213,6 +230,7 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
     crashLog: { read: async () => null, write: async () => undefined },
     notifications,
     widgets: createFakeWidgetDevice(),
+    remoteFrames: { show: showFrame },
     attachmentFiles: {
       readDataUrl: async () => "",
       save: async (name) => name,
@@ -224,7 +242,7 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
 
-  const machine = createMachine();
+  const machine = { ...createMachine(), ...options.calls };
   const client = new Proxy(machine, {
     get: (groups, name) => Reflect.get(groups, name) ?? {},
   }) as unknown as WsRpcClient;
@@ -267,7 +285,12 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
   const bridge = createBridgeClient();
   const logged: unknown[] = [];
   const server = createBridgeServer({
-    features: [threadFeature(core), reviewFeature(core), sourceControlFeature(core)],
+    features: [
+      threadFeature(core),
+      reviewFeature(core),
+      sourceControlFeature(core),
+      ...(options.features?.(core) ?? []),
+    ],
     send: bridge.send,
     scheduleFrame,
     onSignal: () => undefined,
@@ -369,8 +392,13 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
 
   return {
     core,
-    /** For the features around the chat. */
     bridge,
+    /** The pictures handed to the native views. */
+    showFrame,
+    setInFront: (next: boolean) => {
+      inFront = next;
+      for (const listener of [...lifecycleListeners]) listener(next ? "foreground" : "background");
+    },
     machine,
     supervised,
     logged,

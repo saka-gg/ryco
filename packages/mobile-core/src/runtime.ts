@@ -1,4 +1,5 @@
 import {
+  createDeviceFrameSource,
   createRemoteEnvironmentApi,
   createSavedEnvironmentCatalog,
 } from "@ryco/client-runtime/connection";
@@ -12,10 +13,13 @@ import {
   type SecretKVService,
   type SocketService,
 } from "@ryco/client-runtime/platform";
+import { createNodeBrowserFrameSource } from "@ryco/client-runtime/connection/nodeBrowserFrameSource";
 import {
+  createDeviceRpcClient,
   createWsRpcClient,
   seedWsConnectionOnlineStatus,
   WsTransport,
+  type WsRpcClient,
 } from "@ryco/client-runtime/rpc";
 import { configureThreadsRuntime } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
@@ -49,6 +53,7 @@ import { createPhoneSettings, type PhoneSettings } from "./features/settings/pho
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
+import type { RemoteFrameSink } from "./remoteScreens/remoteFrames.ts";
 import { createPreferencesStore, type PreferencesStore } from "./preferences/preferences.ts";
 
 /** The platform services the runtime is built on (`@ryco/client-runtime/platform`). */
@@ -74,6 +79,8 @@ export interface CorePlatform {
   readonly attachmentFiles: AttachmentFilesService;
   readonly notifications: NotificationDevice;
   readonly widgets: WidgetDevice;
+  /** Where the pictures of remote screens go (`remoteScreens/remoteFrames.ts`). */
+  readonly remoteFrames: RemoteFrameSink;
 }
 
 /** What every feature builds on. A feature reads the shared stores beside it. */
@@ -146,7 +153,28 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         { observability: NOOP_OBSERVABILITY, socket: platform.socket },
         handlers,
       ),
-    createRpcClient: (transport) => createWsRpcClient(transport),
+    createRpcClient: (transport, { resolveSocketUrl }) => {
+      // Calls share the application socket; pictures and live input get sockets of their own,
+      // each attempt with a fresh token.
+      const { socket } = platform;
+      const openBrowserFrames: NonNullable<WsRpcClient["nodeBrowser"]["openFrameSource"]> = (
+        request,
+        handlers,
+      ) =>
+        createNodeBrowserFrameSource({ request, handlers, socket, resolveUrl: resolveSocketUrl });
+      return createWsRpcClient(
+        transport,
+        createDeviceRpcClient(transport, {
+          manageTransport: false,
+          openFrameSource: (udid, handlers) =>
+            createDeviceFrameSource({ udid, handlers, socket, resolveUrl: resolveSocketUrl }),
+        }),
+        {
+          openNodeBrowserFrameSource: openBrowserFrames,
+          openHandoffFrameSource: openBrowserFrames,
+        },
+      );
+    },
     createStateSink: (hooks) =>
       createPhoneEnvironmentStateSink({
         ...hooks,

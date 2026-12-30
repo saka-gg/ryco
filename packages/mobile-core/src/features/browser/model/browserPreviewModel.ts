@@ -7,6 +7,8 @@ import type {
   NodeBrowserTab,
 } from "@ryco/contracts/node-browser";
 
+import { englishRemoteText, type RemoteText } from "../../../i18n/remoteText.ts";
+
 /**
  * The phone's view of the node's browser and of the servers a thread
  * started, without React. Tabs run in Chrome on the node (so `localhost` is
@@ -57,17 +59,20 @@ export function previewViewport(
   };
 }
 
-export function nodeBrowserUnavailableMessage(capability: NodeBrowserCapability | null): string {
-  if (!capability) return "This machine has no browser for previews. Update Ryco on it.";
+export function nodeBrowserUnavailableMessage(
+  capability: NodeBrowserCapability | null,
+  text: RemoteText = englishRemoteText,
+): string {
+  if (!capability) return text("browser.noBrowser");
   switch (capability.reason) {
     case "installing":
-      return "Ryco is installing the browser on this machine. Try again in a minute.";
+      return text("browser.installing");
     case "crashed":
-      return "The machine's browser stopped several times in a row. Ryco tries again in a few minutes.";
+      return text("browser.crashed");
     case "sandbox-blocked":
-      return "This machine gives Chrome no usable sandbox, so it cannot run preview tabs.";
+      return text("browser.sandboxBlocked");
     default:
-      return "Previews are not available on this machine.";
+      return text("browser.unavailable");
   }
 }
 
@@ -85,14 +90,17 @@ export function tabForUrl(tabs: ReadonlyArray<NodeBrowserTab>, url: string): Nod
   return tabs.find((tab) => strip(tab.url) === strip(url)) ?? null;
 }
 
-export function tabLabel(tab: Pick<NodeBrowserTab, "title" | "url">): string {
+export function tabLabel(
+  tab: Pick<NodeBrowserTab, "title" | "url">,
+  text: RemoteText = englishRemoteText,
+): string {
   const title = tab.title.trim();
   if (title.length > 0) return title;
   try {
     const url = new URL(tab.url);
     return url.host || tab.url;
   } catch {
-    return tab.url || "New tab";
+    return tab.url || text("browser.newTab");
   }
 }
 
@@ -119,16 +127,16 @@ export function pagePoint(
   };
 }
 
-/** A left click: move, press and release at one point. */
-export function clickEvents(point: {
-  readonly x: number;
-  readonly y: number;
-}): NodeBrowserInputEvent[] {
+/** A left click: move, press and release at one point; `clickCount` 2 for a double click. */
+export function clickEvents(
+  point: { readonly x: number; readonly y: number },
+  clickCount = 1,
+): NodeBrowserInputEvent[] {
   const base = { x: point.x, y: point.y, modifiers: 0 } as const;
   return [
     { type: "mouse", action: "move", button: "none", buttons: 0, clickCount: 0, ...base },
-    { type: "mouse", action: "down", button: "left", buttons: 1, clickCount: 1, ...base },
-    { type: "mouse", action: "up", button: "left", buttons: 0, clickCount: 1, ...base },
+    { type: "mouse", action: "down", button: "left", buttons: 1, clickCount, ...base },
+    { type: "mouse", action: "up", button: "left", buttons: 0, clickCount, ...base },
   ];
 }
 
@@ -176,12 +184,18 @@ export interface ServerRow {
 }
 
 /** The thread's servers as rows: the page title when it has one, else the process and port. */
-export function serverRows(servers: ReadonlyArray<ThreadLocalServer>): ServerRow[] {
+export function serverRows(
+  servers: ReadonlyArray<ThreadLocalServer>,
+  text: RemoteText = englishRemoteText,
+): ServerRow[] {
   return servers
     .toSorted((left, right) => left.port - right.port)
     .map((server) => ({
       key: `${server.pid}:${server.startTimeMs}:${server.port}`,
-      title: server.pageTitle ?? server.processName ?? `Port ${server.port}`,
+      title:
+        server.pageTitle ??
+        server.processName ??
+        text("browser.port", { port: String(server.port) }),
       detail: [server.url, server.processName].filter(Boolean).join(" · "),
       url: server.url,
     }));
@@ -222,6 +236,6 @@ export function handoffTabEnded(cause: unknown): boolean {
   return cause.code === "not-found" || cause.code === "unavailable";
 }
 
-export const HANDOFF_TAB_TITLE = "Handed-off tab";
-export const HANDOFF_TAB_ENDED_TITLE = "This tab is no longer handed to you";
-export const HANDOFF_TAB_ENDED_DETAIL = "Continue on your desktop, or go back to the thread.";
+export const HANDOFF_TAB_TITLE = englishRemoteText("handoff.title");
+export const HANDOFF_TAB_ENDED_TITLE = englishRemoteText("handoff.endedTitle");
+export const HANDOFF_TAB_ENDED_DETAIL = englishRemoteText("handoff.endedDetail");

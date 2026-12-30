@@ -3305,6 +3305,22 @@ public struct ThreadActionLink: Codable, Hashable, Sendable {
   }
 }
 
+public struct ThreadActionOpenTab: Codable, Hashable, Sendable {
+  public var tabId: String
+  public var label: String
+
+  public init(tabId: String, label: String) {
+    self.tabId = tabId
+    self.label = label
+  }
+
+  public static func == (left: ThreadActionOpenTab, right: ThreadActionOpenTab) -> Bool {
+    guard ExactText.equal(left.tabId, right.tabId) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+}
+
 public struct ThreadUserAction: Codable, Hashable, Sendable {
   public var id: String
   public var surface: ThreadActionSurface
@@ -3313,6 +3329,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
   public var codes: [String]
   public var links: [ThreadActionLink]
   public var hints: [String]
+  public var openTab: ThreadActionOpenTab?
   public var doneLabel: String
   public var declineLabel: String
   public var canAnswer: Bool
@@ -3321,7 +3338,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
   public var outcome: String?
   public var error: String?
 
-  public init(id: String, surface: ThreadActionSurface, title: String, message: String, codes: [String], links: [ThreadActionLink], hints: [String], doneLabel: String, declineLabel: String, canAnswer: Bool, disabledReason: String?, sendingLabel: String?, outcome: String?, error: String?) {
+  public init(id: String, surface: ThreadActionSurface, title: String, message: String, codes: [String], links: [ThreadActionLink], hints: [String], openTab: ThreadActionOpenTab?, doneLabel: String, declineLabel: String, canAnswer: Bool, disabledReason: String?, sendingLabel: String?, outcome: String?, error: String?) {
     self.id = id
     self.surface = surface
     self.title = title
@@ -3329,6 +3346,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     self.codes = codes
     self.links = links
     self.hints = hints
+    self.openTab = openTab
     self.doneLabel = doneLabel
     self.declineLabel = declineLabel
     self.canAnswer = canAnswer
@@ -3346,6 +3364,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     case codes
     case links
     case hints
+    case openTab
     case doneLabel
     case declineLabel
     case canAnswer
@@ -3364,6 +3383,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     try container.encode(self.codes, forKey: .codes)
     try container.encode(self.links, forKey: .links)
     try container.encode(self.hints, forKey: .hints)
+    try container.encode(self.openTab, forKey: .openTab)
     try container.encode(self.doneLabel, forKey: .doneLabel)
     try container.encode(self.declineLabel, forKey: .declineLabel)
     try container.encode(self.canAnswer, forKey: .canAnswer)
@@ -3381,6 +3401,7 @@ public struct ThreadUserAction: Codable, Hashable, Sendable {
     guard ExactText.equal(left.codes, right.codes) else { return false }
     guard left.links == right.links else { return false }
     guard ExactText.equal(left.hints, right.hints) else { return false }
+    guard left.openTab == right.openTab else { return false }
     guard ExactText.equal(left.doneLabel, right.doneLabel) else { return false }
     guard ExactText.equal(left.declineLabel, right.declineLabel) else { return false }
     guard left.canAnswer == right.canAnswer else { return false }
@@ -3732,6 +3753,7 @@ public struct ThreadSourceControl: Codable, Hashable, Sendable {
 public enum ThreadMenuSectionKind: String, Codable, Hashable, Sendable, CaseIterable {
   case chat
   case state
+  case workspace
 }
 
 public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterable {
@@ -3749,6 +3771,9 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case unarchive
   case delete
   case readAloud = "read-aloud"
+  case device
+  case devices
+  case servers
 }
 
 public struct ThreadMenuItem: Codable, Hashable, Sendable {
@@ -4303,5 +4328,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "bdfbf73e4da1503a"
+  public static let fingerprint = "5ad2cce63e53115f"
 }

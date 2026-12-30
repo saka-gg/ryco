@@ -312,6 +312,12 @@ const UserAction = Schema.Struct({
   links: Schema.Array(ActionLink),
   /** Where to do it, then what Done means. */
   hints: Schema.Array(Schema.String),
+  /** The handed-over tab can be opened here, in the machine's browser. */
+  openTab: Schema.NullOr(
+    Schema.Struct({ tabId: Schema.String, label: Schema.String }).annotate({
+      identifier: "ActionOpenTab",
+    }),
+  ),
   doneLabel: Schema.String,
   declineLabel: Schema.String,
   canAnswer: Schema.Boolean,
@@ -474,6 +480,9 @@ const MenuItem = Schema.Struct({
     "unarchive",
     "delete",
     "read-aloud",
+    "device",
+    "devices",
+    "servers",
   ]).annotate({ identifier: "MenuItemKind" }),
   title: Schema.String,
   /** Why it is disabled. */
@@ -485,7 +494,7 @@ const MenuItem = Schema.Struct({
 }).annotate({ identifier: "MenuItem" });
 
 const MenuSection = Schema.Struct({
-  id: Schema.Literals(["chat", "state"]).annotate({ identifier: "MenuSectionKind" }),
+  id: Schema.Literals(["chat", "state", "workspace"]).annotate({ identifier: "MenuSectionKind" }),
   items: Schema.Array(MenuItem),
   /** Rarer items, behind one "More" row at the end. */
   more: Schema.Array(MenuItem),

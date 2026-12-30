@@ -1,9 +1,11 @@
 import type { Feature } from "./bridge/implement.ts";
 import { accessFeature } from "./features/access/feature.ts";
 import { automationsFeature } from "./features/automations/feature.ts";
+import { browserFeature } from "./features/browser/feature.ts";
 import { chatsFeature } from "./features/chats/feature.ts";
 import { composerFeature } from "./features/composer/feature.ts";
 import { connectionFeature } from "./features/connection/feature.ts";
+import { devicesFeature } from "./features/devices/feature.ts";
 import { diagnosticsFeature } from "./features/diagnostics/feature.ts";
 import { filesFeature } from "./features/files/feature.ts";
 import { hubFeature } from "./features/hub/feature.ts";
@@ -27,9 +29,11 @@ import type { PhoneCore } from "./runtime.ts";
 export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   accessFeature(core),
   automationsFeature(core),
+  browserFeature(core),
   chatsFeature(core),
   composerFeature(core),
   connectionFeature(core),
+  devicesFeature(core),
   diagnosticsFeature(),
   filesFeature(core),
   hubFeature(core),

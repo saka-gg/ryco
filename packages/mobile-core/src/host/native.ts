@@ -51,6 +51,13 @@ export interface NativeHost {
   /** Ends a service call early where it waits for something (a sheet); it is still answered. */
   readonly cancelService: (id: number) => void;
 
+  /** One picture of a remote screen (`remoteScreens/remoteFrames.ts`). The bytes are copied. */
+  readonly showRemoteFrame: (
+    streamId: string,
+    kind: string,
+    data: Uint8Array | string | null,
+  ) => void;
+
   /**
    * Inflates a relay payload off this thread: raw DEFLATE that must end exactly
    * where `body` does and stay within the cap (docs/relay-e2ee-protocol.md §4.6).

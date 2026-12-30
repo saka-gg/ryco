@@ -10,6 +10,7 @@ struct EngineOutput: Sendable {
   let serviceCancel: @Sendable (_ id: Int) -> Void
   /// An exception nothing in JavaScript caught, or (in a debug build) a rejected promise.
   let uncaughtException: @Sendable (_ message: String, _ stack: String) -> Void
+  var remoteFrames = RemoteFrames()
 }
 
 /// Seconds since the device started.
@@ -191,6 +192,7 @@ final class JSEngine {
     installText(define)
     installNetwork(define)
     installInflate(define, onInflated: onInflated)
+    installRemoteFrames(define)
     context.setObject(host, forKeyedSubscript: "__rycoHost" as NSString)
   }
 
@@ -297,6 +299,18 @@ final class JSEngine {
           }
         }
       } as @convention(block) (Int, JSValue, Int) -> Void)
+  }
+
+  private func installRemoteFrames(_ define: Define) {
+    let remoteFrames = output.remoteFrames
+    define(
+      "showRemoteFrame",
+      { streamId, kind, data in
+        remoteFrames.show(streamId, kind) {
+          data.isNull
+            ? nil : data.isString ? Data(base64Encoded: data.toString()) : data.typedArrayData
+        }
+      } as @convention(block) (String, String, JSValue) -> Void)
   }
 
   private func installNetwork(_ define: Define) {

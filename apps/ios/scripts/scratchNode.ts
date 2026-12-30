@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
+import { scratchDeviceLog, writeScratchDevices } from "./scratchDevices.ts";
 import { writeScratchFiles } from "./scratchFiles.ts";
 import {
   FORGE_REMOTE,
@@ -20,13 +21,17 @@ import {
   type ForgeTrouble,
   writeScratchForge,
 } from "./scratchForge.ts";
+import { scratchPageLog } from "./scratchPage.ts";
 import { createRepository } from "./scratchRepository.ts";
+import { writeShellSetup } from "./scratchShell.ts";
 import { startUsageHub, writeTranscripts } from "./scratchUsage.ts";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
 const homes = path.join(os.homedir(), "Library/Caches/ryco-native/homes");
+/** The browser a node downloads for its pages (100 MB), kept from one scratch node to the next. */
+const browserTools = path.join(os.homedir(), "Library/Caches/ryco-native/tools");
 
 /** A Hub the node connects to. It keeps its key in a file, not in this Mac's keychain. */
 export interface ScratchNodeHub {
@@ -92,6 +97,8 @@ export interface ScratchNode {
   readonly pendingApproval: (threadId: string) => Promise<string>;
   /** Has its forge refuse something or take this many seconds, until it is told null. */
   readonly trouble: (what: string, trouble: ForgeTrouble | null) => void;
+  /** What its simulators were asked to do, or what visitors did on its agents' page: JSON lines. */
+  readonly record: (of: "devices" | "page") => string;
   /** Runs the node's own command line and answers with what it prints. */
   readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */
@@ -115,12 +122,13 @@ const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32
 const DEMO_PROJECT = "Demo project";
 const repositoryOf = (name: string) => `https://git.example.invalid/demo/${name}.git`;
 
-/** Without the variables of the Ryco this may itself run in, which would point the CLI at it. */
+/**
+ * Without the variables of the Ryco this may itself run in, which would point the CLI at it, and
+ * without this Mac's Android SDK, whose emulators the node would reach past the stand-ins.
+ */
 function cleanEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.startsWith("RYCO_") && !name.startsWith("VITE_"),
-    ),
+    Object.entries(process.env).filter(([name]) => !/^(?:RYCO|VITE|ANDROID)_/.test(name)),
   );
 }
 
@@ -193,6 +201,8 @@ function settings(codex: string | null, icon: string | null) {
     // Cards for secrets, sign-ins and proposals come from its tools.
     agentControl: { enabled: true },
     ...(icon === null ? {} : { environmentIcon: icon }),
+    devicesEnabled: true,
+    deviceOnboardingCompleted: true,
     providerInstances: {
       ...Object.fromEntries(["codex", "claudeAgent", "copilot", "opencode"].map(off)),
       ...(codex === null
@@ -283,16 +293,13 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     path.join(root, ".gitconfig"),
     "[user]\n\tname = Test\n\temail = test@example.com\n",
   );
-  // Before the system's in the path: the node asks `scutil` what this Mac is called.
+  // Before the system's in the path: the node asks `scutil` what this Mac is called, and `xcrun`
+  // for the simulators it has.
   const tools = path.join(root, "bin");
   fs.mkdirSync(tools);
   if (machine !== undefined) {
     const script = `#!/bin/sh\necho ${JSON.stringify(machine.name)}\n`;
     fs.writeFileSync(path.join(tools, "scutil"), script, { mode: 0o755 });
-    // The node takes its path from the login shell, where the system's own tools come first.
-    for (const profile of [".zprofile", ".zshrc", ".bash_profile"]) {
-      fs.writeFileSync(path.join(root, profile), `export PATH=${JSON.stringify(tools)}:"$PATH"\n`);
-    }
   }
   const codex = codexLimitResetsAt === undefined ? null : path.join(tools, "codex");
   if (codexLimitResetsAt !== undefined) {
@@ -309,6 +316,10 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   writeTranscripts(path.join(root, ".claude"));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
 
+  fs.mkdirSync(browserTools, { recursive: true });
+  fs.symlinkSync(browserTools, path.join(home, "tools"));
+  const deviceHosts = writeScratchDevices(root, tools);
+
   // The server also reads what the person at this Mac set up for the agents' own CLIs.
   const env = {
     ...cleanEnvironment(),
@@ -316,10 +327,13 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
     // These would win over it.
     CLAUDE_CONFIG_DIR: undefined,
     CODEX_HOME: undefined,
-    PATH: `${tools}${path.delimiter}${process.env["PATH"] ?? ""}`,
+    // Its shells read their setup there too.
+    ZDOTDIR: root,
+    PATH: writeShellSetup(root, [tools]),
+    RYCO_DEVICE_HOSTS_FILE: deviceHosts,
     // The worker of its agent becomes `scratchAgent.ts`.
     NODE_OPTIONS: `--import=${pathToFileURL(path.join(import.meta.dirname, "scratchAgentHook.ts"))}`,
-    ...(forge ? writeScratchForge(path.join(root, "forge")) : {}),
+    ...(forge ? writeScratchForge(path.join(root, "forge"), tools) : {}),
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };
   if (forge) publishToScratchForge(path.join(root, "forge"), project, env);
@@ -509,6 +523,10 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
       return request;
     },
     trouble: (what, trouble) => setForgeTrouble(path.join(root, "forge"), what, trouble),
+    record: (of) => {
+      const file = of === "devices" ? scratchDeviceLog(root) : scratchPageLog(root);
+      return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    },
     cli: command,
     pause,
     resume,

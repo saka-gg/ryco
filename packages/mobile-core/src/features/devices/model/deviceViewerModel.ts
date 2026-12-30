@@ -20,8 +20,9 @@ import type {
 } from "@ryco/contracts";
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
 
-import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
+import { englishRemoteText, type RemoteText } from "../../../i18n/remoteText.ts";
+import { nodeRoleAllows } from "../../../connection/nodeRoleAccess.ts";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
 
 export interface ThreadDevicePreview {
   readonly udid: DeviceUdid;
@@ -36,6 +37,7 @@ export interface ThreadDevicePreview {
 /** The device a thread has attached, or null: the pill above the composer shows it. */
 export function threadDevicePreview(
   state: ThreadDeviceState | null | undefined,
+  text: RemoteText = englishRemoteText,
 ): ThreadDevicePreview | null {
   if (!state?.attachedDeviceUdid) return null;
   const device = state.devices.find((entry) => entry.udid === state.attachedDeviceUdid) ?? null;
@@ -43,7 +45,9 @@ export function threadDevicePreview(
     udid: state.attachedDeviceUdid,
     name:
       device?.name ??
-      (device?.platform === "android-emulator" ? "Android Emulator" : "iOS Simulator"),
+      text(
+        device?.platform === "android-emulator" ? "device.androidEmulator" : "device.iosSimulator",
+      ),
     device,
     attaching: (state.attachPhase ?? null) !== null,
     agentActive: state.agentActive,
@@ -137,16 +141,20 @@ export function devicePressInput(input: {
 }
 
 /** What the viewer says about its frames (`HostedPreviewStatus`). */
-export function devicePreviewStatusText(status: string, error: string | null): string | null {
+export function devicePreviewStatusText(
+  status: string,
+  error: string | null,
+  text: RemoteText = englishRemoteText,
+): string | null {
   switch (status) {
     case "paused-idle":
-      return "Paused to save data. Touch the screen to resume.";
+      return text("viewer.pausedIdle");
     case "paused-by-other-preview":
-      return "Another preview on this phone is showing.";
+      return text("viewer.pausedOther");
     case "connecting":
-      return "Connecting…";
+      return text("viewer.connecting");
     case "recovering":
-      return error ?? "Reconnecting…";
+      return error ?? text("viewer.reconnecting");
     default:
       return null;
   }

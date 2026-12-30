@@ -54,9 +54,12 @@ public struct RycoEmptyState: View {
       VStack(spacing: 0) {
         RycoWholeWords(title) { $0.rycoFont(.title, .bold) }
           .foregroundStyle(.ryco.foreground)
+          .fixedSize(horizontal: false, vertical: true)
         Text(detail)
           .rycoFont(.body, leading: .normal)
           .foregroundStyle(.ryco.foregroundMuted)
+          // The stack, a fraction of a point short, would cut its last line off.
+          .fixedSize(horizontal: false, vertical: true)
           .padding(.top, .ryco.x2)
         if let actionTitle {
           Button(actionTitle, action: action)

@@ -233,6 +233,11 @@ struct ScratchNode {
     _ = try await post("push", body: payload)
   }
 
+  /// What the node's simulators ("devices") or its agents' page ("page") were asked to do.
+  func record(of remote: String) async throws -> String {
+    try await post("record", ["of": remote])
+  }
+
   /// The id of the approval a chat waits for.
   func pendingApproval(in thread: String) async throws -> String {
     try await post("pending-approval", ["threadId": thread])

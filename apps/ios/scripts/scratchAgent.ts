@@ -30,11 +30,13 @@
  *   [propose]      asks to change Ryco
  *   [todo] {…}     adds a task to the person's own, with what `ryco_create_local_task` takes; in
  *                  the chat's project with `"inProject": true`, numbered with `"count": 200`
+ *   [serve]        starts a web server (`scratchPage.ts`)
  *   [fail]         the turn fails
  *
  * What it asks for can be named: `[approve: npm test]`, `[ask: Which one?]` and `[plan: First this]`.
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
  */
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -42,6 +44,7 @@ import * as readline from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as zlib from "node:zlib";
 
+import { scratchPageLog } from "./scratchPage.ts";
 import { changeFiles } from "./scratchRepository.ts";
 
 /** How the reply to a plain prompt starts, and the last of what it streams. */
@@ -284,6 +287,20 @@ function image(index: number): Buffer {
 async function deliver(name: string, bytes: Buffer): Promise<void> {
   fs.writeFileSync(path.join(folder, name), bytes);
   await callRyco("ryco_attach_file", { path: name });
+}
+
+/** In a process group of its own, as a command an agent leaves running; answers with its port. */
+function serve(): Promise<string> {
+  const script = path.join(import.meta.dirname, "scratchPage.ts");
+  // The scratch node's folder is its agents' home.
+  const server = spawn(process.execPath, [script, scratchPageLog(process.env["HOME"]!)], {
+    detached: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  server.unref();
+  return new Promise((resolve) =>
+    server.stdout.once("data", (port: Buffer) => resolve(port.toString().trim())),
+  );
 }
 
 const PARTS = [
@@ -588,6 +605,9 @@ async function answerPrompt(prompt: string): Promise<string> {
       say("It is on your list.");
       break;
     }
+    case "serve":
+      say(`The page is on port ${await serve()}.`);
+      break;
     case "work":
       while (!cancelled) await sleep(200);
       break;

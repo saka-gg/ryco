@@ -24,7 +24,7 @@ import {
   rememberBundleId,
   threadDevicesNotice,
   type DevicePickerApi,
-} from "./devicePickerModel";
+} from "./devicePickerModel.ts";
 
 const THREAD = "thread-1" as ThreadId;
 const udid = (value: string) => value as DeviceUdid;

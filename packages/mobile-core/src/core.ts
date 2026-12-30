@@ -53,7 +53,10 @@ const decodeConfig = wireDecoder(Schema.fromJsonString(CoreConfig), "The configu
 const FRAME_MS = 16;
 
 export interface CoreOptions {
-  readonly host: Pick<NativeHost, "callService" | "cancelService" | "now" | "randomUUID" | "send">;
+  readonly host: Pick<
+    NativeHost,
+    "callService" | "cancelService" | "now" | "randomUUID" | "send" | "showRemoteFrame"
+  >;
   /** Off the JavaScript thread; without it the core inflates relay payloads itself. */
   readonly inflateRaw?: InflateRaw;
   readonly contracts: Readonly<Record<string, string>>;
@@ -127,6 +130,7 @@ export function startCore(
     attachmentFiles: files,
     notifications,
     widgets,
+    remoteFrames: { show: host.showRemoteFrame },
   });
 
   const server = createBridgeServer({
