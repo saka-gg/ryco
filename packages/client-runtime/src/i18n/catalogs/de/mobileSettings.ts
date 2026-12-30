@@ -255,7 +255,7 @@ export default {
   "cache.clearing": "Wird geleert …",
   "cache.clearQuestion": "Cache für {machine} leeren?",
   "cache.clearDetail":
-    "Entfernt die von diesem Rechner geladenen Aufgabenübersichten, gespeicherten Pull Requests, nicht gesendeten Pull-Request-Reviews und Projektbilder von diesem iPhone. Originale, Nachrichtenentwürfe und eingereihte Nachrichten bleiben erhalten. Von verbundenen Rechnern lädt die App neue Daten, während du sie benutzt.",
+    "Entfernt die von diesem Rechner geladenen Aufgabenübersichten, gespeicherten Pull Requests und Projektbilder von diesem iPhone. Originale, Nachrichtenentwürfe, eingereihte Nachrichten und noch nicht gesendete Pull-Request-Reviews bleiben erhalten. Von verbundenen Rechnern lädt die App neue Daten, während du sie benutzt.",
   "cache.footer":
     "Bilder bleiben nur im Arbeitsspeicher. Laufende Aufgaben bleiben verfügbar, solange die Verbindung steht. Der Cache kann wieder wachsen, wenn ein Rechner Änderungen sendet oder du Inhalte erneut öffnest.",
   "readAloud.title": "Vorlesen",

@@ -96,10 +96,11 @@ export function createSavedContent(deps: {
           right.totalBytes - left.totalBytes || left.label.localeCompare(right.label),
       );
     },
-    /** Only what the machine can send again: no draft, no queued message, no credential. */
+    /** Only what the machine can send again: no draft or unsent review, no queued message, no
+     * credential. */
     clearEnvironment: async (environmentId: EnvironmentId): Promise<void> => {
       await db.removeEnvironment(environmentId);
-      await purgeEnvironmentDeviceData(environmentId);
+      await purgeEnvironmentDeviceData(environmentId, "clear");
       clearProjectIconCache(environmentId);
       evictCachedEnvironmentState(environmentId);
     },
