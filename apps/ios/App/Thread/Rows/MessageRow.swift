@@ -21,6 +21,11 @@ struct MessageRow: View {
         BubbleWidth { foldedMessage(fold) }
       } else {
         if let fold = message.fold { closeFold(fold) }
+        if let startedBy = message.startedBy {
+          Text(startedBy).rycoFont(.caption, .medium).foregroundStyle(.ryco.foregroundMuted)
+            .padding(.bottom, .ryco.x1)
+            .accessibilityIdentifier("thread.started-by")
+        }
         if isUser {
           BubbleWidth { bubble }
           BubbleWidth { UserFooter(row: row, message: message) }

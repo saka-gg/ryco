@@ -211,7 +211,7 @@ function settlementDisabledReason(input: {
 
 type WatchWorktree = Pick<SidebarWorktreeSummary, "prNumber" | "prState" | "pullRequests"> | null;
 
-function buildPullRequestWatch(input: {
+export function buildPullRequestWatch(input: {
   readonly available: boolean;
   readonly watches: ThreadPullRequestWatchShell | null;
   readonly worktree: WatchWorktree;

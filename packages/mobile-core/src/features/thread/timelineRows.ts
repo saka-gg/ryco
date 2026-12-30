@@ -65,6 +65,8 @@ export interface RowSurroundings {
   readonly isSending: (messageId: string) => boolean;
   /** Said under a steered message that the running turn has not gone on from yet. */
   readonly pickupLabelOf: (message: ChatMessage) => string | null;
+  /** Said over a message with which an app outside Ryco started the chat. */
+  readonly startedByOf: (message: ChatMessage) => string | null;
   readonly changesOf: (messageId: string) => WireMessage["changes"];
   /** Replies that show a copy button (`copyableReplyIds`). */
   readonly copyableReplies: ReadonlySet<string>;
@@ -167,7 +169,7 @@ export function shownMessageText({ role, text }: Pick<ChatMessage, "role" | "tex
 function messageRow(
   row: Extract<ThreadListRow, { readonly kind: "entry" }>,
   message: ChatMessage,
-  { isSending, pickupLabelOf, changesOf, copyableReplies }: RowSurroundings,
+  { isSending, pickupLabelOf, startedByOf, changesOf, copyableReplies }: RowSurroundings,
 ) {
   const fold = agentMessageFoldOf(message);
   const context = message.role === "user" ? deriveDisplayedUserMessageContext(message.text) : null;
@@ -187,6 +189,7 @@ function messageRow(
       messageId: message.id,
       steered: message.dispatchMode === "steer",
       pickupLabel: pickupLabelOf(message),
+      startedBy: startedByOf(message),
       sending: isSending(message.id),
       fold: fold === null ? null : { label: fold.label, summary: fold.summary },
       contexts: context === null ? [] : messageContexts(context),
@@ -423,7 +426,7 @@ export function createRowWire() {
     const { entry } = row;
     if (entry.kind === "message") {
       const { id } = entry.message;
-      return `${around.isSending(id)}:${around.pickupLabelOf(entry.message) ?? ""}:${around.copyableReplies.has(id)}:${around.changesOf(id)?.label ?? ""}`;
+      return `${around.isSending(id)}:${around.pickupLabelOf(entry.message) ?? ""}:${around.startedByOf(entry.message) ?? ""}:${around.copyableReplies.has(id)}:${around.changesOf(id)?.label ?? ""}`;
     }
     if (entry.kind === "model-switch") {
       return describeModelSwitch(entry.marker, around.providers)?.label ?? "";

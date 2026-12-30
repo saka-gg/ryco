@@ -11,6 +11,7 @@ import { startBusyDay, type Scene } from "./busyDay.ts";
 import { onlyTestingArguments } from "./onlyTests.ts";
 import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
 import type { ForgeTrouble } from "./scratchForge.ts";
+import { startForgeChat, type ForgeChat } from "./scratchForgeChat.ts";
 import type { ScratchNode, ScratchNodeOptions } from "./scratchNode.ts";
 import { takeSimulator } from "./simulator.ts";
 
@@ -35,6 +36,7 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
  * `POST /forge-node` for a link to one whose project has pull requests (`scratchForge.ts`),
+ * `POST /forge-chat` for the id of a chat there whose workspace has a pull request,
  * `POST /forge-trouble` with `{what, trouble}` to have that forge refuse something or be slow,
  * `POST /scene` with `{scene}` for a link to each machine of `busyDay.ts`, and `POST /scene-offline`
  * and `POST /scene-online` with `{machine}` to stop one of them and start it again,
@@ -75,6 +77,9 @@ async function startControl(
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
     if (request.url === "/forge-node") return (await forgeNode()).pairingUrl();
+    if (request.url === "/forge-chat") {
+      return startForgeChat(await forgeNode(), JSON.parse(body) as ForgeChat);
+    }
     if (request.url === "/forge-trouble") {
       const { what, trouble } = JSON.parse(body) as {
         what: string;

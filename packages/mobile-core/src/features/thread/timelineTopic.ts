@@ -14,6 +14,7 @@ import {
   useStore,
   type Thread,
 } from "@ryco/client-runtime/state/threads";
+import { startingIntegrationOf } from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { MessageId, ServerProvider } from "@ryco/contracts";
 import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 
@@ -228,6 +229,12 @@ export function timelineTopic(
           isSending: (messageId) => composer?.isSending(reader.key, messageId) === true,
           pickupLabelOf: ({ id }) =>
             id === waitingSteerId ? threadTexts.read()("steer.pickup") : null,
+          startedByOf: (message) => {
+            const integration = startingIntegrationOf(message);
+            return (
+              integration && threadTexts.read()("message.startedBy", { name: integration.name })
+            );
+          },
           changesOf: (messageId) => changes.get(messageId) ?? null,
           copyableReplies: copyable({
             messages: thread?.messages ?? NO_THREAD_MESSAGES,
@@ -292,7 +299,10 @@ export function timelineTopic(
     },
     subscribe: (onChange) => {
       const release = reader.retain(true);
-      const stop = subscribeAll([reader.subscribe, sharingMode.subscribe], onChange);
+      const stop = subscribeAll(
+        [reader.subscribe, sharingMode.subscribe, threadTexts.subscribe],
+        onChange,
+      );
       return () => {
         stop();
         release();

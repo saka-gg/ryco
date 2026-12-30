@@ -18,6 +18,7 @@ import { derived, subscribeAll } from "../../bridge/source.ts";
 import { latestReply } from "../voice/model/latestReply.ts";
 import { createThreadAgents, parentOf } from "./agents.ts";
 import { goalEntry } from "./goal.ts";
+import { watchEntry } from "./pullRequestWatch.ts";
 import { createForkableReplies } from "./forkOffer.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
 import { buildThreadAgentsEntry } from "./model/threadAgentsSheetModel.ts";
@@ -75,6 +76,7 @@ const EMPTY_HEADER = {
   menu: [],
   agents: null,
   goal: null,
+  watch: null,
   parent: null,
   forkMessageId: null,
   copyReference: "",
@@ -517,6 +519,7 @@ export function headerTopic(
                 menu,
                 agents: buildThreadAgentsEntry(readAgents(view)),
                 goal: goalEntry(view, threadTexts.read()),
+                watch: watchEntry(view, services.overlays.watches, threadTexts.read()),
                 parent: parentOf(services, reader, view),
                 forkMessageId,
                 copyReference: model.copyReference.value,
@@ -538,14 +541,14 @@ export function headerTopic(
         const delay = Math.min(MAX_TIMER_DELAY_MS, Math.max(1, atMs - Date.now() + 1));
         timer = setTimeout(onChange, delay);
       };
-      const { banners, busy, dismissedTurns, renames } = services.overlays;
+      const { banners, busy, dismissedTurns, renames, watches } = services.overlays;
       const stop = subscribeAll(
         [
           reader.subscribe,
           (listener) => useAgentControlStore.subscribe(listener),
           i18n.subscribe,
           services.core.settings.sharingMode.subscribe,
-          ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
+          ...[banners, busy, dismissedTurns, renames, watches].map(({ subscribe }) => subscribe),
         ],
         onChange,
       );

@@ -54,6 +54,7 @@ private struct ThreadDialogs: ViewModifier {
         case .artifacts: ThreadArtifactsSheet()
         case .context: ThreadContextSheet()
         case .goal: ThreadGoalSheet()
+        case .pullRequestWatch: ThreadWatchSheet()
         case .sideChat: ThreadSideChatSheet()
         case .fork(let messageId): ThreadForkSheet(messageId: messageId)
         }

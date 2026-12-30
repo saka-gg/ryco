@@ -18,6 +18,7 @@ import { createOverlay } from "./overlay.ts";
 import type { ArtifactRead } from "./artifacts.ts";
 import type { FindSession } from "./find.ts";
 import type { ForkSession } from "./fork.ts";
+import type { WatchChange } from "./pullRequestWatch.ts";
 
 /** The host installs it (`host/polyfills/crypto.ts`); this package compiles without DOM types. */
 declare const crypto: { readonly randomUUID: () => string };
@@ -91,6 +92,8 @@ function createThreadServices(core: PhoneCore) {
       artifacts: createOverlay<ArtifactRead>(),
       /** The open fork form, by its reply. */
       forks: createOverlay<ForkSession>(),
+      /** A change of a pull request's watch, by `pullRequestWatchControlKey`. */
+      watches: createOverlay<WatchChange>(),
     },
   };
 }

@@ -140,6 +140,17 @@ struct ScratchNode {
     try await post("forge-node", [String: String]())
   }
 
+  /// Starts a chat on that node whose workspace has this pull request, as an app outside Ryco would
+  /// if one is named. The node starts again for it, so this comes before the app does.
+  func startForgeChat(_ title: String, pull: Int, startedBy: String? = nil) async throws -> String {
+    struct Request: Encodable {
+      var title: String
+      var pull: Int
+      var startedBy: String?
+    }
+    return try await post("forge-chat", Request(title: title, pull: pull, startedBy: startedBy))
+  }
+
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())

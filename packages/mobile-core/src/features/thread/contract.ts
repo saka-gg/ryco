@@ -59,6 +59,8 @@ const Message = Schema.Struct({
   steered: Schema.Boolean,
   /** What is said under a steered message until the turn it joined goes on; null after that. */
   pickupLabel: Schema.NullOr(Schema.String),
+  /** "Started by Claude", over the message with which an app outside Ryco started the chat. */
+  startedBy: Schema.NullOr(Schema.String),
   /** On its way: the machine has not confirmed it yet. */
   sending: Schema.Boolean,
   /** A message another chat's agent sent folds behind this line. */
@@ -553,6 +555,10 @@ const GoalAction = Schema.Literals(["pause", "resume", "retry", "clear"]).annota
 });
 export type GoalAction = typeof GoalAction.Type;
 
+const WatchAction = Schema.Literals(["auto-fix-on", "auto-fix-off", "resume", "stop"]).annotate({
+  identifier: "WatchAction",
+});
+
 const Goal = Schema.Struct({
   objective: Schema.String,
   /** "Pursuing goal". */
@@ -705,6 +711,16 @@ export const threadContract = defineFeature("thread", {
             accessibilityLabel: Schema.String,
           }).annotate({ identifier: "GoalEntry" }),
         ),
+        /** What the machine watches, or can watch, of the chat's pull request; null for nothing. */
+        watch: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            tone: StatusTone,
+            /** It fixes, or waits for the person: worth a place under the header. */
+            prominent: Schema.Boolean,
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "WatchEntry" }),
+        ),
         /** The chat this one was started or forked from: the way back. */
         parent: Schema.NullOr(
           Schema.Struct({
@@ -771,6 +787,39 @@ export const threadContract = defineFeature("thread", {
         maxLength: Schema.Int,
         /** Why nothing can be changed now. */
         problem: Text,
+      }),
+      lists: {},
+    }),
+    /** What the machine does about the chat's pull request while nobody looks. */
+    pullRequestWatch: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        watch: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            /** Auto-fix CI; null where it cannot run. */
+            autoFix: Schema.NullOr(
+              Schema.Struct({ label: Schema.String, isOn: Schema.Boolean }).annotate({
+                identifier: "AutoFix",
+              }),
+            ),
+            status: Schema.String,
+            tone: StatusTone,
+            detail: Text,
+            actions: Schema.Array(
+              Schema.Struct({
+                id: WatchAction,
+                label: Schema.String,
+                detail: Schema.String,
+              }).annotate({ identifier: "WatchButton" }),
+            ),
+            /** The switch and the buttons take a tap now. */
+            enabled: Schema.Boolean,
+            /** Why they do not, or why Auto-fix CI is not offered. */
+            note: Text,
+            error: Text,
+          }).annotate({ identifier: "PullRequestWatch" }),
+        ),
       }),
       lists: {},
     }),
@@ -934,6 +983,13 @@ export const threadContract = defineFeature("thread", {
       payload: inThread({ action: GoalAction }),
       result: Empty,
       errors: ["not-ready", "failed"],
+    }),
+
+    /** What came of it shows on the topic, so a failure outlives a closed sheet. */
+    setPullRequestWatch: command({
+      payload: inThread({ action: WatchAction }),
+      result: Empty,
+      errors: ["not-ready"],
     }),
 
     answerApproval: command({

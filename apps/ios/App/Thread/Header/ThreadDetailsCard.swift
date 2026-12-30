@@ -75,9 +75,16 @@ struct ThreadDetailsCard: View {
           .accessibilityIdentifier("thread.details.artifacts")
       }
       .padding(.top, .ryco.x2)
-      quickButton(header.goal?.label ?? actions.words.goal, "scope") { show(.goal) }
-        .padding(.top, .ryco.x2)
-        .accessibilityIdentifier("thread.details.goal")
+      HStack(spacing: .ryco.x1_5) {
+        quickButton(header.goal?.label ?? actions.words.goal, "scope") { show(.goal) }
+          .accessibilityIdentifier("thread.details.goal")
+        if let watch = header.watch {
+          quickButton(watch.label, "wrench.and.screwdriver") { show(.pullRequestWatch) }
+            .accessibilityLabel(watch.accessibilityLabel)
+            .accessibilityIdentifier("thread.details.watch")
+        }
+      }
+      .padding(.top, .ryco.x2)
     }
     .padding(.ryco.x3_5)
     .accessibilityElement(children: .contain)
@@ -103,7 +110,9 @@ struct ThreadDetailsCard: View {
       HStack(spacing: 5) {
         RycoSymbol(icon, size: 13).foregroundStyle(.ryco.iconMuted)
         Text(title).rycoFont(size: 12).foregroundStyle(.ryco.foregroundSecondary)
+          .lineLimit(1)
       }
+      .padding(.horizontal, .ryco.x2)
       .frame(maxWidth: .infinity)
       .frame(height: 32)
       .background(.ryco.subtleStrong, in: .capsule)

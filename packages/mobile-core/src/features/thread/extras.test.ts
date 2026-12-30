@@ -411,6 +411,199 @@ describe("a goal", () => {
   });
 });
 
+describe("a watched pull request", () => {
+  const URL_77 = "https://github.example.invalid/demo/webshop/pull/77";
+  const watching = (more: Record<string, unknown> = {}) => ({
+    watchId: "github.example.invalid/demo/webshop#77",
+    number: 77,
+    url: URL_77,
+    worktreeId: "own",
+    startedAt: at(1),
+    startedBy: "user",
+    news: false,
+    autoFix: { status: "watching", pauseReason: null, attempts: 0, maxAttempts: 3 },
+    headSha: "abc",
+    failingChecks: 0,
+    passed: false,
+    conflicting: false,
+    delivering: false,
+    lastChangeAt: null,
+    ...more,
+  });
+  const fixing = (status: string, more: Record<string, unknown> = {}) =>
+    watching({
+      autoFix: { status, pauseReason: null, attempts: 2, maxAttempts: 3, ...more },
+    });
+  const chat = (active: ReadonlyArray<unknown>, ended: ReadonlyArray<unknown> = []) =>
+    host.sync({ worktreeId: "own", pullRequestWatches: { active, ended } });
+  const watchOf = () => host.open("pullRequestWatch").read().state.watch;
+  const entryOf = () => host.open("header").read().state.watch;
+  const sent = () => host.machine.sourceControl.setPullRequestWatch.mock.calls.map(([to]) => to);
+  beforeEach(() => {
+    host.setConfig((config) => ({ ...config, pullRequestWatch: { available: true } }));
+  });
+
+  it("says what the machine does about it, and shows under the header what matters", () => {
+    chat([]);
+    expect(watchOf()).toBeNull();
+    expect(entryOf()).toBeNull();
+
+    chat([watching()]);
+    expect(watchOf()).toEqual({
+      title: "Pull request #77",
+      autoFix: { label: "Auto-fix CI", isOn: true },
+      status: "Watching the checks",
+      tone: "muted",
+      detail: "Starts a fix turn when checks fail, up to 3 attempts",
+      actions: [
+        {
+          id: "stop",
+          label: "Stop watching",
+          detail: "The agent is no longer woken for this pull request.",
+        },
+      ],
+      enabled: true,
+      note: null,
+      error: null,
+    });
+    expect(entryOf()).toMatchObject({ label: "#77 Auto-fix on", prominent: false });
+
+    chat([fixing("fixing")]);
+    expect(watchOf()).toMatchObject({ status: "Fixing CI · attempt 2 of 3", tone: "working" });
+    expect(entryOf()).toEqual({
+      label: "#77 Fixing 2/3",
+      tone: "working",
+      prominent: true,
+      accessibilityLabel: "Pull request 77: Fixing CI · attempt 2 of 3. Show what is watched.",
+    });
+
+    chat([fixing("paused", { pauseReason: "no-push" })]);
+    expect(watchOf()).toMatchObject({
+      status: "Auto-fix paused: the fix turn ended without a push",
+      tone: "attention",
+      actions: [{ id: "resume" }, { id: "stop" }],
+    });
+
+    // A machine that knows no watches shows none.
+    host.setConfig((config) => config);
+    expect(watchOf()).toBeNull();
+  });
+
+  it("offers no fixes for a pull request another chat's checkout has", async () => {
+    chat([watching({ worktreeId: "other", autoFix: null, news: true })]);
+    expect(watchOf()).toMatchObject({
+      autoFix: null,
+      note: "Auto-fix CI runs in the chat whose workspace has this pull request.",
+      actions: [{ id: "stop" }],
+    });
+    await expect(host.run("setPullRequestWatch", { action: "auto-fix-on" })).resolves.toMatchObject(
+      { error: { code: "not-ready" } },
+    );
+    expect(sent()).toEqual([]);
+  });
+
+  it("moves the switch at once, and back when the machine refuses", async () => {
+    chat([watching()]);
+    let answer = (_: Record<string, never>) => {};
+    host.machine.sourceControl.setPullRequestWatch.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const topic = host.open("pullRequestWatch");
+    const off = host.run("setPullRequestWatch", { action: "auto-fix-off" });
+    await vi.waitFor(() =>
+      expect(topic.read().state.watch).toMatchObject({ autoFix: { isOn: false }, enabled: false }),
+    );
+    answer({});
+    await off;
+    // The machine took it, the chat does not say so yet.
+    expect(watchOf()).toMatchObject({ autoFix: { isOn: false }, enabled: true });
+    chat([watching({ autoFix: null, news: true })]);
+    expect(watchOf()).toMatchObject({ autoFix: { isOn: false } });
+
+    host.machine.sourceControl.setPullRequestWatch.mockRejectedValueOnce(
+      Object.assign(new Error("no"), { detail: "Only an active chat watches pull requests." }),
+    );
+    await host.run("setPullRequestWatch", { action: "auto-fix-on" });
+    expect(watchOf()).toMatchObject({
+      autoFix: { isOn: false },
+      error: "Could not change Auto-fix CI for #77. Only an active chat watches pull requests.",
+    });
+    await host.run("setPullRequestWatch", { action: "stop" });
+    expect(watchOf()?.error).toBeNull();
+    const target = { threadId: THREAD, number: 77, url: URL_77 };
+    expect(sent()).toEqual([
+      { ...target, autoFix: false },
+      { ...target, autoFix: true },
+      { ...target, news: false, autoFix: false },
+    ]);
+    topic.close();
+  });
+
+  it("forgets a change once the chat has answered it", async () => {
+    const none = () => host.sync({ worktreeId: "own", pullRequestWatches: undefined });
+    host.sync(
+      {},
+      {
+        worktrees: [
+          {
+            ...{ worktreeId: "own", projectId: "project-1", branch: "fix/build" },
+            ...{ worktreePath: null, origin: "branch", prNumber: 77, prState: "open" },
+            ...{ issueNumber: null, prTitle: null, issueTitle: null, archivedAt: null },
+            ...{ createdAt: at(0), updatedAt: at(0), manualPosition: 0 },
+          },
+        ],
+      },
+    );
+    none();
+    const topic = host.open("pullRequestWatch");
+    expect(topic.read().state.watch).toMatchObject({ autoFix: { isOn: false } });
+    await host.run("setPullRequestWatch", { action: "auto-fix-on" });
+    await vi.waitFor(() =>
+      expect(topic.read().state.watch).toMatchObject({ autoFix: { isOn: true } }),
+    );
+    chat([watching()]);
+    await host.settle();
+    // Turned off on another device; a day later nothing tells of it any more.
+    chat([], [{ watchId: "x", number: 77, reason: "unwatched", endedAt: at(2) }]);
+    expect(watchOf()).toMatchObject({
+      status: "Stopped watching: turned off",
+      autoFix: { isOn: false },
+    });
+    none();
+    await host.settle();
+    expect(topic.read().state.watch).toMatchObject({ autoFix: { isOn: false } });
+    topic.close();
+  });
+
+  it("says why it ended, and takes no change without the machine", async () => {
+    chat([], [{ watchId: "x", number: 77, reason: "merged", endedAt: at(2) }]);
+    // Nothing names the pull request once its workspace is gone.
+    expect(watchOf()).toBeNull();
+    chat([watching()]);
+    host.goOffline();
+    expect(watchOf()).toMatchObject({
+      enabled: false,
+      note: "Reconnect to change what is watched.",
+    });
+    expect(entryOf()).toMatchObject({ tone: "muted", prominent: false });
+    await expect(host.run("setPullRequestWatch", { action: "stop" })).resolves.toMatchObject({
+      error: { message: "Reconnect to change what is watched." },
+    });
+    expect(sent()).toEqual([]);
+  });
+});
+
+it("names the app that started the chat", () => {
+  const id = "message-agent-control-op-app:claude:Claude%20Desktop-create-0";
+  host.sync({ messages: [said(id, "user", "Look into it", 1), said("b", "user", "And this", 2)] });
+  expect(
+    host
+      .open("timeline")
+      .read()
+      .lists.rows.map(({ message: shown }) => shown?.startedBy),
+  ).toEqual(["Started by Claude Desktop", null]);
+});
+
 describe("agents", () => {
   it("lists the subagents a step started and offers them in the header", () => {
     host.sync({

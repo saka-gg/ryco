@@ -58,6 +58,7 @@ import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
 import { find, findStep } from "./find.ts";
 import { editFork, submitFork } from "./fork.ts";
 import { goalPlan, sendGoalPlan } from "./goal.ts";
+import { changePullRequestWatch } from "./pullRequestWatch.ts";
 import { bannerKey, createThreadHeader, failedTurnSubject } from "./header.ts";
 import {
   acceptAgentControlProposal,
@@ -596,6 +597,11 @@ export function createThreadCommands(services: ThreadServices): Commands {
 
     setGoal: ({ objective, ...payload }) => changeGoal(payload, { objective }),
     changeGoal: ({ action, ...payload }) => changeGoal(payload, { action }),
+    setPullRequestWatch: async ({ action, ...payload }) => {
+      const { reader, view } = open(payload);
+      await changePullRequestWatch(services, reader, view, action);
+      return {};
+    },
 
     answerApproval: async (payload) => {
       const { reader, view } = open(payload);

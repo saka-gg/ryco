@@ -5,7 +5,7 @@ import RycoRuntime
 import SwiftUI
 
 enum ThreadSheet: Identifiable, Hashable {
-  case agents, artifacts, context, goal, sideChat
+  case agents, artifacts, context, goal, pullRequestWatch, sideChat
   /// A new chat from the reply with this id.
   case fork(messageId: String)
 
@@ -426,6 +426,16 @@ enum ThreadSheet: Identifiable, Hashable {
     Task {
       if await core.attempt(command, orSay: words.goalFailed) != nil { done() }
       isChangingGoal = false
+    }
+  }
+
+  /// What came of it shows on the sheet; only a change that was not sent answers with an error.
+  func watch(_ action: ThreadWatchAction) {
+    Task {
+      await core.attempt(
+        ThreadSetPullRequestWatchCommand(
+          environmentId: environmentId, threadId: threadId, action: action),
+        orSay: words.watchFailed)
     }
   }
 

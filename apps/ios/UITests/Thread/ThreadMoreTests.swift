@@ -203,6 +203,68 @@ import XCTest
     try await node.setProvider(.claude, isOn: false)
   }
 
+  // MARK: The pull request
+
+  func testHasTheChatsPullRequestWatched() async throws {
+    let node = try ScratchNode()
+    let link = try await node.forgeNodePairingLink()
+    // Its unit tests fail.
+    let chat = try await node.startForgeChat(
+      "Retry the exports", pull: 52, startedBy: "Claude Desktop")
+    launchFresh(pairingLink: link)
+    try open(chat: chat)
+    let startedBy = any("thread.started-by")
+    try waitUntil(startedBy, "does not say who started the chat") {
+      $0.exists && $0.label == "Started by Claude Desktop"
+    }
+
+    let title = any("thread.title")
+    let details = app.buttons["thread.details.watch"].firstMatch
+    title.tap()
+    try waitUntil(details, "does not offer to fix the checks") {
+      $0.exists && $0.label.contains("52")
+    }
+    settle(1)
+    screenshotInBothAppearances("watch details")
+    details.tap()
+    let autoFix = app.switches["watch.auto-fix"].firstMatch
+    let status = any("watch.status")
+    try require(autoFix, "Auto-fix CI is not offered.")
+    XCTAssertEqual(autoFix.value as? String, "0")
+    settle(1)
+    screenshotInBothAppearances("watch offered")
+    autoFix.switches.firstMatch.tap()
+    let stop = app.buttons["watch.stop"].firstMatch
+    try require(stop, "Nothing is watched.", within: 60)
+    XCTAssertEqual(autoFix.value as? String, "1")
+    // The machine sees the failed check and has the agent fix it, which it does not.
+    let resume = app.buttons["watch.resume"].firstMatch
+    try require(resume, "The fix that brought nothing did not pause it.", within: 150)
+    XCTAssertTrue(status.label.contains("paused"), status.label)
+    settle(1)
+    screenshotInBothAppearances("watch paused")
+    app.buttons["Close"].firstMatch.tap()
+    let chip = app.buttons["thread.watch"].firstMatch
+    try require(chip, "The chat does not say that it waits for its person.")
+    settle(1)
+    screenshotInBothAppearances("watch chip")
+
+    app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + Self.largestText
+    relaunch()
+    try open(chat: chat)
+    try require(chip, "The chat does not show its watch.", within: 60)
+    settle(1)
+    screenshotInBothAppearances("watch chip german largest text")
+    chip.tap()
+    try require(status, "The chip does not open the watch.")
+    settle(1)
+    screenshotInBothAppearances("watch german largest text")
+    for _ in 0..<4 where !stop.isHittable { app.swipeUp() }
+    stop.tap()
+    try waitUntil(stop, "still offers to stop", within: 30) { !$0.exists }
+    XCTAssertTrue(status.label.contains("ausgeschaltet"), status.label)
+  }
+
   // MARK: The side chat
 
   private var sideField: XCUIElement { any("side.field") }

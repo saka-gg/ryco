@@ -23,6 +23,7 @@ import {
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
+import { WS_METHODS } from "@ryco/contracts/rpc";
 import { threadFilesArriving } from "@ryco/shared/threadFork";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
@@ -80,6 +81,7 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
     const mayCall = (method: string) => readNodeMethodCapability(connection, environmentId, method);
     const dispatching = mayCall(ORCHESTRATION_WS_METHODS.dispatchCommand);
     const proposals = mayCall(AGENT_CONTROL_WS_METHODS.acceptProposal);
+    const watching = mayCall(WS_METHODS.sourceControlSetPullRequestWatch);
     const online = isConnected(getWsConnectionStatusForEnvironment(environmentId));
     const connected = online && dispatching.allowed;
     const composer = services.composer.read();
@@ -124,6 +126,7 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       refusal: dispatching.reason,
       /** Agent Control has a role of its own. */
       mayDecideProposals: connected && proposals.allowed,
+      maySetPullRequestWatch: online && watching.allowed && !cached.actionsDisabled,
       proposalRefusal: dispatching.reason ?? proposals.reason,
       /** Cards from a saved chat are shown, not answered: the machine's own window confirms them. */
       promptsDisabled: cached.promptsDisabled || !liveDetailLoaded || !connected,
