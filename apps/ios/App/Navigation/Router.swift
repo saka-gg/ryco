@@ -9,9 +9,12 @@ import SwiftUI
   var path: [AnyRoute] = []
   /// The sheet or full screen cover above this stack.
   var modal: Stage?
-  /// Runs instead of closing when the person taps the cross: a form asks about what would be lost.
-  /// Its screen also keeps the sheet from being swiped away, with `interactiveDismissDisabled`.
-  @ObservationIgnored var asksBeforeClosing: (@MainActor () -> Void)?
+  /// Runs instead of closing, for the cross, a link and a notification alike: a form asks about
+  /// what would be lost, and calls the closure it is given once the person lets that go. Its
+  /// screen also keeps the sheet from being swiped away, with `interactiveDismissDisabled`.
+  @ObservationIgnored var asksBeforeClosing: (@MainActor (@escaping Leave) -> Void)?
+
+  typealias Leave = @MainActor () -> Void
   /// A card of the screen itself covers it, which shows the core's questions while it does.
   var hasCard = false
   /// What the link that opened this tab asked for, by name.
@@ -85,9 +88,12 @@ import SwiftUI
 
   /// Shows a screen above the one on screen: pushed, or as a sheet, by the route table.
   func open(_ route: any AppRoute) {
+    if type(of: route).isPlace { closeSheets { self.show(route) } } else { show(route) }
+  }
+
+  private func show(_ route: any AppRoute) {
     let isPlace = type(of: route).isPlace
     let route = AnyRoute(route)
-    if isPlace { stage(of: tab).modal = nil }
     switch route.name.presentation {
     case .push:
       if isPlace, let last = top.path.last, last.name == route.name {
@@ -101,8 +107,25 @@ import SwiftUI
 
   /// The same from anywhere, such as a link or a notification: closes the sheets first.
   func openOverSheets(_ route: any AppRoute) {
-    stage(of: tab).modal = nil
-    open(route)
+    closeSheets { self.open(route) }
+  }
+
+  /// Goes on once the sheets are closed. A form with something unsaved asks first, and when the
+  /// person stays with it, nothing else happens.
+  private func closeSheets(then goOn: @escaping Stage.Leave) {
+    let bottom = stage(of: tab)
+    let form = sequence(first: bottom, next: \.modal).first { $0.asksBeforeClosing != nil }
+    guard let form, let ask = form.asksBeforeClosing else {
+      bottom.modal = nil
+      return goOn()
+    }
+    // Under another sheet nobody would see the question.
+    form.modal = nil
+    ask {
+      form.asksBeforeClosing = nil
+      bottom.modal = nil
+      goOn()
+    }
   }
 
   /// Goes back one screen, or closes the sheet from its first one.
@@ -146,12 +169,13 @@ import SwiftUI
   }
 
   func openTab(_ tab: NavigationTab, parameters: [String: String]) {
-    stage(of: self.tab).modal = nil
-    self.tab = tab
-    let stage = stage(of: tab)
-    stage.path = []
-    stage.parameters = parameters
-    stage.linksOpened += 1
+    closeSheets {
+      self.tab = tab
+      let stage = self.stage(of: tab)
+      stage.path = []
+      stage.parameters = parameters
+      stage.linksOpened += 1
+    }
   }
 
   /// Everything closed, as after the last machine was removed.

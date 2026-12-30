@@ -278,7 +278,7 @@ import XCTest
     return value == field.placeholderValue ? "" : value
   }
 
-  /// A task opens on the node's default model, whose agent the scratch node does not have.
+  /// Chooses the agent the scratch node answers with, whatever a task or chat opens on.
   func chooseAgentOfTheNode() throws {
     let pill = app.buttons["composer.model"]
     try waitUntil(pill, "is not enabled", within: 40) { $0.exists && $0.isEnabled }
@@ -342,9 +342,26 @@ import XCTest
   func screenshotInBothAppearances(_ name: String) {
     for (appearance, suffix) in [(XCUIDevice.Appearance.dark, "dark"), (.light, "light")] {
       XCUIDevice.shared.appearance = appearance
-      // The change fades in.
-      Thread.sleep(forTimeInterval: 1)
+      // The change fades in, on a busy Mac after seconds.
+      for _ in 0..<8 {
+        Thread.sleep(forTimeInterval: 1)
+        if screenIsDark() == (appearance == .dark) { break }
+      }
       screenshot("\(name) \(suffix)")
     }
+  }
+
+  /// By the average of the screen, which a keyboard or a dimmed sheet does not turn around.
+  private func screenIsDark() -> Bool {
+    var pixel: UInt8 = 0
+    guard let image = XCUIScreen.main.screenshot().image.cgImage,
+      let context = CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    else { return false }
+    context.interpolationQuality = .medium
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    context.flush()
+    return pixel < 100
   }
 }

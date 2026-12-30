@@ -2,6 +2,7 @@
 import { i18n, type Translator } from "@ryco/client-runtime/i18n";
 import { localeFormatters } from "@ryco/client-runtime/i18n/format";
 import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { mobileAutomationsMessages } from "@ryco/client-runtime/i18n/messages/mobileAutomations";
 import {
   draftFromDefinition,
@@ -10,11 +11,12 @@ import {
   type ScheduleRunsIn,
 } from "@ryco/client-runtime/state/agentControl";
 import { sentenceWords } from "@ryco/client-runtime/state/automations/editor";
+import type { MissedRunsWords } from "@ryco/client-runtime/state/automations/missedRunsNotice";
 import {
   scheduleWords,
   type ScheduleWords,
 } from "@ryco/client-runtime/state/automations/timeWords";
-import type { AgentControlAutomationDefinition } from "@ryco/contracts";
+import type { AgentControlAutomationDefinition, RuntimeMode } from "@ryco/contracts";
 import {
   calendarDayDiff,
   DAY_MS,
@@ -22,6 +24,7 @@ import {
   HOUR_MS,
   localTimeZone,
   MINUTE_MS,
+  toMs,
 } from "@ryco/shared/automationSchedule";
 import type { scheduleModelPicker } from "./model/scheduleEditorModel.ts";
 
@@ -30,7 +33,36 @@ export interface AutomationWords {
   readonly t: AutomationsTranslator;
   readonly own: Translator<typeof mobileAutomationsMessages.source>;
   readonly time: ScheduleWords;
+  /** What an agent may do without asking. */
+  readonly permission: (mode: RuntimeMode) => {
+    readonly label: string;
+    readonly description: string;
+  };
+  readonly missed: MissedRunsWords;
 }
+
+const missedWords = (
+  own: AutomationWords["own"],
+  time: ScheduleWords,
+  list: ReturnType<typeof localeFormatters>["list"],
+): MissedRunsWords => ({
+  thisDevice: own("missed.thisDevice"),
+  when: (at, nowMs) => time.when(toMs(at), nowMs),
+  titles: (shown, rest) =>
+    rest > 0
+      ? own("missed.titlesMore", { titles: shown.join(", "), count: rest })
+      : list([...shown]),
+  oneTitle: (title) => own("missed.oneTitle", { title }),
+  due: ({ when, later, device }) =>
+    later > 0
+      ? own("missed.dueLater", { when, count: later, device })
+      : own("missed.due", { when, device }),
+  runItNow: own("missed.runItNow"),
+  expired: own("missed.expired"),
+  severalTitle: (count) => own("missed.severalTitle", { count }),
+  several: ({ device, titles }) => own("missed.several", { device, titles }),
+  waiting: (count) => own("missed.waiting", { count }),
+});
 
 let last: { readonly snapshot: unknown; readonly words: AutomationWords } | null = null;
 
@@ -39,12 +71,21 @@ export function readAutomationWords(): AutomationWords {
   const snapshot = i18n.getSnapshot();
   if (last?.snapshot !== snapshot) {
     const t = i18n.translator(snapshot, automationsMessages);
+    const own = i18n.translator(snapshot, mobileAutomationsMessages);
+    const modes = i18n.translator(snapshot, hubAppsMessages);
+    const format = localeFormatters(snapshot.selection);
+    const time = scheduleWords(format, t);
     last = {
       snapshot,
       words: {
         t,
-        own: i18n.translator(snapshot, mobileAutomationsMessages),
-        time: scheduleWords(localeFormatters(snapshot.selection), t),
+        own,
+        time,
+        permission: (mode) => ({
+          label: modes(`mode.${mode}.label`),
+          description: modes(`mode.${mode}.description`),
+        }),
+        missed: missedWords(own, time, format.list),
       },
     };
   }

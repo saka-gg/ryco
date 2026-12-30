@@ -55,7 +55,7 @@ private struct ModalView: View {
         RouteScreen(route: root)
           .toolbar {
             RycoDismissButton {
-              if let ask = stage.asksBeforeClosing { ask() } else { dismiss() }
+              if let ask = stage.asksBeforeClosing { ask { dismiss() } } else { dismiss() }
             }
           }
       }

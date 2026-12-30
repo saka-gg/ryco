@@ -15,14 +15,6 @@ import type {
   ProjectId,
 } from "@ryco/contracts";
 import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
-import { CircleAlertIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-
-import { readEnvironmentApi } from "../../../../environmentApi";
-import { getEnvironmentHttpBaseUrl } from "../../../../environments/runtime/catalog";
-import { useEvent } from "../../../../hooks/useEvent";
-import { DialogButton } from "../dialogControls";
-import { RelativeTime } from "../Ticking";
 import {
   hookActionsSnippet,
   hookCloudRow,
@@ -34,7 +26,15 @@ import {
   hookSnippetUrl,
   hookViaWords,
   maskedSecret,
-} from "./webhookPanel.logic";
+} from "@ryco/client-runtime/state/automations/webhook";
+import { CircleAlertIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+import { readEnvironmentApi } from "../../../../environmentApi";
+import { getEnvironmentHttpBaseUrl } from "../../../../environments/runtime/catalog";
+import { useEvent } from "../../../../hooks/useEvent";
+import { DialogButton } from "../dialogControls";
+import { RelativeTime } from "../Ticking";
 import { useTranslation } from "~/i18n";
 import { errorMessage } from "~/lib/errorMessage";
 

@@ -59,6 +59,7 @@ private struct AutomationPage: View {
           }
           ForEach(detail.when, id: \.id) { AutomationFactRow(fact: $0) }
         }
+        if detail.hasWebhook { AutomationWebhookSection(reference: reference) }
         RycoListSection(detail.eachRun, footer: detail.footer) {
           Text(detail.prompt)
             .rycoFont(.body)

@@ -602,13 +602,25 @@ async function answerPrompt(prompt: string): Promise<string> {
   return cancelled ? "cancelled" : "end_turn";
 }
 
+/** One way the agent runs itself, one that needs a variable and one that needs a terminal. */
+const SIGN_IN_METHODS = [
+  { id: "browser", name: "Demo account", description: "Opens the browser of this machine." },
+  { type: "env_var", id: "key", name: "API key", vars: [{ name: "DEMO_API_KEY" }] },
+  { type: "terminal", id: "terminal", name: "Demo CLI" },
+];
+
 async function handle(method: string, params: Json): Promise<unknown> {
   switch (method) {
     case "initialize":
       return {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
+        ...(process.argv.includes("--signs-in") ? { authMethods: SIGN_IN_METHODS } : {}),
       };
+    case "authenticate":
+      // As if the person had finished in the browser of the machine.
+      await sleep(500);
+      return {};
     case "session/new":
     case "session/load":
       folder = String(params.cwd ?? folder);

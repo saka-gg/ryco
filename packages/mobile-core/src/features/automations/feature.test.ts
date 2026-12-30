@@ -1,5 +1,9 @@
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
-import { ProviderInstanceId, type ServerProvider } from "@ryco/contracts";
+import {
+  ProviderInstanceId,
+  type AgentControlProposalView,
+  type ServerProvider,
+} from "@ryco/contracts";
 import { ProviderDriverKind } from "@ryco/contracts/provider-instance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -18,6 +22,8 @@ import { automationsFeature } from "./feature.ts";
 
 const DAY = 24 * 60 * 60_000;
 const inMinutes = (minutes: number) => minutesAgo(-minutes);
+
+const SECRET = "whsec-5up3r-s3cret";
 
 const provider: Partial<ServerProvider> = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -88,6 +94,19 @@ const automation = (fields: Record<string, unknown> = {}) => ({
 
 async function start() {
   const machine = {
+    /** What the machine takes beyond the first versions. */
+    takes: {} as Record<string, boolean>,
+    hook: vi.fn(async (input: Record<string, unknown>): Promise<unknown> => ({
+      automationId: input["automationId"],
+      hookId: "h1",
+      secret: SECRET,
+      directPath: "/api/automation-hooks/h1",
+      cloudUrl: "https://hub.example/hooks/h1",
+      cloudState: "registered",
+      createdAt: minutesAgo(60),
+      secretUpdatedAt: minutesAgo(60),
+      lastRequest: { at: minutesAgo(3), via: "cloud", outcome: "unauthorized" },
+    })),
     automations: [automation()] as unknown[],
     runs: [] as unknown[],
     proposals: [] as unknown[],
@@ -97,6 +116,7 @@ async function start() {
       proposals: machine.proposals,
       unavailableRecords: 0,
       historyLimit: 50,
+      ...machine.takes,
     })),
     command: vi.fn(async (_command: Record<string, unknown>): Promise<unknown> => ({})),
     acceptProposal: vi.fn(async () => ({})),
@@ -104,7 +124,11 @@ async function start() {
   };
   const host = await startMachinesHost(automationsContract, automationsFeature, {
     api: {
-      automationCentre: { snapshot: machine.snapshot, command: machine.command },
+      automationCentre: {
+        snapshot: machine.snapshot,
+        command: machine.command,
+        hook: machine.hook,
+      },
       agentControl: {
         acceptProposal: machine.acceptProposal,
         rejectProposal: machine.rejectProposal,
@@ -217,6 +241,50 @@ describe("the list", () => {
     expect(list.read().lists.rows).toMatchObject([{ canSwitch: false }]);
     const { error } = await host.run("setOn", { reference: morning, isOn: false });
     expect(error?.code).toBe("refused");
+  });
+});
+
+describe("the section over the person's tasks", () => {
+  const section = async (params: Parameters<typeof current.host.open<"section">>[1]) => {
+    const topic = current.host.open("section", params);
+    await settle();
+    return topic.read().state.section;
+  };
+
+  it("is not there while no machine can have automations", async () => {
+    current.add(LAPTOP, "Laptop", "client");
+    expect(await section(everywhere)).toBeNull();
+  });
+
+  it("offers the first one where there is none", async () => {
+    current.machine.automations = [];
+    current.add(STUDIO, "Studio");
+    expect(await section(everywhere)).toMatchObject({
+      rows: [],
+      waitingCount: null,
+      all: { label: "Schedule a task", value: "None yet" },
+    });
+  });
+
+  it("shows the next two and says how many there are", async () => {
+    current.machine.automations = ["a", "b", "c"].map((id, index) =>
+      automation({ automationId: id, nextRunAt: inMinutes(60 * (3 - index)) }),
+    );
+    current.add(STUDIO, "Studio");
+    const shown = await section(everywhere);
+    expect(shown?.rows.map((row) => row.reference.automationId)).toEqual(["c", "b"]);
+    expect(shown?.rows[0]).toMatchObject({ detail: "Every 2 hours", icon: "clock" });
+    expect(shown?.all).toMatchObject({ label: "All automations", value: "3 automations" });
+  });
+
+  it("follows the machine the tasks are narrowed to", async () => {
+    current.add(STUDIO, "Studio");
+    current.add(LAPTOP, "Laptop");
+    const both = await section(everywhere);
+    expect(both?.rows[0]?.detail).toContain("ryco");
+    expect((await section({ environmentId: LAPTOP, projectId: "ryco" }))?.rows).toMatchObject([
+      { reference: { environmentId: LAPTOP }, detail: "Every 2 hours" },
+    ]);
   });
 });
 
@@ -436,6 +504,166 @@ describe("a change the machine could not make", () => {
     await host.run("dismiss", { proposalId: "create-1" });
     await settle();
     expect(list.read().state.failed).toEqual([]);
+  });
+});
+
+describe("runs missed while a machine was off", () => {
+  const missedRun = (fields: Record<string, unknown> = {}) => ({
+    proposalId: "proposal-due",
+    requestId: "request-due",
+    status: "pending-user-approval",
+    createdAt: minutesAgo(1),
+    updatedAt: minutesAgo(1),
+    expiresAt: inMinutes(14),
+    plan: {
+      kind: "automationRun",
+      automationId: "morning",
+      automationRevision: 3,
+      runId: "due",
+      scheduledFor: minutesAgo(180),
+      coalescedOccurrences: 2,
+      execution: definition().execution,
+    },
+    ...fields,
+  });
+  const queue = (...proposals: ReadonlyArray<ReturnType<typeof missedRun>>) =>
+    useAgentControlStore.setState({
+      queueByEnvironmentId: {
+        [STUDIO]: {
+          hydrated: true,
+          revision: 1,
+          proposalsById: Object.fromEntries(
+            proposals.map((each) => [each.proposalId, each as AgentControlProposalView]),
+          ),
+        },
+      },
+    });
+
+  it("says what was missed, and starts the one run that still can", async () => {
+    const { host, machine, add } = current;
+    machine.runs = [run("due", "pending-approval")];
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    queue(missedRun());
+    await settle();
+    const [missed] = list.read().state.missed;
+    expect(missed).toMatchObject({
+      title: "Missed run · Morning review",
+      run: { proposalId: "proposal-due", reference: morning, label: "Run now", isEnabled: true },
+    });
+    expect(missed?.text).toMatch(
+      /^Due .* \(and 2 later times, folded into one run\) while Studio was offline\. Run it now\?$/u,
+    );
+    // It is asked about once, not in the list of waiting runs as well.
+    expect(list.read().state.waiting).toEqual([]);
+    await host.run("dismissMissed", { proposalIds: ["another"] });
+    await settle();
+    expect(list.read().state.missed).toHaveLength(1);
+    await host.run("dismissMissed", { proposalIds: missed?.proposalIds ?? [] });
+    await settle();
+    expect(list.read().state.missed).toEqual([]);
+    expect(list.read().state.waiting).toHaveLength(1);
+  });
+
+  it("only tells of one that nobody approved in time", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    queue(missedRun({ status: "expired" }));
+    await settle();
+    expect(list.read().state.missed).toMatchObject([
+      { text: expect.stringContaining("wasn't approved within 15 min"), run: null },
+    ]);
+  });
+});
+
+describe("a webhook", () => {
+  const called = () =>
+    automation({ definition: { ...definition(), schedule: { kind: "webhook" } }, nextRunAt: null });
+
+  it("says how it is called and how the last call went, without the secret", async () => {
+    const { host, machine, add } = current;
+    machine.automations = [called()];
+    add(STUDIO, "Studio");
+    const topic = host.open("webhook", morning);
+    await settle();
+    const { state } = topic.read();
+    expect(state).toMatchObject({ title: "Webhook", notice: null, failure: null });
+    expect(state.webhook?.addresses).toMatchObject([
+      { id: "cloud", copy: "https://hub.example/hooks/h1" },
+      { id: "direct", value: expect.stringContaining("/api/automation-hooks/h1") },
+    ]);
+    expect(state.webhook?.lastRequest).toMatchObject({
+      value: expect.stringMatching(/ · through the Hub · refused: bad signature$/u),
+      isRefused: true,
+    });
+    expect(JSON.stringify(topic.read())).not.toContain(SECRET);
+    const [list, detail] = [host.open("list", everywhere), host.open("detail", morning)];
+    await settle();
+    expect(JSON.stringify([list.read(), detail.read()])).not.toContain(SECRET);
+    expect(detail.read().state.detail?.hasWebhook).toBe(true);
+  });
+
+  it("gives the secret to the tap that asks, but shows none while the screen is shared", async () => {
+    const { host, machine, add } = current;
+    machine.automations = [called()];
+    add(STUDIO, "Studio");
+    const topic = host.open("webhook", morning);
+    await settle();
+    expect(topic.read().state.webhook?.secret.blocked).toBeNull();
+    const show = () => host.run("webhookSecret", { reference: morning, use: "show" });
+    expect((await show()).value).toEqual({ secret: SECRET });
+
+    // Sharing begins while the machine is still answering.
+    machine.hook.mockImplementationOnce(async () => {
+      host.preferences.updatePreferences({ sharingMode: true });
+      return { secret: SECRET };
+    });
+    expect((await show()).error).toMatchObject({ code: "refused" });
+    expect((await show()).error?.message).toContain("stays hidden while your screen is shared");
+    await settle();
+    expect(topic.read().state.webhook?.secret.blocked).toContain("stays hidden");
+    const copied = await host.run("webhookSecret", { reference: morning, use: "copy" });
+    expect(copied.value).toEqual({ secret: SECRET });
+    expect(JSON.stringify(topic.read())).not.toContain(SECRET);
+  });
+
+  it("makes a new secret, and says when that failed", async () => {
+    const { host, machine, add } = current;
+    machine.automations = [called()];
+    add(STUDIO, "Studio");
+    host.open("webhook", morning);
+    await settle();
+    expect((await host.run("regenerateWebhookSecret", { reference: morning })).error).toBe(
+      undefined,
+    );
+    expect(machine.hook).toHaveBeenLastCalledWith({
+      projectId: "ryco",
+      automationId: "morning",
+      action: "regenerate",
+    });
+    machine.hook.mockRejectedValueOnce(new Error("The webhook is unavailable."));
+    const failed = await host.run("regenerateWebhookSecret", { reference: morning });
+    expect(failed.error).toMatchObject({ code: "refused", message: "The webhook is unavailable." });
+  });
+
+  it("says when it cannot be read, and reads it again", async () => {
+    const { host, machine, add } = current;
+    machine.automations = [called()];
+    machine.hook.mockRejectedValueOnce(new Error("The webhook is unavailable."));
+    add(STUDIO, "Studio");
+    const topic = host.open("webhook", morning);
+    await settle();
+    expect(topic.read().state).toMatchObject({
+      failure: { text: "The webhook is unavailable.", retry: "Try again" },
+      webhook: null,
+    });
+    await host.run("readWebhook", { reference: morning });
+    await settle();
+    expect(topic.read().state).toMatchObject({ failure: null });
+    expect(topic.read().state.webhook).not.toBeNull();
   });
 });
 
@@ -806,6 +1034,100 @@ describe("the form", () => {
     await edit({ kind: "text", field: "title", text: "Weekly notes" });
     await edit({ kind: "text", field: "prompt", text: "Write them." });
     expect((await host.run("save", { formId: "form" })).value).toMatchObject({ saved: true });
+  });
+
+  it("offers a webhook only on a machine that has them", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    const kinds = () => topic.read().state.form?.repeats.map(({ id }) => id);
+    expect(kinds()).toEqual(["days", "interval", "once"]);
+    machine.takes = { webhooks: true };
+    await host.run("refresh", {});
+    await settle();
+    expect(kinds()).toEqual(["days", "interval", "once", "webhook"]);
+    await edit({ kind: "repeat", repeat: "webhook" });
+    await edit({ kind: "text", field: "title", text: "Answer issues" });
+    await edit({ kind: "text", field: "prompt", text: "Answer it." });
+    await settle();
+    expect(topic.read().state.form).toMatchObject({
+      repeat: "webhook",
+      webhookNote: expect.stringContaining("URL and secret show once"),
+    });
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({ saved: true });
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      definition: { schedule: { kind: "webhook" } },
+    });
+  });
+
+  it("goes back to days on a machine without webhooks, and asks there again", async () => {
+    const { host, machine, add } = current;
+    machine.takes = { webhooks: true, runWithoutAsking: true };
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    await edit({ kind: "repeat", repeat: "webhook" });
+    await edit({ kind: "unattended", isOn: true });
+    machine.takes = {};
+    add(LAPTOP, "Laptop");
+    await settle();
+    const other = topic.read().lists.projects.find((each) => !each.isSelected);
+    await edit({ kind: "project", id: other?.id });
+    await settle();
+    expect(topic.read().state.form).toMatchObject({ repeat: "days", unattended: null });
+  });
+
+  it("names a branch, and drops it where a run makes no worktree", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    expect(topic.read().state.form?.branch).toBe("");
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    await edit({ kind: "text", field: "branch", text: " release/2 " });
+    await edit({ kind: "place", id: "local" });
+    await settle();
+    expect(topic.read().state.form?.branch).toBeNull();
+    await edit({ kind: "place", id: "worktree" });
+    await settle();
+    expect(topic.read().state.form?.branch).toBe("release/2");
+    await host.run("save", { formId: "form" });
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      definition: { execution: { baseRef: "release/2" } },
+    });
+  });
+
+  it("lets runs start without asking only where the machine knows that", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    expect(topic.read().state.form?.unattended).toBeNull();
+    await edit({ kind: "unattended", isOn: true });
+    await settle();
+    expect(topic.read().state.form?.isDirty).toBe(false);
+    machine.takes = { runWithoutAsking: true };
+    await host.run("refresh", {});
+    await settle();
+    expect(topic.read().state.form?.unattended).toEqual({
+      label: "Run without asking",
+      detail: "Each run starts on its own instead of waiting for your approval.",
+      isOn: false,
+    });
+    await edit({ kind: "unattended", isOn: true });
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    await settle();
+    expect(topic.read().state.form?.note).toContain("each run starts on its own");
+    await host.run("save", { formId: "form" });
+    // Still only proposed: the machine asks for it like for every change.
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      kind: "save",
+      definition: { runPolicy: "run-without-asking" },
+    });
+    expect(machine.acceptProposal).not.toHaveBeenCalled();
   });
 
   it("neither offers nor names a temporary chat while the screen is shared", async () => {

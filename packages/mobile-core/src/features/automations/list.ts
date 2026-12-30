@@ -15,6 +15,7 @@ import {
 import { automationCheckoutKey } from "@ryco/client-runtime/state/automations/projectCounts";
 import type { AutomationCentreSnapshot } from "@ryco/contracts";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
+import { missedRunsNoticeView } from "@ryco/client-runtime/state/automations/missedRunsNotice";
 import { countdown, toMs } from "@ryco/shared/automationSchedule";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
@@ -25,7 +26,7 @@ import { machineFactsSource, type MachineFactsOf } from "../chats/sources.ts";
 import { nodeConnected } from "../settings/model/nodeSettingsTargets.ts";
 import type { automationsContract } from "./contract.ts";
 import type { AutomationsData, AutomationsSnapshot } from "./data.ts";
-import type { ScheduledFilter } from "./model/scheduledModel.ts";
+import { scheduledPreview, type ScheduledFilter } from "./model/scheduledModel.ts";
 import {
   definitionCadence,
   isElsewhere,
@@ -35,6 +36,7 @@ import {
 } from "./words.ts";
 
 type ListTopic = (typeof automationsContract)["topics"]["list"];
+type SectionTopic = (typeof automationsContract)["topics"]["section"];
 type ListValue = TopicValue<ListTopic>;
 type Row = ListValue["lists"]["rows"][number];
 type Tone = Row["nextTone"];
@@ -162,23 +164,171 @@ function writeRows(
   );
 }
 
+/** What asks for the person: runs a machine missed while it was off, and runs that wait. */
+function asksOf(
+  { deciding, nowMs, words }: AutomationsSnapshot,
+  list: Pick<ReturnType<AutomationsData["list"]>, "missed" | "waiting">,
+  editable: (environmentId: string) => boolean,
+): Pick<ListValue["state"], "missed" | "waiting"> {
+  const { own, t } = words;
+  const missed = list.missed.map(({ environmentId, machineLabel, runs }) => {
+    const { title, description, canRunNow } = missedRunsNoticeView(runs, {
+      deviceLabel: machineLabel,
+      nowMs,
+      words: words.missed,
+    });
+    const [only] = runs;
+    return {
+      id: environmentId,
+      title,
+      text: description,
+      dismiss: own("missed.dismiss"),
+      proposalIds: runs.map((run) => run.proposalId),
+      run:
+        canRunNow && only !== undefined
+          ? {
+              proposalId: only.proposalId,
+              reference: {
+                environmentId,
+                projectId: only.projectId,
+                automationId: only.automationId,
+              },
+              label: own("missed.runNow"),
+              isEnabled: editable(environmentId) && !deciding.has(only.proposalId),
+            }
+          : null,
+    };
+  });
+  /** Runs the notice of their machine asks about already. */
+  const isAsked = new Set(missed.flatMap((each) => (each.run ? [each.run.proposalId] : [])));
+  return {
+    missed,
+    waiting: list.waiting.flatMap(({ due, environmentId, projectId, row, place }) =>
+      due.proposalId === null || isAsked.has(due.proposalId)
+        ? []
+        : [
+            {
+              id: due.proposalId,
+              reference: { environmentId, projectId, automationId: row.id },
+              title: row.title.trim() || t("detail.untitled"),
+              place,
+              detail: [
+                dueWords(due, nowMs, words),
+                ...(due.coalescedOccurrences > 0
+                  ? [own("detail.runMissed", { count: due.coalescedOccurrences })]
+                  : []),
+              ].join("\n"),
+              approve: own("list.approveRun"),
+              reject: own("list.reject"),
+              isEnabled: editable(environmentId) && !deciding.has(due.proposalId),
+            },
+          ],
+    ),
+  };
+}
+
+const filterFor = (params: {
+  readonly environmentId: string | null;
+  readonly projectId: string | null;
+}): ScheduledFilter => ({
+  environmentId: params.environmentId === null ? null : EnvironmentId.make(params.environmentId),
+  projectId: params.projectId === null ? null : ProjectId.make(params.projectId),
+});
+
+/** Automations the Tasks tab shows beside the runs that wait. */
+const PREVIEW_ROWS = 2;
+
+const STATE_ICONS: Partial<Record<ScheduleRow["state"], string>> = {
+  "awaiting-approval": "hourglass",
+  running: "play.circle",
+  paused: "pause.circle",
+  finished: "checkmark.circle",
+  "pending-create": "clock.badge.questionmark",
+  lapsed: "clock.badge.questionmark",
+};
+
+/** The few lines of them over the person's tasks, and the way to all. */
+export function createSectionTopic(
+  data: AutomationsData,
+  params: SectionTopic["params"]["Type"],
+): TopicSource<SectionTopic> {
+  const filter = filterFor(params);
+  const write = derived((snapshot: AutomationsSnapshot): TopicValue<SectionTopic> => {
+    const { nowMs, words } = snapshot;
+    const { own, t } = words;
+    if (
+      !snapshot.nodes.some(
+        (node) => filter.environmentId === null || node.environmentId === filter.environmentId,
+      )
+    )
+      return { state: { section: null }, lists: {} };
+    const list = data.list(snapshot, filter);
+    const { missed, waiting } = asksOf(snapshot, list, (id) => data.access(snapshot, id).editable);
+    const preview = scheduledPreview(list, PREVIEW_ROWS);
+    const total = list.rows.length;
+    return {
+      state: {
+        section: {
+          title: own("section.title"),
+          waitingCount:
+            waiting.length === 0 ? null : own("section.waiting", { count: waiting.length }),
+          missed,
+          waiting,
+          rows: preview.map(({ key, place, item: { row, environmentId, projectId } }) => {
+            const next =
+              row.proposal === null
+                ? nextOf(row, nowMs, words)
+                : { text: proposalHead(row.proposal.kind, t), tone: "attention" as const };
+            return {
+              id: key,
+              reference: { environmentId, projectId, automationId: row.id },
+              title: row.title.trim() || t("detail.untitled"),
+              detail: [
+                definitionCadence(row.def, nowMs, words),
+                ...(place === null || filter.projectId !== null ? [] : [place]),
+              ].join(" · "),
+              next: next.text,
+              nextTone: next.tone,
+              icon: STATE_ICONS[row.state] ?? "clock",
+            };
+          }),
+          all:
+            list.read && total === 0
+              ? {
+                  label: own("section.new"),
+                  value: own("section.none"),
+                  icon: "calendar.badge.plus",
+                }
+              : {
+                  label: own("section.all"),
+                  value:
+                    total > preview.length + waiting.length
+                      ? own("section.count", { count: total })
+                      : null,
+                  icon: "list.bullet",
+                },
+        },
+      },
+      lists: {},
+    };
+  });
+  return { read: () => write(data.read()), subscribe: data.subscribe };
+}
+
 export function createListTopic(
   core: PhoneCore,
   data: AutomationsData,
   params: { readonly environmentId: string | null; readonly projectId: string | null },
 ): TopicSource<ListTopic> {
   const facts = machineFactsSource(core);
-  const filter: ScheduledFilter = {
-    environmentId: params.environmentId === null ? null : EnvironmentId.make(params.environmentId),
-    projectId: params.projectId === null ? null : ProjectId.make(params.projectId),
-  };
+  const filter = filterFor(params);
   const write = derived(
     ({
       factsOf,
       ...snapshot
     }: AutomationsSnapshot & { readonly factsOf: MachineFactsOf }): ListValue => {
       const { own } = snapshot.words;
-      const { nodes, checkouts, nowMs, deciding } = snapshot;
+      const { nodes, checkouts, nowMs } = snapshot;
       const list = data.list(snapshot, filter);
       const editable = (id: string) => data.access(snapshot, id).editable;
       const shownNodes = nodes.filter(
@@ -197,6 +347,7 @@ export function createListTopic(
           (filter.environmentId === null || checkout.environmentId === filter.environmentId) &&
           (filter.projectId === null || checkout.projectId === filter.projectId),
       );
+      const { missed, waiting } = asksOf(snapshot, list, editable);
       const newIn =
         home === undefined
           ? null
@@ -259,27 +410,7 @@ export function createListTopic(
           selectedMachineId: picker.rows.find((row) => row.selected)?.environmentId ?? null,
           loading: isEmpty && isReading && isConnected ? own("list.loading") : null,
           waitingTitle: own("list.waiting"),
-          waiting: list.waiting.flatMap(({ due, environmentId, projectId, row, place }) =>
-            due.proposalId === null
-              ? []
-              : [
-                  {
-                    id: due.proposalId,
-                    reference: { environmentId, projectId, automationId: row.id },
-                    title: row.title.trim() || snapshot.words.t("detail.untitled"),
-                    place,
-                    detail: [
-                      dueWords(due, nowMs, snapshot.words),
-                      ...(due.coalescedOccurrences > 0
-                        ? [own("detail.runMissed", { count: due.coalescedOccurrences })]
-                        : []),
-                    ].join("\n"),
-                    approve: own("list.approveRun"),
-                    reject: own("list.reject"),
-                    isEnabled: editable(environmentId) && !deciding.has(due.proposalId),
-                  },
-                ],
-          ),
+          waiting,
           failed: checkouts.flatMap((checkout) => {
             const entry = snapshot.entries.get(
               automationCheckoutKey(checkout.environmentId, checkout.projectId),
@@ -303,6 +434,7 @@ export function createListTopic(
               };
             });
           }),
+          missed,
           notice:
             away.length > 0
               ? own("list.saved", {

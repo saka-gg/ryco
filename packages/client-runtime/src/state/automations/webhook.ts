@@ -1,14 +1,14 @@
 /**
  * What a webhook schedule's panel says (`docs/automation-webhooks.md`, "For
  * the user"): its URLs, the last request in words, and the ready-made
- * snippets. Pure; the panel only renders it. A snippet never carries the
+ * snippets. Pure; the web panel and the phone only render it. A snippet never carries the
  * secret itself: it reads `$RYCO_HOOK_SECRET` (or the repository secret of
  * that name), so copying one never leaks it into a shell history or a file.
  */
 import type { AutomationHookRequestOutcome, AutomationHookView } from "@ryco/contracts";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
 
-import type { AutomationsTranslator } from "../../scheduleWords";
+import type { AutomationsTranslator } from "../agentControl/index.ts";
 
 /** What the node did with a request, in words ("started a run", "refused: bad signature"). */
 export function hookOutcomeWords(

@@ -264,6 +264,139 @@ import XCTest
     screenshotInBothAppearances("empty")
   }
 
+  func testKeepsTheSecretOfAWebhook() async throws {
+    let node = try await start(only: ["webhook"])
+    try open("webhook")
+    let secret = any("automation.webhook.secret")
+    try require(secret, "The webhook never came.", within: 30)
+    scroll(to: any("automation.webhook.last"))
+    XCTAssertEqual(secret.label, "Hidden")
+    XCTAssertTrue(any("automation.webhook.last").label.contains("None yet"))
+    screenshotInBothAppearances("webhook hidden")
+
+    let show = app.buttons["automation.webhook.show"]
+    show.tap()
+    try waitUntil(secret, "does not show") { $0.label != "Hidden" }
+    let first = secret.label
+    screenshot("webhook shown")
+    show.tap()
+    try waitUntil(secret, "stays") { $0.label == "Hidden" }
+
+    // It does not wait on screen for whoever takes the phone next.
+    show.tap()
+    try waitUntil(secret, "does not show again") { $0.label != "Hidden" }
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    try waitUntil(secret, "is back with the app") { $0.exists }
+    XCTAssertEqual(secret.label, "Hidden")
+
+    // A call with a wrong signature is told, and by itself starts nothing.
+    try await node.callWebhookUnsigned(of: "webhook")
+    for _ in 1...3 { app.swipeDown() }
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).press(
+      forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.95)))
+    settle(3)
+    scroll(to: any("automation.webhook.last"))
+    try waitUntil(any("automation.webhook.last"), "does not say that it was refused", within: 30) {
+      $0.label.contains("refused: bad signature")
+    }
+    screenshotInBothAppearances("webhook refused a call")
+
+    app.buttons["automation.webhook.regenerate"].tap()
+    try require(app.alerts.firstMatch, "It makes a new secret without asking.")
+    screenshot("webhook regenerate")
+    app.alerts.firstMatch.buttons["Regenerate secret"].tap()
+    try waitUntil(show, "cannot be used") { $0.isEnabled }
+    show.tap()
+    try waitUntil(secret, "does not show the new one") { $0.label != "Hidden" }
+    XCTAssertNotEqual(secret.label, first, "The secret is still the old one.")
+
+    // Nor is it for those who watch.
+    openLink("settings/workspace")
+    let sharing = app.switches["settings.sharing-mode"]
+    try require(sharing, "There is no sharing mode.")
+    scroll(to: sharing)
+    toggle(sharing)
+    openLink("todo/scheduled")
+    try open("webhook")
+    try require(any("automation.webhook.blocked"), "It does not say why it is hidden.", within: 30)
+    XCTAssertEqual(secret.label, "Hidden")
+    XCTAssertFalse(show.isEnabled, "The secret can be shown to everybody.")
+    screenshot("webhook while sharing")
+  }
+
+  func testMakesOneForAWebhookAndAsksBeforeALink() async throws {
+    _ = try await start(only: ["past"])
+    try require(row("past"), "The list never came.", within: 60)
+    app.buttons["automations.new"].tap()
+    let name = app.textFields["automation.form.name"]
+    try require(name, "The form did not open.")
+    name.tap()
+    name.typeText("Answer mail")
+
+    // A link closes no form with something in it, unless the person says so.
+    openLink("usage")
+    let question = app.alerts.firstMatch
+    try require(question, "A link closes the form without asking.")
+    screenshotInBothAppearances("link asks")
+    question.buttons["Keep editing"].tap()
+    XCTAssertEqual(text(of: name), "Answer mail")
+    XCTAssertTrue(app.buttons["automation.form.save"].exists)
+
+    let prompt =
+      app.textViews["automation.form.prompt"].exists
+      ? app.textViews["automation.form.prompt"] : app.textFields["automation.form.prompt"]
+    prompt.tap()
+    prompt.typeText("Answer it.")
+    let webhook = app.segmentedControls.buttons["Webhook"]
+    scroll(to: webhook)
+    webhook.tap()
+    try require(text(containing: "URL and secret show once"), "It does not say what comes next.")
+    screenshotInBothAppearances("webhook new")
+    let branch = app.textFields["automation.form.branch"]
+    scroll(to: branch)
+    branch.tap()
+    branch.typeText("main")
+    let unattended = app.switches["automation.form.unattended"]
+    scroll(to: unattended)
+    XCTAssertEqual(unattended.value as? String, "0", "Runs start without asking from the start.")
+    toggle(unattended)
+    try waitUntil(unattended, "stays off") { $0.value as? String == "1" }
+    screenshotInBothAppearances("unattended")
+    app.buttons["automation.form.save"].tap()
+
+    let approve = any("automations.approve")
+    try require(approve, "The new one does not wait for its approval.", within: 30)
+    let made = app.buttons.matching(
+      NSPredicate(
+        format: "identifier BEGINSWITH 'automations.row.' AND label CONTAINS 'Answer mail'")
+    ).firstMatch
+    made.tap()
+    try require(any("automation.webhook.notice"), "It does not say when its address comes.")
+    screenshot("webhook waits")
+    goBack()
+    approve.tap()
+    XCTAssertTrue(approve.waitForNonExistence(timeout: 30))
+    made.tap()
+    try require(any("automation.webhook.direct"), "The webhook has no address.", within: 30)
+    let approval = any("automation.fact.approval")
+    scroll(to: approval)
+    XCTAssertTrue(approval.label.contains("Runs without asking"), approval.label)
+    XCTAssertTrue(any("automation.fact.branch").label.contains("main"))
+    screenshotInBothAppearances("webhook made")
+
+    // Discarding goes where the link led.
+    app.buttons["automation.edit"].tap()
+    try require(name, "The form did not open again.")
+    name.tap()
+    name.typeText("s")
+    openLink("usage")
+    try require(question, "A link closes the form without asking.")
+    question.buttons["Discard"].tap()
+    XCTAssertTrue(name.waitForNonExistence(timeout: 10))
+    try waitUntil(app.tabBars.buttons["Usage"], "is not where the link led") { $0.isSelected }
+  }
+
   func testFitsTheLargestText() async throws {
     _ = try await start()
     try require(row("nightly"), "The list never came.", within: 60)
@@ -310,6 +443,19 @@ import XCTest
     app.datePickers["automation.form.start"].buttons.element(boundBy: 0).tap()
     try await Task.sleep(for: .seconds(1))
     screenshot("german calendar")
+    app.buttons["PopoverDismissRegion"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.1))
+      .tap()
+    let permissions = any("automation.form.permissions")
+    scroll(to: permissions)
+    XCTAssertTrue(
+      ["Beaufsichtigt", "Änderungen automatisch", "Vollzugriff"].contains(
+        permissions.value as? String), "\(permissions.value ?? "")")
+    screenshot("german permissions")
+    app.buttons["shell.close"].tap()
+    goBack()
+    try open("webhook")
+    try require(any("automation.webhook.secret"), "The webhook never came.", within: 30)
+    screenshot("german webhook")
   }
 
   // MARK: -

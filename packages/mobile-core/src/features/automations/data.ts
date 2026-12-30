@@ -392,8 +392,8 @@ export function createAutomationsData(core: PhoneCore) {
     absence,
     access,
     settled,
-    dismiss: (id: string) => {
-      runtime.dismissScheduleProposals([AgentControlProposalId.make(id)]);
+    dismiss: (ids: ReadonlyArray<string>) => {
+      runtime.dismissScheduleProposals(ids.map((id) => AgentControlProposalId.make(id)));
     },
     async refresh() {
       runtime.requestScheduled(connectedCheckouts(), { fresh: true });

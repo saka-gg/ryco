@@ -166,6 +166,9 @@ struct ScratchNode {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())
   }
 
+  /// The node answers nothing more and loses what it is told, until it is stopped and started.
+  func stall() async throws { _ = try await post("stall", [String: String]()) }
+
   /// Suspends the app in the background as iOS does, which no simulator does by itself, or lets it
   /// go on. While it is frozen nothing may be asked of the app.
   func setFrozen(_ isFrozen: Bool) async throws {
@@ -247,6 +250,11 @@ struct ScratchNode {
   /// Changes an automation behind the phone's back: the machine refuses the next change of it.
   func moveAutomation(_ id: String) async throws {
     _ = try await post("automation-moved", ["id": id])
+  }
+
+  /// Calls the webhook of an automation with a wrong signature.
+  func callWebhookUnsigned(of id: String) async throws {
+    _ = try await post("automation-called", ["id": id])
   }
 
   /// Something only a run against a Hub can ask of the node, `scripts/e2e-hub.ts` says what.

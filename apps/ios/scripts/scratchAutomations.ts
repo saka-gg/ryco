@@ -175,7 +175,7 @@ function seed(database: DatabaseSync, only: ReadonlySet<string>): void {
 /**
  * `POST /automations` puts them all back as they were, or only those its body names in a list, and
  * `POST /automation-moved` with `{id}` changes one behind the phone's back, so that the machine
- * refuses the next change of it.
+ * refuses the next change of it. `POST /automation-called` calls its webhook with a wrong signature.
  */
 export function automationRequests(node: ScratchNode): ControlRequests {
   return {
@@ -198,6 +198,24 @@ export function automationRequests(node: ScratchNode): ControlRequests {
           )
           .run(id);
       });
+      return "";
+    },
+    "/automation-called": async (body) => {
+      const { id } = JSON.parse(body) as { id: string };
+      let hookId = "";
+      write(node.database, (database) => {
+        const row = database
+          .prepare("SELECT hook_id FROM automation_hooks WHERE automation_id = ?")
+          .get(id);
+        hookId = String(row?.["hook_id"]);
+      });
+      const { origin } = new URL(await node.pairingUrl());
+      const answer = await fetch(new URL(`/api/automation-hooks/${hookId}`, origin), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-hub-signature-256": "sha256=00" },
+        body: "{}",
+      });
+      if (answer.status !== 401) throw new Error(`The webhook answered with ${answer.status}.`);
       return "";
     },
   };
