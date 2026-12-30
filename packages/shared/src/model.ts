@@ -323,6 +323,11 @@ export function isClaudeUltrathinkPrompt(text: string | null | undefined): boole
   return typeof text === "string" && /\bultrathink\b/i.test(text);
 }
 
+// Apply retirements only when selecting models. Historical usage retains its original pricing.
+export function isRetiredCodexModel(slug: string): boolean {
+  return slug === "gpt-5.6-terra" || slug === "5.6-terra";
+}
+
 export function normalizeModelSlug(
   model: string | null | undefined,
   provider: ProviderDriverKind = DEFAULT_PROVIDER_DRIVER_KIND,
@@ -334,6 +339,10 @@ export function normalizeModelSlug(
   const trimmed = model.trim();
   if (!trimmed) {
     return null;
+  }
+
+  if (provider === DEFAULT_PROVIDER_DRIVER_KIND && isRetiredCodexModel(trimmed)) {
+    return DEFAULT_MODEL;
   }
 
   const aliases = MODEL_SLUG_ALIASES_BY_PROVIDER[provider] ?? {};
@@ -357,14 +366,15 @@ export function resolveSelectableModel(
     return null;
   }
 
-  const direct = options.find((option) => option.slug === trimmed);
-  if (direct) {
-    return direct.slug;
+  const match =
+    options.find((option) => option.slug === trimmed) ??
+    options.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
+  const slug = match?.slug ?? trimmed;
+  if (provider === DEFAULT_PROVIDER_DRIVER_KIND && isRetiredCodexModel(slug)) {
+    return options.find((option) => option.slug === DEFAULT_MODEL)?.slug ?? null;
   }
-
-  const byName = options.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
-  if (byName) {
-    return byName.slug;
+  if (match) {
+    return match.slug;
   }
 
   const normalized = normalizeModelSlug(trimmed, provider);

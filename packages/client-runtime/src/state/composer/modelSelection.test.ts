@@ -61,7 +61,7 @@ describe("instance-scoped model selection", () => {
       provider({
         provider: ProviderDriverKind.make("claudeAgent"),
         instanceId: "claudeAgent",
-        models: ["claude-fable-5", "claude-opus-5", "claude-sonnet-5"],
+        models: ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6"],
       }),
     ];
 
@@ -72,7 +72,7 @@ describe("instance-scoped model selection", () => {
         providers,
         null,
       ),
-    ).toBe("claude-opus-5");
+    ).toBe("claude-opus-5-6");
   });
 
   it("keeps custom models on the provider instance that declared them", () => {

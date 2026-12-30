@@ -17,7 +17,7 @@ import type {
 } from "@ryco/contracts";
 import { ServerSettingsError } from "@ryco/contracts";
 
-import { createModelCapabilities } from "@ryco/shared/model";
+import { createModelCapabilities, isRetiredCodexModel } from "@ryco/shared/model";
 
 import {
   buildDisabledServerProvider,
@@ -155,12 +155,14 @@ const toDisplayName = (model: CodexSchema.V2ModelListResponse__Model): string =>
 export function parseCodexModelListResponse(
   response: CodexSchema.V2ModelListResponse,
 ): ReadonlyArray<ServerProviderModel> {
-  return response.data.map((model) => ({
-    slug: model.model,
-    name: toDisplayName(model),
-    isCustom: false,
-    capabilities: mapCodexModelCapabilities(model),
-  }));
+  return response.data
+    .filter(({ model }) => !isRetiredCodexModel(model))
+    .map((model) => ({
+      slug: model.model,
+      name: toDisplayName(model),
+      isCustom: false,
+      capabilities: mapCodexModelCapabilities(model),
+    }));
 }
 
 function appendCustomCodexModels(
@@ -176,7 +178,7 @@ function appendCustomCodexModels(
   const customEntries: ServerProviderModel[] = [];
   for (const rawModel of customModels) {
     const slug = rawModel.trim();
-    if (!slug || seen.has(slug)) {
+    if (!slug || isRetiredCodexModel(slug) || seen.has(slug)) {
       continue;
     }
     seen.add(slug);
@@ -409,15 +411,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
 }, scopedSafeTeardown("codex-probe"));
 
 const emptyCodexModelsFromSettings = (codexSettings: CodexSettings): ServerProvider["models"] =>
-  codexSettings.customModels
-    .map((model) => model.trim())
-    .filter((model, index, models) => model.length > 0 && models.indexOf(model) === index)
-    .map((model) => ({
-      slug: model,
-      name: model,
-      isCustom: true,
-      capabilities: null,
-    }));
+  appendCustomCodexModels([], codexSettings.customModels);
 
 const makePendingCodexProvider = (codexSettings: CodexSettings): ServerProviderDraft => {
   const checkedAt = new Date().toISOString();

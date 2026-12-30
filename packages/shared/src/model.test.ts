@@ -188,14 +188,18 @@ describe("normalizeModelSlug", () => {
     const claude = ProviderDriverKind.make("claudeAgent");
     expect(normalizeModelSlug("gpt-5.6")).toBe("gpt-5.6-sol");
     expect(normalizeModelSlug("5.6")).toBe("gpt-5.6-sol");
-    expect(normalizeModelSlug("sol")).toBe("gpt-5.6-sol");
-    expect(normalizeModelSlug("terra")).toBe("gpt-5.6-terra");
+    expect(normalizeModelSlug("sol")).toBe("gpt-6.2-sol");
+    expect(normalizeModelSlug("astra")).toBe("gpt-6.3-astra");
+    expect(normalizeModelSlug("5.6-terra")).toBe("gpt-6.1-terra");
+    expect(normalizeModelSlug("gpt-5.6-terra")).toBe("gpt-6.1-terra");
+    expect(normalizeModelSlug("terra")).toBe("gpt-6.1-terra");
     expect(normalizeModelSlug("luna")).toBe("gpt-5.6-luna");
     expect(normalizeModelSlug("gpt-5-codex")).toBe("gpt-5.4");
     expect(normalizeModelSlug("5.3")).toBe("gpt-5.3-codex");
-    expect(normalizeModelSlug("opus", claude)).toBe("claude-opus-4-8");
+    expect(normalizeModelSlug("opus", claude)).toBe("claude-opus-5-6");
     expect(normalizeModelSlug("opus-4.8", claude)).toBe("claude-opus-4-8");
-    expect(normalizeModelSlug("sonnet", claude)).toBe("claude-sonnet-5");
+    expect(normalizeModelSlug("sonnet", claude)).toBe("claude-sonnet-5-6");
+    expect(normalizeModelSlug("haiku", claude)).toBe("claude-haiku-5-5");
   });
 
   it("returns null for empty or missing values", () => {
@@ -224,10 +228,20 @@ describe("resolveModelSlugForProvider", () => {
 });
 
 describe("resolveSelectableModel", () => {
+  it("upgrades saved Terra selections even with a stale Codex catalog", () => {
+    const options = [
+      { slug: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
+      { slug: "gpt-6.1-terra", name: "GPT-6.1 Terra" },
+    ];
+    expect(resolveSelectableModel(ProviderDriverKind.make("codex"), "gpt-5.6-terra", options)).toBe(
+      "gpt-6.1-terra",
+    );
+  });
+
   it("resolves exact slugs, labels, and aliases", () => {
     const options = [
       { slug: "gpt-5.3-codex", name: "GPT-5.3 Codex" },
-      { slug: "claude-sonnet-5", name: "Claude Sonnet 5" },
+      { slug: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
     ];
     expect(resolveSelectableModel(ProviderDriverKind.make("codex"), "gpt-5.3-codex", options)).toBe(
       "gpt-5.3-codex",
@@ -236,7 +250,7 @@ describe("resolveSelectableModel", () => {
       "gpt-5.3-codex",
     );
     expect(resolveSelectableModel(ProviderDriverKind.make("claudeAgent"), "sonnet", options)).toBe(
-      "claude-sonnet-5",
+      "claude-sonnet-5-6",
     );
   });
 });

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "currentModels": {
-    "codex": ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"],
+    "codex": ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"],
     "claudeAgent": [
       "claude-fable-5-2",
       "claude-fable-5-1",
@@ -45,7 +45,7 @@
   "providers": {
     "claudeAgent": {
       "defaults": {
-        "chat": "claude-opus-5"
+        "chat": "claude-opus-5-6"
       },
       "profiles": {
         "fable-5-2": {
@@ -534,7 +534,7 @@
           "slug": "claude-opus-5-6",
           "name": "Claude Opus 5.6",
           "shortName": "Opus 5.6",
-          "aliases": ["opus-5.6", "claude-opus-5.6"],
+          "aliases": ["opus", "opus-5.6", "claude-opus-5.6"],
           "status": "current",
           "profile": "opus-5-6"
         },
@@ -559,7 +559,7 @@
           "slug": "claude-opus-4-8",
           "name": "Claude Opus 4.8",
           "shortName": "Opus 4.8",
-          "aliases": ["opus", "opus-4.8", "claude-opus-4.8"],
+          "aliases": ["opus-4.8", "claude-opus-4.8"],
           "status": "legacy",
           "profile": "opus-4-8",
           "adapter": { "claudeCode": { "minVersion": "2.1.154" } }
@@ -592,7 +592,7 @@
           "slug": "claude-sonnet-5-6",
           "name": "Claude Sonnet 5.6",
           "shortName": "Sonnet 5.6",
-          "aliases": ["sonnet-5.6", "claude-sonnet-5.6"],
+          "aliases": ["sonnet", "sonnet-5.6", "claude-sonnet-5.6"],
           "status": "current",
           "profile": "sonnet-5-5"
         },
@@ -608,7 +608,7 @@
           "slug": "claude-sonnet-5",
           "name": "Claude Sonnet 5",
           "shortName": "Sonnet 5",
-          "aliases": ["sonnet", "sonnet-5", "claude-sonnet-5.0"],
+          "aliases": ["sonnet-5", "claude-sonnet-5.0"],
           "status": "current",
           "profile": "sonnet-5"
         },
@@ -624,7 +624,7 @@
           "slug": "claude-haiku-5-5",
           "name": "Claude Haiku 5.5",
           "shortName": "Haiku 5.5",
-          "aliases": ["haiku-5.5", "claude-haiku-5.5"],
+          "aliases": ["haiku", "haiku-5.5", "claude-haiku-5.5"],
           "status": "current",
           "profile": "haiku-5-5"
         },
@@ -632,7 +632,7 @@
           "slug": "claude-haiku-4-5",
           "name": "Claude Haiku 4.5",
           "shortName": "Haiku 4.5",
-          "aliases": ["haiku", "haiku-4.5", "claude-haiku-4.5", "claude-haiku-4-5-20251001"],
+          "aliases": ["haiku-4.5", "claude-haiku-4.5", "claude-haiku-4-5-20251001"],
           "status": "legacy",
           "profile": "haiku-4-5"
         }

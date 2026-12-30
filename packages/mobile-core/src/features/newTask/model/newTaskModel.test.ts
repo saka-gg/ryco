@@ -114,7 +114,7 @@ describe("New Task defaults", () => {
     expect(defaults.worktree).toBeNull();
     expect(defaults.modelSelection).toMatchObject({
       instanceId: "codex",
-      model: "gpt-5.6-terra",
+      model: "gpt-6.1-terra",
     });
     expect(defaults.tokenMode).toBe("off");
   });
