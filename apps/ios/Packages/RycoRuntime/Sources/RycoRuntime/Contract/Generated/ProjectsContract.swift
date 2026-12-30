@@ -30,11 +30,12 @@ public struct ProjectsPageTopic: BridgeTopic, Codable, Hashable {
     public var summary: String
     public var notice: String?
     public var canChange: Bool
+    public var notesAvailable: Bool
     public var noChats: ProjectsNote?
     public var removal: ProjectsRemoval
     public var texts: ProjectsPageTexts
 
-    public init(loading: Bool, missing: ProjectsNote?, title: String, path: String, fullPath: String, branch: String?, machine: String, icon: ProjectsIcon, summary: String, notice: String?, canChange: Bool, noChats: ProjectsNote?, removal: ProjectsRemoval, texts: ProjectsPageTexts) {
+    public init(loading: Bool, missing: ProjectsNote?, title: String, path: String, fullPath: String, branch: String?, machine: String, icon: ProjectsIcon, summary: String, notice: String?, canChange: Bool, notesAvailable: Bool, noChats: ProjectsNote?, removal: ProjectsRemoval, texts: ProjectsPageTexts) {
       self.loading = loading
       self.missing = missing
       self.title = title
@@ -46,6 +47,7 @@ public struct ProjectsPageTopic: BridgeTopic, Codable, Hashable {
       self.summary = summary
       self.notice = notice
       self.canChange = canChange
+      self.notesAvailable = notesAvailable
       self.noChats = noChats
       self.removal = removal
       self.texts = texts
@@ -63,6 +65,7 @@ public struct ProjectsPageTopic: BridgeTopic, Codable, Hashable {
       case summary
       case notice
       case canChange
+      case notesAvailable
       case noChats
       case removal
       case texts
@@ -81,6 +84,7 @@ public struct ProjectsPageTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.summary, forKey: .summary)
       try container.encode(self.notice, forKey: .notice)
       try container.encode(self.canChange, forKey: .canChange)
+      try container.encode(self.notesAvailable, forKey: .notesAvailable)
       try container.encode(self.noChats, forKey: .noChats)
       try container.encode(self.removal, forKey: .removal)
       try container.encode(self.texts, forKey: .texts)
@@ -98,6 +102,7 @@ public struct ProjectsPageTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.summary, right.summary) else { return false }
       guard ExactText.equal(left.notice, right.notice) else { return false }
       guard left.canChange == right.canChange else { return false }
+      guard left.notesAvailable == right.notesAvailable else { return false }
       guard left.noChats == right.noChats else { return false }
       guard left.removal == right.removal else { return false }
       guard left.texts == right.texts else { return false }
@@ -498,6 +503,8 @@ public struct ProjectsPageTexts: Codable, Hashable, Sendable {
   public var newChat: String
   public var browseFiles: String
   public var pullRequests: String
+  public var notes: String
+  public var copyProject: String
   public var chats: String
   public var copyPath: String
   public var copied: String
@@ -508,10 +515,12 @@ public struct ProjectsPageTexts: Codable, Hashable, Sendable {
   public var remove: String
   public var cancel: String
 
-  public init(newChat: String, browseFiles: String, pullRequests: String, chats: String, copyPath: String, copied: String, more: String, rename: String, save: String, name: String, remove: String, cancel: String) {
+  public init(newChat: String, browseFiles: String, pullRequests: String, notes: String, copyProject: String, chats: String, copyPath: String, copied: String, more: String, rename: String, save: String, name: String, remove: String, cancel: String) {
     self.newChat = newChat
     self.browseFiles = browseFiles
     self.pullRequests = pullRequests
+    self.notes = notes
+    self.copyProject = copyProject
     self.chats = chats
     self.copyPath = copyPath
     self.copied = copied
@@ -527,6 +536,8 @@ public struct ProjectsPageTexts: Codable, Hashable, Sendable {
     guard ExactText.equal(left.newChat, right.newChat) else { return false }
     guard ExactText.equal(left.browseFiles, right.browseFiles) else { return false }
     guard ExactText.equal(left.pullRequests, right.pullRequests) else { return false }
+    guard ExactText.equal(left.notes, right.notes) else { return false }
+    guard ExactText.equal(left.copyProject, right.copyProject) else { return false }
     guard ExactText.equal(left.chats, right.chats) else { return false }
     guard ExactText.equal(left.copyPath, right.copyPath) else { return false }
     guard ExactText.equal(left.copied, right.copied) else { return false }
@@ -648,5 +659,5 @@ public struct ProjectsFolder: Codable, Hashable, Sendable {
 }
 
 public enum ProjectsContract {
-  public static let fingerprint = "6bfe306c7bd8a634"
+  public static let fingerprint = "74f79fecd3da30ca"
 }

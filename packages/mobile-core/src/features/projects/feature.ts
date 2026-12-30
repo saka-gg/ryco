@@ -1,7 +1,10 @@
 import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileFilesMessages } from "@ryco/client-runtime/i18n/messages/mobileFiles";
 import { buildProjectDeleteCommand } from "@ryco/client-runtime/projectSettings/commands";
-import { readEnvironmentServerConfig } from "@ryco/client-runtime/rpc";
+import {
+  readEnvironmentServerConfig,
+  subscribeEnvironmentServerConfigs,
+} from "@ryco/client-runtime/rpc";
 import {
   selectSidebarThreadsAcrossEnvironments,
   useStore,
@@ -24,6 +27,7 @@ import {
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
 import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
+import { projectToolsText } from "../../i18n/projectTools.ts";
 import { relativeTime } from "../../model/relativeTime.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { inboxThreadStatus, type InboxEnvironment } from "../chats/model/inboxModel.ts";
@@ -167,6 +171,7 @@ export function projectsFeature(core: PhoneCore): Feature {
     return {
       read: () => {
         const t = translator();
+        const tools = projectToolsText();
         const current = workspace.read();
         const machine = machineOf(current, environmentId);
         const detail = detailOf(current);
@@ -213,6 +218,8 @@ export function projectsFeature(core: PhoneCore): Feature {
             ].join(" · "),
             notice: detail !== null && !reachable ? t("projects.offline") : null,
             canChange: detail !== null && takesChanges(machine),
+            notesAvailable:
+              readEnvironmentServerConfig(id)?.environment.capabilities.worktreeNotes === true,
             noChats:
               detail !== null && count === 0
                 ? { title: t("projects.noChats"), detail: t("projects.noChatsDetail") }
@@ -229,6 +236,8 @@ export function projectsFeature(core: PhoneCore): Feature {
               newChat: t("projects.newChat"),
               browseFiles: t("projects.browseFiles"),
               pullRequests: t("projects.pullRequests"),
+              notes: tools("notes.title"),
+              copyProject: tools("copy.menu"),
               chats: t("projects.chats"),
               copyPath: t("projects.copyPath"),
               copied: t("files.copied"),
@@ -246,7 +255,13 @@ export function projectsFeature(core: PhoneCore): Feature {
       subscribe: (onChange: () => void) => {
         askBranch();
         return subscribeAll(
-          [workspace.subscribe, branch.subscribe, i18n.subscribe, every(CLOCK_MS)],
+          [
+            workspace.subscribe,
+            subscribeEnvironmentServerConfigs,
+            branch.subscribe,
+            i18n.subscribe,
+            every(CLOCK_MS),
+          ],
           () => {
             askBranch();
             onChange();

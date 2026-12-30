@@ -36,6 +36,8 @@ const PageTexts = Schema.Struct({
   newChat: Schema.String,
   browseFiles: Schema.String,
   pullRequests: Schema.String,
+  notes: Schema.String,
+  copyProject: Schema.String,
   chats: Schema.String,
   copyPath: Schema.String,
   copied: Schema.String,
@@ -86,6 +88,8 @@ export const projectsContract = defineFeature("projects", {
         notice: Schema.NullOr(Schema.String),
         /** The machine takes changes now. */
         canChange: Schema.Boolean,
+        /** The machine keeps notes of it. */
+        notesAvailable: Schema.Boolean,
         /** In place of the chats; null when there are some. */
         noChats: Schema.NullOr(Note),
         /** What to confirm before `remove`. */

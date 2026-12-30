@@ -128,6 +128,14 @@ private struct ProjectPage: View {
       link(
         texts.pullRequests, "arrow.triangle.pull", id: "pullRequests",
         to: ProjectPullRequestsRoute(environmentId: environmentId, projectId: projectId))
+      if state.notesAvailable {
+        link(
+          texts.notes, "note.text", id: "notes",
+          to: ProjectNotesRoute(environmentId: environmentId, projectId: projectId))
+      }
+      link(
+        texts.copyProject, "macbook.and.iphone", id: "copyProject",
+        to: CopyProjectRoute(environmentId: environmentId, projectId: projectId))
     }
   }
 

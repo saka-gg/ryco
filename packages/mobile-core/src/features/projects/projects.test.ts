@@ -59,6 +59,19 @@ describe("a project's page", () => {
     expect(page.read().lists.chats.map((chat) => chat.threadId)).toEqual(["busy", "new"]);
   });
 
+  it("offers its notes where the machine keeps them", () => {
+    expect(host.open("page", RYCO).read().state.notesAvailable).toBe(false);
+    host.addMachine(LAPTOP, "Laptop", "owner", (config) => ({
+      ...config,
+      environment: {
+        ...config.environment,
+        capabilities: { ...config.environment.capabilities, worktreeNotes: true },
+      },
+    }));
+    const page = host.open("page", { ...RYCO, environmentId: LAPTOP });
+    expect(page.read().state.notesAvailable).toBe(true);
+  });
+
   it("says that a project is gone", async () => {
     const page = host.open("page", { ...RYCO, projectId: "gone" });
     await eventually(() => expect(page.read().state.missing).not.toBeNull());

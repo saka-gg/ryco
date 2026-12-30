@@ -37,6 +37,15 @@ import XCTest
     try require(
       app.buttons["project.chat.\(project.threadId)"].firstMatch, "The project's chat is missing.")
     screenshotInBothAppearances("project")
+    app.buttons["project.notes"].firstMatch.tap()
+    try require(app.textViews["notes.text"], "The project's notes cannot be written.")
+    app.navigationBars.buttons.firstMatch.tap()
+    try require(page, "The notes did not lead back.")
+    app.buttons["project.copyProject"].firstMatch.tap()
+    try require(app.buttons["copy.start"], "The project cannot be copied.")
+    app.navigationBars.buttons["Close"].firstMatch.tap()
+    try waitUntil(app.buttons["copy.start"], "is still there") { !$0.exists }
+
     app.buttons["project.files"].firstMatch.tap()
     let readme = app.buttons["files.row.README.md"].firstMatch
     try require(readme, "The project's files never appeared.", within: 40)
