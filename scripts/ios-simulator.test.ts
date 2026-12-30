@@ -22,8 +22,13 @@ const take = (wanted?: string) => takeSimulator(wanted, { locks, pollMs: 10 });
 
 it("lends each simulator once and waits for a free one", async () => {
   const first = await take();
-  const others = [await take("Ryco Native B"), await take("Ryco Native C")];
-  expect(new Set([first, ...others].map(({ udid }) => udid)).size).toBe(3);
+  const others = [
+    await take("Ryco Native B"),
+    await take("Ryco Native C"),
+    await take("Ryco Native D"),
+    await take("Ryco Native E"),
+  ];
+  expect(new Set([first, ...others].map(({ udid }) => udid)).size).toBe(5);
 
   const waits = Promise.withResolvers<void>();
   const next = takeSimulator(undefined, { locks, pollMs: 10, onWait: waits.resolve });
