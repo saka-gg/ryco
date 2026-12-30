@@ -4,12 +4,23 @@ import XCTest
 @MainActor final class ProjectToolsTests: UITestCase {
   private func openTool(_ title: String, of chat: String) throws {
     try open(chat: chat)
+    try chooseFromMenu(title)
+  }
+
+  private func chooseFromMenu(_ titles: String...) throws {
     let menu = app.buttons["thread.menu"].firstMatch
     try require(menu, "The menu is missing.")
     menu.tap()
-    let item = app.buttons[title].firstMatch
-    try require(item, "The menu does not offer \(title).")
-    item.tap()
+    for title in titles {
+      let item = app.buttons[title].firstMatch
+      // At the largest text the menu scrolls, and what is not on screen does not exist.
+      for _ in 0..<8 where !item.waitForExistence(timeout: 2) || !item.isHittable {
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -150)))
+      }
+      try require(item, "The menu does not offer \(title).")
+      item.tap()
+    }
   }
 
   func testRunsAScriptAndStopsAnother() async throws {
@@ -74,7 +85,7 @@ import XCTest
 
     // What was stopped there is known here.
     app.navigationBars.buttons.firstMatch.tap()
-    try openTool("Run script", of: chat)
+    try chooseFromMenu("Run script")
     let run = app.buttons["scripts.run.Serve"]
     try require(run, "The run is not listed.")
     try waitUntil(run, "does not say that it ended") { $0.label.contains("Finished") }
@@ -261,15 +272,7 @@ import XCTest
 
   private func openMore(_ title: String, of chat: String) throws {
     try open(chat: chat)
-    let menu = app.buttons["thread.menu"].firstMatch
-    try require(menu, "The menu is missing.")
-    menu.tap()
-    let more = app.buttons["More"].firstMatch
-    try require(more, "The menu has no more actions.")
-    more.tap()
-    let item = app.buttons[title].firstMatch
-    try require(item, "The menu does not offer \(title)")
-    item.tap()
+    try chooseFromMenu("More", title)
   }
 
   private func line(_ text: String) -> XCUIElement {

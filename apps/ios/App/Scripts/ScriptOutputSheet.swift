@@ -76,6 +76,8 @@ struct ScriptOutputSheet: View {
           .accessibilityIdentifier("scripts.output.notice")
       }
     }
+    // The output takes what is left; it would else shorten the words to one line.
+    .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, .ryco.pageInset)
     .padding(.vertical, .ryco.x3)
@@ -171,6 +173,7 @@ struct ScriptOutputSheet: View {
     }
     .buttonStyle(.rycoDecision(isPrimary: false))
     .disabled(runner.isBusy)
+    .fixedSize(horizontal: false, vertical: true)
     .padding(.horizontal, .ryco.pageInset)
     .padding(.vertical, .ryco.x3)
   }

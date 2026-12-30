@@ -54,6 +54,14 @@ import XCTest
     app.typeText(text)
   }
 
+  /// The system draws its button anew when the clipboard changes, and that one takes the touch.
+  private func tapPaste() throws {
+    settle(1)
+    let button = app.buttons["terminal.paste"].firstMatch
+    try waitUntil(button, "cannot be used") { $0.exists && $0.isEnabled }
+    button.tap()
+  }
+
   func testTypesAndReadsAndStops() async throws {
     let node = try ScratchNode()
     try await startShell(node, "A shell")
@@ -135,14 +143,14 @@ import XCTest
     let node = try ScratchNode()
     try await startShell(node, "Pasting")
     UIPasteboard.general.string = "echo first$((1 + 1))\necho second$((1 + 1))\n"
-    app.descendants(matching: .any)["terminal.paste"].firstMatch.tap()
+    try tapPaste()
     let question = app.alerts.firstMatch
     try require(question, "Several lines were pasted without a question.")
     XCTAssertTrue(question.staticTexts.element(boundBy: 0).label.contains("2 lines"))
     screenshotInBothAppearances("terminal paste")
     question.buttons["Cancel"].tap()
     XCTAssertFalse(isShown("echo first"))
-    app.descendants(matching: .any)["terminal.paste"].firstMatch.tap()
+    try tapPaste()
     try require(question, "It did not ask again.")
     question.buttons["Paste"].tap()
     try waitForOutput("second")
@@ -150,7 +158,7 @@ import XCTest
     app.typeText("\n")
     try waitForOutput("second2")
     UIPasteboard.general.string = "echo third$((1 + 1))"
-    app.descendants(matching: .any)["terminal.paste"].firstMatch.tap()
+    try tapPaste()
     try waitForOutput("echo third")
     XCTAssertFalse(question.exists)
   }
@@ -168,7 +176,7 @@ import XCTest
     copy.tap()
     // Pasted back it is on screen twice.
     try type("echo again ")
-    app.descendants(matching: .any)["terminal.paste"].firstMatch.tap()
+    try tapPaste()
     try waitForOutput("again wonderful")
   }
 
