@@ -247,6 +247,8 @@ export function timelineTopic(
       const phase =
         view.availability === "missing" ? "missing" : view.detailLoaded ? "ready" : "loading";
       if (view.summary) wasTemporary = view.summary.temporary !== undefined;
+      // Tried, and out of reach. While it connects the chat may yet arrive.
+      const isAway = view.environment?.connectionState === "offline";
       const load = view.environmentState?.threadHistoryLoadByThreadId?.[reader.threadId]?.messages;
       const loading = load?.status === "loading";
       const failed = load?.status === "error";
@@ -257,15 +259,16 @@ export function timelineTopic(
           emptyState:
             phase === "missing"
               ? missingState(wasTemporary)
-              : lists.rows.length > 0
+              : lists.rows.length > 0 || (phase === "loading" && !isAway)
                 ? null
                 : {
                     title: thread?.title.trim() || "Loading task",
                     detail:
-                      cached.emptyStateDetail ??
-                      (phase === "ready"
-                        ? "No messages yet. Send one to get started."
-                        : "Syncing the conversation from the node."),
+                      phase === "loading"
+                        ? threadTexts.read()("conversation.unread", {
+                            machine: view.environment?.label ?? "",
+                          })
+                        : (cached.emptyStateDetail ?? "No messages yet. Send one to get started."),
                   },
           older: {
             available: view.hasOlderMessages,

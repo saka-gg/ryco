@@ -181,7 +181,7 @@ import {
   selectAgentControlProposalsForThread,
   useAgentControlStore,
 } from "../../state/agentControlRuntime";
-import { useHasSavedThreadBody } from "../../persistence/savedThreadBodies";
+import { useHasSavedThreadBody } from "../../persistence/useHasSavedThreadBody";
 import { useAgentControlSync } from "../../state/agentControlSync";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHomeWorkspaceData } from "../../state/homeData";

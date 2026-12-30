@@ -31,7 +31,7 @@ public struct AppDatabases: Sendable {
   /// code sets its journal mode and owns its tables and migrations. Not in backups:
   /// the machines have all of it.
   public func clientCache() -> SQLiteDatabase {
-    SQLiteDatabase(path: path(Self.clientCacheName), isExcludedFromBackup: true)
+    SQLiteDatabase(path: path(Self.clientCacheName), isReplaceable: true)
   }
 
   private func path(_ name: String) -> String {

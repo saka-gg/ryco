@@ -118,6 +118,8 @@ export interface EnvironmentRowsWrite {
 }
 
 export interface SnapshotDb {
+  /** How often the file turned out empty while in use: whatever was written before is gone. */
+  readonly startedOver?: () => number;
   /** Machines' envelopes, most recently written first (the launch read). */
   readonly loadEnvironmentEnvelopes: () => Promise<ReadonlyArray<StoredEnvironmentEnvelopeRow>>;
   /** One machine's thread rows in list order (the launch read). */
@@ -292,9 +294,30 @@ export function createSnapshotDb(open: () => Promise<SnapshotDbHandle>): Snapsho
   // Single-flight open + one-time DDL; a failed open clears the slot so a
   // later call can retry instead of caching the rejection forever.
   let handlePromise: Promise<SnapshotDbHandle> | null = null;
+  let startedOver = 0;
+  /** A damaged file is replaced by an empty one while it is in use: the next call makes its tables. */
+  const reopening = (handle: SnapshotDbHandle): SnapshotDbHandle => {
+    const watched = async <T>(result: Promise<T>): Promise<T> => {
+      try {
+        return await result;
+      } catch (error) {
+        if (/no such table/iu.test(String(error)) && handlePromise !== null) {
+          handlePromise = null;
+          startedOver += 1;
+        }
+        throw error;
+      }
+    };
+    return {
+      execAsync: (sql) => watched(handle.execAsync(sql)),
+      getAllAsync: (sql, params) => watched(handle.getAllAsync(sql, params)),
+      getFirstAsync: (sql, params) => watched(handle.getFirstAsync(sql, params)),
+      runAsync: (sql, params) => watched(handle.runAsync(sql, params)),
+    };
+  };
   const acquire = (): Promise<SnapshotDbHandle> => {
     handlePromise ??= (async () => {
-      const handle = await open();
+      const handle = reopening(await open());
       await handle.execAsync("PRAGMA journal_mode = WAL;");
       await handle.execAsync(DDL);
       return handle;
@@ -328,6 +351,7 @@ export function createSnapshotDb(open: () => Promise<SnapshotDbHandle>): Snapsho
     });
 
   return {
+    startedOver: () => startedOver,
     loadEnvironmentEnvelopes: async () => {
       const handle = await acquire();
       const rows = await handle.getAllAsync<{

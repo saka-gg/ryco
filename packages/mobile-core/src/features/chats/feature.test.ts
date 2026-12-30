@@ -885,9 +885,12 @@ describe("a project's picture", () => {
     host.readIcon.mockResolvedValue(png);
     await icon("r1", "kept");
     const kept = async () =>
-      (await host.clientCache.getAllAsync("SELECT * FROM saved_queries", [])).map((row) =>
-        JSON.stringify(row),
-      );
+      (
+        await host.clientCache.getAllAsync(
+          "SELECT * FROM saved_queries WHERE query_key <> 'server-config'",
+          [],
+        )
+      ).map((row) => JSON.stringify(row));
     await eventually(async () => expect(await kept()).toHaveLength(1));
     expect((await kept())[0]).toContain("kept");
   });
@@ -900,7 +903,10 @@ describe("a project's picture", () => {
     await icon(null, "p2");
     // The app keeps them after a moment, not with every answer.
     await eventually(async () => {
-      const rows = await host.clientCache.getAllAsync("SELECT * FROM saved_queries", []);
+      const rows = await host.clientCache.getAllAsync(
+        "SELECT * FROM saved_queries WHERE query_key <> 'server-config'",
+        [],
+      );
       expect(rows).toHaveLength(2);
     });
 

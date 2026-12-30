@@ -25,7 +25,9 @@ function start(getItem: () => Promise<string | null> = async () => null) {
   });
   const content = createSavedContent({
     db: createSnapshotDb(async () => cache),
+    catalog: { get: () => null, requireStoredRecords: async () => undefined },
     preferences,
+    firstScreen: () => [],
     appLifecycle: {
       isForeground: () => true,
       isOnline: () => true,

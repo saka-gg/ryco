@@ -53,6 +53,8 @@ export default {
 
   "steer.pickup": "Der Agent liest das beim nächsten Schritt",
 
+  "conversation.unread":
+    "Dieser Chat wurde auf diesem iPhone noch nicht geöffnet. Er lädt, sobald {machine} wieder da ist.",
   "artifacts.empty":
     "Hier erscheinen Seiten und Dateien, die der Agent in diesem Chat veröffentlicht.",
   "artifacts.older": "Frühere Artefakte laden",

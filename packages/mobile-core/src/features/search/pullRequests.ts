@@ -27,7 +27,7 @@ type Read = Parameters<typeof derivePullRequestListScreen>[0]["reads"]["state"];
  * rules. The host is asked only once there is something to search.
  */
 export function openPullRequestSearch(
-  core: Pick<PhoneCore, "hub" | "registry" | "settings" | "pullRequests">,
+  core: Pick<PhoneCore, "hub" | "platform" | "registry" | "settings" | "pullRequests">,
   isFocused: () => boolean,
   onChange: () => void,
 ): SearchSource & { readonly onFocus: () => void } {

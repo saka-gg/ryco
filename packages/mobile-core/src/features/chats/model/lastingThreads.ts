@@ -3,7 +3,7 @@ import {
   type SidebarThreadOrStub,
 } from "@ryco/client-runtime/state/threads";
 
-import { savableThreads } from "./savableHomeChats.ts";
+import { savableThreadLinks } from "../../../persistence/savableThreads.ts";
 
 const keyOf = (environmentId: string, threadId: string) => `${environmentId}:${threadId}`;
 
@@ -31,9 +31,19 @@ export function lastingThreads(
     }
     return false;
   };
-  // Those it started are left out while their links still say so.
-  const started = new Set(
-    threads.filter((thread) => thread.temporary === undefined && goes(thread)),
+  // Drop pointers to the hidden descendants as well as to their temporary parents.
+  const hidden = new Set<string>(threads.filter(goes).map(({ id }) => id));
+  return withoutHiddenThreads(threads, hidden);
+}
+
+/** Strip every reference to chats that cannot leave the live list. */
+export function withoutHiddenThreads(
+  threads: ReadonlyArray<SidebarThreadOrStub>,
+  hidden: ReadonlySet<string>,
+): ReadonlyArray<SidebarThreadOrStub> {
+  const parents = new Map<string, string | undefined>(
+    threads.map((thread) => [thread.id, thread.lineage?.parentThreadId]),
   );
-  return savableThreads(threads.filter((thread) => !started.has(thread)));
+  const stripLinks = savableThreadLinks(hidden, (id) => parents.get(id));
+  return threads.filter((thread) => !hidden.has(thread.id)).map(stripLinks);
 }

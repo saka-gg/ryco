@@ -17,7 +17,10 @@ import { WS_METHODS } from "@ryco/contracts/rpc";
 
 import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
-import { isContentTurnedOff, type ThreadContentCacheSetting } from "./threadContentSetting";
+import {
+  isContentTurnedOff,
+  type ThreadContentCacheSetting,
+} from "@ryco/mobile-core/persistence/threadContentSetting";
 import {
   planSavedQueryEvictions,
   storedSavedQueryVersion,

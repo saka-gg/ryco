@@ -40,7 +40,10 @@ struct RootTabs: View {
       }
     }
     .tint(.ryco.primary)
-    .onAppear { waiting = waiting ?? core.subscribe(to: ChatsWaitingTopic()) }
+    .onAppear {
+      LaunchMark.workspace.reached()
+      waiting = waiting ?? core.subscribe(to: ChatsWaitingTopic())
+    }
   }
 
   private func label(of tab: NavigationTab) -> String {

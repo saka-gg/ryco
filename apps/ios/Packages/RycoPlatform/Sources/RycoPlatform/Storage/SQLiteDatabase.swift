@@ -50,7 +50,7 @@ public struct SQLiteError: Error, Equatable, LocalizedError {
 /// use `transaction` on the same database: SQLite has no nested `BEGIN`.
 public final class SQLiteDatabase: Sendable {
   public let path: String
-  private let isExcludedFromBackup: Bool
+  private let isReplaceable: Bool
   private let queue: DispatchQueue
   private let prepare: @Sendable (SQLiteConnection) throws -> Void
   /// Read and written on `queue` only.
@@ -59,13 +59,14 @@ public final class SQLiteDatabase: Sendable {
   private nonisolated(unsafe) var marked: Set<String> = []
 
   /// `prepare` runs once after each open, before any other statement.
-  /// `isExcludedFromBackup` is for what the app can fetch again.
+  /// `isReplaceable` is for what the app can fetch again: it stays out of backups, and a file that
+  /// cannot be read any more is removed and started over.
   public init(
-    path: String, isExcludedFromBackup: Bool = false,
+    path: String, isReplaceable: Bool = false,
     prepare: @escaping @Sendable (SQLiteConnection) throws -> Void = { _ in }
   ) {
     self.path = path
-    self.isExcludedFromBackup = isExcludedFromBackup
+    self.isReplaceable = isReplaceable
     self.prepare = prepare
     queue = DispatchQueue(label: "dev.ryco.platform.sqlite", qos: .userInitiated)
   }
@@ -77,6 +78,7 @@ public final class SQLiteDatabase: Sendable {
     try await withCheckedThrowingContinuation { continuation in
       queue.async {
         let result = Result { try body(self.openConnection()) }
+        if case .failure(let error) = result { self.removeIfUnreadable(after: error) }
         self.markForBackup()
         continuation.resume(with: result)
       }
@@ -95,7 +97,7 @@ public final class SQLiteDatabase: Sendable {
 
   /// The mark is on each file, and SQLite makes and removes the log as it goes.
   private func markForBackup() {
-    guard isExcludedFromBackup, connection != nil else { return }
+    guard isReplaceable, connection != nil else { return }
     for suffix in ["", "-wal", "-shm"] where !marked.contains(suffix) {
       var file = URL(fileURLWithPath: path + suffix)
       guard FileManager.default.fileExists(atPath: path + suffix) else { continue }
@@ -148,10 +150,34 @@ public final class SQLiteDatabase: Sendable {
         at: URL(fileURLWithPath: path).deletingLastPathComponent(),
         withIntermediateDirectories: true)
     }
-    let opened = try SQLiteConnection(path: path)
-    try prepare(opened)
+    let opened: SQLiteConnection
+    do {
+      opened = try readableConnection()
+    } catch where removeIfUnreadable(after: error) {
+      opened = try readableConnection()
+    }
     connection = opened
     return opened
+  }
+
+  private func readableConnection() throws -> SQLiteConnection {
+    let opened = try SQLiteConnection(path: path)
+    // SQLite looks at the file with the first statement that needs it.
+    if isReplaceable { _ = try opened.first("SELECT count(*) FROM sqlite_schema") }
+    try prepare(opened)
+    return opened
+  }
+
+  /// Removes a replaceable file whose content is damaged; the next call starts a new one.
+  @discardableResult
+  private func removeIfUnreadable(after error: any Error) -> Bool {
+    guard isReplaceable, let error = error as? SQLiteError,
+      error.code & 0xFF == SQLITE_NOTADB || error.code & 0xFF == SQLITE_CORRUPT
+    else { return false }
+    connection = nil
+    marked = []
+    for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+    return true
   }
 }
 

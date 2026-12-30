@@ -8,6 +8,8 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
 
+import { withoutHiddenThreads } from "./lastingThreads.ts";
+
 import {
   beganAt,
   byKey,
@@ -358,6 +360,35 @@ export const withGroupChoice = (
   }
   return next;
 };
+
+/**
+ * The chats that are still in a group once the temporary ones are taken out of this one, with
+ * whether that group is finished; null while no chat is temporary. One may be all that held the
+ * others together, also while it is not listed itself.
+ */
+export function doneWithoutTemporary(
+  group: HomeGroup,
+  threads: ReadonlyArray<SidebarThreadOrStub>,
+): ReadonlyMap<string, boolean> | null {
+  const temporaryIds = new Set<string>(
+    threads.flatMap((thread) =>
+      "temporary" in thread && thread.temporary !== undefined ? [thread.id] : [],
+    ),
+  );
+  if (temporaryIds.size === 0) return null;
+  const { groups } = groupWorkRows({
+    rows: group.chats.flatMap(({ row }) => (row.temporary === true ? [] : [row])),
+    threads: withoutHiddenThreads(threads, temporaryIds),
+    environments: [],
+    isEligible: () => true,
+    isFinished: (row) => row.finished === true,
+  });
+  return new Map(
+    groups.flatMap(({ rows, summary }) =>
+      rows.map(({ key }) => [key, isWorkGroupDone(summary)] as const),
+    ),
+  );
+}
 
 /** The rows of a chat on its own or of a group, with its chats while it is open. */
 export function entryRows(

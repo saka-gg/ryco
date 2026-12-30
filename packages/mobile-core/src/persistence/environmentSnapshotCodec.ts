@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@ryco/contracts";
+import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { WorktreeId } from "@ryco/contracts/worktree";
 import { projectKindOf } from "@ryco/shared/projectKind";
 import {
@@ -27,7 +27,8 @@ import {
 } from "@ryco/client-runtime/state/workspace";
 import type { OrchestrationThreadActivity } from "@ryco/contracts";
 
-import { payloadByteLength, payloadHash } from "./snapshotDb";
+import { savableThreadLinks, savableWorktrees } from "./savableThreads.ts";
+import { payloadByteLength, payloadHash } from "./snapshotDb.ts";
 import type {
   ArchivedThreadStub,
   EnvironmentState,
@@ -35,7 +36,7 @@ import type {
   SidebarThreadOrStub,
   SidebarWorktreeSummary,
   ThreadShellOrStub,
-} from "../state/threadsRuntime";
+} from "@ryco/client-runtime/state/threads";
 import { isObjectLike, isRecord } from "@ryco/shared/unknownValue";
 
 /**
@@ -137,11 +138,19 @@ function threadRecency(summary: SidebarThreadOrStub): number {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-/** A cached row never claims live activity; a stub claims none to begin with. */
+/**
+ * A cached row never claims live activity; a stub claims none to begin with. Of queued messages it
+ * keeps how many there are, not what the next one says.
+ */
 function withoutLiveState(summary: SidebarThreadOrStub): SidebarThreadOrStub {
-  return isArchivedThreadStub(summary)
-    ? summary
-    : { ...summary, session: null, backgroundLiveness: null };
+  if (isArchivedThreadStub(summary)) return summary;
+  const { followUpQueueSummary: queue, ...rest } = summary;
+  return {
+    ...rest,
+    session: null,
+    backgroundLiveness: null,
+    ...(queue === undefined ? {} : { followUpQueueSummary: { ...queue, headPreview: "" } }),
+  };
 }
 
 /**
@@ -207,9 +216,10 @@ export interface EnvironmentRows {
 function envelopeOf(
   environmentState: Pick<
     EnvironmentState,
-    "projectIds" | "projectById" | "worktreeIds" | "worktreeById"
+    "projectIds" | "projectById" | "worktreeIds" | "worktreeById" | "sidebarThreadSummaryById"
   >,
   environmentId: EnvironmentId,
+  temporaryIds: ReadonlySet<string> | undefined,
 ): StoredEnvironmentEnvelope {
   return {
     schemaVersion: ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
@@ -218,10 +228,17 @@ function envelopeOf(
       const project = environmentState.projectById[projectId];
       return project ? [project] : [];
     }),
-    worktrees: (environmentState.worktreeIds ?? []).flatMap((worktreeId) => {
-      const worktree = environmentState.worktreeById?.[worktreeId];
-      return worktree ? [worktree] : [];
-    }),
+    worktrees: savableWorktrees(
+      (environmentState.worktreeIds ?? []).flatMap((worktreeId) => {
+        const worktree = environmentState.worktreeById?.[worktreeId];
+        return worktree ? [worktree] : [];
+      }),
+      Object.values(environmentState.sidebarThreadSummaryById).map((summary) => ({
+        worktreeId: summary.worktreeId ?? null,
+        temporary: summary.temporary !== undefined,
+      })),
+      temporaryIds,
+    ),
   };
 }
 
@@ -307,6 +324,8 @@ export interface EnvironmentRowSerializer {
     environmentId: EnvironmentId,
     options?: {
       readonly content?: boolean;
+      /** Temporary chats of any machine and the worktrees they used: nothing saved names one. */
+      readonly temporaryIds?: ReadonlySet<string>;
       readonly readSequence?: (threadId: string) => number | null;
     },
   ) => EnvironmentRows;
@@ -380,7 +399,7 @@ export function createEnvironmentRowSerializer(
     environmentId,
     options,
   ) => {
-    const nextEnvelope = envelopeOf(environmentState, environmentId);
+    const nextEnvelope = envelopeOf(environmentState, environmentId, options?.temporaryIds);
     if (
       envelope === null ||
       envelope.source.projects.length !== nextEnvelope.projects.length ||
@@ -394,13 +413,30 @@ export function createEnvironmentRowSerializer(
     }
     const envelopeBytes = payloadByteLength(envelope.json);
 
+    const temporaryIds = new Set<string>(options?.temporaryIds);
+    for (const threadId of environmentState.threadIds) {
+      if (environmentState.sidebarThreadSummaryById[threadId]?.temporary !== undefined) {
+        temporaryIds.add(threadId);
+      }
+    }
+    const savable =
+      temporaryIds.size === 0
+        ? null
+        : savableThreadLinks(
+            temporaryIds,
+            (id) => environmentState.threadShellById[id as ThreadId]?.lineage?.parentThreadId,
+          );
     const candidates: StoredEnvironmentSnapshotThread[] = [];
     for (const threadId of environmentState.threadIds) {
       const shell = environmentState.threadShellById[threadId];
       const summary = environmentState.sidebarThreadSummaryById[threadId];
       // A temporary chat is never saved on a device: its node deletes it, and a copy would outlive it.
       if (!shell || !summary || summary.temporary !== undefined) continue;
-      candidates.push({ shell, summary });
+      candidates.push(
+        savable === null
+          ? { shell, summary }
+          : { shell: savable(shell), summary: savable(summary) },
+      );
     }
     // The count cap needs only archive state and recency, so it runs before
     // anything is serialized: threads beyond it are neither stringified nor

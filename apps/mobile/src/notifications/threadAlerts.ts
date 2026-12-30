@@ -13,7 +13,7 @@ import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
-import { requestSavedThreadBody } from "../persistence/savedThreadBodies";
+import { requestSavedThreadBody } from "@ryco/mobile-core/persistence/savedThreadBodies";
 import { isAppInFront } from "../platform/appInFront";
 
 export { startMobileThreadAlerts } from "@ryco/mobile-core/features/notifications/model/threadAlertDelivery";

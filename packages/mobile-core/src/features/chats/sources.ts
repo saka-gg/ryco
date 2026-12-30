@@ -65,7 +65,9 @@ export type Workspace = {
 };
 
 /** The listed machines and what the store holds of them, without what sharing mode hides. */
-export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry" | "settings">) {
+export function workspaceSource(
+  core: Pick<PhoneCore, "hub" | "platform" | "registry" | "settings">,
+) {
   const environments = homeEnvironmentsSource(core);
   const stabilizeThreads = createHomeSummaryStabilizer<Threads[number]>();
   const { sharingMode } = core.settings;

@@ -25,7 +25,7 @@ import {
 } from "@ryco/contracts";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import * as Schema from "effect/Schema";
-import { vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import type { FeatureContract, TopicDefinition } from "../../src/bridge/define.ts";
 import type { Feature } from "../../src/bridge/implement.ts";
@@ -36,6 +36,7 @@ import { resetSavedProjectIconsForTests } from "../../src/persistence/savedProje
 import { createPhoneCore, type PhoneCore } from "../../src/runtime.ts";
 import { createFakeWidgetDevice } from "./fakeWidgetDevice.ts";
 import { createTestClientCache } from "./clientCache.ts";
+import { eventually } from "./eventually.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
 import { createFakeNotifications } from "./fakeNotifications.ts";
@@ -179,6 +180,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     setItem: async (key: string, value: string) => void storage.set(key, value),
     removeItem: async (key: string) => void storage.delete(key),
   };
+  const lifecycleListeners = new Set<Parameters<AppLifecycleService["subscribe"]>[0]>();
   const scheduleFrame = (callback: () => void) => queueMicrotask(callback);
   const core = createPhoneCore({
     config: { clientMode: "standard" },
@@ -187,7 +189,10 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     appLifecycle: options.appLifecycle ?? {
       isForeground: () => true,
       isOnline: () => true,
-      subscribe: () => () => undefined,
+      subscribe: (listener) => {
+        lifecycleListeners.add(listener);
+        return () => lifecycleListeners.delete(listener);
+      },
     },
     kv,
     openClientCache: async () => clientCache,
@@ -215,7 +220,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
   await catalog.waitForHydration();
-  const stopSavedContent = core.savedContent.start();
+  const stopsSaved = [core.savedContent.start(), core.groupChoices.start()];
   const stop = options.start?.(core);
 
   const dispatchCommand = vi.fn(async (_command: Fields): Promise<unknown> => ({ sequence: 2 }));
@@ -313,6 +318,11 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     writeEnvironmentServerConfig(environmentId, edit(serverConfig(environmentId, label)));
     setConnected(environmentId, true, role);
   };
+  /** Pairs a machine that is still paired after a relaunch. */
+  const pairMachine = async (environmentId: EnvironmentIdType, label: string) => {
+    addMachine(environmentId, label);
+    await catalog.persistRecord(catalog.get(environmentId)!);
+  };
   let sequence = 0;
   /** A machine's whole list arrives. */
   const sync = (
@@ -336,6 +346,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
       threads,
     });
     useStore.setState((state) => syncServerShellSnapshot(state, shell, environmentId));
+    core.savedContent.markChanged(environmentId);
   };
 
   const openTopic = <Topic extends TopicDefinition>(name: string, params: unknown) => {
@@ -367,6 +378,13 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     retain,
     release,
     addMachine,
+    pairMachine,
+    /** The app leaves the front, which writes down what waits. */
+    leaveFront: () => {
+      for (const listener of [...lifecycleListeners]) listener("background");
+    },
+    /** What the last run saved is on screen, or nothing was. */
+    launched: () => eventually(() => expect(core.savedContent.launched.read()).toBe(true)),
     sync,
     setConnected,
     setSocketOpen,
@@ -385,7 +403,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     dispose: () => {
       server.dispose();
       stop?.();
-      stopSavedContent();
+      for (const stopSaved of stopsSaved) stopSaved();
     },
   };
 }

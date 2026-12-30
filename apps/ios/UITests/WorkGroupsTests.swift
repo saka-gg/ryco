@@ -347,13 +347,6 @@ import XCTest
 
   // MARK: Helpers
 
-  /// The row's middle may be its button.
-  private func tapTitle(of group: XCUIElement) {
-    group.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0)).withOffset(
-      CGVector(dx: 0, dy: 20)
-    ).tap()
-  }
-
   /// VoiceOver does not stop at it, so it is found by its place: left of the arrow.
   private func tapCapsule(of group: XCUIElement) {
     group.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(
