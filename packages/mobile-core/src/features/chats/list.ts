@@ -1,4 +1,3 @@
-import { hostedHubStore } from "@ryco/client-runtime/authorization";
 import {
   getEnvironmentServerConfigsSnapshot,
   subscribeEnvironmentServerConfigs,
@@ -16,7 +15,7 @@ import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import { subscribeMobileNativeE2eeEnrollment } from "../../hostedHub/e2eeEnrollment.ts";
-import { subscribeHubLaunchState } from "../../hostedHub/retainedSessionAccess.ts";
+import { hubLaunchFacts } from "../access/hubLaunchFacts.ts";
 import { isAwaitingHubMachines, settledHubNodes } from "../hub/hubMachines.ts";
 import type { chatsContract } from "./contract.ts";
 import { createHomeChats, type HomeChats } from "./homeChats.ts";
@@ -164,7 +163,8 @@ export function createChatsList(session: ChatsSession) {
   const { core, view, groupChoices, focused, checking, waits, prefetch } = session;
   const { catalog } = core.registry;
   const { appLifecycle } = core.platform;
-  const { preferences } = core;
+  const { preferences, savedContent } = core;
+  const launch = hubLaunchFacts(core);
   const home = createHomeChats(session);
   const reach = homeMachinesSource(core);
   const requestTexts = createRequestTexts();
@@ -553,6 +553,12 @@ export function createChatsList(session: ChatsSession) {
     for (const { key } of waiting) waits.add(key);
     // Machines at hand are listed; only a phone without one waits for the Hub's.
     const awaitingMachines = environments.length === 0 && isAwaitingHubMachines(trust);
+    // Only the empty state waits. Show saved or live rows on the first update that has them.
+    const awaitingSavedRows =
+      listed.chats.length === 0 &&
+      (!launch.savedRowsDecided() ||
+        (!savedContent.launched.read() &&
+          (environments.length === 0 || environments.some(({ shellCurrent }) => !shellCurrent))));
     const line = lineOf({
       machines,
       selected: nodeScope,
@@ -581,6 +587,7 @@ export function createChatsList(session: ChatsSession) {
       loading:
         !(catalog.hasHydrated() && preferences.isPreferencesHydrated()) ||
         awaitingMachines ||
+        awaitingSavedRows ||
         environments.some(
           ({ shellCurrent, connectionState }) => !shellCurrent && connectionState !== "offline",
         ),
@@ -653,8 +660,8 @@ export function createChatsList(session: ChatsSession) {
           reach.subscribe,
           homeTexts.subscribe,
           catalog.subscribeHydration,
-          (changed) => hostedHubStore.subscribe(changed),
-          subscribeHubLaunchState,
+          savedContent.launched.subscribe,
+          launch.subscribe,
           subscribeMobileNativeE2eeEnrollment,
           view.subscribe,
           groupChoices.subscribe,

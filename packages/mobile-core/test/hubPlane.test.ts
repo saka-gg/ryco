@@ -707,7 +707,8 @@ describe("what an ended account leaves on the phone", () => {
     const gate = again.subscribe("access.gate", {});
     type Gate = (typeof accessContract)["topics"]["gate"];
     await vi.waitFor(() => expect(again.value<Gate>(gate).state.status).toBe("unlocked"), WAIT);
-    // The lists come with the gate, not after it.
+    // The gate can open before the cached list arrives.
+    await again.until(() => expect(again.chatsOf(hosted.machine)).toEqual(CHATS));
     const row = again.list().lists.rows.find(({ content }) => content.kind === "chat");
     expect(row).toMatchObject({ content: { environmentId: hosted.machine } });
     const { value } = await again.run("chats.runAction", { rowId: row!.id, actionId: "archive" });
@@ -729,8 +730,8 @@ describe("what an ended account leaves on the phone", () => {
     type Gate = (typeof accessContract)["topics"]["gate"];
     await vi.waitFor(() => expect(again.value<Gate>(gate).state.status).toBe("unlocked"), WAIT);
     const chats = () => again.list().lists.rows.filter(({ content }) => content.kind === "chat");
+    await again.until(() => expect(again.chatsOf(hosted.machine)).toEqual(CHATS));
     const first = chats().map(({ id }) => id);
-    expect(first.length).toBeGreaterThan(0);
     const seen = new Set<string>();
     await vi.waitFor(
       () => {

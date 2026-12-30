@@ -13,7 +13,7 @@ import {
 import type { PhoneCore } from "../../runtime.ts";
 import { HOSTED_LAUNCH_DECISION_DEADLINE_MS, type AppAccessFacts } from "./model/appAccess.ts";
 
-/** How long an app that may open anyway waits to learn whether it may show the Hub's saved rows. */
+/** How long Chats defers its empty state while the Hub checks a saved sign-in. */
 const SAVED_ROWS_DEADLINE_MS = 1_500;
 
 /**
@@ -65,7 +65,7 @@ function createHubLaunchFacts(kv: Pick<KVService, "getItem">) {
         }),
       };
     },
-    /** Whether the first screen knows if the Hub's machines belong on it, so that none pops in. */
+    /** Whether Chats can rule out more saved rows from the Hub at launch. */
     savedRowsDecided: (): boolean =>
       savedRowsWaited ||
       getCachedHubNodeRoster().length === 0 ||

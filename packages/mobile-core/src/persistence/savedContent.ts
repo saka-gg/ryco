@@ -22,7 +22,7 @@ import { createSavedQueryStore } from "./savedQueryStore.ts";
 import { hydrateSavedServerConfigs, installServerConfigSaving } from "./serverConfigPersistence.ts";
 import type { SnapshotDb } from "./snapshotDb.ts";
 
-/** How long the start of the app waits for the saved lists at most. */
+/** How long Chats puts off its empty state while the saved lists load. */
 const LAUNCH_DEADLINE_MS = 1_500;
 
 export interface SavedContentUsage {
@@ -71,7 +71,7 @@ export function createSavedContent(deps: {
   };
 
   return {
-    /** The first screen waits for it, so that it opens with the lists last seen. */
+    /** Only the empty state waits for this. The workspace and any rows can appear sooner. */
     launched: { read: launched.read, subscribe: launched.subscribe },
     /** A machine's list changed: it is saved shortly after. */
     markChanged: (environmentId: EnvironmentId) => snapshots?.markDirty(environmentId),

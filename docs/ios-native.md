@@ -273,8 +273,11 @@ account and "Clear cache".
 
 - They are for showing. They open the lists under the machine as it was last seen, marked offline, and never set
   its readiness: only a live list the connection accepted allows a change.
-- `App/AppModel.swift` subscribes to the chats before the tabs exist, and the launch surface stays until the first
-  answer, so the first frame of the workspace has the chats. The core waits at most 1.5 s for the file.
+- The native access gate opens as soon as access is confirmed. Chats shows saved or live rows as they
+  arrive and defers its empty state for up to 1.5 s while the file is read. A late read cannot replace
+  a machine's live list. The Expo gate keeps its own wait for the saved workspace.
+- `RootView` opens the tabs immediately on unlock. The Chats tab owns the list subscription.
+  `LaunchMark` records the first workspace and first nonempty list separately.
 - Nothing of a temporary chat is saved, nor a pointer to one from another chat, nor the checkout only it used
   (`savableThreads.ts`). A pointer to one this phone never knew as temporary cannot be told from any other and
   stays, as an id. That is taken out before a list is written, so a screen that reads a saved list has
@@ -470,7 +473,7 @@ then the rest). A chip shows one section.
   chats form a group is decided by the shared `groupWorkRows`. Two constants in `homeGroupModel.ts` say whether a
   group starts open (`GROUPS_START_OPEN`) and whether the search finds groups (`SEARCH_FINDS_GROUPS`). What was
   opened is saved (`model/groupChoices.ts`) until the group finishes or goes on.
-- The list starts with the saved lists. A group is made from the chats that were saved, so a temporary chat counts
+- Saved rows can appear before a machine answers. A group is made from the chats that were saved, so a temporary chat counts
   in it only while its machine is there.
 - A wait counts from the chat's last change.
 - A row under Working never repeats the word: it says for how long (`workOf`). A session can go on after its
@@ -751,7 +754,7 @@ its target, which the screen opens through the router.
   switched off keeps them until they go out of date.
 - **Temporary chats** are in none of it, nor the chats their agents started (`chats/model/lastingThreads.ts`):
   what is written outside the app outlives them. What is left names none of them either, by the rule of what may be
-  saved (`savableThreads`), so nothing a work group says of one gets out.
+  saved (`savableThreadLinks`), so nothing a work group says of one gets out.
 - **Offline** the last timeline stays and goes out of date on its own. The limits go at once when their machine
   leaves the list or this phone loses owner access to it.
 - **To see them**: `WidgetRenderTests` draws the card and every family in every state, light and dark, at the

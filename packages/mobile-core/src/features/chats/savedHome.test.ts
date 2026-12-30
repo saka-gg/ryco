@@ -14,6 +14,7 @@ import {
 } from "../../../test/support/chatsHost.ts";
 import { eventually, settle } from "../../../test/support/eventually.ts";
 import { purgeEnvironmentDeviceData } from "../../persistence/environmentDevicePurge.ts";
+import { appAccessSource } from "../access/source.ts";
 
 let host: Awaited<ReturnType<typeof startChatsHost>>;
 const startedBy = (parent: string) => ({
@@ -66,6 +67,30 @@ async function relaunch() {
   await host.launched();
 }
 
+/** Stop a relaunch just before SQLite hands back the saved chats. */
+async function relaunchWithRowsHeld() {
+  host.sync([thread("saved")]);
+  await saved(["saved"]);
+  const { storage, clientCache } = host;
+  host.dispose();
+  vi.restoreAllMocks();
+  const reading = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  host = await startChatsHost(storage, {
+    ...clientCache,
+    getAllAsync: async <T>(...args: Parameters<typeof clientCache.getAllAsync>) => {
+      const rows = await clientCache.getAllAsync<T>(...args);
+      if (args[0].includes("SELECT thread_id, payload FROM environment_threads")) {
+        reading.resolve();
+        await resume.promise;
+      }
+      return rows;
+    },
+  });
+  await reading.promise;
+  return resume.resolve;
+}
+
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   host = await startChatsHost();
@@ -104,6 +129,40 @@ const day = () => [
 ];
 
 describe("the home after a restart", () => {
+  it("opens the workspace while the saved list is still on its way", async () => {
+    const resume = await relaunchWithRowsHeld();
+    vi.spyOn(host.core.registry.catalog, "readBearerToken").mockResolvedValue("paired");
+    const gate = appAccessSource(host.core);
+    const stop = gate.subscribe(() => {});
+    try {
+      await eventually(() => expect(gate.read()).toBe("unlocked"));
+      expect(host.core.savedContent.launched.read()).toBe(false);
+      const list = openList();
+      expect(ids(list)).toEqual([]);
+      expect(list.read().state).toMatchObject({ loading: true, emptyState: null });
+      resume();
+      await host.until(() => expect(ids(list)).toContain(rowId("saved")));
+      expect(list.read().state).toMatchObject({ loading: false, emptyState: null });
+      expect(gate.read()).toBe("unlocked");
+    } finally {
+      resume();
+      stop();
+    }
+  });
+
+  it("shows a faster live list at once and never swaps it for a late saved one", async () => {
+    const resume = await relaunchWithRowsHeld();
+    const list = openList();
+    host.addMachine(STUDIO, "Studio");
+    host.sync([thread("live")]);
+    await host.until(() => expect(ids(list)).toContain(rowId("live")));
+    expect(list.read().state.loading).toBe(false);
+    resume();
+    await host.launched();
+    expect(ids(list)).toContain(rowId("live"));
+    expect(JSON.stringify(list.deltas())).not.toContain(rowId("saved"));
+  });
+
   it("is there before any machine answered, as it was", async () => {
     host.sync([...day(), thread("page", { projectId: "site" })], {
       projects: [project("ryco", "ryco"), project("site", "site")],
