@@ -654,7 +654,8 @@ import XCTest
     let all = app.buttons["tasks.scheduled.all"]
     try require(all, "The automations are not over the tasks.", within: 40)
     try show(row(task))
-    app.swipeDown(velocity: .fast)
+    // Back to the top, however many tasks the tests before left.
+    for _ in 0..<8 where !(all.exists && all.isHittable) { app.swipeDown(velocity: .fast) }
     screenshotInBothAppearances("tasks schedules")
     let first = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH 'tasks.scheduled.' AND identifier != %@", "tasks.scheduled.all")
