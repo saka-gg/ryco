@@ -79,14 +79,7 @@ import SwiftUI
       if let ask = answer.ask {
         self.ask = ask
         // A row of the conversation cannot show a sheet; the screen around it does.
-        if isInPlace {
-          if let other = chat.askingPage, other !== self, other.ask != nil {
-            // One at a time, and never another one under the reader's finger. The page hears no.
-            self.answer(send: false)
-          } else {
-            chat.askingPage = self
-          }
-        }
+        if isInPlace { chat.askingPage = self }
       }
       // Only the web opens, and only outside the app.
       if let url = answer.url.flatMap(URL.init(string:)),
