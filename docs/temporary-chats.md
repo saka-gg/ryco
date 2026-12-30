@@ -112,7 +112,9 @@ If the provider or Git refuses, the node tries five times and then leaves that p
   [node link](linked-nodes.md). An agent that knows the id can still read it.
 - The daily recap.
 - Notifications, except as "Temporary chat", without title and text.
-- The lists of a [shared screen](sharing-mode.md), while sharing mode is on.
+- A [shared screen](sharing-mode.md), while sharing mode is on: every list leaves it out, and what
+  another chat says of it does not name it. The chat you have open is covered until you choose
+  **Show anyway**.
 - [Saved cloud history](hub-connector.md) and the caches that apps keep of threads and messages. A
   device that is offline shows no temporary chat after a restart.
 - **Continue on another computer**: keep the chat first.
