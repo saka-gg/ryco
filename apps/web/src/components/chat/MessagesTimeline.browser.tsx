@@ -27,7 +27,7 @@ import {
 } from "../../session-logic";
 import type { ChatMessage } from "../../types";
 import { page, userEvent } from "vite-plus/test/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 import { useTierOverrideStore } from "../../tierOverrideStore";
 import { syncDocumentPresentationTier } from "../../lib/presentationTier";
@@ -137,7 +137,7 @@ import {
 } from "../../environmentApi";
 import { __rememberHtmlRenderSourceForTests } from "./useHtmlRenderSource";
 import { useUiStateStore } from "~/uiStateStore";
-import { type EnvironmentState, useStore } from "../../store";
+import { selectEnvironmentState, useStore } from "../../store";
 import {
   createQuoteCitation,
   expandQuoteCitations,
@@ -234,6 +234,20 @@ function buildProps() {
     workspaceRoot: undefined,
     onIsAtEndChange: vi.fn(),
   };
+}
+
+// The machine has answered with no threads, so the source is known to be gone.
+function seedEmptyShell() {
+  const state = useStore.getState();
+  onTestFinished(() => useStore.setState({ environmentStateById: state.environmentStateById }));
+  useStore.setState({
+    environmentStateById: {
+      [EnvironmentId.make("environment-local")]: {
+        ...selectEnvironmentState(state, null),
+        bootstrapComplete: true,
+      },
+    },
+  });
 }
 
 describe("MessagesTimeline", () => {
@@ -2501,15 +2515,7 @@ describe("MessagesTimeline", () => {
     ];
 
     it("divides inherited history from the fork's own, saying where it came from", async () => {
-      // The machine's shell has arrived and has no such thread: the source is gone.
-      useStore.setState({
-        environmentStateById: {
-          [EnvironmentId.make("environment-local")]: {
-            bootstrapComplete: true,
-            threadShellById: {},
-          } as unknown as EnvironmentState,
-        },
-      });
+      seedEmptyShell();
       await withTier("desktop", async () => {
         const screen = await render(
           <MessagesTimeline {...buildProps()} timelineEntries={withDivider} />,
@@ -2535,7 +2541,6 @@ describe("MessagesTimeline", () => {
           expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
         } finally {
           await screen.unmount();
-          useStore.setState({ environmentStateById: {} });
         }
       });
     });
@@ -2919,15 +2924,7 @@ describe("MessagesTimeline", () => {
     });
 
     it("marks a quote from a thread that is gone without opening anything", async () => {
-      // The machine's shell has arrived and has no such thread: the source is gone.
-      useStore.setState({
-        environmentStateById: {
-          [EnvironmentId.make("environment-local")]: {
-            bootstrapComplete: true,
-            threadShellById: {},
-          } as unknown as EnvironmentState,
-        },
-      });
+      seedEmptyShell();
       const sent = expandQuoteCitations(serializeQuoteCitation(citationOf("assistant-1")));
       const screen = await render(
         <MessagesTimeline
@@ -2944,7 +2941,6 @@ describe("MessagesTimeline", () => {
         expect(useQuoteSourceJumpStore.getState().active).toBeNull();
       } finally {
         await screen.unmount();
-        useStore.setState({ environmentStateById: {} });
       }
     });
 
