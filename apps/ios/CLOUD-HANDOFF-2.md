@@ -1,6 +1,6 @@
 # Native iPhone app · Agent 2
 
-Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `4b5ed39f0597`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
+Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `8df9357cb864`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
 
 ## Work in order
 
@@ -43,10 +43,16 @@ Open `projectExplorer.page` with both IDs. Use its action and tabs in order. Onl
 
 Expo imports all three tab models plus the common tab, problem, permission and issue-to-task helpers. The new core actions reuse the existing task writer. No task, pull request or connection implementation changed.
 
+### Find in files for the Mac
+
+Hold `fileSearch.page` with the machine and exactly one chat or project ID. The other is null. Send the unchanged input to `query` and both switches to `options`. Draw each file header, then the line number and runs, highlighting runs marked match. Open a match in `files.file` with its existing scope, relative path and one-based line as a string. At the end call `more` only when offered. A timed-out empty page waits for a Keep searching tap. Call `retry` for a failed page. Preserve the active input during a reconnect to the same folder. Close the subscription to release the search and results.
+
+Expo and native share grouping, text spans, messages and the existing search controller. Native discards invalid paths and hides server diagnostics. No query or result goes into persistent storage.
+
 ### Remaining work and decisions
 
 - No report of the six merges yet. Keep the restricted areas untouched. Reconcile this branch with integration when notified. Search still shows task and pull request subtitles from those features. Thread can pass a translator to the shared move refusal helper after its merge. Server, provider and runtime error details, host freeze notices and some direct connection descriptions can still be in the source language. Standalone design previews retain English defaults.
-- Proceed to Files. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
+- Proceed to file editing and the preview design. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
 - Browserless Hub sign-in needs a separate authentication review. Reuse Expo's shared account flow, including challenge handling, cancellation, session installation, secure storage and sign-out. Keep credentials out of topic snapshots, saved lists and logs. A native passkey prompt also needs the associated domain entitlement and a matching Hub association. Keep browser sign-in until reviewed.
 - Should saved project instructions and scripts be cached on the phone? Recommend no additional persistence pending the owner's file protection decision. Should the project page expose scripts? Recommend a link to the existing actions screen. No decision was implemented.
 
@@ -57,6 +63,8 @@ Expo imports all three tab models plus the common tab, problem, permission and i
 - Cloning passed `bun run --cwd packages/mobile-core test -- src/features/projectCopy src/features/projectClone test/swiftContract.test.ts --maxWorkers=2` with 51 passed and one skipped, including 15 clone tests and 17 copy tests. The Expo add-project model passed four tests. Both mobile typechecks and `bun run i18n:check` passed. Swift generation produced 38 files.
 
 - The project page passed `bun run --cwd packages/mobile-core test -- src/features/projectExplorer src/features/projectIssues src/features/projectWorkflows src/features/projectWorkItems test/swiftContract.test.ts --maxWorkers=2` with 48 passed and one skipped, and `bun run --cwd apps/mobile test -- src/features/projectExplorer` with 58 passed. Both mobile typechecks, German completeness and the three translated-files checks passed. Web build and bundle checks passed again at 807.3 KiB for the chat route. Initial `bun run check` caught formatting in workflow runs during edits. The file was formatted before rerunning. The new Jira cancellation test initially reported `expected "vi.fn()" to be called once, but got 0 times`. It now waits for the actual list request instead of a view update. All 12 Jira tests passed on repeat.
+
+- `bun run --cwd packages/mobile-core test -- src/features/fileSearch src/features/files test/swiftContract.test.ts --maxWorkers=2` passed 65 tests with one skipped. All 11 search bridge cases passed, including purge, a changed worktree and late replies. `bun run --cwd apps/mobile test -- src/features/files` passed 60 and `bun run --cwd packages/client-runtime test -- src/state/files/contentSearch.test.ts` passed 20. Both mobile typechecks passed. Swift generation produced 43 files.
 
 ## Earlier verification on Linux
 
@@ -123,6 +131,7 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 - `Packages/RycoDesign/Sources/RycoDesign/Components/RycoTrust.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/BridgeContracts.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ConnectionContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/FileSearchContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/HubContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/NavigationContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ProjectCloneContract.swift`
