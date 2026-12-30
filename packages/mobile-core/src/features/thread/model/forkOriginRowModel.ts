@@ -51,8 +51,13 @@ export function buildForkOriginRowModel(input: {
   readonly source: ThreadAvailability;
   /** The phone is connected to the machine a moved thread came from (its Tasks open there). */
   readonly originConnected?: boolean;
+  /**
+   * What stands in for the source's title while sharing mode hides it
+   * (`isKeptNameHiddenWhileSharing`); the source is no link then. Null to name it.
+   */
+  readonly privateSource?: string | null;
 }): ForkOriginRowModel {
-  const { marker, source } = input;
+  const { marker, source, privateSource = null } = input;
   const { origin } = marker;
   const originConnected = input.originConnected === true;
   const tasks: ReadonlyArray<ForkOriginTaskLine> =
@@ -66,14 +71,14 @@ export function buildForkOriginRowModel(input: {
             : null,
           offline: originConnected ? null : FORK_ORIGIN_COPY.taskOffline(origin.machineLabel),
         }));
-  const accessibilityLabel = forkOriginAccessibleLabel(marker);
+  const accessibilityLabel = forkOriginAccessibleLabel(marker, privateSource);
   // A thread moved from another machine: its original is on that machine (archived there), so
   // this row neither links to it nor calls it gone.
   const moved = marker.origin !== undefined;
-  const available = !moved && source === "available";
+  const available = !moved && privateSource === null && source === "available";
   const missing = !moved && source === "missing";
   return {
-    headline: forkOriginHeadline(marker),
+    headline: forkOriginHeadline(marker, privateSource),
     sourceThreadId: available ? marker.sourceThreadId : null,
     sourceMessageId: available ? marker.sourceMessageId : null,
     sourceUnavailable: missing ? FORK_ORIGIN_COPY.sourceUnavailable : null,

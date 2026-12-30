@@ -8,7 +8,7 @@ import {
 } from "@ryco/client-runtime/state/session";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
-  isThreadHiddenWhileSharing,
+  isKeptNameHiddenWhileSharing,
   selectSidebarThreadSummaryByRef,
   selectThreadAvailabilityByRef,
   useStore,
@@ -163,27 +163,18 @@ export function timelineTopic(
 
   const forkOrigin = (marker: ForkOriginTimelineEntry) => {
     const ref = scopeThreadRef(reader.environmentId, marker.sourceThreadId);
-    const model = buildForkOriginRowModel({
+    const hidden = isKeptNameHiddenWhileSharing(
+      selectSidebarThreadSummaryByRef(useStore.getState(), ref),
+      sharingMode.privacy(),
+    );
+    return buildForkOriginRowModel({
       marker,
       source: selectThreadAvailabilityByRef(useStore.getState(), ref),
       originConnected:
         marker.origin !== undefined &&
         services.readApi(marker.origin.sourceEnvironmentId) !== undefined,
+      privateSource: hidden ? threadTexts.read()("fork.privateSource") : null,
     });
-    const privacy = sharingMode.privacy();
-    if (!privacy.active) return model;
-    const summary = selectSidebarThreadSummaryByRef(useStore.getState(), ref);
-    // Of a source that is not here (any more) nobody can say whether it is private.
-    if (summary && !isThreadHiddenWhileSharing(summary, privacy)) return model;
-    const withoutTitle = (text: string) =>
-      text.replace(`“${marker.sourceTitle}”`, () => threadTexts.read()("fork.privateSource"));
-    return {
-      ...model,
-      headline: withoutTitle(model.headline),
-      accessibilityLabel: withoutTitle(model.accessibilityLabel),
-      sourceThreadId: null,
-      sourceMessageId: null,
-    };
   };
 
   /** Whether the chat was a temporary one when this screen last saw it. */

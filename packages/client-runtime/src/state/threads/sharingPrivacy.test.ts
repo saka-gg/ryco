@@ -1,12 +1,16 @@
+import { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   PRIVATE_THREAD_TITLE,
   SHARING_PRIVACY_OFF,
   createSharingPrivacy,
+  isKeptNameHiddenWhileSharing,
   isSharingModeActive,
   isThreadHiddenWhileSharing,
+  threadTitleReaderWhileSharing,
   threadTitleWhileSharing,
+  undoNoticesWhileSharing,
   visibleThreadsWhileSharing,
 } from "./sharingPrivacy.ts";
 import { setPrivateThreadTag } from "./privateThreadTags.ts";
@@ -55,6 +59,44 @@ describe("sharing privacy", () => {
     expect(visibleThreadsWhileSharing([work, temporary], sharing)).toEqual([work]);
     expect(threadTitleWhileSharing(temporary, sharing)).toBe(PRIVATE_THREAD_TITLE);
     expect(isThreadHiddenWhileSharing(temporary, SHARING_PRIVACY_OFF)).toBe(false);
+  });
+
+  it("hides a name kept apart from its thread, also of a thread that is gone", () => {
+    const sharing = createSharingPrivacy({ active: true, privateTags: [] });
+    expect(isKeptNameHiddenWhileSharing(temporary, sharing)).toBe(true);
+    expect(isKeptNameHiddenWhileSharing(undefined, sharing)).toBe(true);
+    expect(isKeptNameHiddenWhileSharing(work, sharing)).toBe(false);
+    expect(isKeptNameHiddenWhileSharing(temporary, SHARING_PRIVACY_OFF)).toBe(false);
+    expect(isKeptNameHiddenWhileSharing(undefined, SHARING_PRIVACY_OFF)).toBe(false);
+  });
+
+  it("reads titles by id as they may show", () => {
+    const threads = { work, temporary };
+    const sharing = createSharingPrivacy({ active: true, privateTags: [] });
+    const read = threadTitleReaderWhileSharing(threads, sharing);
+    expect(["work", "temporary", "gone"].map(read)).toEqual([
+      "Quarterly plan",
+      PRIVATE_THREAD_TITLE,
+      undefined,
+    ]);
+    expect(threadTitleReaderWhileSharing(threads, SHARING_PRIVACY_OFF)("temporary")).toBe(
+      "Gift ideas",
+    );
+    expect(threadTitleReaderWhileSharing(undefined, sharing)("work")).toBeUndefined();
+  });
+
+  it("takes a hidden thread's name out of its undo notice", () => {
+    const notice = (threadId: string, threadTitle: string) => ({
+      target: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make(threadId) },
+      threadTitle,
+    });
+    const notices = [notice("work", "Quarterly plan"), notice("temporary", "Gift ideas")];
+    const threads: Record<string, typeof work | typeof temporary> = { work, temporary };
+    const readThread = ({ threadId }: { readonly threadId: string }) => threads[threadId];
+    const sharing = createSharingPrivacy({ active: true, privateTags: [] });
+    const shown = undoNoticesWhileSharing(notices, sharing, readThread);
+    expect(shown.map(({ threadTitle }) => threadTitle)).toEqual(["Quarterly plan", undefined]);
+    expect(undoNoticesWhileSharing(notices, SHARING_PRIVACY_OFF, readThread)).toBe(notices);
   });
 
   it("masks a hidden thread's title", () => {

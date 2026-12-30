@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@ryco/contracts";
 import type { ThreadTemporary } from "@ryco/contracts/temporary-thread";
 import { threadTagKey } from "@ryco/shared/threadTags";
 
@@ -67,6 +68,18 @@ export function isThreadHiddenWhileSharing(thread: TaggedThread, privacy: Sharin
   );
 }
 
+/**
+ * Whether a name kept apart from its thread (a fork's record of its source, an undo notice) is
+ * hidden now. Of a thread that is not here (any more) nobody can say whether it is private, so
+ * its name is hidden too.
+ */
+export function isKeptNameHiddenWhileSharing(
+  thread: TaggedThread | undefined,
+  privacy: SharingPrivacy,
+): boolean {
+  return privacy.active && (thread === undefined || isThreadHiddenWhileSharing(thread, privacy));
+}
+
 /** The threads a list shows now; the same array when none is hidden. */
 export function visibleThreadsWhileSharing<T extends TaggedThread>(
   threads: ReadonlyArray<T>,
@@ -80,4 +93,34 @@ export function visibleThreadsWhileSharing<T extends TaggedThread>(
 /** The title to show for a thread now: `PRIVATE_THREAD_TITLE` while it is hidden. */
 export function threadTitleWhileSharing(thread: TaggedThread, privacy: SharingPrivacy): string {
   return isThreadHiddenWhileSharing(thread, privacy) ? PRIVATE_THREAD_TITLE : thread.title;
+}
+
+/** Reads titles by thread id as they may show now; undefined for a thread that is not listed. */
+export function threadTitleReaderWhileSharing(
+  threads: Readonly<Record<string, TaggedThread | undefined>> | undefined,
+  privacy: SharingPrivacy,
+): (threadId: string) => string | undefined {
+  return (threadId) => {
+    const thread = threads?.[threadId];
+    return thread && threadTitleWhileSharing(thread, privacy);
+  };
+}
+
+/** Undo notices as they may show now: without the name of a thread that is hidden. */
+export function undoNoticesWhileSharing<
+  Notice extends {
+    readonly target: ScopedThreadRef;
+    readonly threadTitle?: string | undefined;
+  },
+>(
+  notices: ReadonlyArray<Notice>,
+  privacy: SharingPrivacy,
+  readThread: (target: ScopedThreadRef) => TaggedThread | undefined,
+): ReadonlyArray<Notice> {
+  if (!privacy.active) return notices;
+  return notices.map((notice) =>
+    isKeptNameHiddenWhileSharing(readThread(notice.target), privacy)
+      ? { ...notice, threadTitle: undefined }
+      : notice,
+  );
 }

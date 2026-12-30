@@ -137,7 +137,10 @@ export function chatsFeature(core: PhoneCore): Feature {
           return { state: { notice: session.notice(t), words: actionWordsOf(t) }, lists: {} };
         },
         subscribe: (onChange) =>
-          subscribeAll([session.notices.subscribe, homeTexts.subscribe], onChange),
+          subscribeAll(
+            [session.notices.subscribe, core.settings.sharingMode.subscribe, homeTexts.subscribe],
+            onChange,
+          ),
       }),
     },
     commands: {

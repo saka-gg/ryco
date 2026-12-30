@@ -138,6 +138,7 @@ function createNotificationService(core: PhoneCore) {
           subscribePreferences: preferences.subscribePreferences,
           readVisibleThread: () => visibleChat,
           isBackgroundPushActive: backgroundAlerts.isConfirmed,
+          readSharingPrivacy: core.settings.sharingMode.privacy,
         },
         alertPlatform,
       );

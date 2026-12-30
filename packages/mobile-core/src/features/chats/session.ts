@@ -7,6 +7,7 @@ import {
   selectProjectByRef,
   selectSidebarThreadSummaryByRef,
   selectThreadLiveDetailLoaded,
+  undoNoticesWhileSharing,
   useStore,
   type SidebarUndoNotice,
 } from "@ryco/client-runtime/state/threads";
@@ -118,6 +119,7 @@ export function createChatsSession(core: PhoneCore) {
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
   const { preferences } = core;
+  const { sharingMode } = core.settings;
   const view = createCell(openView(createChatsState()));
   /**
    * The work groups opened or closed here, by the id of their row. They outlive a change of the
@@ -359,7 +361,9 @@ export function createChatsSession(core: PhoneCore) {
     },
     /** The newest action that can be undone, in the words of the list. */
     notice: (t: HomeTexts) => {
-      const notice = notices.read().at(-1);
+      const notice = undoNoticesWhileSharing(notices.read(), sharingMode.privacy(), (target) =>
+        selectSidebarThreadSummaryByRef(useStore.getState(), target),
+      ).at(-1);
       if (!notice) return null;
       const until = epochOf(snoozedUntil.get(scopedThreadKey(notice.target)));
       const done = t(DONE_WORD[notice.action]);
