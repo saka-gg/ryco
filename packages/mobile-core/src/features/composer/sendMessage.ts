@@ -122,12 +122,7 @@ export function createMessageSender(
     return sessions.busy(ref, "sending", async () => {
       try {
         const api = apis.ensure(ref.environmentId);
-        if (plan.kind === "clear") await actions.clearThreadGoal(api, ref.threadId);
-        else {
-          await actions.setThreadGoal(api, ref.threadId, plan.update, {
-            startTurn: plan.startTurn,
-          });
-        }
+        await actions.sendThreadGoalPlan(api, ref.threadId, plan);
       } catch (error) {
         return fail(ref, errorMessage(error));
       }

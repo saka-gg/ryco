@@ -5,7 +5,7 @@ import RycoRuntime
 import SwiftUI
 
 enum ThreadSheet: Identifiable, Hashable {
-  case agents, artifacts, sideChat
+  case agents, artifacts, goal, sideChat
   /// A new chat from the reply with this id.
   case fork(messageId: String)
 
@@ -58,6 +58,9 @@ enum ThreadSheet: Identifiable, Hashable {
   var agentMessages: [String: String] = [:]
   /// Those a message is on its way to.
   private(set) var messagedAgents: Set<String> = []
+  /// The goal being written, while it is: closing its sheet keeps it.
+  var goalDraft: String?
+  private(set) var isChangingGoal = false
   /// A plan on its way to the share sheet.
   var sharedFile: URL?
 
@@ -398,6 +401,32 @@ enum ThreadSheet: Identifiable, Hashable {
     guard let result else { return nil }
     agentMessages[agentId] = nil
     return result.note
+  }
+
+  /// Sets what was written as the chat's goal.
+  func saveGoal() {
+    guard let goalDraft else { return }
+    changeGoal(
+      ThreadSetGoalCommand(
+        environmentId: environmentId, threadId: threadId, objective: goalDraft)
+    ) { self.goalDraft = nil }
+  }
+
+  func changeGoal(_ action: ThreadGoalAction) {
+    changeGoal(
+      ThreadChangeGoalCommand(environmentId: environmentId, threadId: threadId, action: action)
+    ) {}
+  }
+
+  private func changeGoal<Command: BridgeCommand>(
+    _ command: Command, then done: @escaping @MainActor () -> Void
+  ) {
+    guard !isChangingGoal else { return }
+    isChangingGoal = true
+    Task {
+      if await core.attempt(command, orSay: words.goalFailed) != nil { done() }
+      isChangingGoal = false
+    }
   }
 
   func compact() {

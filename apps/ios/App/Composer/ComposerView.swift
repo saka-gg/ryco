@@ -13,6 +13,8 @@ struct ComposerView: View {
   var startsChat = false
   /// The side chat opened, or the reader wants back to it.
   var onSideChat: () -> Void = {}
+  /// `/goal` alone asks to see the goal.
+  var onGoal: () -> Void = {}
   /// The reader sent something, or wants to be at the end to write.
   let onJumpToLatest: () -> Void
 
@@ -81,6 +83,7 @@ struct ComposerView: View {
     .onAppear {
       model.onSend = onJumpToLatest
       model.onSideChat = onSideChat
+      model.onGoal = onGoal
     }
     .onDisappear {
       model.dictation.keep()

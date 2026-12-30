@@ -27,6 +27,7 @@ import SwiftUI
 
   /// The side chat was opened.
   @ObservationIgnored var onSideChat: () -> Void = {}
+  @ObservationIgnored var onGoal: () -> Void = {}
 
   @ObservationIgnored let core: RycoCore
   @ObservationIgnored private let sync: ComposerDraftSync
@@ -206,7 +207,8 @@ import SwiftUI
       switch sent?.outcome {
       case .sent, .queued, .steered, .saved: onSend()
       case .sideChat: onSideChat()
-      case .edited, .goalChanged, .showGoal, .kept: break
+      case .showGoal: onGoal()
+      case .edited, .goalChanged, .kept: break
       case nil: sync.didNotSend()
       }
     }

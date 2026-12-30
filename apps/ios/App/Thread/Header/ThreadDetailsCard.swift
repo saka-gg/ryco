@@ -75,6 +75,9 @@ struct ThreadDetailsCard: View {
           .accessibilityIdentifier("thread.details.artifacts")
       }
       .padding(.top, .ryco.x2)
+      quickButton(header.goal?.label ?? actions.words.goal, "scope") { show(.goal) }
+        .padding(.top, .ryco.x2)
+        .accessibilityIdentifier("thread.details.goal")
     }
     .padding(.ryco.x3_5)
     .accessibilityElement(children: .contain)

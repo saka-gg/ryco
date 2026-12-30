@@ -22,6 +22,16 @@ import XCTest
     field.typeText(text)
   }
 
+  /// Typed text hides the simulator's keyboard, and the next touch brings it back: a sheet that
+  /// follows it moves the button out from under that touch.
+  private func tapMoving(_ button: XCUIElement) {
+    settle(1)
+    let frame = button.frame
+    button.tap()
+    settle(1)
+    if let now = try? button.snapshot(), now.isEnabled, now.frame != frame { button.tap() }
+  }
+
   // MARK: Agents
 
   func testStopsAnAgentAndWritesToOne() async throws {
@@ -79,6 +89,70 @@ import XCTest
       throw error
     }
     try await node.setProvider(.claude, isOn: false)
+  }
+
+  // MARK: The goal
+
+  func testSetsChangesAndClearsAGoal() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("With a goal", "Say hello")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+
+    // Asked for from the composer, where there is none yet.
+    try type("/goal", into: app.textViews["composer.text"].firstMatch)
+    app.buttons["composer.send"].firstMatch.tap()
+    try require(any("goal.empty"), "/goal did not show the goal.")
+    screenshotInBothAppearances("goal empty")
+    try type("Every test passes twice", into: any("goal.field"))
+    tapMoving(app.buttons["goal.save"].firstMatch)
+    let objective = any("goal.objective")
+    try waitUntil(objective, "does not show the goal") { $0.exists && $0.label.contains("twice") }
+    try require(app.buttons["goal.pause"].firstMatch, "It cannot be paused.")
+    settle(1)
+    screenshotInBothAppearances("goal set")
+
+    app.buttons["goal.edit"].firstMatch.tap()
+    try type(" and quickly", into: any("goal.field"))
+    screenshotInBothAppearances("goal editing")
+    app.buttons["goal.save"].firstMatch.tap()
+    try waitUntil(objective, "does not show the change") {
+      $0.exists && $0.label.contains("quickly")
+    }
+
+    let pause = app.buttons["goal.pause"].firstMatch
+    try waitUntil(pause, "is not enabled") { $0.exists && $0.isEnabled }
+    pause.tap()
+    let resume = app.buttons["goal.resume"].firstMatch
+    try waitUntil(resume, "is not offered") { $0.exists && $0.isEnabled }
+    app.buttons["Close"].firstMatch.tap()
+    let chip = app.buttons["thread.goal"].firstMatch
+    try waitUntil(chip, "does not say that the goal is paused") {
+      $0.exists && $0.label.contains("paused")
+    }
+    settle(1)
+    screenshotInBothAppearances("goal chip")
+    chip.tap()
+    try require(resume, "The chip does not open the goal.")
+
+    app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + Self.largestText
+    relaunch()
+    try open(chat: chat)
+    try require(chip, "The chat does not show its goal.")
+    chip.tap()
+    try require(resume, "The goal cannot be resumed.")
+    settle(1)
+    screenshotInBothAppearances("goal german largest text")
+    let clear = app.buttons["goal.clear"].firstMatch
+    if !clear.isHittable { app.swipeUp() }
+    clear.tap()
+    let confirm = app.alerts.buttons.element(boundBy: 0)
+    try require(confirm, "Clearing does not ask first.")
+    let destructive = app.alerts.buttons.matching(
+      NSPredicate(format: "NOT (label IN {'Abbrechen'})")
+    ).firstMatch
+    destructive.tap()
+    try require(any("goal.empty"), "The goal was not cleared.")
   }
 
   // MARK: The side chat

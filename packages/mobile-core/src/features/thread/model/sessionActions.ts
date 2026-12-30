@@ -4,7 +4,10 @@ import {
   subagentStopRequest,
   type SubagentStopIdentity,
 } from "@ryco/client-runtime/state/session/subagentStop";
-import type { SidebarActionCommand } from "@ryco/client-runtime/state/threads";
+import type {
+  SidebarActionCommand,
+  ThreadGoalCommandPlan,
+} from "@ryco/client-runtime/state/threads";
 import type {
   AgentTokenMode,
   CommandId,
@@ -203,6 +206,16 @@ export function createThreadSessionActions(ids: {
     });
   }
 
+  /** Sends what a `/goal` message or one of the goal's buttons asks for. */
+  const sendThreadGoalPlan = (
+    api: EnvironmentApi,
+    threadId: ThreadId,
+    plan: Extract<ThreadGoalCommandPlan, { readonly kind: "set" | "clear" }>,
+  ): Promise<void> =>
+    plan.kind === "clear"
+      ? clearThreadGoal(api, threadId)
+      : setThreadGoal(api, threadId, plan.update, { startTurn: plan.startTurn });
+
   /** Ends the thread's provider session and keeps the conversation (web's "Stop session"). */
   async function stopThreadSession(api: EnvironmentApi, threadId: ThreadId): Promise<void> {
     await api.orchestration.dispatchCommand({
@@ -237,6 +250,7 @@ export function createThreadSessionActions(ids: {
     keepTemporaryThread,
     setThreadGoal,
     clearThreadGoal,
+    sendThreadGoalPlan,
     stopThreadSession,
     trashThread,
   };

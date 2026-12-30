@@ -6,6 +6,7 @@ import { createThreadCommands } from "./commands.ts";
 import { threadContract } from "./contract.ts";
 import { findTopic } from "./find.ts";
 import { forkTopic } from "./fork.ts";
+import { goalTopic } from "./goal.ts";
 import { headerTopic } from "./header.ts";
 import { requestsTopic } from "./requests.ts";
 import { threadServices } from "./services.ts";
@@ -28,6 +29,7 @@ export function threadFeature(core: PhoneCore): Feature {
       header: (params) => headerTopic(services, params),
       find: (params) => findTopic(services, params),
       agents: (params) => agentsTopic(services, params),
+      goal: (params) => goalTopic(services, params),
       artifacts: (params) => artifactsTopic(services, params),
       fork: (params) => forkTopic(services, params),
     },

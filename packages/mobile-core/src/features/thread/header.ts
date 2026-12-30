@@ -17,6 +17,7 @@ import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import { latestReply } from "../voice/model/latestReply.ts";
 import { createThreadAgents, parentOf } from "./agents.ts";
+import { goalEntry } from "./goal.ts";
 import { createForkableReplies } from "./forkOffer.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
 import { buildThreadAgentsEntry } from "./model/threadAgentsSheetModel.ts";
@@ -73,6 +74,7 @@ const EMPTY_HEADER = {
   sourceControl: null,
   menu: [],
   agents: null,
+  goal: null,
   parent: null,
   forkMessageId: null,
   copyReference: "",
@@ -514,6 +516,7 @@ export function headerTopic(
                     : null,
                 menu,
                 agents: buildThreadAgentsEntry(readAgents(view)),
+                goal: goalEntry(view, threadTexts.read()),
                 parent: parentOf(services, reader, view),
                 forkMessageId,
                 copyReference: model.copyReference.value,

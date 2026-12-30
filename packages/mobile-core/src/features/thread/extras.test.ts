@@ -289,6 +289,128 @@ describe("the words", () => {
   });
 });
 
+describe("a goal", () => {
+  const goal = (more: Record<string, unknown> = {}) => ({
+    objective: "All tests pass",
+    status: "active",
+    tokenBudget: null,
+    tokensUsed: 12_000,
+    timeUsedSeconds: 60,
+    createdAt: at(1),
+    updatedAt: at(1),
+    ...more,
+  });
+  const chat = (value: unknown, running = false) =>
+    host.sync({
+      messages: [said("a", "user", "Hi", 1)],
+      goal: value,
+      ...(running ? { latestTurn: turn("running"), session: session("running") } : {}),
+    });
+  const goalOf = () => host.open("goal").read().state;
+  const sentOf = (type: string) => host.commands().filter((sent) => sent.type === type);
+
+  it("says where it stands, with a clock while the agent works on it", () => {
+    chat(goal({ tokenBudget: 50_000 }), true);
+    expect(goalOf()).toMatchObject({
+      goal: {
+        objective: "All tests pass",
+        heading: "Pursuing goal",
+        tone: "working",
+        elapsedLabel: null,
+        facts: ["12k of 50k tokens"],
+        note: null,
+      },
+      canSet: true,
+      problem: null,
+    });
+    // The turn began a second into the hour, after a minute the machine had counted.
+    expect(goalOf().goal?.runningSince).toBe(at(-59));
+    // A report within the turn already holds the turn's time so far.
+    chat(goal({ timeUsedSeconds: 100, updatedAt: at(41) }), true);
+    expect(goalOf().goal?.runningSince).toBe(at(-59));
+    chat(goal({ tokenBudget: 50_000 }), true);
+    expect(host.open("header").read().state.goal).toEqual({
+      label: "Pursuing goal",
+      live: true,
+      accessibilityLabel: "Pursuing goal: All tests pass. Show the goal.",
+    });
+
+    chat(goal({ status: "paused", checks: 2, lastCheck: "One fails." }));
+    expect(goalOf().goal).toMatchObject({
+      heading: "Goal paused",
+      runningSince: null,
+      // An agent that checks its goals does not count them.
+      elapsedLabel: null,
+      facts: ["2 unmet checks"],
+      lastCheck: "One fails.",
+      actions: [{ id: "resume" }, { id: "clear" }],
+    });
+    chat(null);
+    expect(goalOf().goal).toBeNull();
+    expect(host.open("header").read().state.goal).toBeNull();
+  });
+
+  it("is set, paused, resumed and cleared by the rules of /goal", async () => {
+    chat(null);
+    await expect(host.run("changeGoal", { action: "pause" })).resolves.toMatchObject({
+      error: { code: "not-ready" },
+    });
+    await host.run("setGoal", { objective: " All tests pass " });
+    expect(sentOf("thread.goal.set").at(-1)).toMatchObject({
+      objective: "All tests pass",
+      status: "active",
+      startTurn: true,
+    });
+    await expect(host.run("setGoal", { objective: "x".repeat(4_001) })).resolves.toMatchObject({
+      error: { message: "This goal is too long. Shorten it." },
+    });
+    chat(goal());
+    await host.run("changeGoal", { action: "pause" });
+    expect(sentOf("thread.goal.set").at(-1)).toMatchObject({ status: "paused" });
+    chat(goal({ status: "blocked" }), true);
+    await host.run("changeGoal", { action: "resume" });
+    const resumed = sentOf("thread.goal.set").at(-1);
+    expect(resumed).toMatchObject({ status: "active" });
+    // The turn that runs takes it up.
+    expect(resumed).not.toHaveProperty("startTurn");
+    await host.run("changeGoal", { action: "clear" });
+    expect(sentOf("thread.goal.clear")).toHaveLength(1);
+  });
+
+  it("sends a change again that did not arrive, whatever it was", async () => {
+    const failed = (action: string) =>
+      goal({ synchronization: { requestId: "r", state: "failed", action, error: "No answer." } });
+    chat(failed("clear"));
+    expect(goalOf().goal).toMatchObject({
+      heading: "Goal change failed",
+      tone: "attention",
+      note: "No answer.",
+      failed: true,
+    });
+    await host.run("changeGoal", { action: "retry" });
+    expect(sentOf("thread.goal.clear")).toHaveLength(1);
+    chat(failed("set"));
+    await host.run("changeGoal", { action: "retry" });
+    expect(sentOf("thread.goal.set").at(-1)).toMatchObject({ startTurn: true });
+
+    chat(goal({ synchronization: { requestId: "r", state: "pending", action: "set" } }));
+    expect(goalOf()).toMatchObject({
+      canSet: false,
+      goal: { actions: [{ enabled: false }, { id: "retry", enabled: true }, { enabled: false }] },
+    });
+  });
+
+  it("cannot be changed from a phone that lost its machine", async () => {
+    chat(goal());
+    host.goOffline();
+    expect(goalOf()).toMatchObject({ canSet: false, problem: "Reconnect to change the goal." });
+    await expect(host.run("changeGoal", { action: "clear" })).resolves.toMatchObject({
+      error: { message: "Reconnect to change the goal." },
+    });
+    expect(sentOf("thread.goal.clear")).toEqual([]);
+  });
+});
+
 describe("agents", () => {
   it("lists the subagents a step started and offers them in the header", () => {
     host.sync({

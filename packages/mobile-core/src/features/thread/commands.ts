@@ -57,6 +57,7 @@ import { createThreadAgents } from "./agents.ts";
 import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
 import { find, findStep } from "./find.ts";
 import { editFork, submitFork } from "./fork.ts";
+import { goalPlan, sendGoalPlan } from "./goal.ts";
 import { bannerKey, createThreadHeader, failedTurnSubject } from "./header.ts";
 import {
   acceptAgentControlProposal,
@@ -243,6 +244,12 @@ export function createThreadCommands(services: ThreadServices): Commands {
       .sections.flatMap(({ rows }) => rows)
       .find(({ key }) => key === payload.agentId);
     return { reader, row };
+  };
+
+  const changeGoal = (payload: ThreadParams, change: Parameters<typeof goalPlan>[1]) => {
+    const { reader, view } = open(payload);
+    const plan = goalPlan(view, change);
+    return whileBusy(reader, () => sendGoalPlan(services, reader, plan));
   };
 
   // --- Questions -----------------------------------------------------------
@@ -586,6 +593,9 @@ export function createThreadCommands(services: ThreadServices): Commands {
       if (problem !== null) throw failed(problem);
       return { note: t("agent.messageSent") };
     },
+
+    setGoal: ({ objective, ...payload }) => changeGoal(payload, { objective }),
+    changeGoal: ({ action, ...payload }) => changeGoal(payload, { action }),
 
     answerApproval: async (payload) => {
       const { reader, view } = open(payload);

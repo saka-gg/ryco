@@ -1,3 +1,6 @@
+import type { ThreadGoalCommandPlan } from "@ryco/client-runtime/state/threads";
+import type { ThreadGoal } from "@ryco/contracts/thread-goal";
+
 import type { NodeMethodCapability } from "../../../connection/nodeMethodCapability.ts";
 
 /**
@@ -17,4 +20,14 @@ export function threadGoalBlock(input: {
   }
   if (!connected) return "Reconnect to change the goal.";
   return capability.allowed ? null : (capability.reason ?? "Reconnect to change the goal.");
+}
+
+/** The goal's last change again: a clear is cleared again, anything else is sent as it stands. */
+export function retryThreadGoalPlan(
+  goal: Pick<ThreadGoal, "status" | "synchronization">,
+  running: boolean,
+): Extract<ThreadGoalCommandPlan, { readonly kind: "set" | "clear" }> {
+  return goal.synchronization?.action === "clear"
+    ? { kind: "clear" }
+    : { kind: "set", update: {}, startTurn: goal.status === "active" && !running };
 }

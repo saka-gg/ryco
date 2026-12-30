@@ -20,6 +20,10 @@ const inThread = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
 // The conversation
 // ---------------------------------------------------------------------------
 
+const StatusTone = Schema.Literals(["working", "attention", "ready", "muted"]).annotate({
+  identifier: "StatusTone",
+});
+
 const Attachment = Schema.Struct({
   id: Schema.String,
   /** `page` is an HTML page the agent made; `unknown` a kind this build cannot show. */
@@ -544,6 +548,35 @@ const Words = Schema.Struct(
   >,
 );
 
+const GoalAction = Schema.Literals(["pause", "resume", "retry", "clear"]).annotate({
+  identifier: "GoalAction",
+});
+export type GoalAction = typeof GoalAction.Type;
+
+const Goal = Schema.Struct({
+  objective: Schema.String,
+  /** "Pursuing goal". */
+  heading: Schema.String,
+  tone: StatusTone,
+  /** From when a clock counts its whole time; null while it stands still. */
+  runningSince: Text,
+  elapsedLabel: Text,
+  /** "12k tokens", "2 unmet checks". */
+  facts: Schema.Array(Schema.String),
+  /** Why the agent's own check found it unmet the last time. */
+  lastCheck: Text,
+  note: Text,
+  /** The note says what went wrong. */
+  failed: Schema.Boolean,
+  actions: Schema.Array(
+    Schema.Struct({
+      id: GoalAction,
+      label: Schema.String,
+      enabled: Schema.Boolean,
+    }).annotate({ identifier: "GoalButton" }),
+  ),
+}).annotate({ identifier: "Goal" });
+
 export const threadContract = defineFeature("thread", {
   topics: {
     /** The fixed labels of what opens from a chat, in the person's language. */
@@ -629,9 +662,7 @@ export const threadContract = defineFeature("thread", {
         worktreeLabel: Schema.String,
         branchLabel: Text,
         statusLabel: Schema.String,
-        statusTone: Schema.Literals(["working", "attention", "ready", "muted"]).annotate({
-          identifier: "StatusTone",
-        }),
+        statusTone: StatusTone,
         accessibilityLabel: Schema.String,
         /** The chat is the last saved copy: it can be read, not changed. A banner says why. */
         cached: Schema.Boolean,
@@ -665,6 +696,14 @@ export const threadContract = defineFeature("thread", {
             live: Schema.Boolean,
             accessibilityLabel: Schema.String,
           }).annotate({ identifier: "AgentsEntry" }),
+        ),
+        /** The goal the agent pursues; null while it has none. */
+        goal: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            live: Schema.Boolean,
+            accessibilityLabel: Schema.String,
+          }).annotate({ identifier: "GoalEntry" }),
         ),
         /** The chat this one was started or forked from: the way back. */
         parent: Schema.NullOr(
@@ -721,6 +760,19 @@ export const threadContract = defineFeature("thread", {
         messageHint: Schema.String,
       }),
       lists: { agents: list(Agent) },
+    }),
+    /** The goal the agent pursues over its turns (`/goal`), and what can be done with it. */
+    goal: topic({
+      params: ThreadReference,
+      state: Schema.Struct({
+        goal: Schema.NullOr(Goal),
+        /** Another objective can be sent now. */
+        canSet: Schema.Boolean,
+        maxLength: Schema.Int,
+        /** Why nothing can be changed now. */
+        problem: Text,
+      }),
+      lists: {},
     }),
     /**
      * The pages and files the agent published, newest first. Subscribing also reads the ones
@@ -869,6 +921,18 @@ export const threadContract = defineFeature("thread", {
     messageAgent: command({
       payload: inThread({ agentId: Schema.String, text: Schema.String }),
       result: Schema.Struct({ note: Schema.String }),
+      errors: ["not-ready", "failed"],
+    }),
+
+    /** Gives the agent this goal, a new one or in place of the one it has, and has it start. */
+    setGoal: command({
+      payload: inThread({ objective: Schema.String }),
+      result: Empty,
+      errors: ["not-ready", "failed"],
+    }),
+    changeGoal: command({
+      payload: inThread({ action: GoalAction }),
+      result: Empty,
       errors: ["not-ready", "failed"],
     }),
 

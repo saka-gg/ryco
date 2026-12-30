@@ -18,7 +18,7 @@ export const {
   setThreadArchived,
   setThreadSettled,
   setThreadGoal,
-  clearThreadGoal,
+  sendThreadGoalPlan,
   stopThreadSession,
   trashThread,
 } = createThreadSessionActions({ newCommandId, newId: uuidv4 });

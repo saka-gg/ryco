@@ -49,8 +49,21 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
     public var agentSend: String
     public var agentStopFailed: String
     public var agentSendFailed: String
+    public var goal: String
+    public var goalEmpty: String
+    public var goalEmptyDetail: String
+    public var goalObjective: String
+    public var goalSet: String
+    public var goalEdit: String
+    public var goalSave: String
+    public var goalCancel: String
+    public var goalLastCheck: String
+    public var goalClearTitle: String
+    public var goalClearDetail: String
+    public var goalClear: String
+    public var goalFailed: String
 
-    public init(findInChat: String, previousMatch: String, nextMatch: String, closeSearch: String, searchFailed: String, matchFailed: String, agents: String, opensChat: String, expanded: String, collapsed: String, artifacts: String, noArtifacts: String, olderArtifactsFailed: String, shareOrSave: String, showInChat: String, openFailed: String, close: String, tryAgain: String, pageFailed: String, imageFailed: String, forkFromHere: String, forkFailed: String, forkEditFailed: String, forkOtherName: String, branchOrCommit: String, sideChat: String, sideHint: String, sideEmpty: String, sideEmptyDetail: String, sideAsk: String, sideSend: String, sideStop: String, sideNew: String, sideUnsent: String, sideUse: String, sideDiscard: String, sideAnswering: String, agentStop: String, agentMessage: String, agentSend: String, agentStopFailed: String, agentSendFailed: String) {
+    public init(findInChat: String, previousMatch: String, nextMatch: String, closeSearch: String, searchFailed: String, matchFailed: String, agents: String, opensChat: String, expanded: String, collapsed: String, artifacts: String, noArtifacts: String, olderArtifactsFailed: String, shareOrSave: String, showInChat: String, openFailed: String, close: String, tryAgain: String, pageFailed: String, imageFailed: String, forkFromHere: String, forkFailed: String, forkEditFailed: String, forkOtherName: String, branchOrCommit: String, sideChat: String, sideHint: String, sideEmpty: String, sideEmptyDetail: String, sideAsk: String, sideSend: String, sideStop: String, sideNew: String, sideUnsent: String, sideUse: String, sideDiscard: String, sideAnswering: String, agentStop: String, agentMessage: String, agentSend: String, agentStopFailed: String, agentSendFailed: String, goal: String, goalEmpty: String, goalEmptyDetail: String, goalObjective: String, goalSet: String, goalEdit: String, goalSave: String, goalCancel: String, goalLastCheck: String, goalClearTitle: String, goalClearDetail: String, goalClear: String, goalFailed: String) {
       self.findInChat = findInChat
       self.previousMatch = previousMatch
       self.nextMatch = nextMatch
@@ -93,6 +106,19 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
       self.agentSend = agentSend
       self.agentStopFailed = agentStopFailed
       self.agentSendFailed = agentSendFailed
+      self.goal = goal
+      self.goalEmpty = goalEmpty
+      self.goalEmptyDetail = goalEmptyDetail
+      self.goalObjective = goalObjective
+      self.goalSet = goalSet
+      self.goalEdit = goalEdit
+      self.goalSave = goalSave
+      self.goalCancel = goalCancel
+      self.goalLastCheck = goalLastCheck
+      self.goalClearTitle = goalClearTitle
+      self.goalClearDetail = goalClearDetail
+      self.goalClear = goalClear
+      self.goalFailed = goalFailed
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -138,6 +164,19 @@ public struct ThreadWordsTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.agentSend, right.agentSend) else { return false }
       guard ExactText.equal(left.agentStopFailed, right.agentStopFailed) else { return false }
       guard ExactText.equal(left.agentSendFailed, right.agentSendFailed) else { return false }
+      guard ExactText.equal(left.goal, right.goal) else { return false }
+      guard ExactText.equal(left.goalEmpty, right.goalEmpty) else { return false }
+      guard ExactText.equal(left.goalEmptyDetail, right.goalEmptyDetail) else { return false }
+      guard ExactText.equal(left.goalObjective, right.goalObjective) else { return false }
+      guard ExactText.equal(left.goalSet, right.goalSet) else { return false }
+      guard ExactText.equal(left.goalEdit, right.goalEdit) else { return false }
+      guard ExactText.equal(left.goalSave, right.goalSave) else { return false }
+      guard ExactText.equal(left.goalCancel, right.goalCancel) else { return false }
+      guard ExactText.equal(left.goalLastCheck, right.goalLastCheck) else { return false }
+      guard ExactText.equal(left.goalClearTitle, right.goalClearTitle) else { return false }
+      guard ExactText.equal(left.goalClearDetail, right.goalClearDetail) else { return false }
+      guard ExactText.equal(left.goalClear, right.goalClear) else { return false }
+      guard ExactText.equal(left.goalFailed, right.goalFailed) else { return false }
       return true
     }
   }
@@ -434,13 +473,14 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var sourceControl: ThreadSourceControl?
     public var menu: [ThreadMenuSection]
     public var agents: ThreadAgentsEntry?
+    public var goal: ThreadGoalEntry?
     public var parent: ThreadParent?
     public var forkMessageId: String?
     public var copyReference: String
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, menu: [ThreadMenuSection], agents: ThreadAgentsEntry?, goal: ThreadGoalEntry?, parent: ThreadParent?, forkMessageId: String?, copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
@@ -458,6 +498,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.sourceControl = sourceControl
       self.menu = menu
       self.agents = agents
+      self.goal = goal
       self.parent = parent
       self.forkMessageId = forkMessageId
       self.copyReference = copyReference
@@ -483,6 +524,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case sourceControl
       case menu
       case agents
+      case goal
       case parent
       case forkMessageId
       case copyReference
@@ -509,6 +551,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.sourceControl, forKey: .sourceControl)
       try container.encode(self.menu, forKey: .menu)
       try container.encode(self.agents, forKey: .agents)
+      try container.encode(self.goal, forKey: .goal)
       try container.encode(self.parent, forKey: .parent)
       try container.encode(self.forkMessageId, forKey: .forkMessageId)
       try container.encode(self.copyReference, forKey: .copyReference)
@@ -534,6 +577,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       guard left.sourceControl == right.sourceControl else { return false }
       guard left.menu == right.menu else { return false }
       guard left.agents == right.agents else { return false }
+      guard left.goal == right.goal else { return false }
       guard left.parent == right.parent else { return false }
       guard ExactText.equal(left.forkMessageId, right.forkMessageId) else { return false }
       guard ExactText.equal(left.copyReference, right.copyReference) else { return false }
@@ -710,6 +754,77 @@ public struct ThreadAgentsTopic: BridgeTopic, Codable, Hashable {
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
       if let change = delta.agents { try self.agents.apply(change) }
+    }
+  }
+}
+
+public struct ThreadGoalTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static func == (left: ThreadGoalTopic, right: ThreadGoalTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+
+  public static let name = "thread.goal"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var goal: ThreadGoal?
+    public var canSet: Bool
+    public var maxLength: Int
+    public var problem: String?
+
+    public init(goal: ThreadGoal?, canSet: Bool, maxLength: Int, problem: String?) {
+      self.goal = goal
+      self.canSet = canSet
+      self.maxLength = maxLength
+      self.problem = problem
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case goal
+      case canSet
+      case maxLength
+      case problem
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.goal, forKey: .goal)
+      try container.encode(self.canSet, forKey: .canSet)
+      try container.encode(self.maxLength, forKey: .maxLength)
+      try container.encode(self.problem, forKey: .problem)
+    }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.goal == right.goal else { return false }
+      guard left.canSet == right.canSet else { return false }
+      guard left.maxLength == right.maxLength else { return false }
+      guard ExactText.equal(left.problem, right.problem) else { return false }
+      return true
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
     }
   }
 }
@@ -1295,6 +1410,62 @@ public struct ThreadMessageAgentCommand: BridgeCommand, Codable, Hashable {
       return true
     }
   }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadSetGoalCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var objective: String
+
+  public init(environmentId: String, threadId: String, objective: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.objective = objective
+  }
+
+  public static func == (left: ThreadSetGoalCommand, right: ThreadSetGoalCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.objective, right.objective) else { return false }
+    return true
+  }
+
+  public static let name = "thread.setGoal"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadChangeGoalCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var action: ThreadGoalAction
+
+  public init(environmentId: String, threadId: String, action: ThreadGoalAction) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.action = action
+  }
+
+  public static func == (left: ThreadChangeGoalCommand, right: ThreadChangeGoalCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard left.action == right.action else { return false }
+    return true
+  }
+
+  public static let name = "thread.changeGoal"
+
+  public typealias Result = EmptyResult
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
@@ -3964,6 +4135,25 @@ public struct ThreadAgentsEntry: Codable, Hashable, Sendable {
   }
 }
 
+public struct ThreadGoalEntry: Codable, Hashable, Sendable {
+  public var label: String
+  public var live: Bool
+  public var accessibilityLabel: String
+
+  public init(label: String, live: Bool, accessibilityLabel: String) {
+    self.label = label
+    self.live = live
+    self.accessibilityLabel = accessibilityLabel
+  }
+
+  public static func == (left: ThreadGoalEntry, right: ThreadGoalEntry) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.live == right.live else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
+}
+
 public struct ThreadParent: Codable, Hashable, Sendable {
   public var threadId: String
   public var messageId: String?
@@ -4194,6 +4384,99 @@ public struct ThreadAgentSection: Codable, Hashable, Sendable {
     guard ExactText.equal(left.id, right.id) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.status, right.status) else { return false }
+    return true
+  }
+}
+
+public enum ThreadGoalAction: String, Codable, Hashable, Sendable, CaseIterable {
+  case pause
+  case resume
+  case retry
+  case clear
+}
+
+public struct ThreadGoalButton: Codable, Hashable, Sendable {
+  public var id: ThreadGoalAction
+  public var label: String
+  public var enabled: Bool
+
+  public init(id: ThreadGoalAction, label: String, enabled: Bool) {
+    self.id = id
+    self.label = label
+    self.enabled = enabled
+  }
+
+  public static func == (left: ThreadGoalButton, right: ThreadGoalButton) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.enabled == right.enabled else { return false }
+    return true
+  }
+}
+
+public struct ThreadGoal: Codable, Hashable, Sendable {
+  public var objective: String
+  public var heading: String
+  public var tone: ThreadStatusTone
+  public var runningSince: String?
+  public var elapsedLabel: String?
+  public var facts: [String]
+  public var lastCheck: String?
+  public var note: String?
+  public var failed: Bool
+  public var actions: [ThreadGoalButton]
+
+  public init(objective: String, heading: String, tone: ThreadStatusTone, runningSince: String?, elapsedLabel: String?, facts: [String], lastCheck: String?, note: String?, failed: Bool, actions: [ThreadGoalButton]) {
+    self.objective = objective
+    self.heading = heading
+    self.tone = tone
+    self.runningSince = runningSince
+    self.elapsedLabel = elapsedLabel
+    self.facts = facts
+    self.lastCheck = lastCheck
+    self.note = note
+    self.failed = failed
+    self.actions = actions
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case objective
+    case heading
+    case tone
+    case runningSince
+    case elapsedLabel
+    case facts
+    case lastCheck
+    case note
+    case failed
+    case actions
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.objective, forKey: .objective)
+    try container.encode(self.heading, forKey: .heading)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.runningSince, forKey: .runningSince)
+    try container.encode(self.elapsedLabel, forKey: .elapsedLabel)
+    try container.encode(self.facts, forKey: .facts)
+    try container.encode(self.lastCheck, forKey: .lastCheck)
+    try container.encode(self.note, forKey: .note)
+    try container.encode(self.failed, forKey: .failed)
+    try container.encode(self.actions, forKey: .actions)
+  }
+
+  public static func == (left: ThreadGoal, right: ThreadGoal) -> Bool {
+    guard ExactText.equal(left.objective, right.objective) else { return false }
+    guard ExactText.equal(left.heading, right.heading) else { return false }
+    guard left.tone == right.tone else { return false }
+    guard ExactText.equal(left.runningSince, right.runningSince) else { return false }
+    guard ExactText.equal(left.elapsedLabel, right.elapsedLabel) else { return false }
+    guard ExactText.equal(left.facts, right.facts) else { return false }
+    guard ExactText.equal(left.lastCheck, right.lastCheck) else { return false }
+    guard ExactText.equal(left.note, right.note) else { return false }
+    guard left.failed == right.failed else { return false }
+    guard left.actions == right.actions else { return false }
     return true
   }
 }
@@ -4458,5 +4741,5 @@ public enum ThreadFindDirection: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "eb24273f0dcaee3d"
+  public static let fingerprint = "46a5a3bfd80a84d4"
 }

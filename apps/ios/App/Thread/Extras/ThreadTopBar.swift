@@ -2,8 +2,8 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// What lies under the header: the search, where the chat came from, the agents that work for it,
-/// and the notices about it.
+/// What lies under the header: the search, where the chat came from, its goal, the agents that
+/// work for it, and the notices about it.
 struct ThreadTopBar: View {
   let header: TopicStore<ThreadHeaderTopic>
 
@@ -13,15 +13,17 @@ struct ThreadTopBar: View {
   var body: some View {
     VStack(spacing: .ryco.x1) {
       if actions.isFinding { ThreadFindBar() }
-      if let state = header.state, state.parent != nil || state.agents != nil {
-        chips(parent: state.parent, agents: state.agents)
+      if let state = header.state, state.parent != nil || state.goal != nil || state.agents != nil {
+        chips(parent: state.parent, goal: state.goal, agents: state.agents)
       }
       ThreadBanners(store: header, placement: .top)
     }
   }
 
-  private func chips(parent: ThreadParent?, agents: ThreadAgentsEntry?) -> some View {
-    HStack(spacing: .ryco.x1_5) {
+  private func chips(
+    parent: ThreadParent?, goal: ThreadGoalEntry?, agents: ThreadAgentsEntry?
+  ) -> some View {
+    RycoFlow(spacing: .ryco.x1_5, lineSpacing: 0) {
       if let parent {
         chip("arrow.turn.up.left", parent.label) {
           router.open(
@@ -31,6 +33,11 @@ struct ThreadTopBar: View {
         }
         .accessibilityLabel(parent.accessibilityLabel)
         .accessibilityIdentifier("thread.parent")
+      }
+      if let goal {
+        chip("scope", goal.label, isLive: goal.live) { actions.sheet = .goal }
+          .accessibilityLabel(goal.accessibilityLabel)
+          .accessibilityIdentifier("thread.goal")
       }
       if let agents {
         chip("person.2", agents.label, isLive: agents.live) { actions.sheet = .agents }
