@@ -249,6 +249,8 @@ export default {
   "cache.empty": "Keine Rechnerdaten im Cache.",
   "cache.tasks": "Aufgaben & Projekte",
   "cache.tasksDetail": "Aufgabenübersichten: {threads} · Projekte: {projects} · im Gerätespeicher",
+  "cache.pullRequests": "Offline gesicherte Pull Requests",
+  "cache.pullRequestsDetail": "Ihre Änderungen, bis zu 7 Tage · oben mitgezählt",
   "cache.images": "Bilder",
   "cache.imagesDetail": "Projektbilder · Arbeitsspeicher",
   "cache.clear": "Cache leeren",

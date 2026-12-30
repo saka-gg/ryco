@@ -14,7 +14,13 @@ import UIKit
 
   /// Asked again of other lines, such as when more of the file is shown.
   var lines: DiffRows {
-    didSet { if lines.id != oldValue.id { look(from: found?.line) } }
+    didSet {
+      guard lines.id != oldValue.id else { return }
+      let line = found?.line
+      // They are places in lines that are gone.
+      (matches, index) = ([], nil)
+      if !query.isEmpty { look(from: line) }
+    }
   }
   /// The first line on screen: the reader goes on from there.
   var firstLine: () -> Int = { 0 }

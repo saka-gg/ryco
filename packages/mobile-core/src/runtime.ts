@@ -47,6 +47,7 @@ import { createPhoneTasks, type PhoneTasks } from "./features/tasks/service.ts";
 import { createPullRequests, type PullRequests } from "./features/pullRequests/pullRequests.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
+import { catalogReviewAccess } from "./persistence/savedReviewAccess.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
 import { createPreferencesStore, type PreferencesStore } from "./preferences/preferences.ts";
@@ -174,6 +175,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     db,
     preferences,
     appLifecycle,
+    reviewAccess: catalogReviewAccess(catalog, createSavedSessionHints(platform.kv)),
   });
   const composer = createComposer({ platform, registry, hub, preferences });
   const pullRequests = createPullRequests({ kv: platform.kv, registry });
@@ -225,6 +227,8 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
           ).mobileE2eeTrustStore.forgetEnvironment(environmentId),
       },
       purgeEnvironmentContent: forgetEnvironment,
+      // Another credential for the same machine can be somebody else's.
+      purgeSavedReviewCopies: savedContent.forgetReviews,
     }),
     hub,
     start: () => {

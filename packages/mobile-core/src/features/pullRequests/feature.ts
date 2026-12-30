@@ -120,6 +120,7 @@ export function pullRequestsFeature(core: PhoneCore): Feature {
           ) ?? null,
       }),
       setViewed: onDetail((view, { path, viewed }) => view.setViewed(path, viewed)),
+      keepPatch: onDetail((view, { keep }) => view.keepPatch(keep)),
       patch: async ({ viewId, path }) => {
         const text = details.get(viewId)?.patchOf(path) ?? null;
         if (text === null) throw patchFailure("unavailable", pullRequestText()("file.failed"));

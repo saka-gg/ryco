@@ -103,6 +103,27 @@ import UIKit
     #expect(drawn.substring(with: NSRange(location: 11, length: 6)) == "Needle")
   }
 
+  /// The lines can change while somebody is looking: the places in the old ones go at once.
+  @Test func forgetsWhatItFoundInOtherLines() async throws {
+    func rows(_ revision: String, _ text: String) async -> DiffRows {
+      await DiffRows.read(
+        DiffContent(
+          revision: revision, language: "",
+          kinds: "@" + String(repeating: "+", count: text.split(separator: "\n").count),
+          text: "\n" + text, sections: []))
+    }
+    let (found, changes) = AsyncStream.makeStream(of: Void.self)
+    let search = DiffSearch(await rows("1", "one\ntwo\nneedle")) { _ in changes.yield() }
+    search.performSearch(query: "needle", options: nil)
+    for await _ in found where search.found != nil { break }
+    #expect(search.found?.line == 3)
+    search.lines = await rows("2", "needle")
+    #expect(search.found == nil && search.resultCount == 0)
+    #expect(search.ranges(in: 3).isEmpty)
+    for await _ in found where search.found != nil { break }
+    #expect(search.found?.line == 1)
+  }
+
   /// Five and six digits need a wider column than the usual one.
   @Test func highLineNumbersAreWhole() async throws {
     let (window, table) = try await show(Self.diff(4, first: 123_456), wraps: false)

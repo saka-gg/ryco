@@ -16,7 +16,7 @@ import type {
   SourceControlProviderInfo,
 } from "@ryco/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { offlineReviewStore } from "../../persistence/offlineReviews";
+import { offlineReviewStore } from "@ryco/mobile-core/persistence/offlineReviews";
 
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";

@@ -54,6 +54,9 @@ struct DiffView: View {
     }
     .overlay(alignment: .bottom) { selectionBar }
     .sensoryFeedback(.selection, trigger: selected)
+    .onChange(of: selected == nil) { _, isNone in
+      if !isNone { commenting?.picked() }
+    }
     .animation(.snappy(duration: 0.2), value: selected == nil)
     .task(id: diff.revision) {
       let read = await DiffRows.read(diff)
@@ -237,6 +240,7 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     }
     if rows.id != self.rows.id { selected = nil }
     self.rows = rows
+    search?.lines = rows
     self.cards = cards
     layout = DiffLayout(rows, cards: cards)
     self.colors = colors
@@ -250,7 +254,6 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     layoutTable()
     table.reloadData()
     openAtLink()
-    search?.lines = rows
   }
 
   private func openAtLink() {
@@ -317,6 +320,7 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
   override func layoutSubviews() {
     super.layoutSubviews()
     guard sideways.frame != bounds else { return }
+    let shrinks = bounds.height < sideways.frame.height
     sideways.frame = bounds
     let arrow = CGSize(width: Self.turningPull, height: bounds.height)
     arrows.previous.frame = CGRect(origin: .zero, size: arrow)
@@ -324,6 +328,8 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     layoutTable()
     if wraps { table.reloadData() }
     openAtLink()
+    // The keyboard comes up while somebody is looking for words.
+    if shrinks { showFound() }
   }
 
   private func layoutTable() {
@@ -596,7 +602,11 @@ extension DiffTableView: UIFindInteractionDelegate {
       }
       showMatches(in: cell, line: line)
     }
-    guard goesThere, let found = search?.found, let style else { return }
+    if goesThere { showFound() }
+  }
+
+  private func showFound() {
+    guard let found = search?.found, let style else { return }
     let path = IndexPath(row: layout.row(ofLine: found.line), section: 0)
     let place = style.place(of: found.range, in: rows.rows[found.line], wraps: wraps ? bounds.width : nil)
     table.scrollToRow(at: path, at: .middle, animated: false)

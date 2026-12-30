@@ -16,6 +16,10 @@ import { EnvironmentId } from "@ryco/contracts/base-schemas";
 
 import type { TopicValue } from "../../bridge/implement.ts";
 import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
+import {
+  offlineReviewsSnapshot,
+  subscribeOfflineReviews,
+} from "../../persistence/offlineReviews.ts";
 import { createMobileQueryReader } from "../../persistence/mobileQueryReader.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import {
@@ -455,6 +459,40 @@ export function openPullRequestList(
     }) => items.map(rowOf),
   );
 
+  /**
+   * Without its machine, a pull request whose changes were kept can have left the saved list, and
+   * after a start nothing is known of the repositories.
+   */
+  function offlineOf(
+    choice: ReturnType<typeof selection>["choice"],
+    items: ReadonlyArray<PullRequestListItemModel>,
+    isUnreachable: boolean,
+  ): ListValue["state"]["offline"] {
+    if (choice === null ? !isUnreachable : choice.connected) return null;
+    const listed = new Set(items.flatMap((item) => (item.kind === "row" ? [item.row.number] : [])));
+    const kept = offlineReviewsSnapshot().entries.filter((entry) =>
+      choice === null
+        ? fixed === null ||
+          (entry.environmentId === fixed.environmentId && entry.projectId === fixed.projectId)
+        : entry.environmentId === choice.environmentId &&
+          entry.projectId === choice.projectId &&
+          entry.cwd === choice.cwd &&
+          !listed.has(entry.number),
+    );
+    return kept.length === 0
+      ? null
+      : {
+          title: pullRequestText()("offline.list"),
+          items: kept.map(({ key, environmentId, projectId, cwd, number }) => ({
+            id: key,
+            environmentId,
+            projectId,
+            number: String(number),
+            reference: choice === null ? `${cwd.split(/[\\/]/u).at(-1)} #${number}` : `#${number}`,
+          })),
+        };
+  }
+
   function read(): ListValue {
     const { environments, choice, choices, machineIds, machineId } = selection();
     const answers = [state.read(), authored.read(), requested.read()] as const;
@@ -481,8 +519,9 @@ export function openPullRequestList(
     const searched = query.read();
     // The reads for "Mine" and "To review" may have answered where the whole list did not.
     const hasRows = screen.items.length > 0;
+    const awaited = choice === null && awaitedMachines();
     const empty =
-      (choice === null && fixed === null && awaitedMachines()) ||
+      (fixed === null && awaited) ||
       pullRequestListEmptyState({
         hasRepository: choice !== null,
         decided: tabState.isLoaded() || fixed !== null,
@@ -568,6 +607,7 @@ export function openPullRequestList(
               resetLabel: empty.offersReset ? t("filters.resetAll") : null,
               retryLabel: screen.status === "error" && !offline ? t("empty.retry") : null,
             },
+        offline: offlineOf(choice, screen.items, awaited !== false && awaited?.kind === "plain"),
         project: choice && {
           environmentId: choice.environmentId,
           projectId: choice.projectId,
@@ -590,7 +630,14 @@ export function openPullRequestList(
     if (runs) tick();
   };
   const stop = subscribeAll(
-    [workspace.subscribe, facts.subscribe, tabState.subscribe, query.subscribe, i18n.subscribe],
+    [
+      subscribeOfflineReviews,
+      workspace.subscribe,
+      facts.subscribe,
+      tabState.subscribe,
+      query.subscribe,
+      i18n.subscribe,
+    ],
     () => sync(),
   );
   const stopLifecycle = appLifecycle.subscribe(followClock);

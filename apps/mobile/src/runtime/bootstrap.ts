@@ -14,12 +14,12 @@ import { createMobileRemoteEnvironmentApi } from "../connection/remoteApi";
 import { createSavedSessionHints } from "@ryco/mobile-core/connection/savedSessionHints";
 import { mobileKV } from "../platform/kv";
 import { startHubAccountRuntime } from "@ryco/mobile-core/hostedHub/accountRuntime";
-import { getMobileHostedConfig } from "@ryco/mobile-core/hostedHub/runtimeConfig";
 import { initializeWsConnectionState } from "../rpc/wsConnectionState";
 import { resetMobileHostedConnectionCoordinatorForTests } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { isSavedEnvironmentSwitchedOff } from "@ryco/client-runtime/connection";
 import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
+import { catalogReviewAccess } from "@ryco/mobile-core/persistence/savedReviewAccess";
 import { runWhenIdle } from "../navigation/idlePrewarm";
 import { installHubPlane } from "@ryco/mobile-core/platform/hubHost";
 import { bindMobileClientVisibility } from "../connection/clientVisibility";
@@ -158,22 +158,7 @@ export function initializeMobileRuntime(): MobileConnectionRegistry {
         await initializeMobileSnapshotPersistence({
           kv: mobileKV,
           hasDirectEnvironment: (environmentId) => registry.catalog.get(environmentId) !== null,
-          reviewAccess: {
-            hubOrigin: () => getMobileHostedConfig()?.hubOrigin ?? null,
-            paired: (id) => {
-              const record = registry.catalog.get(id);
-              const role = registry.catalog.runtimeStore.getState().byId[id]?.role ?? null;
-              return record ? { createdAt: record.createdAt, role } : null;
-            },
-            subscribe: (onChange) => {
-              const stopRecords = registry.catalog.registryStore.subscribe(onChange);
-              const stopRuntime = registry.catalog.runtimeStore.subscribe(onChange);
-              return () => {
-                stopRecords();
-                stopRuntime();
-              };
-            },
-          },
+          reviewAccess: catalogReviewAccess(registry.catalog),
           isEnvironmentSwitchedOff: (environmentId) =>
             isSavedEnvironmentSwitchedOff(registry.catalog.get(environmentId)),
           // Debounced snapshot captures are flushed before iOS may suspend us.

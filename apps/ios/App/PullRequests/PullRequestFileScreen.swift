@@ -264,7 +264,8 @@ private struct PullRequestFileView: View {
           core.send(
             PullRequestsSetViewedCommand(viewId: viewId, path: state.path, viewed: true))
         }
-        if let next = advance.path { open(next) } else { leave() }
+        // Behind the command, which is lost once the screen it names has closed.
+        Task { if let next = advance.path { open(next) } else { leave() } }
       } label: {
         Text(advance.label).lineLimit(1).minimumScaleFactor(0.6)
       }

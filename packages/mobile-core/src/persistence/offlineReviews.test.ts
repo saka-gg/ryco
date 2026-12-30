@@ -10,11 +10,16 @@ import {
   mayReadSavedReview,
   savedReviewAuthority,
   type OfflineReviewStore,
-} from "./offlineReviews";
-import { purgeEnvironmentDeviceData } from "@ryco/mobile-core/persistence/environmentDevicePurge";
-import { createSavedQueryStore } from "@ryco/mobile-core/persistence/savedQueryStore";
-import { createTestSnapshotDb } from "./snapshotDb.testSupport";
-import type { SnapshotDb } from "./snapshotDb";
+} from "./offlineReviews.ts";
+import { purgeEnvironmentDeviceData } from "./environmentDevicePurge.ts";
+import { createSavedQueryStore } from "./savedQueryStore.ts";
+import { createTestClientCache } from "../../test/support/clientCache.ts";
+import { createSnapshotDb, type SnapshotDb } from "./snapshotDb.ts";
+
+const createTestSnapshotDb = async () => {
+  const handle = createTestClientCache();
+  return { handle, db: createSnapshotDb(async () => handle) };
+};
 
 const ENV = EnvironmentId.make("workstation");
 const BASE = {

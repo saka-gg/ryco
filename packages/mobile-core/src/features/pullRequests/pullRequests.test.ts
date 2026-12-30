@@ -19,8 +19,10 @@ import {
   STUDIO,
   thread,
 } from "../../../test/support/chatsHost.ts";
+import { createTestClientCache } from "../../../test/support/clientCache.ts";
 import { eventually, settle } from "../../../test/support/eventually.ts";
 import { purgeEnvironmentDeviceData } from "../../persistence/environmentDevicePurge.ts";
+import { offlineReviewsSnapshot } from "../../persistence/offlineReviews.ts";
 import type { DiffAnchor } from "../review/model/diffDocument.ts";
 import { pullRequestsContract } from "./contract.ts";
 import { pullRequestsFeature } from "./feature.ts";
@@ -207,9 +209,13 @@ const repository = (canonicalKey: string, name: string) => ({
 const APP = project("app", "app", repository("git.example/acme/app", "app"));
 const SITE = project("site", "site", repository("git.example/acme/site", "site"));
 
-const start = (storage?: Map<string, string>) =>
+const start = (
+  storage?: Map<string, string>,
+  clientCache?: ReturnType<typeof createTestClientCache>,
+) =>
   startMachinesHost(pullRequestsContract, pullRequestsFeature, {
     storage,
+    clientCache,
     start: (core) => core.pullRequests.start(),
     api: {
       sourceControl: host,
@@ -777,6 +783,24 @@ describe("the files", () => {
     await eventually(() => expect(files(list)[1]?.viewed?.on).toBe(true));
   });
 
+  it("keeps a mark that was on its way when its screen closed", async () => {
+    const written = Promise.withResolvers<void>();
+    host.setChangeRequestFileViewed.mockImplementationOnce(async ({ path }) => {
+      await written.promise;
+      return { path, state: "viewed", headSha: HEAD };
+    });
+    const topic = openFile("src/row.ts");
+    await eventually(() => expect(topic.read().state.viewed?.enabled).toBe(true));
+    const marked = act("setViewed", { path: "src/row.ts", viewed: true });
+    await eventually(() => expect(topic.read().state.viewed?.on).toBe(true));
+    topic.close();
+    const list = openDetail({ ...FILES, viewId: "list" });
+    await eventually(() => expect(files(list)[1]?.viewed?.on).toBe(true));
+    written.resolve();
+    await marked;
+    expect(files(list)[1]?.viewed?.on).toBe(true);
+  });
+
   it("opens one commit's changes, which cannot be marked", async () => {
     withCommit();
     const commits = openDetail({ tab: "commits", viewId: "commits" });
@@ -807,6 +831,123 @@ describe("the files", () => {
     expect(host.getChangeRequestDiff.mock.lastCall?.[0]).toMatchObject({ commitSha: COMMIT });
     await act("openCurrent");
     await eventually(() => expect(topic.read().state.commit).toBeNull());
+  });
+
+  describe("kept for offline", () => {
+    const pins = { reviewHead: HEAD, reviewTarget: "main", reviewBase: "b".repeat(40) };
+    const offline = (topic: Detail) => topic.read().state.offline;
+    const away = async () => {
+      machines.goOffline(STUDIO);
+      await eventually(() =>
+        expect(useStore.getState().environmentStateById[STUDIO]?.bootstrapComplete).toBe(false),
+      );
+    };
+    beforeEach(() => {
+      detail = detailOf({ baseSha: pins.reviewBase, changedFiles: 2 });
+    });
+
+    it("keeps the changes, and reads them while the machine is away", async () => {
+      const topic = openDetail(FILES);
+      await eventually(() =>
+        expect(offline(topic)).toMatchObject({ saved: false, action: { keeps: true } }),
+      );
+      await act("keepPatch", { keep: true });
+      await eventually(() =>
+        expect(offline(topic)).toMatchObject({ saved: true, action: { keeps: false } }),
+      );
+      topic.close();
+      const usage = await machines.core.savedContent.usage([
+        { environmentId: STUDIO, label: "Mac Studio" },
+      ]);
+      expect(usage[0]?.pullRequests).toBe(1);
+
+      // Another start of the app, with nothing but what the phone kept.
+      const { storage, clientCache } = machines;
+      await eventually(async () => {
+        const kept = await clientCache.getAllAsync<{ query_key: string }>(
+          "SELECT query_key FROM saved_queries",
+          [],
+        );
+        expect(kept.filter((row) => row.query_key.includes("/detail/"))).toHaveLength(1);
+      });
+      machines.dispose();
+      host.getChangeRequestDiff.mockClear();
+      machines = await start(storage, clientCache);
+      machines.addMachine(STUDIO, "Mac Studio");
+      machines.sync([], { projects: [APP, SITE] });
+      await away();
+      const again = openDetail(FILES);
+      await eventually(() => expect(files(again)).toHaveLength(2));
+      expect(offline(again)).toMatchObject({ saved: true, action: null });
+      expect(offline(again)?.text).toContain("you saved");
+      const file = openFile("src/list.ts", { ...pins, viewId: "file" });
+      await eventually(() => expect(file.read().lists.diff).toHaveLength(1));
+      expect(file.read().state).toMatchObject({ blocked: null, message: null, commenting: null });
+      expect(host.getChangeRequestDiff).not.toHaveBeenCalled();
+    });
+
+    it("reads them after a start that never reached the machine", async () => {
+      const topic = openDetail(FILES);
+      await eventually(() => expect(offline(topic)?.action?.keeps).toBe(true));
+      await act("keepPatch", { keep: true });
+      await eventually(() => expect(offline(topic)?.saved).toBe(true));
+      topic.close();
+      const { storage, clientCache } = machines;
+      await eventually(async () => {
+        const kept = await clientCache.getAllAsync<{ query_key: string }>(
+          "SELECT query_key FROM saved_queries",
+          [],
+        );
+        expect(kept.filter((row) => row.query_key.includes("/detail/"))).toHaveLength(1);
+      });
+      machines.dispose();
+      useStore.setState(useStore.getInitialState(), true);
+      machines = await start(storage, clientCache);
+      machines.addMachine(STUDIO, "Mac Studio");
+      machines.goOffline(STUDIO);
+      useStore.setState(useStore.getInitialState(), true);
+      const list = openList();
+      await eventually(() =>
+        expect(list.read().state.offline?.items).toMatchObject([
+          { environmentId: STUDIO, projectId: DETAIL.projectId, number: "7" },
+        ]),
+      );
+      expect(list.read().state.offline?.items[0]?.reference).toMatch(/^\S+ #7$/u);
+      const again = openDetail(FILES);
+      await eventually(() => expect(files(again)).toHaveLength(2));
+      expect(again.read().state.blocked).toBeNull();
+      expect(offline(again)?.text).toContain("you saved");
+    });
+
+    it("lets go of the copy once the pull request has moved on", async () => {
+      const topic = openDetail(FILES);
+      await eventually(() => expect(offline(topic)?.action?.keeps).toBe(true));
+      await act("keepPatch", { keep: true });
+      await eventually(() => expect(offline(topic)?.saved).toBe(true));
+      const moved = "c".repeat(40);
+      detail = detailOf({ headSha: moved, baseSha: pins.reviewBase, changedFiles: 2 });
+      activity = activityOf({ headSha: moved });
+      await machines.run("refresh", { viewId: "pr" });
+      await eventually(() => expect(offlineReviewsSnapshot().entries).toEqual([]));
+    });
+
+    it("names the kept ones the saved list has not, while the machine is away", async () => {
+      const topic = openDetail(FILES);
+      await eventually(() => expect(offline(topic)?.action?.keeps).toBe(true));
+      await act("keepPatch", { keep: true });
+      await eventually(() => expect(offline(topic)?.saved).toBe(true));
+      topic.close();
+      const prs = openList();
+      await machines.run("selectSegment", { segment: "review" });
+      await eventually(() => expect(numbers(prs)).toContain("#8"));
+      expect(prs.read().state.offline).toBeNull();
+      await away();
+      await eventually(() =>
+        expect(prs.read().state.offline?.items).toMatchObject([{ number: "7", reference: "#7" }]),
+      );
+      await purgeEnvironmentDeviceData(STUDIO, "clear");
+      await eventually(() => expect(prs.read().state.offline).toBeNull());
+    });
   });
 
   it("shows a linked line only where the changes still have it", async () => {

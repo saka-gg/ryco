@@ -33,7 +33,6 @@ import {
   documentExcerpt,
   sourceFits,
   sourceLines,
-  type DiffAnchor,
 } from "./model/diffDocument.ts";
 import {
   reviewSource,
@@ -200,7 +199,6 @@ export function reviewFeature(core: PhoneCore): Feature {
   const expandFailure = failureOf(reviewContract.commands.expand);
   const patchFailure = failureOf(reviewContract.commands.patch);
   const quoteFailure = failureOf(reviewContract.commands.quote);
-  const commentFailure = failureOf(reviewContract.commands.comment);
   const { drafts, newId } = core.composer.services;
   /** The new chat that comments on a workspace's changes gather in, by the workspace. */
   const newChats = new Map<string, string>();
@@ -352,27 +350,6 @@ export function reviewFeature(core: PhoneCore): Feature {
     return { source, reading, file, patch: source.readPatch(params.file) };
   };
 
-  /** The lines the reader picked, as they are on screen. */
-  const linesOf = (
-    { from, to, ...params }: FileParams & { readonly from: DiffAnchor; readonly to: DiffAnchor },
-    failure: typeof quoteFailure | typeof commentFailure,
-  ) => {
-    const { file, patch } = patchOf(params);
-    const quote =
-      file === undefined || patch.patch === null
-        ? null
-        : documentExcerpt(
-            buildDiffDocument(
-              patch.patch,
-              documentOptions(file, expansions.get(patch.revision), hidesWhitespace()),
-            ),
-            from,
-            to,
-          );
-    if (quote === null) throw failure("unavailable", words()("line.chat.gone"));
-    return { quote, label: linesLabel(from, to) };
-  };
-
   return implementFeature(reviewContract, {
     topics: {
       changes: (target) => changesTopic(core, target),
@@ -422,15 +399,27 @@ export function reviewFeature(core: PhoneCore): Feature {
         const name = params.file.slice(params.file.lastIndexOf("/") + 1);
         return { fileName: `${name}.patch`, text: patch.patch };
       },
-      quote: (lines) => {
-        const { quote, label } = linesOf(lines, quoteFailure);
-        const name = lines.file.slice(lines.file.lastIndexOf("/") + 1);
-        return { label: `${name} · ${label}`, ...quote };
+      quote: ({ from, to, ...params }) => {
+        const { file, patch } = patchOf(params);
+        const quote =
+          file === undefined || patch.patch === null
+            ? null
+            : documentExcerpt(
+                buildDiffDocument(
+                  patch.patch,
+                  documentOptions(file, expansions.get(patch.revision), hidesWhitespace()),
+                ),
+                from,
+                to,
+              );
+        if (quote === null) throw quoteFailure("unavailable", words()("line.chat.gone"));
+        const name = params.file.slice(params.file.lastIndexOf("/") + 1);
+        return { label: `${name} · ${linesLabel(from, to)}`, ...quote };
       },
-      comment: ({ body, ...lines }) => {
-        const { quote, label } = linesOf(lines, commentFailure);
-        const { environmentId, threadId } = lines;
-        const text = chatComment({ path: lines.file, label, quote, body });
+      comment: ({ body, kinds, text: quoted, ...lines }) => {
+        const { environmentId, threadId, file: path, from, to } = lines;
+        const quote = { kinds, text: quoted };
+        const text = chatComment({ path, label: linesLabel(from, to), quote, body });
         const put = (chat: Parameters<typeof scopedThreadKey>[0]) =>
           drafts.replaceText(scopedThreadKey(chat), (current) => appended(current, text));
         if (threadId !== null) {

@@ -93,6 +93,8 @@ struct PullRequestSheet: View {
           )
           .disabled(!sheet.editable)
           .onChange(of: text.text) { edit() }
+          // Over the keyboard it would hide what is being written.
+          if sendsBelow, sheet.confirmLabel == nil { sendButton(sheet) }
         }
         if let search = sheet.search {
           PullRequestPicker(store: store, search: search, viewId: viewId)
@@ -132,14 +134,19 @@ struct PullRequestSheet: View {
     // Before the button under it, which has a name of its own.
     .accessibilityIdentifier("pullrequest.sheet")
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if sendsBelow, sheet.confirmLabel == nil { sendBelow(sheet) }
+      if sendsBelow, sheet.confirmLabel == nil, sheet.bodyText == nil {
+        sendButton(sheet)
+          .padding(.horizontal, .ryco.listInset)
+          .padding(.vertical, .ryco.x2)
+          .background(.ryco.screen)
+      }
     }
   }
 
   /// The bar has no room for the word at the largest text sizes.
   private var sendsBelow: Bool { textSize.isAccessibilitySize }
 
-  private func sendBelow(_ sheet: PullRequestsSheet) -> some View {
+  private func sendButton(_ sheet: PullRequestsSheet) -> some View {
     Button {
       submit(sheet)
     } label: {
@@ -148,9 +155,6 @@ struct PullRequestSheet: View {
     .buttonStyle(.rycoPrimary(.large))
     .disabled(!sheet.canSubmit)
     .accessibilityIdentifier("pullrequest.sheet.submit")
-    .padding(.horizontal, .ryco.listInset)
-    .padding(.vertical, .ryco.x2)
-    .background(.ryco.screen)
   }
 
   private func edit() {

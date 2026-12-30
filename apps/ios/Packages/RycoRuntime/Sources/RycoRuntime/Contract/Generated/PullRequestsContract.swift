@@ -54,9 +54,10 @@ public struct PullRequestsListTopic: BridgeTopic, Codable, Hashable {
     public var error: String?
     public var paused: String?
     public var empty: PullRequestsEmpty?
+    public var offline: PullRequestsOfflinePullRequests?
     public var project: PullRequestsProject?
 
-    public init(words: PullRequestsListWords, machines: [PullRequestsMachine], selectedMachineId: String?, machinesStatus: String, machinesDetail: String, pickerTitle: String, repositories: [PullRequestsRepository], repositoryId: String?, repositoryLabel: String, repositoryAccessibilityLabel: String, segments: [PullRequestsSegmentChoice], segment: PullRequestsSegment, searchPlaceholder: String, filters: PullRequestsFilters, notice: PullRequestsNotice?, viewerNotice: String?, error: String?, paused: String?, empty: PullRequestsEmpty?, project: PullRequestsProject?) {
+    public init(words: PullRequestsListWords, machines: [PullRequestsMachine], selectedMachineId: String?, machinesStatus: String, machinesDetail: String, pickerTitle: String, repositories: [PullRequestsRepository], repositoryId: String?, repositoryLabel: String, repositoryAccessibilityLabel: String, segments: [PullRequestsSegmentChoice], segment: PullRequestsSegment, searchPlaceholder: String, filters: PullRequestsFilters, notice: PullRequestsNotice?, viewerNotice: String?, error: String?, paused: String?, empty: PullRequestsEmpty?, offline: PullRequestsOfflinePullRequests?, project: PullRequestsProject?) {
       self.words = words
       self.machines = machines
       self.selectedMachineId = selectedMachineId
@@ -76,6 +77,7 @@ public struct PullRequestsListTopic: BridgeTopic, Codable, Hashable {
       self.error = error
       self.paused = paused
       self.empty = empty
+      self.offline = offline
       self.project = project
     }
 
@@ -99,6 +101,7 @@ public struct PullRequestsListTopic: BridgeTopic, Codable, Hashable {
       case error
       case paused
       case empty
+      case offline
       case project
     }
 
@@ -123,6 +126,7 @@ public struct PullRequestsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.error, forKey: .error)
       try container.encode(self.paused, forKey: .paused)
       try container.encode(self.empty, forKey: .empty)
+      try container.encode(self.offline, forKey: .offline)
       try container.encode(self.project, forKey: .project)
     }
 
@@ -146,6 +150,7 @@ public struct PullRequestsListTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.error, right.error) else { return false }
       guard ExactText.equal(left.paused, right.paused) else { return false }
       guard left.empty == right.empty else { return false }
+      guard left.offline == right.offline else { return false }
       guard left.project == right.project else { return false }
       return true
     }
@@ -270,6 +275,7 @@ public struct PullRequestsDetailTopic: BridgeTopic, Codable, Hashable {
     public var revision: PullRequestsRevision?
     public var progress: PullRequestsProgress?
     public var filesNote: String?
+    public var offline: PullRequestsOfflineCopy?
     public var rerun: PullRequestsRerun?
     public var loading: Bool
     public var message: PullRequestsMessage?
@@ -277,7 +283,7 @@ public struct PullRequestsDetailTopic: BridgeTopic, Codable, Hashable {
     public var sheet: PullRequestsSheet?
     public var confirmation: PullRequestsConfirmation?
 
-    public init(title: String, blocked: PullRequestsBlocked?, notice: PullRequestsNotice?, header: PullRequestsHeader?, loadError: String?, checks: PullRequestsChecksSummary?, people: PullRequestsPeople?, stack: PullRequestsStack?, chatsTitle: String, chats: [PullRequestsLinkedChat], tab: PullRequestsTab, tabs: [PullRequestsTabChoice], commentPrompt: String?, commit: PullRequestsCommitHeader?, revision: PullRequestsRevision?, progress: PullRequestsProgress?, filesNote: String?, rerun: PullRequestsRerun?, loading: Bool, message: PullRequestsMessage?, bar: PullRequestsActionBar?, sheet: PullRequestsSheet?, confirmation: PullRequestsConfirmation?) {
+    public init(title: String, blocked: PullRequestsBlocked?, notice: PullRequestsNotice?, header: PullRequestsHeader?, loadError: String?, checks: PullRequestsChecksSummary?, people: PullRequestsPeople?, stack: PullRequestsStack?, chatsTitle: String, chats: [PullRequestsLinkedChat], tab: PullRequestsTab, tabs: [PullRequestsTabChoice], commentPrompt: String?, commit: PullRequestsCommitHeader?, revision: PullRequestsRevision?, progress: PullRequestsProgress?, filesNote: String?, offline: PullRequestsOfflineCopy?, rerun: PullRequestsRerun?, loading: Bool, message: PullRequestsMessage?, bar: PullRequestsActionBar?, sheet: PullRequestsSheet?, confirmation: PullRequestsConfirmation?) {
       self.title = title
       self.blocked = blocked
       self.notice = notice
@@ -295,6 +301,7 @@ public struct PullRequestsDetailTopic: BridgeTopic, Codable, Hashable {
       self.revision = revision
       self.progress = progress
       self.filesNote = filesNote
+      self.offline = offline
       self.rerun = rerun
       self.loading = loading
       self.message = message
@@ -321,6 +328,7 @@ public struct PullRequestsDetailTopic: BridgeTopic, Codable, Hashable {
       case revision
       case progress
       case filesNote
+      case offline
       case rerun
       case loading
       case message
@@ -348,6 +356,7 @@ public struct PullRequestsDetailTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.revision, forKey: .revision)
       try container.encode(self.progress, forKey: .progress)
       try container.encode(self.filesNote, forKey: .filesNote)
+      try container.encode(self.offline, forKey: .offline)
       try container.encode(self.rerun, forKey: .rerun)
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.message, forKey: .message)
@@ -374,6 +383,7 @@ public struct PullRequestsDetailTopic: BridgeTopic, Codable, Hashable {
       guard left.revision == right.revision else { return false }
       guard left.progress == right.progress else { return false }
       guard ExactText.equal(left.filesNote, right.filesNote) else { return false }
+      guard left.offline == right.offline else { return false }
       guard left.rerun == right.rerun else { return false }
       guard left.loading == right.loading else { return false }
       guard left.message == right.message else { return false }
@@ -931,6 +941,28 @@ public struct PullRequestsSetViewedCommand: BridgeCommand, Codable, Hashable {
   }
 
   public static let name = "pullRequests.setViewed"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct PullRequestsKeepPatchCommand: BridgeCommand, Codable, Hashable {
+  public var viewId: String
+  public var keep: Bool
+
+  public init(viewId: String, keep: Bool) {
+    self.viewId = viewId
+    self.keep = keep
+  }
+
+  public static func == (left: PullRequestsKeepPatchCommand, right: PullRequestsKeepPatchCommand) -> Bool {
+    guard ExactText.equal(left.viewId, right.viewId) else { return false }
+    guard left.keep == right.keep else { return false }
+    return true
+  }
+
+  public static let name = "pullRequests.keepPatch"
 
   public typealias Result = EmptyResult
 
@@ -2166,6 +2198,47 @@ public struct PullRequestsEmpty: Codable, Hashable, Sendable {
     guard ExactText.equal(left.detail, right.detail) else { return false }
     guard ExactText.equal(left.resetLabel, right.resetLabel) else { return false }
     guard ExactText.equal(left.retryLabel, right.retryLabel) else { return false }
+    return true
+  }
+}
+
+public struct PullRequestsOfflinePullRequest: Codable, Hashable, Sendable {
+  public var id: String
+  public var environmentId: String
+  public var projectId: String
+  public var number: String
+  public var reference: String
+
+  public init(id: String, environmentId: String, projectId: String, number: String, reference: String) {
+    self.id = id
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.number = number
+    self.reference = reference
+  }
+
+  public static func == (left: PullRequestsOfflinePullRequest, right: PullRequestsOfflinePullRequest) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.number, right.number) else { return false }
+    guard ExactText.equal(left.reference, right.reference) else { return false }
+    return true
+  }
+}
+
+public struct PullRequestsOfflinePullRequests: Codable, Hashable, Sendable {
+  public var title: String
+  public var items: [PullRequestsOfflinePullRequest]
+
+  public init(title: String, items: [PullRequestsOfflinePullRequest]) {
+    self.title = title
+    self.items = items
+  }
+
+  public static func == (left: PullRequestsOfflinePullRequests, right: PullRequestsOfflinePullRequests) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.items == right.items else { return false }
     return true
   }
 }
@@ -3455,6 +3528,57 @@ public struct PullRequestsProgress: Codable, Hashable, Sendable {
   }
 }
 
+public struct PullRequestsOfflineAction: Codable, Hashable, Sendable {
+  public var label: String
+  public var keeps: Bool
+  public var enabled: Bool
+
+  public init(label: String, keeps: Bool, enabled: Bool) {
+    self.label = label
+    self.keeps = keeps
+    self.enabled = enabled
+  }
+
+  public static func == (left: PullRequestsOfflineAction, right: PullRequestsOfflineAction) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.keeps == right.keeps else { return false }
+    guard left.enabled == right.enabled else { return false }
+    return true
+  }
+}
+
+public struct PullRequestsOfflineCopy: Codable, Hashable, Sendable {
+  public var text: String
+  public var saved: Bool
+  public var action: PullRequestsOfflineAction?
+
+  public init(text: String, saved: Bool, action: PullRequestsOfflineAction?) {
+    self.text = text
+    self.saved = saved
+    self.action = action
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+    case saved
+    case action
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.saved, forKey: .saved)
+    try container.encode(self.action, forKey: .action)
+  }
+
+  public static func == (left: PullRequestsOfflineCopy, right: PullRequestsOfflineCopy) -> Bool {
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard left.saved == right.saved else { return false }
+    guard left.action == right.action else { return false }
+    return true
+  }
+}
+
 public struct PullRequestsRerun: Codable, Hashable, Sendable {
   public var label: String
   public var enabled: Bool
@@ -4438,5 +4562,5 @@ public struct PullRequestsSuggestion: Codable, Hashable, Sendable {
 }
 
 public enum PullRequestsContract {
-  public static let fingerprint = "976439c293878c32"
+  public static let fingerprint = "de20a4d77b740b9c"
 }

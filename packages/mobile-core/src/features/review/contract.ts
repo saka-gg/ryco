@@ -135,14 +135,21 @@ export const reviewContract = defineFeature("review", {
       }),
       errors: ["unavailable"],
     }),
-    /** Puts a comment with its lines into the chat's draft. */
+    /**
+     * Puts a comment with its lines into the chat's draft: the lines `quote` answered with, which
+     * can have changed on the machine since.
+     */
     comment: command({
-      payload: Schema.Struct({ ...Lines.fields, body: Schema.String }),
+      payload: Schema.Struct({
+        ...Lines.fields,
+        kinds: Schema.String,
+        text: Schema.String,
+        body: Schema.String,
+      }),
       result: Schema.Struct({
         /** The form of the new chat the text waits in; null when it went to the chat itself. */
         newChatFormId: Text,
       }),
-      errors: ["unavailable"],
     }),
     setHidesWhitespace: command({
       payload: Schema.Struct({ hides: Schema.Boolean }),

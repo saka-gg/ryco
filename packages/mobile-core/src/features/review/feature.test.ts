@@ -203,6 +203,7 @@ describe("comments on local changes", () => {
     from: { line: 4, side: "left" },
     to: { line: 5, side: "right" },
   };
+  const PICKED = { kinds: "-++", text: "four\n4\nfour and a half" };
   const QUOTE = "`src/a.ts` · Old line 4 – Line 5\n\n```diff\n-four\n+4\n+four and a half\n```";
 
   it("gather in the chat's message behind what is there", async () => {
@@ -213,18 +214,18 @@ describe("comments on local changes", () => {
     drafts.replaceText(key, () => "First");
     const comment = { ...CHAT, ...LINES };
     expect(await host.bridge.run("review.quote", comment)).toEqual({
-      value: {
-        label: "a.ts · Old line 4 – Line 5",
-        kinds: "-++",
-        text: "four\n4\nfour and a half",
-      },
+      value: { label: "a.ts · Old line 4 – Line 5", ...PICKED },
     });
-    expect(await host.bridge.run("review.comment", { ...comment, body: "Why?" })).toEqual({
+    // Also when the machine has other lines there by now.
+    const written = { ...comment, ...PICKED, file: "src/gone.ts", body: "Why?" };
+    expect(await host.bridge.run("review.comment", written)).toEqual({
       value: { newChatFormId: null },
     });
-    expect(drafts.read(key).text).toBe(`First\n\n${QUOTE}\n\nWhy?`);
-    const gone = { ...comment, to: { line: 90, side: "right" }, body: "Why?" };
-    expect(await host.bridge.run("review.comment", gone)).toMatchObject({
+    expect(drafts.read(key).text).toBe(
+      `First\n\n${QUOTE.replace("src/a.ts", "src/gone.ts")}\n\nWhy?`,
+    );
+    const gone = { ...comment, to: { line: 90, side: "right" } };
+    expect(await host.bridge.run("review.quote", gone)).toMatchObject({
       error: { code: "unavailable" },
     });
   });
@@ -234,7 +235,12 @@ describe("comments on local changes", () => {
     await vi.waitFor(() => expect(read().state.commenting).not.toBeNull());
     const { drafts } = host.core.composer.services;
     const run = async (body: string) => {
-      const answer = await host.bridge.run("review.comment", { ...WORK, ...LINES, body });
+      const answer = await host.bridge.run("review.comment", {
+        ...WORK,
+        ...LINES,
+        ...PICKED,
+        body,
+      });
       return (answer as { value: { newChatFormId: string } }).value.newChatFormId;
     };
     const form = await run("One");

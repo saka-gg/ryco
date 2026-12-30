@@ -155,19 +155,19 @@ import XCTest
     try choose("Find in this file")
     let field = app.searchFields.firstMatch
     try require(field, "The find bar is missing.")
-    field.typeText("after2400")
+    look(for: "after2400", in: field)
     try require(line(containing: "after2400 "), "What was looked for is not on screen.")
     XCTAssertTrue(line(containing: "after2400 ").isHittable, "It is behind the keyboard.")
     screenshotInBothAppearances("found")
-    app.buttons["Done"].firstMatch.tap()
     back()
+    try waitUntil(field, "stays when the file is left") { !$0.exists }
 
     // The end of a line that is drawn only in part.
     file("data/wide.json").tap()
     try require(line(containing: "0-3"), "The wide file did not open.")
     try choose("Find in this file")
     try require(field, "The find bar is missing.")
-    field.typeText("11-897")
+    look(for: "11-897", in: field)
     try require(app.staticTexts["1 of 1"].firstMatch, "The end of a long line is not found.")
     screenshot("found past the drawn text")
   }
@@ -191,6 +191,12 @@ import XCTest
         && text.contains("src/settings.ts") && text.contains("```diff")
     }
     screenshotInBothAppearances("comments in the message")
+  }
+
+  /// The bar starts with what was looked for last.
+  private func look(for words: String, in field: XCUIElement) {
+    let old = (field.value as? String)?.count ?? 0
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + words)
   }
 
   private func choose(_ entry: String) throws {

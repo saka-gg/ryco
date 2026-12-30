@@ -38,6 +38,7 @@ struct PullRequestActionBar: View {
       button(approve.label, isProminent: approve.prominent, isEnabled: approve.enabled) {
         core.send(PullRequestsAskCommand(viewId: viewId, about: .approve))
       }
+      .opacity(approve.prominent && !approve.enabled ? 0.4 : 1)
       .accessibilityIdentifier("pullrequest.approve")
     }
     if let merge = bar.merge {

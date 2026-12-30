@@ -24,6 +24,7 @@ struct DiffCommentSheet: View {
   @State private var text = ""
   @State private var isAdding = false
   @FocusState private var isWriting: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -36,6 +37,8 @@ struct DiffCommentSheet: View {
           RycoTextField(words.prompt, text: $text, axis: .vertical)
             .focused($isWriting)
             .accessibilityIdentifier("diff.comment.text")
+          // Over the keyboard it would hide what is being written.
+          if textSize.isAccessibilitySize { addButton }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, .ryco.listInset)
@@ -43,21 +46,12 @@ struct DiffCommentSheet: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        Button {
-          isAdding = true
-          Task {
-            await add(text)
-            isAdding = false
-          }
-        } label: {
-          Text(words.add).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        if !textSize.isAccessibilitySize {
+          addButton
+            .padding(.horizontal, .ryco.listInset)
+            .padding(.vertical, .ryco.x2)
+            .background(.ryco.screen)
         }
-        .buttonStyle(.rycoPrimary(.large))
-        .disabled(isEmpty || isAdding)
-        .accessibilityIdentifier("diff.comment.add")
-        .padding(.horizontal, .ryco.listInset)
-        .padding(.vertical, .ryco.x2)
-        .background(.ryco.screen)
       }
       .screenBackground()
       .navigationTitle(words.title)
@@ -67,5 +61,20 @@ struct DiffCommentSheet: View {
     }
     .interactiveDismissDisabled(!isEmpty)
     .onAppear { isWriting = true }
+  }
+
+  private var addButton: some View {
+    Button {
+      isAdding = true
+      Task {
+        await add(text)
+        isAdding = false
+      }
+    } label: {
+      Text(words.add).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.rycoPrimary(.large))
+    .disabled(isEmpty || isAdding)
+    .accessibilityIdentifier("diff.comment.add")
   }
 }

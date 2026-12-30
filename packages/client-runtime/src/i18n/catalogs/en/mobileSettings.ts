@@ -233,6 +233,8 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "cache.empty": "No cached device data.",
   "cache.tasks": "Tasks & projects",
   "cache.tasksDetail": "{threads} task summaries · {projects} projects · on disk",
+  "cache.pullRequests": "Pull requests saved for offline",
+  "cache.pullRequestsDetail": "Their changes, for up to 7 days · counted above",
   "cache.images": "Images",
   "cache.imagesDetail": "Project artwork · memory",
   "cache.clear": "Clear cache",

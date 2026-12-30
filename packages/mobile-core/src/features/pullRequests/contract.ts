@@ -609,6 +609,21 @@ const DetailState = Schema.Struct({
   ),
   /** Above the files: why their marks are not here. */
   filesNote: Text,
+  /** The copy of the changes that can be read without the machine; null where none can be kept. */
+  offline: Schema.NullOr(
+    Schema.Struct({
+      text: Schema.String,
+      saved: Schema.Boolean,
+      /** For `keepPatch`: "Save", "Remove"; null when there is nothing to do now. */
+      action: Schema.NullOr(
+        Schema.Struct({
+          label: Schema.String,
+          keeps: Schema.Boolean,
+          enabled: Schema.Boolean,
+        }).annotate({ identifier: "OfflineAction" }),
+      ),
+    }).annotate({ identifier: "OfflineCopy" }),
+  ),
   /** "Re-run failed jobs". */
   rerun: Schema.NullOr(
     Schema.Struct({ label: Schema.String, enabled: Schema.Boolean }).annotate({
@@ -786,6 +801,21 @@ export const pullRequestsContract = defineFeature("pullRequests", {
             retryLabel: Text,
           }).annotate({ identifier: "Empty" }),
         ),
+        /** While the machine is away: changes kept on this phone that are not among the rows. */
+        offline: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            items: Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                environmentId: Schema.String,
+                projectId: Schema.String,
+                number: Schema.String,
+                reference: Schema.String,
+              }).annotate({ identifier: "OfflinePullRequest" }),
+            ),
+          }).annotate({ identifier: "OfflinePullRequests" }),
+        ),
         /** Whose checkout a row opens through. */
         project: Schema.NullOr(
           Schema.Struct({ environmentId: Schema.String, projectId: Schema.String }).annotate({
@@ -847,6 +877,8 @@ export const pullRequestsContract = defineFeature("pullRequests", {
     setViewed: quiet(
       Schema.Struct({ viewId: Schema.String, path: Schema.String, viewed: Schema.Boolean }),
     ),
+    /** Keeps the changes on this phone to read without the machine, or removes them. */
+    keepPatch: quiet(Schema.Struct({ viewId: Schema.String, keep: Schema.Boolean })),
     /** One file's patch, to hand to another app. */
     patch: command({
       payload: Schema.Struct({ viewId: Schema.String, path: Schema.String }),

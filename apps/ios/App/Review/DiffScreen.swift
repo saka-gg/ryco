@@ -104,7 +104,10 @@ struct DiffScreen: View {
         },
         finds: finds,
         commenting: state.commenting.map { words in
-          DiffCommenting(words: .init(words)) { from, to in write(state.path, from, to) }
+          // What was added shows where the lines that are picked are named.
+          DiffCommenting(words: .init(words), picked: { added = nil }) { from, to in
+            write(state.path, from, to)
+          }
         }
       )
       // A file opens at its top.
@@ -133,7 +136,7 @@ struct DiffScreen: View {
         environmentId: target.environmentId, threadId: target.threadId,
         projectId: target.projectId, worktreeId: target.worktreeId, scope: scope,
         file: comment.file, from: ReviewAnchor(comment.from), to: ReviewAnchor(comment.to),
-        body: body))
+        kinds: comment.kinds, text: comment.text, body: body))
     guard let answer else { return }
     self.comment = nil
     if let formId = answer.newChatFormId {

@@ -27,6 +27,7 @@ struct PullRequestList: View {
         if let project = state.project {
           ForEach(store.lists.rows.rows) { PullRequestListRowView(row: $0, project: project, words: state.words) }
         }
+        if let offline = state.offline { KeptPullRequests(offline: offline) }
         if let empty = state.empty { EmptyPullRequests(empty: empty, viewId: viewId, loading: state.words.loading) }
       }
       .padding(.bottom, .ryco.x10)
@@ -251,6 +252,29 @@ private struct RepositoryPicker: View {
         searchPrompt: state.repositories.count > 8 ? state.words.searchRepositories : nil,
         onSelect: { core.send(PullRequestsSelectRepositoryCommand(repositoryId: $0)) })
     }
+  }
+}
+
+/// Pull requests that left the saved list, but whose changes are on this phone.
+private struct KeptPullRequests: View {
+  let offline: PullRequestsOfflinePullRequests
+
+  var body: some View {
+    RycoListSection(offline.title) {
+      ForEach(offline.items, id: \.id) { item in
+        RouteLink(
+          ProjectPullRequestRoute(
+            environmentId: item.environmentId, projectId: item.projectId,
+            number: item.number, tab: "files")
+        ) {
+          RycoListRow(item.reference, symbol: "arrow.down.circle") { RycoRowChevron() }
+        }
+        .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
+        .accessibilityIdentifier("pullrequests.kept.\(item.number)")
+      }
+    }
+    .padding(.horizontal, .ryco.listInset)
+    .padding(.top, .ryco.x4)
   }
 }
 

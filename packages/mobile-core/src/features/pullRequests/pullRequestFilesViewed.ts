@@ -89,8 +89,19 @@ export function createSharedFilesViewed(deps: PullRequestFilesViewedDeps) {
     readonly controller: Controller;
     readonly session: object;
     readers: number;
+    /** Marks on their way to the host. */
+    writes: number;
   }
   const open = new Map<string, Open>();
+  /**
+   * Whoever finishes a pull request leaves its last file while the mark is on its way: a new
+   * reader would ask the host too early, and show the file as it was.
+   */
+  const release = (key: string, entry: Open) => {
+    if (entry.readers > 0 || entry.writes > 0) return;
+    entry.controller.dispose();
+    if (open.get(key) === entry) open.delete(key);
+  };
 
   /** One screen's reader; `show` names what it reads from now on. */
   return function createReader(onChange: () => void) {
@@ -102,9 +113,7 @@ export function createSharedFilesViewed(deps: PullRequestFilesViewedDeps) {
       shown = null;
       stop();
       entry.readers -= 1;
-      if (entry.readers > 0) return;
-      entry.controller.dispose();
-      if (open.get(key) === entry) open.delete(key);
+      release(key, entry);
     };
     return {
       show: (target: PullRequestFilesViewedTarget | null) => {
@@ -118,6 +127,7 @@ export function createSharedFilesViewed(deps: PullRequestFilesViewedDeps) {
             controller: createPullRequestFilesViewed(deps, target),
             session: target.session,
             readers: 0,
+            writes: 0,
           };
           open.set(key, entry);
           void entry.controller.refresh();
@@ -129,10 +139,14 @@ export function createSharedFilesViewed(deps: PullRequestFilesViewedDeps) {
       refresh: async () => shown?.entry.controller.refresh(),
       /** Why the host refused, whose marks are then read again: also after the screen closed. */
       setViewed: async (path: string, viewed: boolean): Promise<string | null> => {
-        const controller = shown?.entry.controller;
-        await controller?.setViewed(path, viewed);
-        const error = controller?.getSnapshot().error ?? null;
-        if (error !== null) void controller?.refresh();
+        if (shown === null) return null;
+        const { key, entry } = shown;
+        entry.writes += 1;
+        await entry.controller.setViewed(path, viewed);
+        entry.writes -= 1;
+        const { error } = entry.controller.getSnapshot();
+        if (error !== null) void entry.controller.refresh();
+        release(key, entry);
         return error;
       },
       stop: leave,

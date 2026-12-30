@@ -623,9 +623,11 @@ public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
   public var file: String
   public var from: ReviewAnchor
   public var to: ReviewAnchor
+  public var kinds: String
+  public var text: String
   public var body: String
 
-  public init(environmentId: String, threadId: String?, projectId: String?, worktreeId: String?, scope: String, file: String, from: ReviewAnchor, to: ReviewAnchor, body: String) {
+  public init(environmentId: String, threadId: String?, projectId: String?, worktreeId: String?, scope: String, file: String, from: ReviewAnchor, to: ReviewAnchor, kinds: String, text: String, body: String) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.projectId = projectId
@@ -634,6 +636,8 @@ public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
     self.file = file
     self.from = from
     self.to = to
+    self.kinds = kinds
+    self.text = text
     self.body = body
   }
 
@@ -646,6 +650,8 @@ public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
     case file
     case from
     case to
+    case kinds
+    case text
     case body
   }
 
@@ -659,6 +665,8 @@ public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.file, forKey: .file)
     try container.encode(self.from, forKey: .from)
     try container.encode(self.to, forKey: .to)
+    try container.encode(self.kinds, forKey: .kinds)
+    try container.encode(self.text, forKey: .text)
     try container.encode(self.body, forKey: .body)
   }
 
@@ -671,6 +679,8 @@ public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
     guard ExactText.equal(left.file, right.file) else { return false }
     guard left.from == right.from else { return false }
     guard left.to == right.to else { return false }
+    guard ExactText.equal(left.kinds, right.kinds) else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
     guard ExactText.equal(left.body, right.body) else { return false }
     return true
   }
@@ -699,9 +709,7 @@ public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
     }
   }
 
-  public enum Failure: String, CommandFailureCode, CaseIterable {
-    case unavailable
-  }
+  public typealias Failure = NoFailure
 }
 
 public struct ReviewSetHidesWhitespaceCommand: BridgeCommand, Codable, Hashable {
@@ -1070,5 +1078,5 @@ public struct ReviewAnchor: Codable, Hashable, Sendable {
 }
 
 public enum ReviewContract {
-  public static let fingerprint = "33a54a5f38ed7162"
+  public static let fingerprint = "7db540b5fde7c9ad"
 }

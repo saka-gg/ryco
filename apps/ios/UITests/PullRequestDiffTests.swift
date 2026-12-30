@@ -32,17 +32,17 @@ import XCTest
     try await node.setForge("viewed", nil)
 
     app.buttons["pullrequest.files.review"].tap()
+    let advance = app.buttons["pullrequest.file.advance"]
+    try showsFile("src/prices/legacyRounding.ts")
+    screenshot("diff deleted")
+    advance.tap()
     try showsFile("src/prices/read.ts")
     try require(line(containing: "voucherOf"), "The lines are missing.")
     screenshotInBothAppearances("diff")
-    let advance = app.buttons["pullrequest.file.advance"]
     advance.tap()
     try showsFile("src/receipts/receipt.ts")
     XCTAssertTrue(header.label.contains("Renamed"), header.label)
     screenshot("diff renamed")
-    advance.tap()
-    try showsFile("src/prices/legacyRounding.ts")
-    screenshot("diff deleted")
     advance.tap()
     // What needs no reading comes last.
     try showsFile("assets/receipt.png")
@@ -53,6 +53,54 @@ import XCTest
       $0.exists && $0.label.contains("4 of 4")
     }
     screenshotInBothAppearances("files viewed")
+  }
+
+  /// The changes somebody kept can be read without the machine, also after a new start.
+  func testReadsKeptChangesWhileTheMachineIsAway() async throws {
+    try await openList()
+    try open(58)
+    try showFiles()
+    let offer = app.buttons["pullrequest.offline.action"]
+    try reach(offer)
+    screenshotInBothAppearances("offline offer")
+    offer.tap()
+    try require(app.buttons["pullrequest.offline.saved.action"], "The changes were not kept.", within: 30)
+    screenshotInBothAppearances("offline saved")
+
+    try await setForgeOnline(false)
+    try waitUntil(app.buttons["pullrequest.approve"], "can still be tapped", within: 60) {
+      !$0.exists || !$0.isEnabled
+    }
+    relaunch()
+    app.tabBars.buttons["Settings"].tap()
+    let storage = app.buttons["settings.storage"]
+    try reach(storage)
+    storage.tap()
+    let kept = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH 'Pull requests saved for offline'")
+    ).firstMatch
+    try reach(kept)
+    screenshotInBothAppearances("storage counts the kept one")
+    back()
+    app.tabBars.buttons["Pull requests"].tap()
+    let kept58 = app.buttons["pullrequests.kept.58"]
+    try require(kept58, "The list does not lead to the kept one.", within: 60)
+    screenshotInBothAppearances("offline list")
+    kept58.tap()
+    try require(element("pullrequest.offline.saved"), "Nothing says that this is the kept copy.", within: 60)
+    XCTAssertFalse(app.buttons["pullrequest.approve"].isEnabled, "It can be approved.")
+    screenshotInBothAppearances("offline files")
+    try openFile("src/prices/read.ts")
+    try require(line(containing: "voucherOf"), "The kept lines are missing.")
+    screenshotInBothAppearances("offline diff")
+    back()
+
+    try await setForgeOnline(true)
+    let remove = app.buttons["pullrequest.offline.saved.action"]
+    try waitUntil(remove, "is not offered again", within: 90) { $0.exists && $0.isEnabled }
+    try reach(remove)
+    remove.tap()
+    try require(offer, "The changes were not removed.", within: 30)
   }
 
   func testReadsOneCommit() async throws {
@@ -402,7 +450,7 @@ import XCTest
   private var lines: XCUIElement { app.tables["diff.lines"] }
   private var header: XCUIElement { element("diff.header") }
 
-  private func viewed(_ path: String) -> XCUIElement { app.buttons["pullrequest.viewed.\(path)"] }
+  private func viewed(_ path: String) -> XCUIElement { element("pullrequest.viewed.\(path)") }
 
   private func line(containing text: String) -> XCUIElement {
     lines.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch

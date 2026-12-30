@@ -73,6 +73,8 @@ struct DiffLayout {
 /// How the reader comments on lines.
 struct DiffCommenting {
   let words: Words
+  /// Somebody started to pick lines.
+  var picked: () -> Void = {}
   let write: (_ from: DiffAnchor, _ to: DiffAnchor) -> Void
 
   /// The core's words, with room for the picked lines: it hears of them only with a comment.

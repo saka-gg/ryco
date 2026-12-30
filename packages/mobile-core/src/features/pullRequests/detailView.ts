@@ -9,6 +9,10 @@ import {
   selectScopedReviewDraft,
   type ReviewDraft,
 } from "@ryco/client-runtime/state/pull-request-review";
+import {
+  selectBootstrapCompleteForEnvironment,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
 import type {
   ChangeRequestActivity,
   ChangeRequestReviewEvent,
@@ -21,6 +25,7 @@ import { resolveChangeRequestPresentationForKind } from "@ryco/shared/sourceCont
 import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
 import { mobileHostedConnectionsStore } from "../../connection/hostedConnectionCoordinator.ts";
 import { getMobileHostedConfig } from "../../hostedHub/runtimeConfig.ts";
+import { offlineReviewsSnapshot, type SavedReviewEntry } from "../../persistence/offlineReviews.ts";
 import { createMobileQueryReader } from "../../persistence/mobileQueryReader.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { Workspace, workspaceSource } from "../chats/sources.ts";
@@ -98,7 +103,8 @@ import {
   derivePullRequestReviewProgress,
   type PullRequestDiffAnchor,
 } from "./model/pullRequestFileReviewModel.ts";
-import type { PullRequestPatchFile } from "./model/pullRequestDiffModel.ts";
+import { offlinePatchActions, offlinePatchHintText } from "./model/offlinePatchModel.ts";
+import { splitPullRequestPatch, type PullRequestPatchFile } from "./model/pullRequestDiffModel.ts";
 import {
   pullRequestFreshness,
   reviewedRevision,
@@ -122,7 +128,12 @@ import {
   type PullRequestActionsState,
 } from "./pullRequestActions.ts";
 import { displayedSavedAt, mismatchedPullRequestHead } from "./pullRequestAnswers.ts";
-import { followPullRequestDiff } from "./pullRequestDiff.ts";
+import {
+  followPullRequestDiff,
+  inGuideOrder,
+  type PullRequestDiffReading,
+} from "./pullRequestDiff.ts";
+import { followSavedPatch } from "./savedPatch.ts";
 import type { PullRequestFilesViewedSnapshot } from "./pullRequestFilesViewed.ts";
 import { followSourceControlProvider } from "./sourceControlProvider.ts";
 import { hostReason, pullRequestText } from "./presentation.ts";
@@ -162,6 +173,8 @@ export interface PullRequestDetailView extends ScreenView {
   readonly commentOnLines: (path: string, from: DiffAnchor, to: DiffAnchor) => void;
   readonly editComment: (commentId: string) => void;
   readonly setViewed: (path: string, viewed: boolean) => Promise<void>;
+  /** Keeps the changes on this phone, or removes the copy. */
+  readonly keepPatch: (keep: boolean) => Promise<void>;
   /** The file's own patch, as it was read. */
   readonly patchOf: (path: string) => string | null;
   readonly selectTab: (tab: PullRequestDetailTab) => void;
@@ -211,7 +224,7 @@ const positionOf = (params: DetailParams): ReviewRouteParams =>
  * with it, and the form over it.
  */
 export function openPullRequestDetail(
-  core: Pick<PhoneCore, "platform" | "pullRequests" | "preferences">,
+  core: Pick<PhoneCore, "platform" | "pullRequests" | "preferences" | "savedContent">,
   workspace: ReturnType<typeof workspaceSource>,
   params: DetailParams,
 ): PullRequestDetailView {
@@ -267,6 +280,12 @@ export function openPullRequestDetail(
 
   const changes = followPullRequestDiff(reads, deps);
   const marks = core.pullRequests.filesViewed(() => sync());
+  const saved = followSavedPatch(() => sync());
+  const savedFiles = derived(({ patch }: { readonly patch: string }) =>
+    inGuideOrder(splitPullRequestPatch(patch)),
+  );
+  /** The live answers the copies on this phone were last held against. */
+  let observed: ReadonlyArray<unknown> = [];
 
   const checksOf = derived(
     ({ detail }: { readonly detail: SourceControlChangeRequestDetail | null }) =>
@@ -286,12 +305,134 @@ export function openPullRequestDetail(
       .projects.find(
         (project) => project.environmentId === environmentId && project.id === projectId,
       );
+  /**
+   * Its checkout. After a start, and until its machine has answered, only the copy on this phone
+   * knows it.
+   */
+  function cwdOf(): string | null {
+    const project = projectOf();
+    if (project !== undefined) return project.cwd;
+    if (selectBootstrapCompleteForEnvironment(useStore.getState(), environmentId)) return null;
+    return (
+      offlineReviewsSnapshot().entries.find(
+        (entry) =>
+          entry.environmentId === environmentId &&
+          entry.projectId === projectId &&
+          entry.number === number,
+      )?.cwd ?? null
+    );
+  }
   const commitOf = () => (tab.read() === "files" ? position.read().commit : undefined);
+
+  type Environment = Workspace["environments"][number] | undefined;
+  const isAway = (environment: Environment) =>
+    environment !== undefined &&
+    environment.connectionState !== "connected" &&
+    environment.connectionState !== "read-only";
+  /** A machine that is gone for good can count as coming back for as long as it is asked. */
+  const reachOf = (environment: Environment) =>
+    isAway(environment) ? "offline" : environment?.connectionState;
+
+  const roleOf = (environment: Environment) =>
+    environment?.role ??
+    (isAway(environment) ? core.savedContent.roleOf(environmentId) : undefined);
+
+  /** The copy on this phone, while its machine cannot be asked. */
+  function readableCopy(
+    environment: Environment,
+    cwd: string | null,
+    detail: SourceControlChangeRequestDetail | null,
+    activity: ChangeRequestActivity | null,
+  ): SavedReviewEntry | null {
+    if (!isAway(environment) || cwd === null || number === null) return null;
+    const { entry, readable } = offlinePatchActions(
+      {
+        scope: { environmentId, projectId, cwd, number },
+        role: roleOf(environment),
+        connectionState: "offline",
+        pullRequest: {
+          detail: { data: detail },
+          activity: { data: activity },
+          freshness: { state: "failed" },
+        },
+        diff: { current: false, patch: null, status: "error", files: null },
+        revisionAccepted: false,
+      },
+      saved.storage(),
+    );
+    return readable ? entry : null;
+  }
+
+  /** The place a screen was opened at is in the copy's own revision. */
+  function opensCopy(copy: SavedReviewEntry | null): boolean {
+    const { reviewHead, reviewBase, reviewTarget, commit } = position.read();
+    return (
+      copy !== null &&
+      commit === undefined &&
+      reviewHead === copy.headSha &&
+      (reviewBase === undefined || reviewBase === copy.baseSha) &&
+      (reviewTarget === undefined || reviewTarget === copy.baseRefName)
+    );
+  }
+
+  /** The host's changes, or the copy on this phone while there are none. */
+  function shownDiff({ copy }: Pick<Snapshot, "copy">): PullRequestDiffReading {
+    const live = changes.read();
+    if (live.files !== null || copy === null || commitOf()) return live;
+    const patch = saved.read()?.patch ?? null;
+    return {
+      status: patch === null ? "loading" : "ready",
+      files: patch === null ? null : savedFiles({ patch }),
+      patch,
+      error: null,
+      current: false,
+      stillCurrent: () => false,
+    };
+  }
+
+  const offlineActions = (now: Snapshot, diff: PullRequestDiffReading) =>
+    offlinePatchActions(
+      {
+        scope: { environmentId, projectId, cwd: now.cwd ?? "", number: number ?? 0 },
+        role: roleOf(now.environment),
+        connectionState: reachOf(now.environment),
+        pullRequest: now,
+        diff,
+        revisionAccepted: now.control.revisionChange === null,
+      },
+      saved.storage(),
+    );
+
+  function offlineCopy(now: Snapshot, diff: PullRequestDiffReading): State["offline"] {
+    if (tab.read() !== "files" || commitOf() || now.block !== null) return null;
+    const { entry, canSave, hint } = offlineActions(now, diff);
+    const t = pullRequestText();
+    const enabled = !saved.isChanging();
+    if (entry !== null) {
+      const away = isAway(now.environment);
+      return {
+        text: t(away && now.copy !== null ? "offline.reading" : "offline.saved", {
+          time: savedAtLabel(entry.savedAt),
+        }),
+        saved: true,
+        // Without the machine there is no way to have it again.
+        action: away ? null : { label: t("offline.remove"), keeps: false, enabled },
+      };
+    }
+    if (canSave === null) {
+      return hint && { text: offlinePatchHintText(hint), saved: false, action: null };
+    }
+    return {
+      text: t("offline.offer"),
+      saved: false,
+      action: { label: t(enabled ? "offline.save" : "offline.saving"), keeps: true, enabled },
+    };
+  }
 
   /** Everything the screen and its changes are decided from, as it is now. */
   function snapshot() {
     const project = projectOf();
-    const cwd = project?.cwd ?? null;
+    const cwd = cwdOf();
     const environment = workspace
       .read()
       .environments.find((entry) => entry.environmentId === environmentId);
@@ -303,7 +444,8 @@ export function openPullRequestDetail(
     const freshness = { ...answer, savedAt: displayedSavedAt(answer, shownSavedAt) };
     const checks = checksOf({ detail: detail.data });
     const nextAction = nextActionOf({ detail: detail.data, activity: activity.data, checks });
-    const block = blockOf(detail, capabilities.commitDiffs, cwd);
+    const copy = readableCopy(environment, cwd, detail.data, activity.data);
+    const block = opensCopy(copy) ? null : blockOf(detail, capabilities.commitDiffs, cwd);
     const readsStillCurrent = () =>
       freshness.state === "current" &&
       detail.data !== null &&
@@ -374,6 +516,7 @@ export function openPullRequestDetail(
       nextAction,
       block,
       control,
+      copy,
     };
   }
   type Snapshot = ReturnType<typeof snapshot>;
@@ -515,7 +658,7 @@ export function openPullRequestDetail(
   }
 
   /** The changes, and which of them were viewed, are read once somebody looks at them. */
-  function followFiles({ cwd, detail, activity, block, capabilities }: Snapshot) {
+  function followFiles({ cwd, detail, activity, block, capabilities, copy }: Snapshot) {
     const shown = tab.read() === "files" && block === null;
     changes.show({
       environmentId,
@@ -525,6 +668,7 @@ export function openPullRequestDetail(
       commitSha: commitOf(),
       enabled: shown && capabilities.diff,
     });
+    saved.show(shown && changes.read().files === null && !commitOf() ? copy : null);
     const headSha = detail.data?.headSha;
     const viewer = activity.data?.viewer?.login;
     const session = activity.liveSession;
@@ -551,8 +695,25 @@ export function openPullRequestDetail(
     );
   }
 
+  /** What the host says now decides whether the copies on this phone are still of it. */
+  function followCopies({ cwd, detail, activity }: Snapshot) {
+    const liveDetail = detail.isCurrent ? detail.data : null;
+    const liveActivity = activity.isCurrent ? activity.data : null;
+    const seen = [cwd, liveDetail, liveActivity];
+    if (seen.every((value, index) => value === observed[index])) return;
+    observed = seen;
+    if (cwd === null || number === null || (liveDetail === null && liveActivity === null)) return;
+    saved.observe({
+      environmentId,
+      cwd,
+      number,
+      detail: liveDetail ?? undefined,
+      activity: liveActivity ?? undefined,
+    });
+  }
+
   function follow() {
-    const cwd = projectOf()?.cwd ?? null;
+    const cwd = cwdOf();
     const target = { environmentId, cwd, number };
     provider.show(environmentId, cwd);
     details.show(target, environmentId);
@@ -585,6 +746,7 @@ export function openPullRequestDetail(
     if (memory.read().notice !== oldNotice) oldNotice = null;
     followLink(now);
     followFiles(now);
+    followCopies(now);
     followDraftOwner(now);
     followChosenThreads(now);
     followSentForm();
@@ -619,7 +781,7 @@ export function openPullRequestDetail(
   }
 
   const refresh = async () => {
-    const cwd = projectOf()?.cwd ?? null;
+    const cwd = cwdOf();
     reads.requestFreshPullRequestDetail({ environmentId, cwd, number });
     await Promise.all([
       details.read().refetch(),
@@ -836,15 +998,11 @@ export function openPullRequestDetail(
 
   const readNoticeOf = (now: Snapshot) => {
     const { environment } = now;
-    const offline =
-      environment !== undefined &&
-      environment.connectionState !== "connected" &&
-      environment.connectionState !== "read-only";
     return now.detail.data === null || now.rechecking
       ? null
       : pullRequestReadNotice({
           freshness: now.freshness,
-          offlineLabel: offline ? environment.label : null,
+          offlineLabel: isAway(environment) ? (environment?.label ?? null) : null,
           revisionChange: now.control.revisionChange,
         });
   };
@@ -894,7 +1052,7 @@ export function openPullRequestDetail(
     const { offering } = now;
     const t = pullRequestText();
     const shownTab = tab.read();
-    const diff = changes.read();
+    const diff = shownDiff(now);
     const files = fileRules(now, diff);
     const marksError = hostReason(marks.read().error);
     const pins = reviewParamsForDetail(data);
@@ -961,6 +1119,7 @@ export function openPullRequestDetail(
           shownTab === "files" && marksError !== null
             ? t("files.marksFailed", { reason: marksError })
             : null,
+        offline: offlineCopy(now, diff),
         rerun: detailRerun(
           control,
           canRerunPullRequestChecks({ detail: data, capabilities, role: now.environment?.role }),
@@ -1035,19 +1194,19 @@ export function openPullRequestDetail(
 
   function readFile(path: string, { documentOf, commentsOf }: FileMemo): FileValue {
     const now = snapshot();
-    const { detail, capabilities } = now;
-    const diff = changes.read();
+    const { detail, capabilities, copy } = now;
+    const diff = shownDiff(now);
     const file = diff.files?.find((entry) => entry.path === path);
     // The link is about the file it opened with, not about the ones the reader turned to.
     const linkedHere = path === params.file;
     const anchor = linkedHere ? reviewAnchor(position.read()) : null;
     const pinned = linkedHere && position.read().reviewHead !== undefined;
-    const supported = now.host === null || capabilities.diff;
+    const supported = now.host === null || capabilities.diff || copy !== null;
     const block = reviewFilePositionBlock({
       block: now.block,
       pinned,
       supported,
-      current: diff.current,
+      current: diff.current || opensCopy(copy),
       status: diff.status,
       hasFile: file !== undefined,
       missingAnchor: anchor !== null && (file === undefined || !showsAnchor(file, anchor)),
@@ -1257,7 +1416,7 @@ export function openPullRequestDetail(
       return people.read().data ?? (await people.read().refetch()).data ?? [];
     },
     host: () => {
-      const cwd = projectOf()?.cwd;
+      const cwd = cwdOf();
       const client = supervisor.read(environmentId)?.client;
       return cwd && client ? { cwd, sourceControl: client.sourceControl } : null;
     },
@@ -1286,11 +1445,25 @@ export function openPullRequestDetail(
   return {
     read,
     readFile,
-    patchOf: (path) => changes.read().files?.find((file) => file.path === path)?.patch ?? null,
-    setViewed: async (path, viewed) => {
+    keepPatch: async (keep) => {
       const now = snapshot();
-      const diff = changes.read();
-      if (!fileRules(now, diff).canMark || !now.readsStillCurrent() || !diff.stillCurrent()) return;
+      const diff = shownDiff(now);
+      const actions = offlineActions(now, diff);
+      if (keep ? actions.canSave === null : actions.entry === null) return;
+      if (saved.isChanging()) return;
+      memory.write({ ...memory.read(), error: null });
+      const error = await saved.change(actions, {
+        title: now.detail.data?.title ?? "",
+        patch: diff.patch ?? "",
+        stillCurrent: () => now.readsStillCurrent() && diff.stillCurrent(),
+      });
+      if (error !== null) memory.write({ ...memory.read(), error });
+    },
+    patchOf: (path) =>
+      shownDiff(snapshot()).files?.find((file) => file.path === path)?.patch ?? null,
+    setViewed: async (path, viewed) => {
+      // Also while the answers on screen are being read again: the host refuses another head.
+      if (!fileRules(snapshot(), changes.read()).canMark) return;
       memory.write({ ...memory.read(), error: null });
       const error = await marks.setViewed(path, viewed);
       if (error !== null) memory.write({ ...memory.read(), error });
@@ -1530,7 +1703,7 @@ export function openPullRequestDetail(
       live?.stop();
       live = null;
       linked = null;
-      for (const reader of [details, activities, provider, people, labels, changes, marks]) {
+      for (const reader of [details, activities, provider, people, labels, changes, marks, saved]) {
         reader.stop();
       }
       actionState.close();

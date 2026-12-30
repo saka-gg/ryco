@@ -300,6 +300,7 @@ describe("storage", () => {
         imageBytes: 0,
         threads: stat.threadCount,
         projects: stat.projectCount,
+        pullRequests: stat.environmentId === STUDIO ? 2 : 0,
         totalBytes: stat.bytes,
       })),
     );
@@ -311,6 +312,8 @@ describe("storage", () => {
     const page = host.openPage(STORAGE);
     await host.until(() => expect(page.row(`${STUDIO}.clear`).value).toBe("2.0 KB"));
     expect(page.row("cache-total").value).toBe("3.0 KB");
+    expect(page.row(`${STUDIO}.pullRequests`).value).toBe("2");
+    expect(page.ids()).not.toContain(`${LAPTOP}.pullRequests`);
     expect(page.row(`${STUDIO}.clear`)).toMatchObject({
       isDestructive: true,
       confirm: { title: "Clear cache for Studio?", confirmLabel: "Clear cache" },
@@ -334,6 +337,7 @@ describe("storage", () => {
         imageBytes: 0,
         threads: 1,
         projects: 1,
+        pullRequests: 0,
         totalBytes: 10,
       },
     ]);

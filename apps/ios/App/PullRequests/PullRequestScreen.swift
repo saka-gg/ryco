@@ -77,6 +77,7 @@ private struct PullRequestDetail: View {
             FilesProgress(progress: progress) { router.open(route.file($0, in: state)) }
           }
           if let note = state.filesNote { PullRequestNoticeRow(text: note, symbol: "eye.slash") }
+          if let copy = state.offline { OfflineChanges(copy: copy, viewId: viewId) }
           if state.tab == .checks, let rerun = state.rerun {
             PullRequestRerunButton(rerun: rerun, viewId: viewId)
           }
@@ -195,6 +196,27 @@ private struct FilesProgress: View {
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x3)
     .rycoSurface(.ryco.card, border: .ryco.border)
+  }
+}
+
+/// The copy of the changes on this phone, or the offer to keep one.
+private struct OfflineChanges: View {
+  let copy: PullRequestsOfflineCopy
+  let viewId: String
+
+  @Environment(RycoCore.self) private var core
+
+  var body: some View {
+    PullRequestNoticeRow(
+      text: copy.text, symbol: copy.saved ? "checkmark.circle" : "arrow.down.circle",
+      action: copy.action?.label,
+      identifier: copy.saved ? "pullrequest.offline.saved" : "pullrequest.offline"
+    ) {
+      guard let action = copy.action else { return }
+      core.send(PullRequestsKeepPatchCommand(viewId: viewId, keep: action.keeps))
+    }
+    .disabled(copy.action?.enabled == false)
+    .sensoryFeedback(.success, trigger: copy.saved) { _, saved in saved }
   }
 }
 

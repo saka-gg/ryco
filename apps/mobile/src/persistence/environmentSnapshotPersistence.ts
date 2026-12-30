@@ -20,7 +20,10 @@ import {
 } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { installHubRosterMirror } from "@ryco/mobile-core/hostedHub/rosterMirror";
 import { createHubRosterStorage } from "@ryco/mobile-core/hostedHub/rosterStorage";
-import { isContentTurnedOff, type ThreadContentCacheSetting } from "./threadContentSetting";
+import {
+  isContentTurnedOff,
+  type ThreadContentCacheSetting,
+} from "@ryco/mobile-core/persistence/threadContentSetting";
 import { installHubSelectionPersistence } from "@ryco/mobile-core/hostedHub/selectionPersistence";
 import {
   isPreferencesHydrated,
@@ -49,8 +52,11 @@ import {
   installOfflineReviewStore,
   offlineReviewStore,
   mayReadSavedReview,
-  savedReviewAuthority,
-} from "./offlineReviews";
+} from "@ryco/mobile-core/persistence/offlineReviews";
+import {
+  createReviewAuthority,
+  type ReviewAccess,
+} from "@ryco/mobile-core/persistence/savedReviewAccess";
 import { setSavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries";
 import {
   createSavedQueryStore,
@@ -152,7 +158,7 @@ interface HostedStoreLike {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-export type { ThreadContentCacheSetting } from "./threadContentSetting";
+export type { ThreadContentCacheSetting } from "@ryco/mobile-core/persistence/threadContentSetting";
 
 export interface SnapshotPersistenceDeps {
   readonly db: SnapshotDb;
@@ -1243,13 +1249,7 @@ function createPreferencesContentCache(): ThreadContentCacheSetting {
 export async function initializeMobileSnapshotPersistence(deps: {
   readonly kv: Pick<KVService, "getItem" | "setItem" | "removeItem">;
   readonly hasDirectEnvironment: (environmentId: EnvironmentId) => boolean;
-  readonly reviewAccess?: {
-    readonly hubOrigin: () => string | null;
-    readonly paired: (
-      environmentId: EnvironmentId,
-    ) => Parameters<typeof savedReviewAuthority>[0]["paired"];
-    readonly subscribe: (onChange: () => void) => () => void;
-  };
+  readonly reviewAccess?: ReviewAccess;
   readonly isEnvironmentSwitchedOff?: (environmentId: EnvironmentId) => boolean;
   readonly subscribeBackground?: (listener: () => void) => () => void;
   readonly readThreadSequence?: (environmentId: EnvironmentId, threadId: ThreadId) => number | null;
@@ -1268,35 +1268,7 @@ export async function initializeMobileSnapshotPersistence(deps: {
     db: getSharedSnapshotDb(),
     setting: contentCache,
     now: () => Date.now(),
-    readAuthority: (environmentId) => {
-      if (!deps.reviewAccess) return null;
-      const state = hostedHubStore.getState();
-      const paired = deps.reviewAccess.paired(environmentId as EnvironmentId);
-      const node = state.nodes.find((row) => row.environmentId === environmentId);
-      const cached = getCachedHubNodeRoster().find((row) => row.environmentId === environmentId);
-      const accountId =
-        state.accountStatus === "authenticated" || state.accountStatus === "unavailable"
-          ? (state.account?.id ?? null)
-          : null;
-      return savedReviewAuthority({
-        paired,
-        accountId,
-        hubOrigin: accountId ? deps.reviewAccess.hubOrigin() : null,
-        node:
-          node ??
-          (cached && state.directoryStatus !== "ready" ? { ...cached, id: cached.nodeId } : null),
-      });
-    },
-    subscribeAuthority: (onChange) => {
-      const stopHosted = hostedHubStore.subscribe(onChange);
-      const stopRoster = subscribeCachedHubNodeRoster(onChange);
-      const stopPairing = deps.reviewAccess?.subscribe(onChange);
-      return () => {
-        stopHosted();
-        stopRoster();
-        stopPairing?.();
-      };
-    },
+    ...createReviewAuthority(deps.reviewAccess),
   });
   installOfflineReviewStore(savedReviews);
   const runtime = createSnapshotPersistenceRuntime({
