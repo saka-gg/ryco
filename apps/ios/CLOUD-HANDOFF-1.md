@@ -1,6 +1,6 @@
 # Native iPhone merge train
 
-Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `7b23c3d1ee`.
+Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `3746078395`.
 This report follows it. Remove this file before merging into main.
 
 Git confirmed all six remote tips. The Linux checkout has Bun 1.4.3 and no Xcode, so no Swift
@@ -14,9 +14,10 @@ The columns count passing tests from `bun run --cwd <path> test` in
 Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 `bun run --cwd packages/mobile-core generate:swift` after regenerating the bridge.
 
-| Source    | Merge     | Core                      | Runtime | Expo            | Scripts        | Check | Generated files rewritten |
-| --------- | --------- | ------------------------- | ------- | --------------- | -------------- | ----- | ------------------------- |
-| temporary | 35acb1592 | 3683 + 1 retry, 1 skipped | 6362    | 1810, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| Source      | Merge     | Core                         | Runtime | Expo            | Scripts        | Check | Generated files rewritten |
+| ----------- | --------- | ---------------------------- | ------- | --------------- | -------------- | ----- | ------------------------- |
+| temporary   | 35acb1592 | 3683 + 1 retry, 1 skipped    | 6362    | 1810, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
+| saved-lists | dddadd3d0 | 3729 + 4 on rerun, 1 skipped | 6362    | 1784, 9 skipped | 560, 4 skipped | 13/13 | 0                         |
 
 ## Integration decisions
 
@@ -40,37 +41,73 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
   a process group reported `expected true to be false` for the grandchild. The rerun uses
   a child subreaper to collect orphaned processes. No change to lifecycle code or its test.
 
+### Saved lists
+
+- Kept the integration version of RootView, AppModel, ChatsScreen and TopicReader together.
+  The tabs open on unlock with one Chats subscription. The saved branch's extra launch
+  screen wait and early second subscription are absent. Kept the missing-chat state for
+  expired temporary chats and the saved branch's offline loading state.
+- The core no longer waits for SQLite to unlock. Chats defers its empty message during
+  restoration. A live list wins over a late read. Only an accepted live shell permits writes.
+  Two tests hold the SQLite result behind a promise to cover each arrival order.
+- Removed the old home snapshot helper. Work group choices and surfaces outside the app
+  strip links with the persistence codec's rule. Kept terminal cleanup alongside cache
+  updates and one store for thread pins. Thirty existing test casts moved with three
+  persistence suites from Expo to the core.
+- Expo now imports the codec and persistence code from the core. It omits temporary
+  references, orphan checkouts and queued message previews from storage and recovers
+  damaged cache files. Its own startup gate is unchanged.
+- Three script tests simulated reconnect with a socket only. They missed the second line,
+  did not reopen the terminal or stayed at Running instead of Ended. After adding a fresh
+  snapshot the catch-up still waited for an unrelated timer. Runs now observe changes to
+  `selectEnvironmentShellLive` and recheck capability. The new assertion for immediate
+  catch-up failed before that fix and all 11 tests in `src/features/scripts/scripts.test.ts`
+  passed after it. The Hub case selecting a machine saw the same stale session during setup
+  as above and passed alone. Both launch race tests passed in the full run.
+
 ## Unbuilt Swift
 
 Start with the composer height at the largest text size, Keep from the banner and menu,
 and the title and draft checks in TemporaryChatTests.
+For saved lists, check that the tabs appear independently of list loading and the first
+rows show up without a second subscription. Verify the offline and deleted-chat messages.
 
-These 23 files include imported changes, manually resolved files and generated contracts.
+These 33 files include imported changes, manually resolved files and generated contracts.
 
 ```text
+apps/ios/App/Chats/ChatsList.swift
 apps/ios/App/Composer/ComposerModel.swift
 apps/ios/App/Composer/ComposerView.swift
 apps/ios/App/Composer/Editor/ComposerEditor.swift
 apps/ios/App/Connection/MachineAccessScreen.swift
+apps/ios/App/Navigation/RootTabs.swift
 apps/ios/App/Platform/BuildConfiguration.swift
 apps/ios/App/Review/DiffScreen.swift
 apps/ios/App/RycoApp.swift
 apps/ios/App/Schedules/ScheduleEditorScreen.swift
 apps/ios/App/Search/SearchScreen.swift
+apps/ios/App/Support/LaunchMark.swift
 apps/ios/App/Support/ShareSheet.swift
 apps/ios/App/Thread/Extras/ThreadViewer.swift
 apps/ios/App/Thread/Header/ThreadBanners.swift
 apps/ios/App/Thread/Header/ThreadHeader.swift
 apps/ios/App/Thread/Rows/MessageRow.swift
 apps/ios/App/Thread/ThreadScreen.swift
+apps/ios/Packages/RycoPlatform/Sources/RycoPlatform/Storage/AppDatabases.swift
+apps/ios/Packages/RycoPlatform/Sources/RycoPlatform/Storage/SQLiteDatabase.swift
+apps/ios/Packages/RycoPlatform/Tests/RycoPlatformTests/StorageTests.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/AutomationsContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ComposerContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/SearchContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ThreadContract.swift
 apps/ios/Packages/RycoRuntime/Sources/RycoRuntime/Core/RycoCore.swift
 apps/ios/UITests/AutomationsTests.swift
+apps/ios/UITests/HomeTestCase.swift
+apps/ios/UITests/PullRequestsTests.swift
+apps/ios/UITests/SavedListsTests.swift
 apps/ios/UITests/ScratchNode.swift
 apps/ios/UITests/Thread/TemporaryChatTests.swift
+apps/ios/UITests/WorkGroupsTests.swift
 ```
 
 ## Mac verification
@@ -90,3 +127,29 @@ node apps/ios/scripts/e2e.ts
 
 - Keep creation of temporary chats out of New Task for Expo parity.
 - Default to hiding chat titles on the Lock Screen and exclude temporary chats from Hub counts.
+- Keep device protection until first unlock for now. Review stronger protection alongside
+  background writes. Prefer removing prompts, scripts and goals from the saved list once
+  offline consumers have a separate way to read them.
+
+### Cold launch
+
+In a Mac-only test change, extend the ordinary control in
+`TemporaryChatTests.testWritesNothingOfItDown`. Verify the title and draft are on disk,
+the sent message is visible in the conversation but absent from the saved list, and no
+temporary title, draft or message is on disk. Do not expect the saved list to hold messages.
+
+```bash
+swift test --package-path apps/ios/Packages/RycoPlatform
+node apps/ios/scripts/e2e.ts --only RycoUITests/SavedListsTests --only RycoUITests/TemporaryChatTests/testWritesNothingOfItDown
+node apps/ios/scripts/simulator.ts bash
+source apps/ios/scripts/env.sh
+bash apps/ios/scripts/run.sh --variant Preview
+xcrun simctl spawn "$RYCO_IOS_SIMULATOR" log show --last 2m --predicate 'category == "launch"'
+exit
+```
+
+With 60 chats, 12 groups and 7 machines, compare medians of six alternating cold starts
+per build, reachable and offline. Record both workspace and chats. Use the same time origin
+on both builds. LaunchMark measures from process start, while the old notes timed from
+the first app code. Their first list medians were 793 ms for one machine, 1012 ms for
+all machines with the wait, and 941 ms offline with the wait. No new times yet.
