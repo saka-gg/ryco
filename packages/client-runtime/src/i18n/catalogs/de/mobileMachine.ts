@@ -419,4 +419,23 @@ export default {
   "work.limits.include": "Als Ausweichanbieter nutzen",
   "work.limits.moveUp": "Nach oben",
   "work.limits.moveDown": "Nach unten",
+  "form.leave.title": "Änderungen verwerfen?",
+  "form.leave.newTitle": "Eingaben verwerfen?",
+  "form.leave.message": "Was du eingegeben hast, ist noch nicht gespeichert.",
+  "form.leave.discard": "Verwerfen",
+  "form.leave.keep": "Weiter bearbeiten",
+  "agents.editor.gone": "Dieser Server steht nicht mehr in der Konfiguration.",
+  "agents.editor.workspaceGone":
+    "Die MCP-Konfiguration dieses Agents ist gerade nicht erreichbar. Versuche es gleich noch einmal.",
+  "agents.editor.away":
+    "Der Rechner ist nicht verbunden. Deine Eingaben bleiben hier; speichere sie, sobald er wieder da ist.",
+  "agents.editor.remove": "Server entfernen",
+  "agents.editor.problem.name":
+    "Der Name muss mit einem Buchstaben beginnen und darf nur Buchstaben, Ziffern, Binde- und Unterstriche enthalten.",
+  "agents.editor.problem.taken": "{provider} hat schon einen Server mit diesem Namen.",
+  "agents.editor.problem.command": "Gib den Befehl ein, der den Server startet.",
+  "agents.editor.problem.url": "Gib die URL des Servers ein.",
+  "agents.editor.problem.startup-timeout": "Der Start-Timeout muss eine Zahl über null sein.",
+  "agents.editor.problem.tool-timeout": "Der Tool-Timeout muss eine Zahl über null sein.",
+  "agents.secret.value": "Wert",
 } as const satisfies TranslationCatalog<typeof mobileMachineMessages.source>;

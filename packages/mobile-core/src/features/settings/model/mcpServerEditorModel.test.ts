@@ -8,14 +8,14 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import { describe, expect, it } from "vite-plus/test";
 
-import { serverFixture } from "@ryco/mobile-core/features/settings/model/agents.testSupport";
+import { serverFixture } from "./agents.testSupport.ts";
 import {
   applyMcpSecretAction,
   mcpSecretEntryProblem,
   mcpSecretRows,
   readLoginPassword,
   SECRET_ACTION,
-} from "./mcpServerEditorModel";
+} from "./mcpServerEditorModel.ts";
 
 const t = i18n.translator(i18n.getSnapshot(), mobileMachineMessages);
 

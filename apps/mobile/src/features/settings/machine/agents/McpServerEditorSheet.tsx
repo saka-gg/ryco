@@ -27,7 +27,7 @@ import {
   readLoginPassword,
   SECRET_ACTION,
   type McpSecretRowView,
-} from "./mcpServerEditorModel";
+} from "@ryco/mobile-core/features/settings/model/mcpServerEditorModel";
 
 const TRANSPORT_LABEL = { stdio: "Stdio", http: "HTTP" } as const;
 

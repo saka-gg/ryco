@@ -106,6 +106,8 @@ export interface MachineAgentsController {
   /** Reads all three sections again. */
   readonly load: () => Promise<void>;
   readonly selectWorkspace: (workspaceId: McpWorkspaceId) => Promise<void>;
+  /** Reads the list again, without having the agent start its servers anew. */
+  readonly refreshServers: () => Promise<AgentsActionResult>;
   readonly reloadServers: () => Promise<AgentsActionResult>;
   readonly saveServer: (form: McpServerFormState) => Promise<AgentsActionResult>;
   readonly setServerEnabled: (name: McpServerName, enabled: boolean) => Promise<AgentsActionResult>;
@@ -349,6 +351,17 @@ export function createMachineAgentsController(
       if (state.mcp.selectedWorkspaceId === workspaceId) return;
       patchMcp({ selectedWorkspaceId: workspaceId, servers: null });
       await loadServers(workspaceId);
+    },
+    refreshServers: async () => {
+      const workspaceId = state.mcp.selectedWorkspaceId;
+      if (workspaceId) await loadServers(workspaceId);
+      const { servers, serversLoading, serversError, selectedWorkspaceId } = state.mcp;
+      return servers !== null &&
+        !serversLoading &&
+        selectedWorkspaceId === workspaceId &&
+        serversError === null
+        ? { ok: true }
+        : { ok: false, error: serversError ?? "The servers could not be read." };
     },
     reloadServers: async () => {
       const mcp = api?.mcp;

@@ -393,4 +393,23 @@ export const mobileMachineMessages = defineMessages("mobileMachine", {
   "work.limits.include": "Use as a fallback",
   "work.limits.moveUp": "Move up",
   "work.limits.moveDown": "Move down",
+  "form.leave.title": "Discard your changes?",
+  "form.leave.newTitle": "Discard what you entered?",
+  "form.leave.message": "What you entered is not saved yet.",
+  "form.leave.discard": "Discard",
+  "form.leave.keep": "Keep editing",
+  "agents.editor.gone": "This server is no longer in the configuration.",
+  "agents.editor.workspaceGone":
+    "This agent's MCP configuration is not available right now. Try again in a moment.",
+  "agents.editor.away":
+    "The machine is not connected. What you entered stays here; save it once the machine is back.",
+  "agents.editor.remove": "Remove server",
+  "agents.editor.problem.name":
+    "The name must start with a letter and may only hold letters, numbers, dashes and underscores.",
+  "agents.editor.problem.taken": "{provider} already has a server with this name.",
+  "agents.editor.problem.command": "Enter the command that starts the server.",
+  "agents.editor.problem.url": "Enter the server's URL.",
+  "agents.editor.problem.startup-timeout": "The startup timeout must be a number above zero.",
+  "agents.editor.problem.tool-timeout": "The tool timeout must be a number above zero.",
+  "agents.secret.value": "Value",
 });

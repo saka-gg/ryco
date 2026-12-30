@@ -152,27 +152,29 @@ function parseOptionalPositiveNumber(value: string): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : Number.NaN;
 }
 
-export function validateMcpServerForm(form: McpServerFormState): string | null {
-  const name = form.name.trim();
-  if (!MCP_SERVER_NAME_PATTERN.test(name)) {
-    return "Server name must start with a letter and use only letters, numbers, dashes, and underscores.";
-  }
-  if (form.transport === "stdio" && form.command.trim().length === 0) {
-    return "Stdio servers need a command.";
-  }
-  if (form.transport === "http" && form.url.trim().length === 0) {
-    return "HTTP servers need a URL.";
-  }
-  for (const [label, value] of [
-    ["Startup timeout", form.startupTimeoutSec],
-    ["Tool timeout", form.toolTimeoutSec],
-  ] as const) {
-    const parsed = parseOptionalPositiveNumber(value);
-    if (Number.isNaN(parsed)) {
-      return `${label} must be a positive number.`;
-    }
-  }
+/** What a form lacks before a server can be saved. Every client has its own words for it. */
+export type McpServerFormProblem = "name" | "command" | "url" | "startup-timeout" | "tool-timeout";
+
+export function mcpServerFormProblem(form: McpServerFormState): McpServerFormProblem | null {
+  if (!MCP_SERVER_NAME_PATTERN.test(form.name.trim())) return "name";
+  if (form.transport === "stdio" && form.command.trim().length === 0) return "command";
+  if (form.transport === "http" && form.url.trim().length === 0) return "url";
+  if (Number.isNaN(parseOptionalPositiveNumber(form.startupTimeoutSec))) return "startup-timeout";
+  if (Number.isNaN(parseOptionalPositiveNumber(form.toolTimeoutSec))) return "tool-timeout";
   return null;
+}
+
+const FORM_PROBLEM: Record<McpServerFormProblem, string> = {
+  name: "Server name must start with a letter and use only letters, numbers, dashes, and underscores.",
+  command: "Stdio servers need a command.",
+  url: "HTTP servers need a URL.",
+  "startup-timeout": "Startup timeout must be a positive number.",
+  "tool-timeout": "Tool timeout must be a positive number.",
+};
+
+export function validateMcpServerForm(form: McpServerFormState): string | null {
+  const problem = mcpServerFormProblem(form);
+  return problem === null ? null : FORM_PROBLEM[problem];
 }
 
 export function configFromMcpServerForm(form: McpServerFormState): McpServerConfig {
