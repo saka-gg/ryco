@@ -116,9 +116,13 @@ struct ScratchNode {
   }
 
   /// The days `scripts/busyDay.ts` can bring about.
-  enum Scene: String { case busy, quiet, one, empty, many }
+  enum Scene: String {
+    case busy, quiet, one, empty, many, groups, crowd
+    case groupEdges = "group-edges"
+  }
 
-  /// Starts the machines of a day. A link to each: the MacBook M5, the MacBook Pro M4, the Desktop.
+  /// Starts the machines of a day. A link to each: the MacBook M5, the MacBook Pro M4, the Desktop,
+  /// and on a crowded one four more.
   func startScene(_ scene: Scene) async throws -> [String] {
     try await post("scene", ["scene": scene.rawValue]).split(separator: "\n").map(String.init)
   }
