@@ -94,11 +94,13 @@ extension View {
   }
 }
 
-/// Wrap, share and copy, and what else a screen has.
+/// Find, how the lines look, share and copy, and what else a screen has.
 struct DiffMenu: View {
   let labels: DiffLabels
   let path: String
-  let wraps: Bool
+  let look: SettingsLookTopic.State
+  /// Nil while there are no lines.
+  let find: (() -> Void)?
   /// The patch as a file for another app; nil while there is none.
   let patch: (@MainActor () async -> (name: String, text: String)?)?
   var more: [RycoMenuAction] = []
@@ -110,7 +112,14 @@ struct DiffMenu: View {
   var body: some View {
     RycoMenu(
       [
-        .init(id: "wrap", title: labels.wrap, systemImage: "arrow.turn.down.left", isOn: wraps),
+        .init(
+          id: "find", title: labels.find, systemImage: "magnifyingglass", isDisabled: find == nil),
+        .init(
+          id: "wrap", title: labels.wrap, systemImage: "arrow.turn.down.left",
+          isOn: look.wrapsCode, startsGroup: true),
+        .init(
+          id: "whitespace", title: labels.hideWhitespace, systemImage: "space",
+          isOn: look.hidesWhitespace),
         .init(
           id: "share", title: labels.share, systemImage: "square.and.arrow.up",
           isDisabled: patch == nil, startsGroup: true),
@@ -118,7 +127,10 @@ struct DiffMenu: View {
       ] + more
     ) { id in
       switch id {
-      case "wrap": core.send(ReviewSetWrapsLinesCommand(wraps: !wraps))
+      case "find": find?()
+      case "wrap": core.send(ReviewSetWrapsLinesCommand(wraps: !look.wrapsCode))
+      case "whitespace":
+        core.send(ReviewSetHidesWhitespaceCommand(hides: !look.hidesWhitespace))
       case "share": share()
       case "path": UIPasteboard.general.string = path
       default: act(id)

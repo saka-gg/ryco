@@ -4147,6 +4147,8 @@ public struct PullRequestsFileLabels: Codable, Hashable, Sendable {
   public var previous: String
   public var next: String
   public var wrap: String
+  public var hideWhitespace: String
+  public var find: String
   public var share: String
   public var shareFailed: String
   public var copyPath: String
@@ -4155,10 +4157,12 @@ public struct PullRequestsFileLabels: Codable, Hashable, Sendable {
   public var more: String
   public var expandHint: String
 
-  public init(previous: String, next: String, wrap: String, share: String, shareFailed: String, copyPath: String, copyLine: String, copyBlock: String, more: String, expandHint: String) {
+  public init(previous: String, next: String, wrap: String, hideWhitespace: String, find: String, share: String, shareFailed: String, copyPath: String, copyLine: String, copyBlock: String, more: String, expandHint: String) {
     self.previous = previous
     self.next = next
     self.wrap = wrap
+    self.hideWhitespace = hideWhitespace
+    self.find = find
     self.share = share
     self.shareFailed = shareFailed
     self.copyPath = copyPath
@@ -4172,6 +4176,8 @@ public struct PullRequestsFileLabels: Codable, Hashable, Sendable {
     guard ExactText.equal(left.previous, right.previous) else { return false }
     guard ExactText.equal(left.next, right.next) else { return false }
     guard ExactText.equal(left.wrap, right.wrap) else { return false }
+    guard ExactText.equal(left.hideWhitespace, right.hideWhitespace) else { return false }
+    guard ExactText.equal(left.find, right.find) else { return false }
     guard ExactText.equal(left.share, right.share) else { return false }
     guard ExactText.equal(left.shareFailed, right.shareFailed) else { return false }
     guard ExactText.equal(left.copyPath, right.copyPath) else { return false }
@@ -4432,5 +4438,5 @@ public struct PullRequestsSuggestion: Codable, Hashable, Sendable {
 }
 
 public enum PullRequestsContract {
-  public static let fingerprint = "54e5df03c3fc0668"
+  public static let fingerprint = "976439c293878c32"
 }

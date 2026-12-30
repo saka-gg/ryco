@@ -1,5 +1,6 @@
 import { i18n } from "@ryco/client-runtime/i18n";
-import { EnvironmentId } from "@ryco/contracts/base-schemas";
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 
 import {
   failureOf,
@@ -10,19 +11,30 @@ import {
 } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { unstartedChatRef } from "../composer/unstartedChats.ts";
 import { createOverlay } from "../thread/overlay.ts";
 import { savedNotice } from "../sourceControl/feature.ts";
 import { threadServices } from "../thread/services.ts";
+import { appended, chatComment } from "./chatComment.ts";
 import { reviewContract } from "./contract.ts";
 import {
   diffLabels,
   diffProblem,
   diffWords as words,
+  documentOptions,
   wireDiff,
   type DiffWords as Words,
   type Expansion,
 } from "./diffWire.ts";
-import { MAX_DIFF_PATCH_CHARS, sourceFits, sourceLines } from "./model/diffDocument.ts";
+import { lineWords, linesLabel } from "./lineWords.ts";
+import {
+  MAX_DIFF_PATCH_CHARS,
+  buildDiffDocument,
+  documentExcerpt,
+  sourceFits,
+  sourceLines,
+  type DiffAnchor,
+} from "./model/diffDocument.ts";
 import {
   reviewSource,
   type PatchReading,
@@ -187,6 +199,13 @@ export function reviewFeature(core: PhoneCore): Feature {
   const expansions = createOverlay<Expansion>(MAX_EXPANSIONS);
   const expandFailure = failureOf(reviewContract.commands.expand);
   const patchFailure = failureOf(reviewContract.commands.patch);
+  const quoteFailure = failureOf(reviewContract.commands.quote);
+  const commentFailure = failureOf(reviewContract.commands.comment);
+  const { drafts, newId } = core.composer.services;
+  /** The new chat that comments on a workspace's changes gather in, by the workspace. */
+  const newChats = new Map<string, string>();
+  const hidesWhitespace = () =>
+    core.preferences.getPreferencesSnapshot().diffHidesWhitespace === true;
 
   function fileTopic(params: FileParams): TopicSource<FileTopic> {
     const source = reviewSource(core, params);
@@ -197,12 +216,14 @@ export function reviewFeature(core: PhoneCore): Feature {
         readonly patch: string;
         readonly revision: string;
         readonly open: Expansion | undefined;
+        readonly hidesWhitespace: boolean;
       }) => {
         const { lineCount, value } = wireDiff(
           input.t,
           input.file,
           { text: input.patch, revision: input.revision },
           input.open,
+          input.hidesWhitespace,
         );
         return { lineCount, rows: [{ id: "diff", value }] };
       },
@@ -221,7 +242,7 @@ export function reviewFeature(core: PhoneCore): Feature {
         if (reading.phase === "failed") return emptyList(t, params, { ...reading, files: [] });
         return { title: t("file.goneTitle"), detail: t("file.goneDetail"), retryLabel: null };
       }
-      const problem = diffProblem(t, file, lineCount);
+      const problem = diffProblem(t, file, lineCount, patch.patch);
       if (problem !== null) return { ...problem, retryLabel: null };
       if (patch.patch === null) {
         if (!reading.connected) {
@@ -266,6 +287,7 @@ export function reviewFeature(core: PhoneCore): Feature {
                 patch: patch.patch,
                 revision: patch.revision,
                 open: expansions.get(patch.revision),
+                hidesWhitespace: hidesWhitespace(),
               });
         const message = messageOf(t, reading, file, patch, built?.lineCount ?? null);
         return {
@@ -289,13 +311,28 @@ export function reviewFeature(core: PhoneCore): Feature {
             message,
             canShare: patch.patch !== null,
             labels: diffLabels(t),
+            commenting: message === null && built !== null ? lineWords() : null,
+            commentForm: {
+              title: t("line.comment"),
+              note: t(params.threadId === null ? "line.chat.noteNew" : "line.chat.note"),
+              prompt: t("line.chat.prompt"),
+              add: t("line.chat.add"),
+              added: t("line.chat.added"),
+              open: t("line.chat.open"),
+            },
           },
           lists: { diff: message === null && built !== null ? built.rows : [] },
         };
       },
       subscribe: (onChange) => {
         const stop = subscribeAll(
-          [source.subscribe, expansions.subscribe, i18n.subscribe, every(60_000)],
+          [
+            source.subscribe,
+            expansions.subscribe,
+            core.preferences.subscribePreferences,
+            i18n.subscribe,
+            every(60_000),
+          ],
           () => {
             load();
             onChange();
@@ -313,6 +350,27 @@ export function reviewFeature(core: PhoneCore): Feature {
     const reading = source.read();
     const file = reading.files.find(({ path }) => path === params.file);
     return { source, reading, file, patch: source.readPatch(params.file) };
+  };
+
+  /** The lines the reader picked, as they are on screen. */
+  const linesOf = (
+    { from, to, ...params }: FileParams & { readonly from: DiffAnchor; readonly to: DiffAnchor },
+    failure: typeof quoteFailure | typeof commentFailure,
+  ) => {
+    const { file, patch } = patchOf(params);
+    const quote =
+      file === undefined || patch.patch === null
+        ? null
+        : documentExcerpt(
+            buildDiffDocument(
+              patch.patch,
+              documentOptions(file, expansions.get(patch.revision), hidesWhitespace()),
+            ),
+            from,
+            to,
+          );
+    if (quote === null) throw failure("unavailable", words()("line.chat.gone"));
+    return { quote, label: linesLabel(from, to) };
   };
 
   return implementFeature(reviewContract, {
@@ -363,6 +421,35 @@ export function reviewFeature(core: PhoneCore): Feature {
         }
         const name = params.file.slice(params.file.lastIndexOf("/") + 1);
         return { fileName: `${name}.patch`, text: patch.patch };
+      },
+      quote: (lines) => {
+        const { quote, label } = linesOf(lines, quoteFailure);
+        const name = lines.file.slice(lines.file.lastIndexOf("/") + 1);
+        return { label: `${name} · ${label}`, ...quote };
+      },
+      comment: ({ body, ...lines }) => {
+        const { quote, label } = linesOf(lines, commentFailure);
+        const { environmentId, threadId } = lines;
+        const text = chatComment({ path: lines.file, label, quote, body });
+        const put = (chat: Parameters<typeof scopedThreadKey>[0]) =>
+          drafts.replaceText(scopedThreadKey(chat), (current) => appended(current, text));
+        if (threadId !== null) {
+          put(scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId)));
+          return { newChatFormId: null };
+        }
+        const workspace = JSON.stringify([environmentId, lines.projectId, lines.worktreeId]);
+        const known = newChats.get(workspace);
+        // One that was sent or emptied is over: the next comment starts another.
+        const isOpen =
+          known !== undefined && drafts.read(scopedThreadKey(unstartedChatRef(known))).text !== "";
+        const newChatFormId = isOpen ? known : newId();
+        newChats.set(workspace, newChatFormId);
+        put(unstartedChatRef(newChatFormId));
+        return { newChatFormId };
+      },
+      setHidesWhitespace: ({ hides }) => {
+        core.preferences.updatePreferences({ diffHidesWhitespace: hides });
+        return {};
       },
       setWrapsLines: ({ wraps }) => {
         core.preferences.updatePreferences({ codeWordBreak: wraps });

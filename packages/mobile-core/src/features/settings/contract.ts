@@ -281,6 +281,8 @@ export const settingsContract = defineFeature("settings", {
         codeFontSize: Schema.Number,
         terminalFontSize: Schema.Number,
         wrapsCode: Schema.Boolean,
+        /** Diffs leave out what changed in nothing but whitespace. */
+        hidesWhitespace: Schema.Boolean,
         streamHaptics: Schema.Boolean,
         /** The interface language, as a tag. */
         language: Schema.String,

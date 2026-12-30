@@ -2,7 +2,7 @@ import { ENVIRONMENT_MACHINE_KINDS } from "@ryco/contracts/environment";
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
-import { Diff, DiffLabels } from "../review/diffSchema.ts";
+import { Anchor, Commenting, Diff, DiffLabels, Side } from "../review/diffSchema.ts";
 
 const Text = Schema.NullOr(Schema.String);
 
@@ -203,11 +203,7 @@ const Comment = Schema.Struct({
   body: Schema.String,
 }).annotate({ identifier: "Comment" });
 
-const Side = Schema.Literals(["left", "right"]).annotate({ identifier: "Side" });
-
 /** A line of one side of the diff: `left` is the file before the change. */
-const Anchor = Schema.Struct({ line: Schema.Int, side: Side }).annotate({ identifier: "Anchor" });
-
 const Thread = Schema.Struct({
   id: Schema.String,
   /** "src/a.ts:12", or "Lines 24–26" among the file's own lines. */
@@ -698,18 +694,7 @@ const FileState = Schema.Struct({
   /** The line a link names, for the first look at it. */
   linked: Schema.NullOr(Anchor),
   /** The words for lines the reader picks to comment on; null when that is not possible. */
-  commenting: Schema.NullOr(
-    Schema.Struct({
-      /** "Line {line}" and "Lines {from}–{to}"; the old ones for the file before the change. */
-      line: Schema.String,
-      lines: Schema.String,
-      oldLine: Schema.String,
-      oldLines: Schema.String,
-      comment: Schema.String,
-      clear: Schema.String,
-      hint: Schema.String,
-    }).annotate({ identifier: "Commenting" }),
-  ),
+  commenting: Schema.NullOr(Commenting),
   /** What was said about this file, and the button that goes from one to the next. */
   comments: Schema.NullOr(
     Schema.Struct({ count: Schema.Int, label: Schema.String }).annotate({

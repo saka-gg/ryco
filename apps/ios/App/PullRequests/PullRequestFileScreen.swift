@@ -25,7 +25,7 @@ struct PullRequestFileScreen: View {
           PullRequestFileView(
             state: state, diff: store.lists.diff.rows.first?.value.value,
             comments: store.lists.comments, detail: detail,
-            over: over, viewId: viewId, wraps: look.wrapsCode, linksHere: state.path == route.path,
+            over: over, viewId: viewId, look: look, linksHere: state.path == route.path,
             open: { path = $0 }, leave: leave)
         }
       }
@@ -80,7 +80,7 @@ private struct PullRequestFileView: View {
   let detail: TopicStore<PullRequestsDetailTopic>
   let over: PullRequestsDetailTopic.State
   let viewId: String
-  let wraps: Bool
+  let look: SettingsLookTopic.State
   /// The file the link was about.
   let linksHere: Bool
   let open: (String) -> Void
@@ -90,6 +90,7 @@ private struct PullRequestFileView: View {
   @Environment(\.openURL) private var openURL
   /// How often the reader asked for the next comment.
   @State private var jumps = 0
+  @State private var finds = 0
   @State private var unfolded: Set<String> = []
 
   private var labels: DiffLabels { DiffLabels(state.labels) }
@@ -129,7 +130,12 @@ private struct PullRequestFileView: View {
         Divider().overlay(Color.ryco.border)
         lines.frame(maxWidth: .infinity, maxHeight: .infinity)
         if over.sheet == nil, let message = over.message {
-          PassingMessage(message: message, viewId: viewId)
+          PassingMessage(message: message) { shown in
+            if let shown {
+              PullRequestActionBar(bar: nil, message: shown, viewId: viewId)
+                .padding(.bottom, .ryco.x2)
+            }
+          }
         }
         Divider().overlay(Color.ryco.border)
         DiffTurns(labels: labels, neighbours: neighbours, turn: turn) { advance }
@@ -181,8 +187,8 @@ private struct PullRequestFileView: View {
 
   private var menu: some View {
     DiffMenu(
-      labels: labels, path: state.path, wraps: wraps, patch: state.canShare ? { await patch() } : nil,
-      more: more, act: { _ in copyWebLink(nil) })
+      labels: labels, path: state.path, look: look, find: diff == nil ? nil : { finds += 1 },
+      patch: state.canShare ? { await patch() } : nil, more: more, act: { _ in copyWebLink(nil) })
   }
 
   private var more: [RycoMenuAction] {
@@ -208,9 +214,9 @@ private struct PullRequestFileView: View {
       .accessibilityIdentifier("diff.message")
     } else if let diff {
       DiffView(
-        diff: DiffContent(diff), wraps: wraps, labels: labels, neighbours: neighbours, turn: turn,
+        diff: DiffContent(diff), wraps: look.wrapsCode, labels: labels, neighbours: neighbours, turn: turn,
         expand: { _ in },
-        linked: state.linked.map(DiffAnchor.init), cards: cards, card: card, jumps: jumps,
+        linked: state.linked.map(DiffAnchor.init), cards: cards, card: card, jumps: jumps, finds: finds,
         commenting: commenting
       )
       // A file opens at its top.
@@ -242,9 +248,7 @@ private struct PullRequestFileView: View {
 
   private var commenting: DiffCommenting? {
     guard let words = state.commenting else { return nil }
-    return DiffCommenting(
-      title: { words.title($0, $1) }, comment: words.comment, clear: words.clear, hint: words.hint
-    ) { from, to in
+    return DiffCommenting(words: .init(words)) { from, to in
       core.send(
         PullRequestsCommentOnLinesCommand(
           viewId: viewId, path: state.path, from: PullRequestsAnchor(from),
@@ -286,57 +290,6 @@ private struct PullRequestFileView: View {
     Task {
       guard let link = await core.attempt(command)?.url else { return }
       copyPullRequestText(link, said: over.header?.copiedLabel ?? "")
-    }
-  }
-}
-
-extension DiffAnchor {
-  fileprivate init(_ anchor: PullRequestsAnchor) {
-    self.init(line: anchor.line, side: anchor.side == .left ? .left : .right)
-  }
-}
-
-extension PullRequestsAnchor {
-  fileprivate init(_ anchor: DiffAnchor) {
-    self.init(line: anchor.line, side: anchor.side == .left ? .left : .right)
-  }
-}
-
-extension PullRequestsCommenting {
-  /// The core's words with the picked lines in them, which it does not hear of before a comment.
-  fileprivate func title(_ from: DiffAnchor, _ to: DiffAnchor) -> String {
-    func one(_ anchor: DiffAnchor) -> String {
-      (anchor.side == .left ? oldLine : line)
-        .replacingOccurrences(of: "{line}", with: String(anchor.line))
-    }
-    if from == to { return one(to) }
-    if from.side != to.side { return "\(one(from)) – \(one(to))" }
-    return (from.side == .left ? oldLines : lines)
-      .replacingOccurrences(of: "{from}", with: String(from.line))
-      .replacingOccurrences(of: "{to}", with: String(to.line))
-  }
-}
-
-/// How the last change ended, under the lines and not over them. What went well goes by itself.
-private struct PassingMessage: View {
-  let message: PullRequestsMessage
-  let viewId: String
-
-  @State private var hasPassed = false
-
-  var body: some View {
-    Group {
-      if !hasPassed {
-        PullRequestActionBar(bar: nil, message: message, viewId: viewId)
-          .padding(.bottom, .ryco.x2)
-      }
-    }
-    .task(id: message.text) {
-      hasPassed = false
-      guard message.tone == .success, (try? await Task.sleep(for: .seconds(3))) != nil else {
-        return
-      }
-      withAnimation(.snappy(duration: 0.2)) { hasPassed = true }
     }
   }
 }

@@ -28,10 +28,30 @@ export const Diff = Schema.Struct({
   longestLine: Schema.Int,
 }).annotate({ identifier: "Diff" });
 
+/** `left` is the file before the change, `right` the one after it. */
+export const Side = Schema.Literals(["left", "right"]).annotate({ identifier: "Side" });
+export const Anchor = Schema.Struct({ line: Schema.Int, side: Side }).annotate({
+  identifier: "Anchor",
+});
+
+/** The words for lines the reader picks to comment on. */
+export const Commenting = Schema.Struct({
+  /** "Line {line}" and "Lines {from}–{to}"; the old ones for the file before the change. */
+  line: Schema.String,
+  lines: Schema.String,
+  oldLine: Schema.String,
+  oldLines: Schema.String,
+  comment: Schema.String,
+  clear: Schema.String,
+  hint: Schema.String,
+}).annotate({ identifier: "Commenting" });
+
 export const DiffLabels = Schema.Struct({
   previous: Schema.String,
   next: Schema.String,
   wrap: Schema.String,
+  hideWhitespace: Schema.String,
+  find: Schema.String,
   share: Schema.String,
   shareFailed: Schema.String,
   copyPath: Schema.String,

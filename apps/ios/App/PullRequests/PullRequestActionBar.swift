@@ -136,3 +136,22 @@ struct PullRequestActionBar: View {
     core.send(PullRequestsOpenSheetCommand(viewId: viewId, kind: kind, threadId: nil))
   }
 }
+
+/// How the last change ended. What went well goes by itself.
+struct PassingMessage<Content: View>: View {
+  let message: PullRequestsMessage?
+  @ViewBuilder let content: (PullRequestsMessage?) -> Content
+
+  @State private var passed: PullRequestsMessage?
+
+  var body: some View {
+    content(passed == message ? nil : message)
+      .task(id: message) {
+        passed = nil
+        guard let message, message.tone == .success,
+          (try? await Task.sleep(for: .seconds(4))) != nil
+        else { return }
+        withAnimation(.snappy(duration: 0.2)) { passed = message }
+      }
+  }
+}

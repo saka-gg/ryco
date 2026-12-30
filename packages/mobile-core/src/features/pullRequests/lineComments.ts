@@ -17,6 +17,7 @@ import {
   type DiffExcerpt,
   type DiffRange,
 } from "../review/model/diffDocument.ts";
+import { linesLabel } from "../review/lineWords.ts";
 import type { pullRequestsContract } from "./contract.ts";
 import { threadOf, type ThreadRules } from "./detailPresentation.ts";
 import type { PullRequestConfirmation } from "./model/pullRequestConfirmations.ts";
@@ -41,34 +42,6 @@ export interface LineTarget {
   readonly headSha: string;
   /** Null for a comment on lines that are not shown any more. */
   readonly quote: DiffExcerpt | null;
-}
-
-/** "Line 24", "Old lines 3–5", or both ends where they are on two sides. */
-export function linesLabel(from: DiffAnchor, to: DiffAnchor): string {
-  const t = pullRequestText();
-  const one = ({ side, line }: DiffAnchor) =>
-    t(side === "left" ? "line.oldOne" : "line.one", { line: String(line) });
-  if (from.side !== to.side) return `${one(from)} – ${one(to)}`;
-  if (from.line === to.line) return one(from);
-  return t(from.side === "left" ? "line.oldMany" : "line.many", {
-    from: String(from.line),
-    to: String(to.line),
-  });
-}
-
-/** The same words with their places left open, for a selection the core does not hear of. */
-export function lineWords() {
-  const t = pullRequestText();
-  const range = { from: "{from}", to: "{to}" };
-  return {
-    line: t("line.one", { line: "{line}" }),
-    lines: t("line.many", range),
-    oldLine: t("line.oldOne", { line: "{line}" }),
-    oldLines: t("line.oldMany", range),
-    comment: t("comment"),
-    clear: t("line.clear"),
-    hint: t("line.hint"),
-  };
 }
 
 const draftOf = (comment: ReviewDraftComment, detail: string, canEdit: boolean) => ({
@@ -157,7 +130,11 @@ export function draftTarget(
     from: anchors?.from ?? { line: 0, side: "right" },
     to: anchors?.to ?? { line: 0, side: "right" },
     headSha: comment.headSha,
-    quote: isShown ? diffExcerpt(file.patch, anchors.from, anchors.to) : null,
+    quote: isShown
+      ? (diffExcerpt(file.patch, anchors.from, anchors.to) ??
+        // Picked while whitespace was hidden, where the lines stand in another order.
+        diffExcerpt(file.patch, anchors.from, anchors.to, true))
+      : null,
   };
 }
 

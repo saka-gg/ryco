@@ -28,6 +28,8 @@ struct DiffView: View {
   var card: (DiffCard.ID) -> AnyView = { _ in AnyView(EmptyView()) }
   /// Counted up to go to the next card.
   var jumps = 0
+  /// Counted up to look for something in the lines.
+  var finds = 0
   /// Nil where nothing can be said about the lines.
   var commenting: DiffCommenting?
 
@@ -42,8 +44,8 @@ struct DiffView: View {
         DiffTable(
           rows: rows, colors: colors, wraps: wraps, surface: typography.codeSurface,
           labels: labels, neighbours: neighbours, turn: turn, expand: expand, linked: linked,
-          cards: cards, card: card, jumps: jumps, selected: commenting == nil ? nil : selected,
-          commentHint: commenting?.hint, commentLabel: commenting?.comment,
+          cards: cards, card: card, jumps: jumps, finds: finds, selected: commenting == nil ? nil : selected,
+          commentHint: commenting?.words.hint, commentLabel: commenting?.words.comment,
           select: { selected = rows.selection(selected, tapping: $0) },
           write: { write($0) })
       } else {
@@ -65,7 +67,7 @@ struct DiffView: View {
   @ViewBuilder private var selectionBar: some View {
     if let commenting, let selected, let ends = rows?.anchors(of: selected) {
       DiffSelectionBar(
-        title: commenting.title(ends.from, ends.to), commenting: commenting,
+        title: commenting.words.title(ends.from, ends.to), words: commenting.words,
         write: { write(selected) }, clear: { self.selected = nil }
       )
       .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -92,6 +94,7 @@ private struct DiffTable: UIViewRepresentable {
   let cards: [DiffCard]
   let card: (DiffCard.ID) -> AnyView
   let jumps: Int
+  let finds: Int
   let selected: ClosedRange<Int>?
   let commentHint: String?
   let commentLabel: String?
@@ -114,6 +117,7 @@ private struct DiffTable: UIViewRepresentable {
       rows, cards: cards, colors: colors, wraps: wraps, surface: surface, labels: labels)
     view.selected = selected
     view.jumps = jumps
+    view.finds = finds
   }
 }
 
@@ -147,9 +151,15 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
       }
     }
   }
-  var jumps = 0 {
-    didSet { if jumps != oldValue { showNextCard() } }
+  /// Nil at first: the file before this one had the taps until now.
+  var jumps: Int? {
+    didSet { if let oldValue, jumps != oldValue { showNextCard() } }
   }
+  var finds: Int? {
+    didSet { if let oldValue, finds != oldValue { find.presentFindNavigator(showingReplace: false) } }
+  }
+  private lazy var find = UIFindInteraction(sessionDelegate: self)
+  private var search: DiffSearch?
   /// The card a jump went to last.
   private var reached: DiffCard.ID?
   private var cardHeights: [DiffCard.ID: CGFloat] = [:]
@@ -205,7 +215,11 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     table.register(DiffCardCell.self, forCellReuseIdentifier: "card")
     table.accessibilityIdentifier = "diff.lines"
     sideways.addSubview(table)
+    addInteraction(find)
   }
+
+  /// The find bar belongs to what is first responder.
+  override var canBecomeFirstResponder: Bool { true }
 
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
@@ -236,6 +250,7 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     layoutTable()
     table.reloadData()
     openAtLink()
+    search?.lines = rows
   }
 
   private func openAtLink() {
@@ -437,6 +452,7 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
         rows.rows[index], colors: colors.indices.contains(index) ? colors[index] : [], wraps: wraps,
         style: style, expandHint: labels.expandHint)
       cell.isMarked = isMarked(indexPath.row)
+      showMatches(in: cell, line: index)
       if canComment(on: index) { cell.accessibilityHint = comments?.hint }
       cell.accessibilityCustomActions =
         rows.rows[index].kind == .separator ? nil : actions(on: index, labels: labels)
@@ -548,6 +564,57 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
   }
 }
 
+extension DiffTableView: UIFindInteractionDelegate {
+  func findInteraction(_ interaction: UIFindInteraction, sessionFor view: UIView) -> UIFindSession? {
+    let search = DiffSearch(rows) { [weak self] in self?.showSearch(goesThere: $0) }
+    search.firstLine = { [weak self] in
+      guard let self, let top = table.indexPathsForVisibleRows?.first?.row else { return 0 }
+      return (top..<layout.count).lazy.compactMap {
+        if case .line(let line) = self.layout[$0] { line } else { nil }
+      }.first ?? rows.rows.count
+    }
+    self.search = search
+    return search
+  }
+
+  func findInteraction(_ interaction: UIFindInteraction, didEnd session: UIFindSession) {
+    guard session === search else { return }
+    search = nil
+    showSearch(goesThere: false)
+  }
+
+  private func showMatches(in cell: DiffCell, line: Int) {
+    guard let search else { return cell.show(matches: [], current: nil) }
+    cell.show(matches: search.ranges(in: line), current: search.current(in: line))
+  }
+
+  private func showSearch(goesThere: Bool) {
+    find.updateResultCount()
+    for case let cell as DiffCell in table.visibleCells {
+      guard let row = table.indexPath(for: cell)?.row, case .line(let line) = layout[row] else {
+        continue
+      }
+      showMatches(in: cell, line: line)
+    }
+    guard goesThere, let found = search?.found, let style else { return }
+    let path = IndexPath(row: layout.row(ofLine: found.line), section: 0)
+    let place = style.place(of: found.range, in: rows.rows[found.line], wraps: wraps ? bounds.width : nil)
+    table.scrollToRow(at: path, at: .middle, animated: false)
+    // The way there was estimated, and a wrapped line can be taller than the screen.
+    table.layoutIfNeeded()
+    let top = table.rectForRow(at: path).minY + place.minY
+    let end = max(0, table.contentSize.height + table.contentInset.bottom - table.bounds.height)
+    table.contentOffset.y = min(end, max(0, top - table.bounds.height / 2))
+    let shown = sideways.contentOffset.x + style.codeInset...sideways.contentOffset.x + bounds.width
+    if !wraps, !(shown.contains(place.minX) && shown.contains(place.maxX)) {
+      let end = max(0, sideways.contentSize.width - bounds.width)
+      // The start of the lines when the match shows there as well.
+      let x = place.maxX < bounds.width ? 0 : place.midX - bounds.width / 2
+      sideways.contentOffset.x = min(end, max(0, x))
+    }
+  }
+}
+
 /// The fonts, colors and sizes of the rows, made once for a text size.
 private final class DiffStyle {
   let surface: RycoCodeSurface
@@ -602,6 +669,21 @@ private final class DiffStyle {
       lines = max(1, Int((size.height / surface.rowHeight).rounded(.up)))
     }
     return CGFloat(lines) * surface.rowHeight
+  }
+
+  /// Where in its row a part of the text stands; `wraps` at that width, or not.
+  func place(of range: NSRange, in row: DiffRows.Row, wraps width: CGFloat?) -> CGRect {
+    let text = row.text as NSString
+    func columns(_ part: NSRange) -> CGFloat {
+      row.columns != nil
+        ? CGFloat(part.length) * column
+        : (text.substring(with: part) as NSString).size(withAttributes: [.font: font]).width
+    }
+    let x = columns(NSRange(location: 0, length: range.location))
+    let size = CGSize(width: columns(range), height: surface.rowHeight)
+    guard let width else { return CGRect(origin: CGPoint(x: codeInset + x, y: 0), size: size) }
+    let line = (x / max(column, width - codeInset - surface.codePadding)).rounded(.down)
+    return CGRect(origin: CGPoint(x: codeInset, y: line * surface.rowHeight), size: size)
   }
 
   func attributed(_ row: DiffRows.Row, colors runs: [RycoCodeRun], wraps: Bool)
@@ -665,6 +747,9 @@ private final class DiffCell: UITableViewCell {
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)))
   private var metrics: (rowHeight: CGFloat, gutter: CGFloat, padding: CGFloat)?
   private var isSeparator = false
+  /// The code without what a search marks in it.
+  private var plain: NSAttributedString?
+  private var hasMatches = false
   /// The color of what happened to the line, and the one that marks it.
   private var tints: (tone: UIColor?, marked: UIColor?) = (nil, nil)
   /// Picked by the reader, or what a link leads to.
@@ -727,7 +812,9 @@ private final class DiffCell: UITableViewCell {
       }
     } else {
       code.numberOfLines = wraps ? 0 : 1
-      code.attributedText = style.attributed(row, colors: colors, wraps: wraps)
+      let text = style.attributed(row, colors: colors, wraps: wraps)
+      (plain, hasMatches) = (text, false)
+      code.attributedText = text
       gutter.backgroundColor = style.screen
       number.font = style.numberFont
       number.textColor = tone == nil ? style.muted : style.strong
@@ -739,6 +826,22 @@ private final class DiffCell: UITableViewCell {
         .joined(separator: " ")
     }
     setNeedsLayout()
+  }
+
+  /// Marks what a search found in the drawn text, and the one it is at.
+  func show(matches: [NSRange], current: NSRange?) {
+    guard let plain, !isSeparator, hasMatches || !matches.isEmpty else { return }
+    hasMatches = !matches.isEmpty
+    let text = NSMutableAttributedString(attributedString: plain)
+    for range in matches {
+      text.addAttribute(
+        .backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.35), range: range)
+    }
+    if let current {
+      text.addAttributes(
+        [.backgroundColor: UIColor.systemYellow, .foregroundColor: UIColor.black], range: current)
+    }
+    code.attributedText = text
   }
 
   override func setHighlighted(_ highlighted: Bool, animated: Bool) {

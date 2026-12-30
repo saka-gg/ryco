@@ -150,7 +150,7 @@ import XCTest
     XCTAssertEqual(app.staticTexts["diff.selection"].label, "Lines 22–24")
     screenshotInBothAppearances("lines picked")
     app.buttons["diff.comment"].tap()
-    try require(element("pullrequest.sheet.quote"), "The form does not show the lines.")
+    try require(element("diff.quote"), "The form does not show the lines.")
     let first = "Seven days or one week? \(UUID().uuidString.prefix(6))"
     element("pullrequest.sheet.text").typeText(first)
     screenshotInBothAppearances("line comment")
@@ -190,7 +190,7 @@ import XCTest
     delete.tap()
     try require(app.alerts.firstMatch, "Deleting did not ask.")
     screenshot("delete comment")
-    app.alerts.firstMatch.buttons.element(boundBy: 1).tap()
+    app.alerts.firstMatch.buttons["Delete comment"].tap()
     try waitUntil(draft("Please."), "is still there") { !$0.exists }
     XCTAssertFalse(review.exists, "An empty review is offered.")
   }
@@ -289,7 +289,7 @@ import XCTest
     try await openList()
     app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
     relaunch()
-    app.tabBars.buttons["Pull Requests"].tap()
+    app.tabBars.buttons["Pull requests"].tap()
     try require(anyRow, "The list is missing.", within: 60)
     try open(58)
     try showFiles()
@@ -346,6 +346,13 @@ import XCTest
   private func openFile(_ path: String) throws {
     try showFiles()
     let file = app.buttons["pullrequest.file.\(path)"]
+    try reach(file)
+    // What is still being read above it moves it.
+    var place = CGRect.null
+    while file.exists, file.frame != place {
+      place = file.frame
+      Thread.sleep(forTimeInterval: 0.6)
+    }
     try reach(file)
     file.tap()
     try showsFile(path)

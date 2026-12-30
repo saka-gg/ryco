@@ -77,6 +77,32 @@ import UIKit
     #expect(frames[frames.count / 2] < 50)
   }
 
+  /// Tabs are drawn wider, and a line is drawn no further than its first thousand letters.
+  @Test func findsWhatIsNotDrawn() async throws {
+    let long = String(repeating: "x", count: 5000) + " needle"
+    let rows = await DiffRows.read(
+      DiffContent(
+        revision: "1", language: "", kinds: "@ +!",
+        text: ["needle", "\tone\tNeedle needles", long, "needle"].joined(separator: "\n"),
+        sections: []))
+    func find(
+      _ query: String, _ options: NSString.CompareOptions = .caseInsensitive,
+      _ word: UITextSearchOptions.WordMatchMethod = .contains
+    ) async -> [DiffSearch.Match]? {
+      await DiffSearch.matches(of: query, in: rows, options: options, word: word)
+    }
+    #expect(
+      await find("needle") == [
+        .init(line: 1, range: NSRange(location: 11, length: 6)),
+        .init(line: 1, range: NSRange(location: 18, length: 6)),
+        .init(line: 2, range: NSRange(location: 1000, length: 1)),
+      ])
+    #expect(await find("needle", []).map(\.count) == 2)
+    #expect(await find("needle", .caseInsensitive, .fullWord).map(\.count) == 2)
+    let drawn = rows.rows[1].text as NSString
+    #expect(drawn.substring(with: NSRange(location: 11, length: 6)) == "Needle")
+  }
+
   /// Five and six digits need a wider column than the usual one.
   @Test func highLineNumbersAreWhole() async throws {
     let (window, table) = try await show(Self.diff(4, first: 123_456), wraps: false)

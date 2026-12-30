@@ -36,6 +36,7 @@ export function settingsFeature(core: PhoneCore): Feature {
               codeFontSize: look.codeFontSize,
               terminalFontSize: look.terminalFontSize,
               wrapsCode: look.codeWordBreak,
+              hidesWhitespace: chosen.diffHidesWhitespace === true,
               streamHaptics: preferences.isStreamHapticsEnabled(),
               language: i18n.getSnapshot().selection.locale,
             },

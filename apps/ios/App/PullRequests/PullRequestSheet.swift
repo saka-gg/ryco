@@ -60,7 +60,7 @@ struct PullRequestSheet: View {
         ForEach(sheet.notes, id: \.self) { note in
           Text(note).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
         }
-        if let quote = sheet.quote { PullRequestQuote(quote: quote) }
+        if let quote = sheet.quote { DiffQuote(label: quote.label, kinds: quote.kinds, text: quote.text) }
         if let error = sheet.error {
           RycoErrorBanner(error).accessibilityIdentifier("pullrequest.sheet.error")
         }
@@ -129,10 +129,11 @@ struct PullRequestSheet: View {
         }
       }
     }
+    // Before the button under it, which has a name of its own.
+    .accessibilityIdentifier("pullrequest.sheet")
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if sendsBelow, sheet.confirmLabel == nil { sendBelow(sheet) }
     }
-    .accessibilityIdentifier("pullrequest.sheet")
   }
 
   /// The bar has no room for the word at the largest text sizes.
@@ -263,58 +264,6 @@ private struct PullRequestPicker: View {
       .background(.ryco.card, in: .ryco(.card))
       .padding(.bottom, -.ryco.x2)
       .accessibilityIdentifier("pullrequest.sheet.pick.\(row.value.id)")
-    }
-  }
-}
-
-/// The lines a comment is about, as the diff has them.
-private struct PullRequestQuote: View {
-  let quote: PullRequestsQuote
-
-  @Environment(\.rycoTypography) private var typography
-  /// More would push the text out from over the keyboard.
-  private static let mostLines = 6
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: .ryco.x1_5) {
-      Text(quote.label).rycoFont(.label, .medium).foregroundStyle(.ryco.foregroundMuted)
-      if !quote.kinds.isEmpty { lines }
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("pullrequest.sheet.quote")
-  }
-
-  private var lines: some View {
-    let all = Array(
-      zip(quote.kinds, quote.text.split(separator: "\n", omittingEmptySubsequences: false)))
-    let shown = Array(all.suffix(Self.mostLines))
-    return VStack(alignment: .leading, spacing: 0) {
-      if shown.count < all.count {
-        Text(verbatim: "…").foregroundStyle(.ryco.foregroundMuted).padding(.horizontal, .ryco.x2)
-      }
-      ForEach(shown.indices, id: \.self) { index in
-        let (kind, text) = shown[index]
-        HStack(spacing: .ryco.x2) {
-          Text(verbatim: kind == "+" ? "+" : kind == "-" ? "−" : " ")
-          Text(verbatim: text.replacingOccurrences(of: "\t", with: "    ")).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, .ryco.x2)
-        .background(tint(kind))
-      }
-    }
-    .rycoMono(.caption)
-    .foregroundStyle(.ryco.foreground)
-    .padding(.vertical, .ryco.x1)
-    .background(.ryco.card)
-    .clipShape(.ryco(.control))
-  }
-
-  private func tint(_ kind: Character) -> Color {
-    switch kind {
-    case "+": Color.ryco.diffAdd.opacity(0.12)
-    case "-": Color.ryco.diffDel.opacity(0.12)
-    default: .clear
     }
   }
 }

@@ -88,6 +88,8 @@ const PREFERENCES = {
   markdownFontSize: number,
   codeFontSize: orNull(number),
   codeWordBreak: flag,
+  /** Diffs leave out what changed in nothing but whitespace. Unset means no. */
+  diffHidesWhitespace: flag,
   connectOnboardingOptOutAccounts: listOf(text),
   collapsedProjectGroups: listOf(text),
   /** The same repository on several machines is one project. Unset means on. */

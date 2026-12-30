@@ -59,12 +59,12 @@ import {
   type FileValue,
 } from "./filePresentation.ts";
 import type { DiffAnchor } from "../review/model/diffDocument.ts";
+import { linesLabel } from "../review/lineWords.ts";
 import { diffExcerpt, onSideOf } from "../review/model/diffDocument.ts";
 import {
   createCommentCounts,
   createStrayDrafts,
   draftTarget as targetOfDraft,
-  linesLabel,
   reviewConfirmation,
   type createFileComments,
 } from "./lineComments.ts";
@@ -211,12 +211,14 @@ const positionOf = (params: DetailParams): ReviewRouteParams =>
  * with it, and the form over it.
  */
 export function openPullRequestDetail(
-  core: Pick<PhoneCore, "platform" | "pullRequests">,
+  core: Pick<PhoneCore, "platform" | "pullRequests" | "preferences">,
   workspace: ReturnType<typeof workspaceSource>,
   params: DetailParams,
 ): PullRequestDetailView {
   const { reads, sourceControl, drafts, supervisor, apis, actionStates } = core.pullRequests;
   const { appLifecycle } = core.platform;
+  const hidesWhitespace = () =>
+    core.preferences.getPreferencesSnapshot().diffHidesWhitespace === true;
   const environmentId = EnvironmentId.make(params.environmentId);
   const projectId = ProjectId.make(params.projectId);
   const number = parsePullRequestNumberParam(params.number);
@@ -1056,6 +1058,7 @@ export function openPullRequestDetail(
       title: number === null ? pullRequestText()("detail.title") : `#${number}`,
       path,
       diff,
+      hidesWhitespace: hidesWhitespace(),
       revision: JSON.stringify([detail.data?.headSha, detail.data?.baseSha, commitOf(), path]),
       blocked: blockedState(now, block),
       supported,
@@ -1270,6 +1273,7 @@ export function openPullRequestDetail(
       asked.subscribe,
       chosenThreads.subscribe,
       i18n.subscribe,
+      core.preferences.subscribePreferences,
       (listener) => drafts.subscribe(listener),
       (listener) => mobileHostedConnectionsStore.subscribe(listener),
     ],
@@ -1353,9 +1357,9 @@ export function openPullRequestDetail(
       const headSha = now.detail.data?.headSha;
       const file = diff.files?.find((entry) => entry.path === path);
       if (!file || !headSha || !now.detail.data || !canComment(now, diff)) return;
-      const quote = diffExcerpt(file.patch, picked, to);
+      const quote = diffExcerpt(file.patch, picked, to, hidesWhitespace());
       if (quote === null) return;
-      const from = onSideOf(file.patch, picked, to);
+      const from = onSideOf(file.patch, picked, to, hidesWhitespace());
       sheet.write({
         ...openSheetFor(nextId(), "line-comment", null, now.detail.data),
         target: {

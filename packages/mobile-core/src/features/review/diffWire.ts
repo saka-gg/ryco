@@ -6,6 +6,7 @@ import type { Diff, DiffLabels } from "./diffSchema.ts";
 import {
   buildDiffDocument,
   diffLanguage,
+  isOnlyWhitespace,
   MAX_DIFF_LINES,
   MAX_DIFF_PATCH_CHARS,
 } from "./model/diffDocument.ts";
@@ -21,24 +22,35 @@ export interface Expansion {
   readonly gaps: ReadonlySet<string>;
 }
 
+/** What of a patch is on screen. */
+export const documentOptions = (
+  file: { readonly status: GitPatchFileStatus },
+  open: Expansion | null | undefined,
+  hidesWhitespace: boolean,
+) => ({
+  source: open?.source ?? null,
+  ...(open ? { expanded: open.gaps } : {}),
+  whole: file.status === "added" || file.status === "deleted",
+  hidesWhitespace,
+});
+
 export function wireDiff(
   t: DiffWords,
   file: { readonly path: string; readonly status: GitPatchFileStatus },
   patch: { readonly text: string; readonly revision: string },
   /** Null where the file cannot be read for what the patch leaves out. */
   open: Expansion | null | undefined,
+  hidesWhitespace: boolean,
 ): { readonly lineCount: number; readonly value: (typeof Diff)["Type"] } {
   const { lineCount, sections, ...rest } = buildDiffDocument(patch.text, {
-    source: open?.source ?? null,
-    ...(open ? { expanded: open.gaps } : {}),
-    whole: file.status === "added" || file.status === "deleted",
+    ...documentOptions(file, open, hidesWhitespace),
     noNewline: t("file.noNewline"),
   });
   return {
     lineCount,
     value: {
       ...rest,
-      revision: JSON.stringify([patch.revision, open ? [...open.gaps] : []]),
+      revision: JSON.stringify([patch.revision, open ? [...open.gaps] : [], hidesWhitespace]),
       language: diffLanguage(file.path),
       sections: sections.map(({ hidden, ...section }) => ({
         ...section,
@@ -59,10 +71,15 @@ export function diffProblem(
   t: DiffWords,
   file: { readonly binary: boolean; readonly patchChars: number },
   lineCount: number | null,
+  /** What the lines were counted in. */
+  patch: string | null,
 ): { readonly title: string; readonly detail: string } | null {
   if (file.binary) return { title: t("file.binaryTitle"), detail: t("file.binaryDetail") };
   if (file.patchChars > MAX_DIFF_PATCH_CHARS) {
     return { title: t("file.largeTitle"), detail: t("file.largeUnread") };
+  }
+  if (lineCount === 0 && patch !== null && isOnlyWhitespace(patch)) {
+    return { title: t("file.onlyWhitespaceTitle"), detail: t("file.onlyWhitespaceDetail") };
   }
   if (lineCount === 0) return { title: t("file.emptyTitle"), detail: t("file.emptyDetail") };
   if (lineCount !== null && lineCount > MAX_DIFF_LINES) {
@@ -75,6 +92,8 @@ export const diffLabels = (t: DiffWords): (typeof DiffLabels)["Type"] => ({
   previous: t("file.previous"),
   next: t("file.next"),
   wrap: t("file.wrap"),
+  hideWhitespace: t("file.hideWhitespace"),
+  find: t("file.find"),
   share: t("file.share"),
   shareFailed: t("file.shareFailed"),
   copyPath: t("file.copyPath"),

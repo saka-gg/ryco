@@ -4,9 +4,10 @@ import type { TopicValue } from "../../bridge/implement.ts";
 import { derived } from "../../bridge/source.ts";
 import { diffRanges, showsLine } from "../review/model/diffDocument.ts";
 import { diffLabels, diffProblem, diffWords, wireDiff } from "../review/diffWire.ts";
+import { lineWords } from "../review/lineWords.ts";
 import type { pullRequestsContract } from "./contract.ts";
 import { viewedMark, type FileRules } from "./detailPresentation.ts";
-import { hasLines, lineWords } from "./lineComments.ts";
+import { hasLines } from "./lineComments.ts";
 import type { PullRequestPatchFile } from "./model/pullRequestDiffModel.ts";
 import {
   nextUnviewedPath,
@@ -33,6 +34,7 @@ export const createFileDocument = () =>
       readonly t: ReturnType<typeof diffWords>;
       readonly file: PullRequestPatchFile;
       readonly revision: string;
+      readonly hidesWhitespace: boolean;
     }) => {
       // Only the patch is here: what it leaves out cannot be opened.
       const { lineCount, value } = wireDiff(
@@ -40,10 +42,11 @@ export const createFileDocument = () =>
         input.file,
         { text: input.file.patch, revision: input.revision },
         null,
+        input.hidesWhitespace,
       );
       return {
         lineCount,
-        ranges: diffRanges(input.file.patch),
+        ranges: diffRanges(input.file.patch, input.hidesWhitespace),
         rows: [{ id: "diff", value }],
       };
     },
@@ -110,6 +113,7 @@ function messageOf(input: {
         diffWords(),
         { binary: file.binary, patchChars: file.patch.length },
         input.lineCount,
+        file.patch,
       );
       return problem && { ...problem, retryLabel: null, open };
     }
@@ -142,6 +146,7 @@ export function fileValue(input: {
   readonly diff: PullRequestDiffReading;
   /** Which patch this is; another one starts the lines over. */
   readonly revision: string;
+  readonly hidesWhitespace: boolean;
   readonly blocked: FileState["blocked"];
   /** The host shares changes, as far as is known. */
   readonly supported: boolean;
@@ -164,7 +169,14 @@ export function fileValue(input: {
   const at = paths.indexOf(path);
   const file = diff.files?.[at];
   const readable = blocked === null && file !== undefined && hasLines(file);
-  const built = readable ? input.documentOf({ t: words, file, revision: input.revision }) : null;
+  const built = readable
+    ? input.documentOf({
+        t: words,
+        file,
+        revision: input.revision,
+        hidesWhitespace: input.hidesWhitespace,
+      })
+    : null;
   const comments = built === null ? [] : input.commentsOf(built.ranges);
   const message = messageOf({ ...input, file, lineCount: built?.lineCount ?? null });
   return {

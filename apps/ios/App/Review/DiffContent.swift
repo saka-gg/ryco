@@ -24,6 +24,8 @@ struct DiffLabels: Equatable {
   var previous = ""
   var next = ""
   var wrap = ""
+  var hideWhitespace = ""
+  var find = ""
   var share = ""
   var shareFailed = ""
   var copyPath = ""
@@ -58,14 +60,16 @@ extension DiffContent {
 extension DiffLabels {
   init(_ labels: ReviewFileLabels) {
     self.init(
-      previous: labels.previous, next: labels.next, wrap: labels.wrap, share: labels.share,
+      previous: labels.previous, next: labels.next, wrap: labels.wrap,
+      hideWhitespace: labels.hideWhitespace, find: labels.find, share: labels.share,
       shareFailed: labels.shareFailed, copyPath: labels.copyPath, copyLine: labels.copyLine,
       copyBlock: labels.copyBlock, more: labels.more, expandHint: labels.expandHint)
   }
 
   init(_ labels: PullRequestsFileLabels) {
     self.init(
-      previous: labels.previous, next: labels.next, wrap: labels.wrap, share: labels.share,
+      previous: labels.previous, next: labels.next, wrap: labels.wrap,
+      hideWhitespace: labels.hideWhitespace, find: labels.find, share: labels.share,
       shareFailed: labels.shareFailed, copyPath: labels.copyPath, copyLine: labels.copyLine,
       copyBlock: labels.copyBlock, more: labels.more, expandHint: labels.expandHint)
   }
@@ -76,4 +80,26 @@ struct DiffAnchor: Hashable, Sendable {
   enum Side: Sendable { case left, right }
   var line: Int
   var side: Side
+}
+
+extension DiffAnchor {
+  init(_ anchor: ReviewAnchor) {
+    self.init(line: anchor.line, side: anchor.side == .left ? .left : .right)
+  }
+
+  init(_ anchor: PullRequestsAnchor) {
+    self.init(line: anchor.line, side: anchor.side == .left ? .left : .right)
+  }
+}
+
+extension ReviewAnchor {
+  init(_ anchor: DiffAnchor) {
+    self.init(line: anchor.line, side: anchor.side == .left ? .left : .right)
+  }
+}
+
+extension PullRequestsAnchor {
+  init(_ anchor: DiffAnchor) {
+    self.init(line: anchor.line, side: anchor.side == .left ? .left : .right)
+  }
 }

@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
-import { Diff, DiffLabels } from "./diffSchema.ts";
+import { Anchor, Commenting, Diff, DiffLabels } from "./diffSchema.ts";
 
 // The files something changed and one file's diff. What changed them is a chat (all of it, or one
 // turn) or a workspace's uncommitted work; both screens read either.
@@ -19,6 +19,8 @@ const target = {
 };
 const Changes = Schema.Struct(target);
 const File = Schema.Struct({ ...target, file: Schema.String });
+
+const Lines = Schema.Struct({ ...File.fields, from: Anchor, to: Anchor });
 
 const Status = Schema.Literals(["added", "deleted", "modified", "renamed"]).annotate({
   identifier: "FileStatus",
@@ -92,6 +94,17 @@ export const reviewContract = defineFeature("review", {
         message: Schema.NullOr(Message),
         canShare: Schema.Boolean,
         labels: DiffLabels,
+        /** Lines can be picked, and what is said about them goes into a message to the agent. */
+        commenting: Schema.NullOr(Commenting),
+        commentForm: Schema.Struct({
+          title: Schema.String,
+          note: Schema.String,
+          prompt: Schema.String,
+          add: Schema.String,
+          added: Schema.String,
+          /** Leads to the chat. */
+          open: Schema.String,
+        }).annotate({ identifier: "CommentForm" }),
       }),
       // One row at most: a diff is large, and the state around it changes more often.
       lists: { diff: list(Schema.Struct({ id: Schema.String, value: Diff })) },
@@ -110,6 +123,30 @@ export const reviewContract = defineFeature("review", {
       payload: File,
       result: Schema.Struct({ fileName: Schema.String, text: Schema.String }),
       errors: ["unavailable"],
+    }),
+    /** The picked lines, for the form over them. */
+    quote: command({
+      payload: Lines,
+      result: Schema.Struct({
+        /** "store.ts · Lines 3–5". */
+        label: Schema.String,
+        kinds: Schema.String,
+        text: Schema.String,
+      }),
+      errors: ["unavailable"],
+    }),
+    /** Puts a comment with its lines into the chat's draft. */
+    comment: command({
+      payload: Schema.Struct({ ...Lines.fields, body: Schema.String }),
+      result: Schema.Struct({
+        /** The form of the new chat the text waits in; null when it went to the chat itself. */
+        newChatFormId: Text,
+      }),
+      errors: ["unavailable"],
+    }),
+    setHidesWhitespace: command({
+      payload: Schema.Struct({ hides: Schema.Boolean }),
+      result: Empty,
     }),
     setWrapsLines: command({ payload: Schema.Struct({ wraps: Schema.Boolean }), result: Empty }),
   },

@@ -49,7 +49,9 @@ private struct PullRequestDetail: View {
       } else {
         content
           .safeAreaInset(edge: .bottom, spacing: 0) {
-            PullRequestActionBar(bar: state.bar, message: shownMessage, viewId: viewId)
+            PassingMessage(message: shownMessage) {
+              PullRequestActionBar(bar: state.bar, message: $0, viewId: viewId)
+            }
           }
       }
     }
