@@ -1,6 +1,6 @@
 import { i18n } from "@ryco/client-runtime/i18n";
-import { mobileGitMessages } from "@ryco/client-runtime/i18n/messages/mobileGit";
-import { EnvironmentId } from "@ryco/contracts/base-schemas";
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 
 import {
   failureOf,
@@ -11,15 +11,27 @@ import {
 } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { unstartedChatRef } from "../composer/unstartedChats.ts";
 import { createOverlay } from "../thread/overlay.ts";
 import { savedNotice } from "../sourceControl/feature.ts";
 import { threadServices } from "../thread/services.ts";
+import { appended, chatComment } from "./chatComment.ts";
 import { reviewContract } from "./contract.ts";
 import {
-  buildDiffDocument,
-  diffLanguage,
-  MAX_DIFF_LINES,
+  diffLabels,
+  diffProblem,
+  type ShownLines,
+  diffWords as words,
+  documentOptions,
+  wireDiff,
+  type DiffWords as Words,
+  type Expansion,
+} from "./diffWire.ts";
+import { lineWords, linesLabel } from "./lineWords.ts";
+import {
   MAX_DIFF_PATCH_CHARS,
+  buildDiffDocument,
+  documentExcerpt,
   sourceFits,
   sourceLines,
 } from "./model/diffDocument.ts";
@@ -37,20 +49,11 @@ type FileTopic = (typeof reviewContract)["topics"]["file"];
 type FileParams = ReviewTarget & { readonly file: string };
 type WireMessage = NonNullable<ChangesTopic["state"]["Type"]["empty"]>;
 
-/** What is open in one diff: the file as it was read, and which hidden stretches show. */
-interface Expansion {
-  readonly source: ReadonlyArray<string>;
-  readonly gaps: ReadonlySet<string>;
-}
-
 /** Each holds a whole file. */
 const MAX_EXPANSIONS = 8;
 
 /** The next file loads ahead unless it is a big one. */
 const PRELOADED_PATCH_CHARS = 200_000;
-
-const words = () => i18n.translator(i18n.getSnapshot(), mobileGitMessages);
-type Words = ReturnType<typeof words>;
 
 function scopeWords(t: Words, scope: ReviewScope): { title: string; detail: string } {
   const count = scope.fileCount === null ? "" : t("review.files", { count: scope.fileCount });
@@ -196,33 +199,12 @@ export function reviewFeature(core: PhoneCore): Feature {
   const expansions = createOverlay<Expansion>(MAX_EXPANSIONS);
   const expandFailure = failureOf(reviewContract.commands.expand);
   const patchFailure = failureOf(reviewContract.commands.patch);
-
-  const documentOf = (t: Words, file: ReviewFile, patch: PatchReading, open?: Expansion) => {
-    const document = buildDiffDocument(patch.patch ?? "", {
-      source: open?.source ?? null,
-      ...(open ? { expanded: open.gaps } : {}),
-      whole: file.status === "added" || file.status === "deleted",
-      noNewline: t("file.noNewline"),
-    });
-    const { lineCount, sections, ...rest } = document;
-    return {
-      lineCount,
-      value: {
-        ...rest,
-        revision: JSON.stringify([patch.revision, open ? [...open.gaps] : []]),
-        language: diffLanguage(file.path),
-        sections: sections.map(({ hidden, ...section }) => ({
-          ...section,
-          label:
-            section.gap === null
-              ? ""
-              : hidden === null
-                ? t("file.unchangedEnd")
-                : t("file.unchanged", { count: hidden }),
-        })),
-      },
-    };
-  };
+  const quoteFailure = failureOf(reviewContract.commands.quote);
+  const { drafts, newId } = core.composer.services;
+  /** The new chat that comments on a workspace's changes gather in, by the workspace. */
+  const newChats = new Map<string, string>();
+  const hidesWhitespace = () =>
+    core.preferences.getPreferencesSnapshot().diffHidesWhitespace === true;
 
   function fileTopic(params: FileParams): TopicSource<FileTopic> {
     const source = reviewSource(core, params);
@@ -233,14 +215,16 @@ export function reviewFeature(core: PhoneCore): Feature {
         readonly patch: string;
         readonly revision: string;
         readonly open: Expansion | undefined;
+        readonly hidesWhitespace: boolean;
       }) => {
-        const { lineCount, value } = documentOf(
+        const { value, ...shown } = wireDiff(
           input.t,
           input.file,
-          { patch: input.patch, error: null, revision: input.revision },
+          { text: input.patch, revision: input.revision },
           input.open,
+          input.hidesWhitespace,
         );
-        return { lineCount, rows: [{ id: "diff", value }] };
+        return { shown, rows: [{ id: "diff", value }] };
       },
     );
 
@@ -249,7 +233,7 @@ export function reviewFeature(core: PhoneCore): Feature {
       reading: ReviewReading,
       file: ReviewFile | undefined,
       patch: PatchReading,
-      lineCount: number | null,
+      shown: ShownLines | null,
     ): WireMessage | null => {
       if (reading.phase === "missing") return missing(t, params);
       if (file === undefined) {
@@ -257,12 +241,8 @@ export function reviewFeature(core: PhoneCore): Feature {
         if (reading.phase === "failed") return emptyList(t, params, { ...reading, files: [] });
         return { title: t("file.goneTitle"), detail: t("file.goneDetail"), retryLabel: null };
       }
-      if (file.binary) {
-        return { title: t("file.binaryTitle"), detail: t("file.binaryDetail"), retryLabel: null };
-      }
-      if (file.patchChars > MAX_DIFF_PATCH_CHARS) {
-        return { title: t("file.largeTitle"), detail: t("file.largeUnread"), retryLabel: null };
-      }
+      const problem = diffProblem(t, file, shown);
+      if (problem !== null) return { ...problem, retryLabel: null };
       if (patch.patch === null) {
         if (!reading.connected) {
           const detail = t("review.offline", { machine: reading.machineLabel });
@@ -272,13 +252,6 @@ export function reviewFeature(core: PhoneCore): Feature {
         return error === null
           ? null
           : { title: t("file.failedTitle"), detail: error, retryLabel: t("review.tryAgain") };
-      }
-      if (lineCount === 0) {
-        return { title: t("file.emptyTitle"), detail: t("file.emptyDetail"), retryLabel: null };
-      }
-      if (lineCount !== null && lineCount > MAX_DIFF_LINES) {
-        const detail = t("file.largeDetail", { count: lineCount });
-        return { title: t("file.largeTitle"), detail, retryLabel: null };
       }
       return null;
     };
@@ -313,8 +286,9 @@ export function reviewFeature(core: PhoneCore): Feature {
                 patch: patch.patch,
                 revision: patch.revision,
                 open: expansions.get(patch.revision),
+                hidesWhitespace: hidesWhitespace(),
               });
-        const message = messageOf(t, reading, file, patch, built?.lineCount ?? null);
+        const message = messageOf(t, reading, file, patch, built?.shown ?? null);
         return {
           state: {
             name: params.file.slice(params.file.lastIndexOf("/") + 1),
@@ -335,17 +309,15 @@ export function reviewFeature(core: PhoneCore): Feature {
             loading: message === null && built === null,
             message,
             canShare: patch.patch !== null,
-            labels: {
-              previous: t("file.previous"),
-              next: t("file.next"),
-              wrap: t("file.wrap"),
-              share: t("file.share"),
-              shareFailed: t("file.shareFailed"),
-              copyPath: t("file.copyPath"),
-              copyLine: t("file.copyLine"),
-              copyBlock: t("file.copyBlock"),
-              more: t("file.more"),
-              expandHint: t("file.expandHint"),
+            labels: diffLabels(t),
+            commenting: message === null && built !== null ? lineWords() : null,
+            commentForm: {
+              title: t("line.comment"),
+              note: t(params.threadId === null ? "line.chat.noteNew" : "line.chat.note"),
+              prompt: t("line.chat.prompt"),
+              add: t("line.chat.add"),
+              added: t("line.chat.added"),
+              open: t("line.chat.open"),
             },
           },
           lists: { diff: message === null && built !== null ? built.rows : [] },
@@ -353,7 +325,13 @@ export function reviewFeature(core: PhoneCore): Feature {
       },
       subscribe: (onChange) => {
         const stop = subscribeAll(
-          [source.subscribe, expansions.subscribe, i18n.subscribe, every(60_000)],
+          [
+            source.subscribe,
+            expansions.subscribe,
+            core.preferences.subscribePreferences,
+            i18n.subscribe,
+            every(60_000),
+          ],
           () => {
             load();
             onChange();
@@ -421,6 +399,47 @@ export function reviewFeature(core: PhoneCore): Feature {
         }
         const name = params.file.slice(params.file.lastIndexOf("/") + 1);
         return { fileName: `${name}.patch`, text: patch.patch };
+      },
+      quote: ({ from, to, ...params }) => {
+        const { file, patch } = patchOf(params);
+        const quote =
+          file === undefined || patch.patch === null
+            ? null
+            : documentExcerpt(
+                buildDiffDocument(
+                  patch.patch,
+                  documentOptions(file, expansions.get(patch.revision), hidesWhitespace()),
+                ),
+                from,
+                to,
+              );
+        if (quote === null) throw quoteFailure("unavailable", words()("line.chat.gone"));
+        const name = params.file.slice(params.file.lastIndexOf("/") + 1);
+        return { label: `${name} · ${linesLabel(from, to)}`, ...quote };
+      },
+      comment: ({ body, kinds, text: quoted, ...lines }) => {
+        const { environmentId, threadId, file: path, from, to } = lines;
+        const quote = { kinds, text: quoted };
+        const text = chatComment({ path, label: linesLabel(from, to), quote, body });
+        const put = (chat: Parameters<typeof scopedThreadKey>[0]) =>
+          drafts.replaceText(scopedThreadKey(chat), (current) => appended(current, text));
+        if (threadId !== null) {
+          put(scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId)));
+          return { newChatFormId: null };
+        }
+        const workspace = JSON.stringify([environmentId, lines.projectId, lines.worktreeId]);
+        const known = newChats.get(workspace);
+        // One that was sent or emptied is over: the next comment starts another.
+        const isOpen =
+          known !== undefined && drafts.read(scopedThreadKey(unstartedChatRef(known))).text !== "";
+        const newChatFormId = isOpen ? known : newId();
+        newChats.set(workspace, newChatFormId);
+        put(unstartedChatRef(newChatFormId));
+        return { newChatFormId };
+      },
+      setHidesWhitespace: ({ hides }) => {
+        core.preferences.updatePreferences({ diffHidesWhitespace: hides });
+        return {};
       },
       setWrapsLines: ({ wraps }) => {
         core.preferences.updatePreferences({ codeWordBreak: wraps });

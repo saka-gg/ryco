@@ -7,9 +7,13 @@ struct DiffScreen: View {
   let target: ReviewTarget
   let scope: String
   @State private var file: String
-  @State private var shared: SharedPatch?
+
+  @State private var finds = 0
+  @State private var comment: DiffComment?
+  @State private var added: RycoToast?
 
   @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
 
   init(target: ReviewTarget, scope: String, file: String) {
     self.target = target
@@ -20,53 +24,56 @@ struct DiffScreen: View {
   var body: some View {
     TopicReader(SettingsLookTopic()) { _, look in
       TopicReader(target.file(file, in: scope), isSteady: true) { store, state in
+        let labels = DiffLabels(state.labels)
+        let neighbours = DiffNeighbours(
+          previous: state.previousFile != nil, next: state.nextFile != nil)
         VStack(spacing: 0) {
-          header(state)
+          DiffHeader(
+            path: state.path, detail: state.detail, additions: state.additions,
+            deletions: state.deletions)
           Divider().overlay(Color.ryco.border)
-          content(state, diff: store.lists.diff.rows.first?.value.value, wraps: look.wrapsCode)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          content(
+            state, diff: store.lists.diff.rows.first?.value.value, wraps: look.wrapsCode,
+            labels: labels, neighbours: neighbours
+          )
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
           Divider().overlay(Color.ryco.border)
-          bar(state, wraps: look.wrapsCode)
+          DiffTurns(labels: labels, neighbours: neighbours, turn: { turn($0, state) }) {
+            RycoHeaderIconButton(
+              labels.wrap, systemImage: "arrow.turn.down.left", isActive: look.wrapsCode
+            ) {
+              core.send(ReviewSetWrapsLinesCommand(wraps: !look.wrapsCode))
+            }
+            .accessibilityIdentifier("diff.wrap")
+          }
+        }
+        .rycoToast(added) { _ in goToChat() } onDismiss: { _ in added = nil }
+        .task(id: added?.id) {
+          guard added != nil, (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+          added = nil
+        }
+        .sheet(item: $comment) { comment in
+          DiffCommentSheet(comment: comment, words: state.commentForm) {
+            await add($0, to: comment, words: state.commentForm)
+          }
         }
         .navigationTitle(state.name)
         .toolbar {
-          ToolbarItem(placement: .primaryAction) { menu(state, wraps: look.wrapsCode) }
+          ToolbarItem(placement: .primaryAction) {
+            DiffMenu(
+              labels: labels, path: state.path, look: look,
+              find: store.lists.diff.rows.isEmpty ? nil : { finds += 1 },
+              patch: state.canShare ? { await patch(state) } : nil)
+          }
         }
       }
     }
     .navigationTitle((file as NSString).lastPathComponent)
-    // The patch is somebody's source: it does not stay behind.
-    .sheet(item: $shared, onDismiss: SharedPatch.removeAll) {
-      ShareSheet(item: $0.url).presentationDetents([.medium, .large])
-    }
-  }
-
-  private func header(_ state: ReviewFileTopic.State) -> some View {
-    HStack(spacing: .ryco.x3) {
-      VStack(alignment: .leading, spacing: .ryco.x0_5) {
-        Text(state.path)
-          .rycoFont(.footnote, .medium)
-          .foregroundStyle(.ryco.foregroundSecondary)
-          .lineLimit(2)
-          .truncationMode(.head)
-        if !state.detail.isEmpty {
-          Text(state.detail)
-            .rycoFont(.caption)
-            .foregroundStyle(.ryco.foregroundMuted)
-            .lineLimit(2)
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      ChangeCounts(additions: state.additions, deletions: state.deletions)
-    }
-    .padding(.horizontal, .ryco.pageInset)
-    .padding(.vertical, .ryco.x2)
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("diff.header")
   }
 
   @ViewBuilder private func content(
-    _ state: ReviewFileTopic.State, diff: ReviewDiff?, wraps: Bool
+    _ state: ReviewFileTopic.State, diff: ReviewDiff?, wraps: Bool, labels: DiffLabels,
+    neighbours: DiffNeighbours
   ) -> some View {
     if let message = state.message {
       ScrollView {
@@ -82,26 +89,27 @@ struct DiffScreen: View {
         .padding(.horizontal, .ryco.pageInset)
         .padding(.vertical, .ryco.x10)
       }
-      .simultaneousGesture(
-        DragGesture(minimumDistance: 30).onEnded { drag in
-          let (across, down) = (drag.translation.width, drag.translation.height)
-          if abs(across) > 90, abs(across) > abs(down) * 2 { turn(across < 0 ? .next : .previous, state) }
-        }
-      )
+      .turnsDiff { turn($0, state) }
       .accessibilityIdentifier("diff.message")
     } else if let diff {
       DiffView(
-        diff: diff, wraps: wraps, labels: state.labels,
-        neighbours: DiffNeighbours(
-          previous: state.previousFile != nil, next: state.nextFile != nil),
-        turn: { turn($0, state) }
-      ) { gap in
-        core.send(
-          ReviewExpandCommand(
-            environmentId: target.environmentId, threadId: target.threadId,
-            projectId: target.projectId, worktreeId: target.worktreeId, scope: scope,
-            file: state.path, gap: gap))
-      }
+        diff: DiffContent(diff), wraps: wraps, labels: labels, neighbours: neighbours,
+        turn: { turn($0, state) },
+        expand: { gap in
+          core.send(
+            ReviewExpandCommand(
+              environmentId: target.environmentId, threadId: target.threadId,
+              projectId: target.projectId, worktreeId: target.worktreeId, scope: scope,
+              file: state.path, gap: gap))
+        },
+        finds: finds,
+        commenting: state.commenting.map { words in
+          // What was added shows where the lines that are picked are named.
+          DiffCommenting(words: .init(words), picked: { added = nil }) { from, to in
+            write(state.path, from, to)
+          }
+        }
+      )
       // A file opens at its top.
       .id(state.path)
     } else {
@@ -109,93 +117,55 @@ struct DiffScreen: View {
     }
   }
 
-  private func bar(_ state: ReviewFileTopic.State, wraps: Bool) -> some View {
-    HStack {
-      RycoHeaderIconButton(state.labels.previous, systemImage: "chevron.left") {
-        turn(.previous, state)
-      }
-      .disabled(state.previousFile == nil)
-      .opacity(state.previousFile == nil ? 0.35 : 1)
-      .accessibilityIdentifier("diff.previous")
-      Spacer()
-      RycoHeaderIconButton(
-        state.labels.wrap, systemImage: "arrow.turn.down.left", isActive: wraps
-      ) {
-        setWraps(!wraps)
-      }
-      .accessibilityIdentifier("diff.wrap")
-      Spacer()
-      RycoHeaderIconButton(state.labels.next, systemImage: "chevron.right") {
-        turn(.next, state)
-      }
-      .disabled(state.nextFile == nil)
-      .opacity(state.nextFile == nil ? 0.35 : 1)
-      .accessibilityIdentifier("diff.next")
+  private func write(_ file: String, _ from: DiffAnchor, _ to: DiffAnchor) {
+    Task {
+      let quote = await core.attempt(
+        ReviewQuoteCommand(
+          environmentId: target.environmentId, threadId: target.threadId,
+          projectId: target.projectId, worktreeId: target.worktreeId, scope: scope, file: file,
+          from: ReviewAnchor(from), to: ReviewAnchor(to)))
+      guard let quote else { return }
+      comment = DiffComment(
+        file: file, from: from, to: to, label: quote.label, kinds: quote.kinds, text: quote.text)
     }
-    .padding(.horizontal, .ryco.pageInset)
-    .padding(.vertical, .ryco.x1)
   }
 
-  private func menu(_ state: ReviewFileTopic.State, wraps: Bool) -> some View {
-    RycoMenu([
-      .init(
-        id: "wrap", title: state.labels.wrap, systemImage: "arrow.turn.down.left", isOn: wraps),
-      .init(
-        id: "share", title: state.labels.share, systemImage: "square.and.arrow.up",
-        isDisabled: !state.canShare, startsGroup: true),
-      .init(id: "path", title: state.labels.copyPath, systemImage: "doc.on.doc"),
-    ]) { id in
-      switch id {
-      case "wrap": setWraps(!wraps)
-      case "share": share(state)
-      default: UIPasteboard.general.string = state.path
-      }
-    } label: {
-      RycoSymbol("ellipsis", size: 17, weight: .medium).foregroundStyle(.ryco.icon)
-        .frame(width: 36, height: 36)
-        .contentShape(.circle)
+  private func add(_ body: String, to comment: DiffComment, words: ReviewCommentForm) async {
+    let answer = await core.attempt(
+      ReviewCommentCommand(
+        environmentId: target.environmentId, threadId: target.threadId,
+        projectId: target.projectId, worktreeId: target.worktreeId, scope: scope,
+        file: comment.file, from: ReviewAnchor(comment.from), to: ReviewAnchor(comment.to),
+        kinds: comment.kinds, text: comment.text, body: body))
+    guard let answer else { return }
+    self.comment = nil
+    if let formId = answer.newChatFormId {
+      router.open(
+        NewTaskRoute(
+          environmentId: target.environmentId, projectId: target.projectId,
+          worktreeId: target.worktreeId, formId: formId))
+    } else {
+      added = RycoToast(id: (added?.id ?? 0) + 1, message: words.added, actionTitle: words.open)
     }
-    .tint(.ryco.icon)
-    .accessibilityLabel(state.labels.more)
-    .accessibilityIdentifier("diff.menu")
+  }
+
+  private func goToChat() {
+    guard let threadId = target.threadId else { return }
+    added = nil
+    let chat = ThreadRoute(environmentId: target.environmentId, threadId: threadId)
+    router.goBack(to: chat) {
+      $0.environmentId == target.environmentId && $0.threadId == threadId
+    }
   }
 
   private func turn(_ direction: DiffDirection, _ state: ReviewFileTopic.State) {
     if let to = direction == .next ? state.nextFile : state.previousFile { file = to }
   }
 
-  private func setWraps(_ wraps: Bool) { core.send(ReviewSetWrapsLinesCommand(wraps: wraps)) }
-
-  private func share(_ state: ReviewFileTopic.State) {
+  private func patch(_ state: ReviewFileTopic.State) async -> (name: String, text: String)? {
     let command = ReviewPatchCommand(
       environmentId: target.environmentId, threadId: target.threadId, projectId: target.projectId,
       worktreeId: target.worktreeId, scope: scope, file: state.path)
-    Task {
-      guard let patch = await core.attempt(command) else { return }
-      do {
-        shared = try await SharedPatch.write(patch.text, named: patch.fileName)
-      } catch {
-        CoreNotices.shared.say(state.labels.shareFailed, detail: error.localizedDescription)
-      }
-    }
+    return await core.attempt(command).map { ($0.fileName, $0.text) }
   }
-}
-
-/// A patch as a file, which is what other apps take.
-struct SharedPatch: Identifiable {
-  let url: URL
-  var id: URL { url }
-
-  @concurrent static func write(_ text: String, named name: String) async throws -> SharedPatch {
-    removeAll()
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let url = folder.appending(path: (name as NSString).lastPathComponent)
-    try Data(text.utf8).write(to: url)
-    return SharedPatch(url: url)
-  }
-
-  /// Also for the start of the app: one that was ended leaves its patch behind.
-  static func removeAll() { try? FileManager.default.removeItem(at: folder) }
-
-  private static let folder = FileManager.default.temporaryDirectory.appending(path: "patches")
 }

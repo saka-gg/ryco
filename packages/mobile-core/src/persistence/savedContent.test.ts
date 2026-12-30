@@ -5,6 +5,7 @@ import { afterEach, expect, it } from "vite-plus/test";
 import { eventually, settle } from "../../test/support/eventually.ts";
 import { createTestClientCache } from "../../test/support/clientCache.ts";
 import { createPreferencesStore } from "../preferences/preferences.ts";
+import { OFFLINE_REVIEW_KEY_PREFIX } from "./offlineReviews.ts";
 import { createSavedContent } from "./savedContent.ts";
 import { saveProjectIcon } from "./savedProjectIcons.ts";
 import { storedSavedQueryVersion } from "./savedQueryStore.ts";
@@ -28,6 +29,7 @@ function start(getItem: () => Promise<string | null> = async () => null) {
     catalog: { get: () => null, requireStoredRecords: async () => undefined },
     preferences,
     firstScreen: () => [],
+    reviewAccess: { hubOrigin: () => null, paired: () => null, subscribe: () => () => undefined },
     appLifecycle: {
       isForeground: () => true,
       isOnline: () => true,
@@ -122,4 +124,41 @@ it("measures what each machine keeps, and clears one without touching the other"
 
   await content.clearEnvironment(STUDIO);
   expect(await machines()).toEqual([LAPTOP]);
+});
+
+it("counts the kept changes nobody can read now, and removes them with a new pairing", async () => {
+  const { cache, content } = start();
+  const db = createSnapshotDb(async () => cache);
+  for (const environmentId of [STUDIO, LAPTOP]) {
+    const review = {
+      environmentId,
+      projectId: "p",
+      cwd: "/work/app",
+      number: 7,
+      provider: "github",
+      url: "https://git.example/acme/app/pull/7",
+      viewer: "ada",
+      headSha: "a".repeat(40),
+      baseSha: "b".repeat(40),
+      baseRefName: "main",
+      authority: "before the answer",
+    };
+    await db.saveSavedQuery({
+      environmentId,
+      key: `${OFFLINE_REVIEW_KEY_PREFIX}${JSON.stringify(review)}`,
+      schemaVersion: storedSavedQueryVersion(1),
+      payload: "{}",
+      payloadBytes: 2,
+      updatedAt: Date.now(),
+    });
+  }
+  const machines = [
+    { environmentId: STUDIO, label: "A" },
+    { environmentId: LAPTOP, label: "B" },
+  ];
+  const counts = async () =>
+    (await content.usage(machines)).map((usage) => usage.pullRequests).toSorted();
+  expect(await counts()).toEqual([1, 1]);
+  content.forgetReviews(STUDIO);
+  await eventually(async () => expect(await counts()).toEqual([0, 1]));
 });

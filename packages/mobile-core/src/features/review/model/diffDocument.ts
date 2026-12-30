@@ -1,3 +1,5 @@
+import { withoutWhitespaceChanges } from "./whitespace.ts";
+
 /**
  * One file's patch as the diff viewer shows it: every line's kind and text, where the line numbers
  * start over, and the unchanged stretches Git left out, which open on a tap once the file itself
@@ -11,8 +13,8 @@
 export const MAX_DIFF_LINES = 20_000;
 /** A patch this long is not even asked for: it would cross the relay and fill the phone. */
 export const MAX_DIFF_PATCH_CHARS = 4 * 1024 * 1024;
-/** A longer line is minified or data: its start is enough. */
-const MAX_LINE_CHARS = 2_000;
+/** In a quote a longer line is minified or data: its start is enough. */
+const MAX_QUOTED_CHARS = 2_000;
 /** Git's context: a last hunk with less of it ends where the file ends. */
 const CONTEXT_LINES = 3;
 
@@ -44,11 +46,16 @@ export interface DiffDocument {
   readonly longestLine: number;
 }
 
+export interface PatchLine {
+  readonly kind: DiffLineKind;
+  readonly text: string;
+}
+
 interface Hunk {
   readonly oldStart: number;
   readonly newStart: number;
   readonly heading: string;
-  readonly lines: ReadonlyArray<{ readonly kind: DiffLineKind; readonly text: string }>;
+  readonly lines: ReadonlyArray<PatchLine>;
   readonly oldEnd: number;
   readonly newEnd: number;
 }
@@ -70,7 +77,7 @@ export function readHunks(patch: string): ReadonlyArray<Hunk> {
     const newStart = Number(header[3]) + (newLeft === 0 ? 1 : 0);
     const oldEnd = oldStart + oldLeft;
     const newEnd = newStart + newLeft;
-    const body: Array<{ kind: DiffLineKind; text: string }> = [];
+    const body: PatchLine[] = [];
     // Counted, not guessed from the marks: a removed line may itself start with "@@".
     for (; index < lines.length; index += 1) {
       const line = lines[index]!;
@@ -95,6 +102,111 @@ export function readHunks(patch: string): ReadonlyArray<Hunk> {
     hunks.push({ oldStart, newStart, heading: header[5]!.trim(), lines: body, oldEnd, newEnd });
   }
   return hunks;
+}
+
+/** The hunks as the reader wants them: all of them, or without what only moved in its line. */
+const shownHunks = (patch: string, hidesWhitespace: boolean): ReadonlyArray<Hunk> =>
+  hidesWhitespace
+    ? readHunks(patch)
+        .map((hunk) => ({ ...hunk, lines: withoutWhitespaceChanges(hunk.lines) }))
+        .filter(({ lines }) => lines.some(({ kind }) => kind === "+" || kind === "-"))
+    : readHunks(patch);
+
+/** The patch has lines, and all that changed in them is whitespace. */
+export const isOnlyWhitespace = (patch: string): boolean =>
+  readHunks(patch).length > 0 && shownHunks(patch, true).length === 0;
+
+/** `left` is the side before the change, `right` the one after it. */
+export type DiffSide = "left" | "right";
+
+export interface DiffAnchor {
+  readonly line: number;
+  readonly side: DiffSide;
+}
+
+/** Which lines of either side a hunk shows; the ends are behind the last one. */
+export type DiffRange = Pick<Hunk, "oldStart" | "oldEnd" | "newStart" | "newEnd">;
+
+export const diffRanges = (patch: string, hidesWhitespace = false): ReadonlyArray<DiffRange> =>
+  shownHunks(patch, hidesWhitespace).map(({ oldStart, oldEnd, newStart, newEnd }) => ({
+    oldStart,
+    oldEnd,
+    newStart,
+    newEnd,
+  }));
+
+export const showsLine = (range: DiffRange, { line, side }: DiffAnchor): boolean =>
+  side === "left"
+    ? range.oldStart <= line && line < range.oldEnd
+    : range.newStart <= line && line < range.newEnd;
+
+export interface DiffExcerpt {
+  readonly kinds: string;
+  readonly text: string;
+}
+
+/**
+ * The lines from one place to another, whatever side each is on; null unless one hunk shows them
+ * all in that order, which is what a comment on them needs.
+ */
+export function diffExcerpt(
+  patch: string,
+  from: DiffAnchor,
+  to: DiffAnchor,
+  hidesWhitespace = false,
+): DiffExcerpt | null {
+  const hunk = shownHunks(patch, hidesWhitespace).find(
+    (entry) => showsLine(entry, from) && showsLine(entry, to),
+  );
+  if (hunk === undefined) return null;
+  const kinds: string[] = [];
+  const texts: string[] = [];
+  let [left, right] = [hunk.oldStart, hunk.newStart];
+  for (const { kind, text } of hunk.lines) {
+    if (kind === "!") continue;
+    const isAt = ({ line, side }: DiffAnchor) =>
+      side === "left" ? kind !== "+" && left === line : kind !== "-" && right === line;
+    if (kinds.length > 0 || isAt(from)) {
+      kinds.push(kind);
+      texts.push(text.slice(0, MAX_QUOTED_CHARS));
+    }
+    if (isAt(to))
+      return kinds.length > 0 ? { kinds: kinds.join(""), text: texts.join("\n") } : null;
+    if (kind !== "+") left += 1;
+    if (kind !== "-") right += 1;
+  }
+  return null;
+}
+
+/**
+ * Where a range starts once it is all on the side it ends on: hosts count its lines on one side,
+ * and refuse or shorten one that runs across both. Lines before that are not part of it.
+ */
+export function onSideOf(
+  patch: string,
+  from: DiffAnchor,
+  to: DiffAnchor,
+  hidesWhitespace = false,
+): DiffAnchor {
+  if (from.side === to.side) return from;
+  const hunk = shownHunks(patch, hidesWhitespace).find(
+    (entry) => showsLine(entry, from) && showsLine(entry, to),
+  );
+  const other = to.side === "left" ? "+" : "-";
+  let [left, right] = [hunk?.oldStart ?? 0, hunk?.newStart ?? 0];
+  let started = false;
+  for (const { kind } of hunk?.lines ?? []) {
+    if (kind === "!") continue;
+    started ||=
+      from.side === "left"
+        ? kind !== "+" && left === from.line
+        : kind !== "-" && right === from.line;
+    if (started && kind !== other)
+      return { line: to.side === "left" ? left : right, side: to.side };
+    if (kind !== "+") left += 1;
+    if (kind !== "-") right += 1;
+  }
+  return to;
 }
 
 const END = "end";
@@ -128,23 +240,31 @@ export function buildDiffDocument(
     /** Nothing lies outside the patch of an added or deleted file. */
     readonly whole?: boolean;
     readonly noNewline?: string;
+    /** Lines that differ in nothing but whitespace count as unchanged. */
+    readonly hidesWhitespace?: boolean;
   } = {},
 ): DiffDocument {
-  const { source = null, expanded, whole = false, noNewline = "" } = options;
+  const {
+    source = null,
+    expanded,
+    whole = false,
+    noNewline = "",
+    hidesWhitespace = false,
+  } = options;
   const kinds: string[] = [];
   const texts: string[] = [];
   const sections: DiffSection[] = [];
   let longestLine = 0;
   const add = (kind: DiffLineKind, value: string) => {
-    const text = value.length > MAX_LINE_CHARS ? `${value.slice(0, MAX_LINE_CHARS)}…` : value;
     kinds.push(kind);
-    texts.push(text);
-    if (text.length > longestLine) longestLine = text.length;
+    // The whole line, however long: a search has to find what its end says.
+    texts.push(value);
+    if (value.length > longestLine) longestLine = value.length;
   };
 
   let oldLine = 1;
   let newLine = 1;
-  const hunks = readHunks(patch);
+  const hunks = shownHunks(patch, hidesWhitespace);
   hunks.forEach((hunk, index) => {
     const hidden = hunk.newStart - newLine;
     const gap = `${newLine}-${hunk.newStart}`;
@@ -178,7 +298,7 @@ export function buildDiffDocument(
         sections.push({ line: kinds.length, oldLine, newLine, heading: "", hidden, gap: END });
         add("@", "");
       }
-    } else if (endsWithContext(last)) {
+    } else if (endsWithContext(last) || last.newEnd !== readHunks(patch).at(-1)!.newEnd) {
       sections.push({ line: kinds.length, oldLine, newLine, heading: "", hidden: null, gap: END });
       add("@", "");
     }
@@ -190,6 +310,44 @@ export function buildDiffDocument(
     lineCount: kinds.length,
     longestLine,
   };
+}
+
+/**
+ * As `diffExcerpt`, of what is on screen: opened lines count as well. Null across a separator,
+ * where nobody sees what lies between.
+ */
+export function documentExcerpt(
+  { kinds, text, sections }: DiffDocument,
+  from: DiffAnchor,
+  to: DiffAnchor,
+): DiffExcerpt | null {
+  const lines = text.split("\n");
+  let section = 0;
+  let start: number | null = null;
+  let [left, right] = [1, 1];
+  for (let at = 0; at < kinds.length; at += 1) {
+    for (; sections[section] !== undefined && sections[section]!.line <= at; section += 1) {
+      [left, right] = [sections[section]!.oldLine, sections[section]!.newLine];
+    }
+    const kind = kinds[at];
+    if (kind === "@") start = null;
+    if (kind === "@" || kind === "!") continue;
+    const isAt = ({ line, side }: DiffAnchor) =>
+      side === "left" ? kind !== "+" && left === line : kind !== "-" && right === line;
+    if (start === null && isAt(from)) start = at;
+    if (start !== null && isAt(to)) {
+      const shown = Array.from({ length: at + 1 - start }, (_, index) => start! + index).filter(
+        (index) => kinds[index] !== "!",
+      );
+      return {
+        kinds: shown.map((index) => kinds[index]).join(""),
+        text: shown.map((index) => lines[index]!.slice(0, MAX_QUOTED_CHARS)).join("\n"),
+      };
+    }
+    if (kind !== "+") left += 1;
+    if (kind !== "-") right += 1;
+  }
+  return null;
 }
 
 function endsWithContext(hunk: Hunk): boolean {

@@ -5,8 +5,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { createOfflineReview } from "@ryco/client-runtime/state/pull-request-review/offlineReview";
-import type { SavedReviewsSnapshot } from "../../persistence/offlineReviews";
-import { offlinePatchActions, type OfflinePatchInput } from "./offlineReviewModel";
+import type { SavedReviewsSnapshot } from "@ryco/mobile-core/persistence/offlineReviews";
 import { readPatchFilesInOrder } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 
 const scope = { environmentId: "work", projectId: "app", cwd: "/repo", number: 3 };
@@ -64,7 +63,7 @@ const read = <T,>(data: T) => ({
   error: null,
   savedAt: null,
 });
-const live: OfflinePatchInput = {
+const live: OfflinePatchProps = {
   scope,
   role: "operator",
   connectionState: "connected",
@@ -83,7 +82,7 @@ const live: OfflinePatchInput = {
     patchStillCurrent: () => true,
   },
 };
-const cold: OfflinePatchInput = {
+const cold: OfflinePatchProps = {
   ...live,
   connectionState: "offline",
   pullRequest: {
@@ -94,89 +93,6 @@ const cold: OfflinePatchInput = {
   },
   diff: { ...live.diff, current: false, status: "error", files: null, patch: null },
 };
-
-describe("offline patch actions", () => {
-  it("offers a save only for an acknowledged, live and complete comparison", () => {
-    expect(offlinePatchActions(live, empty).canSave).toEqual(identity);
-    for (const input of [
-      cold,
-      { ...live, revisionAccepted: false },
-      { ...live, diff: { ...live.diff, current: false } },
-      {
-        ...live,
-        pullRequest: { ...live.pullRequest, detail: read({ ...detail, changedFiles: 2 }) },
-      },
-      {
-        ...live,
-        pullRequest: { ...live.pullRequest, activity: read({ ...activity, viewer: null }) },
-      },
-    ])
-      expect(offlinePatchActions(input, empty).canSave).toBeNull();
-    expect(offlinePatchActions(live, { enabled: false, entries: [] }).hint).toContain("Storage");
-  });
-  it("still reads a partial GitLab comparison online and never offers to save it", () => {
-    const partial = "# GitLab omitted changes from this comparison.\n" + patch;
-    const files = readPatchFilesInOrder(partial);
-    expect(files).toHaveLength(1);
-    const diff = { ...live.diff, files, patch: partial };
-    expect(offlinePatchActions({ ...live, diff }, empty)).toMatchObject({
-      canSave: null,
-      hint: "Only a complete patch can be saved.",
-    });
-  });
-  it("reopens the saved copy even with both live reads missing and blocks it while reconnecting", () => {
-    expect(offlinePatchActions(cold, saved)).toMatchObject({
-      entry,
-      readable: true,
-      canSave: null,
-    });
-    expect(offlinePatchActions({ ...cold, connectionState: "reconnecting" }, saved).readable).toBe(
-      false,
-    );
-    expect(offlinePatchActions({ ...cold, connectionState: "connected" }, saved).readable).toBe(
-      false,
-    );
-    expect(offlinePatchActions(live, saved)).toMatchObject({
-      entry,
-      readable: true,
-      canSave: null,
-    });
-  });
-  it("cannot reuse a saved patch for a different account, role, checkout or revision", () => {
-    for (const fields of [
-      { role: "viewer" as const },
-      { role: undefined },
-      { connectionState: undefined },
-      { scope: { ...scope, environmentId: "another" } },
-      { scope: { ...scope, cwd: "/other" } },
-    ]) {
-      expect(offlinePatchActions({ ...cold, ...fields }, saved).entry).toBeNull();
-    }
-    for (const fields of [
-      { baseRefName: "main" },
-      { baseSha: "a".repeat(40) },
-      { headSha: "b".repeat(40) },
-      { viewer: "another" },
-      { url: "https://github.com/acme/another/pull/3" },
-    ]) {
-      expect(
-        offlinePatchActions(live, { enabled: true, entries: [{ ...entry, ...fields }] }).readable,
-      ).toBe(false);
-      expect(
-        offlinePatchActions(
-          { ...live, connectionState: "offline" },
-          { enabled: true, entries: [{ ...entry, ...fields }] },
-        ).readable,
-      ).toBe(false);
-    }
-    expect(
-      offlinePatchActions(
-        { ...cold, pullRequest: { ...cold.pullRequest, activity: read(activity) } },
-        { enabled: true, entries: [{ ...entry, viewer: "old" }] },
-      ).readable,
-    ).toBe(false);
-  });
-});
 
 const native = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -201,8 +117,8 @@ vi.mock("react", async (importOriginal) => ({
     ];
   },
 }));
-vi.mock("../../persistence/offlineReviews", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../persistence/offlineReviews")>()),
+vi.mock("@ryco/mobile-core/persistence/offlineReviews", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ryco/mobile-core/persistence/offlineReviews")>()),
   offlineReviewStore: () => native,
   offlineReviewsSnapshot: () => native.snapshot,
 }));
@@ -237,7 +153,11 @@ vi.mock("react-native", () => ({
     </ul>
   ),
 }));
-import { OfflinePatchActions, OfflinePatchLinks } from "./OfflinePatchActions";
+import {
+  OfflinePatchActions,
+  OfflinePatchLinks,
+  type OfflinePatchProps,
+} from "./OfflinePatchActions";
 
 function render(element: ReactNode) {
   native.index = 0;

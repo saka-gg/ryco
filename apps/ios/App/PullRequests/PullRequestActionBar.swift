@@ -38,6 +38,7 @@ struct PullRequestActionBar: View {
       button(approve.label, isProminent: approve.prominent, isEnabled: approve.enabled) {
         core.send(PullRequestsAskCommand(viewId: viewId, about: .approve))
       }
+      .opacity(approve.prominent && !approve.enabled ? 0.4 : 1)
       .accessibilityIdentifier("pullrequest.approve")
     }
     if let merge = bar.merge {
@@ -134,5 +135,24 @@ struct PullRequestActionBar: View {
 
   private func open(_ kind: PullRequestsSheetKind) {
     core.send(PullRequestsOpenSheetCommand(viewId: viewId, kind: kind, threadId: nil))
+  }
+}
+
+/// How the last change ended. What went well goes by itself.
+struct PassingMessage<Content: View>: View {
+  let message: PullRequestsMessage?
+  @ViewBuilder let content: (PullRequestsMessage?) -> Content
+
+  @State private var passed: PullRequestsMessage?
+
+  var body: some View {
+    content(passed == message ? nil : message)
+      .task(id: message) {
+        passed = nil
+        guard let message, message.tone == .success,
+          (try? await Task.sleep(for: .seconds(4))) != nil
+        else { return }
+        withAnimation(.snappy(duration: 0.2)) { passed = message }
+      }
   }
 }

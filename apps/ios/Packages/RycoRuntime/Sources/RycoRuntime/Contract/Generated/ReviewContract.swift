@@ -209,8 +209,10 @@ public struct ReviewFileTopic: BridgeTopic, Codable, Hashable {
     public var message: ReviewMessage?
     public var canShare: Bool
     public var labels: ReviewFileLabels
+    public var commenting: ReviewCommenting?
+    public var commentForm: ReviewCommentForm
 
-    public init(name: String, path: String, detail: String, additions: Int?, deletions: Int?, previousFile: String?, nextFile: String?, loading: Bool, message: ReviewMessage?, canShare: Bool, labels: ReviewFileLabels) {
+    public init(name: String, path: String, detail: String, additions: Int?, deletions: Int?, previousFile: String?, nextFile: String?, loading: Bool, message: ReviewMessage?, canShare: Bool, labels: ReviewFileLabels, commenting: ReviewCommenting?, commentForm: ReviewCommentForm) {
       self.name = name
       self.path = path
       self.detail = detail
@@ -222,6 +224,8 @@ public struct ReviewFileTopic: BridgeTopic, Codable, Hashable {
       self.message = message
       self.canShare = canShare
       self.labels = labels
+      self.commenting = commenting
+      self.commentForm = commentForm
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -236,6 +240,8 @@ public struct ReviewFileTopic: BridgeTopic, Codable, Hashable {
       case message
       case canShare
       case labels
+      case commenting
+      case commentForm
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -251,6 +257,8 @@ public struct ReviewFileTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.message, forKey: .message)
       try container.encode(self.canShare, forKey: .canShare)
       try container.encode(self.labels, forKey: .labels)
+      try container.encode(self.commenting, forKey: .commenting)
+      try container.encode(self.commentForm, forKey: .commentForm)
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -265,6 +273,8 @@ public struct ReviewFileTopic: BridgeTopic, Codable, Hashable {
       guard left.message == right.message else { return false }
       guard left.canShare == right.canShare else { return false }
       guard left.labels == right.labels else { return false }
+      guard left.commenting == right.commenting else { return false }
+      guard left.commentForm == right.commentForm else { return false }
       return true
     }
   }
@@ -522,6 +532,200 @@ public struct ReviewPatchCommand: BridgeCommand, Codable, Hashable {
   }
 }
 
+public struct ReviewQuoteCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String?
+  public var projectId: String?
+  public var worktreeId: String?
+  public var scope: String
+  public var file: String
+  public var from: ReviewAnchor
+  public var to: ReviewAnchor
+
+  public init(environmentId: String, threadId: String?, projectId: String?, worktreeId: String?, scope: String, file: String, from: ReviewAnchor, to: ReviewAnchor) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.projectId = projectId
+    self.worktreeId = worktreeId
+    self.scope = scope
+    self.file = file
+    self.from = from
+    self.to = to
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case threadId
+    case projectId
+    case worktreeId
+    case scope
+    case file
+    case from
+    case to
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encode(self.worktreeId, forKey: .worktreeId)
+    try container.encode(self.scope, forKey: .scope)
+    try container.encode(self.file, forKey: .file)
+    try container.encode(self.from, forKey: .from)
+    try container.encode(self.to, forKey: .to)
+  }
+
+  public static func == (left: ReviewQuoteCommand, right: ReviewQuoteCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
+    guard ExactText.equal(left.scope, right.scope) else { return false }
+    guard ExactText.equal(left.file, right.file) else { return false }
+    guard left.from == right.from else { return false }
+    guard left.to == right.to else { return false }
+    return true
+  }
+
+  public static let name = "review.quote"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var label: String
+    public var kinds: String
+    public var text: String
+
+    public init(label: String, kinds: String, text: String) {
+      self.label = label
+      self.kinds = kinds
+      self.text = text
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.label, right.label) else { return false }
+      guard ExactText.equal(left.kinds, right.kinds) else { return false }
+      guard ExactText.equal(left.text, right.text) else { return false }
+      return true
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case unavailable
+  }
+}
+
+public struct ReviewCommentCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String?
+  public var projectId: String?
+  public var worktreeId: String?
+  public var scope: String
+  public var file: String
+  public var from: ReviewAnchor
+  public var to: ReviewAnchor
+  public var kinds: String
+  public var text: String
+  public var body: String
+
+  public init(environmentId: String, threadId: String?, projectId: String?, worktreeId: String?, scope: String, file: String, from: ReviewAnchor, to: ReviewAnchor, kinds: String, text: String, body: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.projectId = projectId
+    self.worktreeId = worktreeId
+    self.scope = scope
+    self.file = file
+    self.from = from
+    self.to = to
+    self.kinds = kinds
+    self.text = text
+    self.body = body
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case threadId
+    case projectId
+    case worktreeId
+    case scope
+    case file
+    case from
+    case to
+    case kinds
+    case text
+    case body
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encode(self.worktreeId, forKey: .worktreeId)
+    try container.encode(self.scope, forKey: .scope)
+    try container.encode(self.file, forKey: .file)
+    try container.encode(self.from, forKey: .from)
+    try container.encode(self.to, forKey: .to)
+    try container.encode(self.kinds, forKey: .kinds)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.body, forKey: .body)
+  }
+
+  public static func == (left: ReviewCommentCommand, right: ReviewCommentCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
+    guard ExactText.equal(left.scope, right.scope) else { return false }
+    guard ExactText.equal(left.file, right.file) else { return false }
+    guard left.from == right.from else { return false }
+    guard left.to == right.to else { return false }
+    guard ExactText.equal(left.kinds, right.kinds) else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard ExactText.equal(left.body, right.body) else { return false }
+    return true
+  }
+
+  public static let name = "review.comment"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var newChatFormId: String?
+
+    public init(newChatFormId: String?) {
+      self.newChatFormId = newChatFormId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case newChatFormId
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.newChatFormId, forKey: .newChatFormId)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.newChatFormId, right.newChatFormId) else { return false }
+      return true
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ReviewSetHidesWhitespaceCommand: BridgeCommand, Codable, Hashable {
+  public var hides: Bool
+
+  public init(hides: Bool) {
+    self.hides = hides
+  }
+
+  public static let name = "review.setHidesWhitespace"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
 public struct ReviewSetWrapsLinesCommand: BridgeCommand, Codable, Hashable {
   public var wraps: Bool
 
@@ -757,6 +961,8 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
   public var previous: String
   public var next: String
   public var wrap: String
+  public var hideWhitespace: String
+  public var find: String
   public var share: String
   public var shareFailed: String
   public var copyPath: String
@@ -765,10 +971,12 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
   public var more: String
   public var expandHint: String
 
-  public init(previous: String, next: String, wrap: String, share: String, shareFailed: String, copyPath: String, copyLine: String, copyBlock: String, more: String, expandHint: String) {
+  public init(previous: String, next: String, wrap: String, hideWhitespace: String, find: String, share: String, shareFailed: String, copyPath: String, copyLine: String, copyBlock: String, more: String, expandHint: String) {
     self.previous = previous
     self.next = next
     self.wrap = wrap
+    self.hideWhitespace = hideWhitespace
+    self.find = find
     self.share = share
     self.shareFailed = shareFailed
     self.copyPath = copyPath
@@ -782,6 +990,8 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
     guard ExactText.equal(left.previous, right.previous) else { return false }
     guard ExactText.equal(left.next, right.next) else { return false }
     guard ExactText.equal(left.wrap, right.wrap) else { return false }
+    guard ExactText.equal(left.hideWhitespace, right.hideWhitespace) else { return false }
+    guard ExactText.equal(left.find, right.find) else { return false }
     guard ExactText.equal(left.share, right.share) else { return false }
     guard ExactText.equal(left.shareFailed, right.shareFailed) else { return false }
     guard ExactText.equal(left.copyPath, right.copyPath) else { return false }
@@ -793,6 +1003,80 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
   }
 }
 
+public struct ReviewCommenting: Codable, Hashable, Sendable {
+  public var line: String
+  public var lines: String
+  public var oldLine: String
+  public var oldLines: String
+  public var comment: String
+  public var clear: String
+  public var hint: String
+
+  public init(line: String, lines: String, oldLine: String, oldLines: String, comment: String, clear: String, hint: String) {
+    self.line = line
+    self.lines = lines
+    self.oldLine = oldLine
+    self.oldLines = oldLines
+    self.comment = comment
+    self.clear = clear
+    self.hint = hint
+  }
+
+  public static func == (left: ReviewCommenting, right: ReviewCommenting) -> Bool {
+    guard ExactText.equal(left.line, right.line) else { return false }
+    guard ExactText.equal(left.lines, right.lines) else { return false }
+    guard ExactText.equal(left.oldLine, right.oldLine) else { return false }
+    guard ExactText.equal(left.oldLines, right.oldLines) else { return false }
+    guard ExactText.equal(left.comment, right.comment) else { return false }
+    guard ExactText.equal(left.clear, right.clear) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    return true
+  }
+}
+
+public struct ReviewCommentForm: Codable, Hashable, Sendable {
+  public var title: String
+  public var note: String
+  public var prompt: String
+  public var add: String
+  public var added: String
+  public var open: String
+
+  public init(title: String, note: String, prompt: String, add: String, added: String, open: String) {
+    self.title = title
+    self.note = note
+    self.prompt = prompt
+    self.add = add
+    self.added = added
+    self.open = open
+  }
+
+  public static func == (left: ReviewCommentForm, right: ReviewCommentForm) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.note, right.note) else { return false }
+    guard ExactText.equal(left.prompt, right.prompt) else { return false }
+    guard ExactText.equal(left.add, right.add) else { return false }
+    guard ExactText.equal(left.added, right.added) else { return false }
+    guard ExactText.equal(left.open, right.open) else { return false }
+    return true
+  }
+}
+
+public enum ReviewSide: String, Codable, Hashable, Sendable, CaseIterable {
+  case left
+  case right
+}
+
+public struct ReviewAnchor: Codable, Hashable, Sendable {
+  public var line: Int
+  public var side: ReviewSide
+
+  public init(line: Int, side: ReviewSide) {
+    self.line = line
+    self.side = side
+  }
+}
+
 public enum ReviewContract {
-  public static let fingerprint = "edc0c0216502e805"
+  public static let fingerprint = "7db540b5fde7c9ad"
 }

@@ -143,12 +143,7 @@ private struct ChangedFileRow: View {
 
   var body: some View {
     HStack(spacing: .ryco.x3) {
-      Text(letter)
-        .rycoMono(.footnote)
-        .foregroundStyle(tone)
-        .padding(.horizontal, .ryco.x1)
-        .frame(minWidth: 22, minHeight: 22)
-        .background(.ryco.subtle, in: .rect(cornerRadius: 6))
+      FileStatusMark(status: file.status.rawValue)
       VStack(alignment: .leading, spacing: .ryco.x0_5) {
         Text(file.name)
           .rycoFont(.body, .medium)
@@ -180,21 +175,27 @@ private struct ChangedFileRow: View {
       ChangeCounts(additions: file.additions, deletions: file.deletions)
     }
   }
+}
 
-  private var letter: String {
-    switch file.status {
-    case .added: "A"
-    case .deleted: "D"
-    case .modified: "M"
-    case .renamed: "R"
-    }
+/// What happened to a file, as Git's letter for it.
+struct FileStatusMark: View {
+  /// `added`, `deleted`, `modified` or `renamed`.
+  let status: String
+
+  var body: some View {
+    Text(status.prefix(1).uppercased())
+      .rycoMono(.footnote)
+      .foregroundStyle(tone)
+      .padding(.horizontal, .ryco.x1)
+      .frame(minWidth: 22, minHeight: 22)
+      .background(.ryco.subtle, in: .rect(cornerRadius: 6))
   }
 
   private var tone: Color {
-    switch file.status {
-    case .added: .ryco.diffAdd
-    case .deleted: .ryco.diffDel
-    case .modified, .renamed: .ryco.foregroundMuted
+    switch status {
+    case "added": .ryco.diffAdd
+    case "deleted": .ryco.diffDel
+    default: .ryco.foregroundMuted
     }
   }
 }

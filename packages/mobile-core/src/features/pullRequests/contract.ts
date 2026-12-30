@@ -2,6 +2,7 @@ import { ENVIRONMENT_MACHINE_KINDS } from "@ryco/contracts/environment";
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { Anchor, Commenting, Diff, DiffLabels, Side } from "../review/diffSchema.ts";
 
 const Text = Schema.NullOr(Schema.String);
 
@@ -202,10 +203,17 @@ const Comment = Schema.Struct({
   body: Schema.String,
 }).annotate({ identifier: "Comment" });
 
+/** A line of one side of the diff: `left` is the file before the change. */
 const Thread = Schema.Struct({
   id: Schema.String,
-  /** "src/a.ts:12". */
+  /** "src/a.ts:12", or "Lines 24–26" among the file's own lines. */
   location: Schema.String,
+  /** The lines it is about, for the file's route; null where they are on screen. */
+  opens: Schema.NullOr(
+    Schema.Struct({ path: Schema.String, line: Text, side: Schema.NullOr(Side) }).annotate({
+      identifier: "ThreadPlace",
+    }),
+  ),
   /** "Resolved". */
   resolved: Text,
   /** "Outdated". */
@@ -234,6 +242,25 @@ const Actor = Schema.Struct({
   tone: Tone,
   time: Text,
 }).annotate({ identifier: "Actor" });
+
+/** The box that says the reader is through with a file. */
+const Viewed = Schema.Struct({
+  label: Schema.String,
+  on: Schema.Boolean,
+  enabled: Schema.Boolean,
+}).annotate({ identifier: "Viewed" });
+
+/** A comment on lines, written here and not sent yet. */
+const Draft = Schema.Struct({
+  commentId: Schema.String,
+  /** "In your review". */
+  label: Schema.String,
+  /** "Line 24", or why it is not sent. */
+  detail: Schema.String,
+  body: Schema.String,
+  /** "Edit comment"; null while the review cannot be written. */
+  editLabel: Text,
+}).annotate({ identifier: "Draft" });
 
 const DetailRow = Schema.Struct({
   id: Schema.String,
@@ -273,15 +300,35 @@ const DetailRow = Schema.Struct({
       author: Text,
       id: Schema.String,
       copyLabel: Schema.String,
+      /** Its own changes can be read. */
+      opens: Schema.Boolean,
     }),
     Schema.Struct({
       kind: Schema.Literal("file"),
       name: Schema.String,
       directory: Text,
-      changes: Schema.String,
+      /** What happened to it; null while only its name is known. */
+      status: Schema.NullOr(
+        Schema.Struct({
+          kind: Schema.Literals(["added", "deleted", "modified", "renamed"]).annotate({
+            identifier: "FileStatus",
+          }),
+          label: Schema.String,
+        }).annotate({ identifier: "FileChange" }),
+      ),
+      additions: Schema.NullOr(Schema.Int),
+      deletions: Schema.NullOr(Schema.Int),
+      /** In place of the counts, for a file without lines. */
+      binaryLabel: Text,
+      /** The reader's own mark on the host; null where there is none. */
+      viewed: Schema.NullOr(Viewed),
+      /** "2 comments · 1 in your review". */
+      comments: Text,
       path: Schema.String,
       copyLabel: Schema.String,
     }),
+    /** On a file whose lines are not shown any more, which has no other place for it. */
+    Schema.Struct({ kind: Schema.Literal("draft"), value: Draft }),
     Schema.Struct({ kind: Schema.Literal("note"), text: Schema.String }),
   ]).annotate({ identifier: "DetailContent" }),
 }).annotate({ identifier: "DetailRow" });
@@ -369,6 +416,7 @@ const SheetKind = Schema.Literals([
   "labels",
   "comment",
   "reply",
+  "line-comment",
 ]).annotate({ identifier: "SheetKind" });
 
 /** The form over the pull request. What its button does is not sent before it is pressed. */
@@ -384,6 +432,16 @@ const Sheet = Schema.Struct({
   /** Why it cannot be sent now, and what else goes out with it. */
   notes: Schema.Array(Schema.String),
   error: Text,
+  /** The lines a comment is about. */
+  quote: Schema.NullOr(
+    Schema.Struct({
+      /** "filter.ts · Lines 24–26". */
+      label: Schema.String,
+      /** One mark per line, as in a diff. */
+      kinds: Schema.String,
+      text: Schema.String,
+    }).annotate({ identifier: "Quote" }),
+  ),
   /** The title field; null for a form without one. */
   titleText: Text,
   titleLabel: Schema.String,
@@ -412,7 +470,7 @@ const Sheet = Schema.Struct({
   confirmLabel: Text,
   /** Makes an older draft without an account this review's. */
   adoptLabel: Text,
-  /** Throws this phone's draft away, after a question. */
+  /** Throws this phone's draft, or the comment on screen, away after a question. */
   discardLabel: Text,
   /** The reviewers' or labels' search; null for a form without a list. */
   search: Schema.NullOr(
@@ -434,21 +492,21 @@ const Confirmation = Schema.Struct({
   destructive: Schema.Boolean,
 }).annotate({ identifier: "Confirmation" });
 
+const Blocked = Schema.Struct({
+  title: Schema.String,
+  detail: Schema.String,
+  /** It is still being checked. */
+  busy: Schema.Boolean,
+  /** "Use current pull request", for `openCurrent`. */
+  openCurrentLabel: Text,
+  retryLabel: Text,
+}).annotate({ identifier: "Blocked" });
+
 const DetailState = Schema.Struct({
   /** "#42". */
   title: Schema.String,
   /** In place of everything: the checkout is not known, or a link's revision is not this one. */
-  blocked: Schema.NullOr(
-    Schema.Struct({
-      title: Schema.String,
-      detail: Schema.String,
-      /** It is still being checked. */
-      busy: Schema.Boolean,
-      /** "Use current pull request", for `openCurrent`. */
-      openCurrentLabel: Text,
-      retryLabel: Text,
-    }).annotate({ identifier: "Blocked" }),
-  ),
+  blocked: Schema.NullOr(Blocked),
   notice: Schema.NullOr(Notice),
   header: Schema.NullOr(Header),
   loadError: Text,
@@ -522,8 +580,50 @@ const DetailState = Schema.Struct({
   ),
   /** "Write a comment…"; null when the reader cannot. */
   commentPrompt: Text,
-  /** Above the files: what this app does not do with them yet. */
+  /** One commit's changes instead of the pull request: its files are all there is to see. */
+  commit: Schema.NullOr(
+    Schema.Struct({
+      title: Schema.String,
+      /** "1a2b3c4d · @octocat". */
+      detail: Schema.String,
+      /** For `openCurrent`: the changes of the whole pull request. */
+      allLabel: Schema.String,
+    }).annotate({ identifier: "CommitHeader" }),
+  ),
+  /** What a link to a part of this pull request is pinned to; null until it is known. */
+  revision: Schema.NullOr(
+    Schema.Struct({ head: Schema.String, base: Text, target: Text }).annotate({
+      identifier: "Revision",
+    }),
+  ),
+  /** How far through the files the reader is, and the way on; null where no host keeps that. */
+  progress: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      viewed: Schema.Int,
+      total: Schema.Int,
+      /** "Start with the first file"; null when every file is viewed. */
+      openLabel: Text,
+      path: Text,
+    }).annotate({ identifier: "Progress" }),
+  ),
+  /** Above the files: why their marks are not here. */
   filesNote: Text,
+  /** The copy of the changes that can be read without the machine; null where none can be kept. */
+  offline: Schema.NullOr(
+    Schema.Struct({
+      text: Schema.String,
+      saved: Schema.Boolean,
+      /** For `keepPatch`: "Save", "Remove"; null when there is nothing to do now. */
+      action: Schema.NullOr(
+        Schema.Struct({
+          label: Schema.String,
+          keeps: Schema.Boolean,
+          enabled: Schema.Boolean,
+        }).annotate({ identifier: "OfflineAction" }),
+      ),
+    }).annotate({ identifier: "OfflineCopy" }),
+  ),
   /** "Re-run failed jobs". */
   rerun: Schema.NullOr(
     Schema.Struct({ label: Schema.String, enabled: Schema.Boolean }).annotate({
@@ -539,6 +639,87 @@ const DetailState = Schema.Struct({
   sheet: Schema.NullOr(Sheet),
   confirmation: Schema.NullOr(Confirmation),
 }).annotate({ identifier: "DetailState" });
+
+/** Which pull request, and where in it a link leads. */
+const detailParams = {
+  viewId: Schema.String,
+  environmentId: Schema.String,
+  projectId: Schema.String,
+  number: Schema.String,
+  tab: Text,
+  commit: Text,
+  /** The file a screen for one file opened with; null on the pull request's own screen. */
+  file: Text,
+  line: Text,
+  side: Text,
+  reviewHead: Text,
+  reviewBase: Text,
+  reviewTarget: Text,
+};
+
+const FileComment = Schema.Struct({
+  id: Schema.String,
+  place: Schema.Literals(["top", "line", "end"]).annotate({ identifier: "CommentPlace" }),
+  /** The line it stands under; null at the top and at the end. */
+  anchor: Schema.NullOr(Anchor),
+  content: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("thread"), value: Thread }),
+    Schema.Struct({ kind: Schema.Literal("draft"), value: Draft }),
+  ]).annotate({ identifier: "FileCommentContent" }),
+}).annotate({ identifier: "FileComment" });
+
+const FileState = Schema.Struct({
+  title: Schema.String,
+  name: Schema.String,
+  path: Schema.String,
+  /** "3 of 9 · Renamed from src/old.ts". */
+  detail: Schema.String,
+  additions: Schema.NullOr(Schema.Int),
+  deletions: Schema.NullOr(Schema.Int),
+  previousFile: Text,
+  nextFile: Text,
+  loading: Schema.Boolean,
+  blocked: Schema.NullOr(Blocked),
+  /** In place of the lines. */
+  message: Schema.NullOr(
+    Schema.Struct({
+      title: Schema.String,
+      detail: Schema.String,
+      /** For `refresh`; null when that cannot help. */
+      retryLabel: Text,
+      open: Schema.NullOr(
+        Schema.Struct({ label: Schema.String, url: Schema.String }).annotate({
+          identifier: "HostLink",
+        }),
+      ),
+    }).annotate({ identifier: "FileMessage" }),
+  ),
+  canShare: Schema.Boolean,
+  labels: DiffLabels,
+  viewed: Schema.NullOr(Viewed),
+  /** "Viewed · Next": marks this file and goes on; null without marks. */
+  advance: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      marks: Schema.Boolean,
+      /** The next file not viewed yet; null goes back to the list. */
+      path: Text,
+    }).annotate({ identifier: "Advance" }),
+  ),
+  /** The line a link names, for the first look at it. */
+  linked: Schema.NullOr(Anchor),
+  /** The words for lines the reader picks to comment on; null when that is not possible. */
+  commenting: Schema.NullOr(Commenting),
+  /** What was said about this file, and the button that goes from one to the next. */
+  comments: Schema.NullOr(
+    Schema.Struct({ count: Schema.Int, label: Schema.String }).annotate({
+      identifier: "CommentCount",
+    }),
+  ),
+  /** "Review · 2": opens the review once it has comments. */
+  reviewLabel: Text,
+  webLinkLabel: Text,
+}).annotate({ identifier: "FileState" });
 
 const PickerRow = Schema.Struct({
   id: Schema.String,
@@ -620,6 +801,21 @@ export const pullRequestsContract = defineFeature("pullRequests", {
             retryLabel: Text,
           }).annotate({ identifier: "Empty" }),
         ),
+        /** While the machine is away: changes kept on this phone that are not among the rows. */
+        offline: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            items: Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                environmentId: Schema.String,
+                projectId: Schema.String,
+                number: Schema.String,
+                reference: Schema.String,
+              }).annotate({ identifier: "OfflinePullRequest" }),
+            ),
+          }).annotate({ identifier: "OfflinePullRequests" }),
+        ),
         /** Whose checkout a row opens through. */
         project: Schema.NullOr(
           Schema.Struct({ environmentId: Schema.String, projectId: Schema.String }).annotate({
@@ -631,32 +827,21 @@ export const pullRequestsContract = defineFeature("pullRequests", {
     }),
     /** One pull request, with the form and the question over it. */
     detail: topic({
-      params: Schema.Struct({
-        viewId: Schema.String,
-        environmentId: Schema.String,
-        projectId: Schema.String,
-        number: Schema.String,
-        tab: Text,
-        commit: Text,
-        line: Text,
-        side: Text,
-        reviewHead: Text,
-        reviewBase: Text,
-        reviewTarget: Text,
-      }),
+      params: Schema.Struct(detailParams),
       state: DetailState,
       lists: { rows: list(DetailRow), picker: list(PickerRow) },
     }),
-    /** What a link to one file of a pull request shows. */
+    /**
+     * One file's changes, by the same view as its screen's `detail`, which has
+     * the forms and questions over it.
+     */
     file: topic({
-      params: Schema.Struct({ number: Schema.String, path: Schema.String }),
-      state: Schema.Struct({
-        title: Schema.String,
-        heading: Schema.String,
-        detail: Schema.String,
-        openLabel: Schema.String,
-      }).annotate({ identifier: "FileState" }),
-      lists: {},
+      params: Schema.Struct({ ...detailParams, path: Schema.String }),
+      state: FileState,
+      lists: {
+        diff: list(Schema.Struct({ id: Schema.String, value: Diff })),
+        comments: list(FileComment),
+      },
     }),
   },
   commands: {
@@ -678,7 +863,28 @@ export const pullRequestsContract = defineFeature("pullRequests", {
     /** Leaves the link's position for the pull request as it is now. */
     openCurrent: quiet(View),
     /** The link for the Ryco web app; null when there is none now. */
-    webLink: command({ payload: View, result: Schema.Struct({ url: Text }) }),
+    webLink: command({
+      payload: Schema.Struct({
+        viewId: Schema.String,
+        /** One file of it, and one line of that. */
+        path: Text,
+        line: Schema.NullOr(Schema.Int),
+        side: Schema.NullOr(Side),
+      }),
+      result: Schema.Struct({ url: Text }),
+    }),
+    /** Marks a file viewed on the host, or takes the mark away. */
+    setViewed: quiet(
+      Schema.Struct({ viewId: Schema.String, path: Schema.String, viewed: Schema.Boolean }),
+    ),
+    /** Keeps the changes on this phone to read without the machine, or removes them. */
+    keepPatch: quiet(Schema.Struct({ viewId: Schema.String, keep: Schema.Boolean })),
+    /** One file's patch, to hand to another app. */
+    patch: command({
+      payload: Schema.Struct({ viewId: Schema.String, path: Schema.String }),
+      result: Schema.Struct({ fileName: Schema.String, text: Schema.String }),
+      errors: ["unavailable"],
+    }),
 
     openSheet: quiet(
       Schema.Struct({
@@ -688,6 +894,12 @@ export const pullRequestsContract = defineFeature("pullRequests", {
         threadId: Text,
       }),
     ),
+    /** Opens the form for a comment on these lines, the first one first. */
+    commentOnLines: quiet(
+      Schema.Struct({ viewId: Schema.String, path: Schema.String, from: Anchor, to: Anchor }),
+    ),
+    /** Opens the form for a comment that was not sent yet. */
+    editComment: quiet(Schema.Struct({ viewId: Schema.String, commentId: Schema.String })),
     closeSheet: quiet(View),
     /** What the form's fields hold now. */
     editSheet: quiet(Schema.Struct({ viewId: Schema.String, title: Text, body: Text })),

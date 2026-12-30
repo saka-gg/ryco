@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { Anchor, Commenting, Diff, DiffLabels } from "./diffSchema.ts";
 
 // The files something changed and one file's diff. What changed them is a chat (all of it, or one
 // turn) or a workspace's uncommitted work; both screens read either.
@@ -18,6 +19,8 @@ const target = {
 };
 const Changes = Schema.Struct(target);
 const File = Schema.Struct({ ...target, file: Schema.String });
+
+const Lines = Schema.Struct({ ...File.fields, from: Anchor, to: Anchor });
 
 const Status = Schema.Literals(["added", "deleted", "modified", "renamed"]).annotate({
   identifier: "FileStatus",
@@ -51,42 +54,6 @@ const ChangedFile = Schema.Struct({
   binaryLabel: Text,
   accessibilityLabel: Schema.String,
 }).annotate({ identifier: "ChangedFile" });
-
-const Section = Schema.Struct({
-  /** The line it stands before, or the separator itself. */
-  line: Schema.Int,
-  oldLine: Schema.Int,
-  newLine: Schema.Int,
-  heading: Schema.String,
-  /** What a separator says. */
-  label: Schema.String,
-  /** For `expand`; null when nothing hides here. */
-  gap: Text,
-}).annotate({ identifier: "Section" });
-
-/** `kinds` has one character per line: a space, `+`, `-`, `@` for a separator, `!` for a remark. */
-const Diff = Schema.Struct({
-  /** Another one when anything in it changed. */
-  revision: Schema.String,
-  language: Schema.String,
-  kinds: Schema.String,
-  text: Schema.String,
-  sections: Schema.Array(Section),
-  longestLine: Schema.Int,
-}).annotate({ identifier: "Diff" });
-
-const Labels = Schema.Struct({
-  previous: Schema.String,
-  next: Schema.String,
-  wrap: Schema.String,
-  share: Schema.String,
-  shareFailed: Schema.String,
-  copyPath: Schema.String,
-  copyLine: Schema.String,
-  copyBlock: Schema.String,
-  more: Schema.String,
-  expandHint: Schema.String,
-}).annotate({ identifier: "FileLabels" });
 
 export const reviewContract = defineFeature("review", {
   topics: {
@@ -126,7 +93,18 @@ export const reviewContract = defineFeature("review", {
         /** In place of the diff. */
         message: Schema.NullOr(Message),
         canShare: Schema.Boolean,
-        labels: Labels,
+        labels: DiffLabels,
+        /** Lines can be picked, and what is said about them goes into a message to the agent. */
+        commenting: Schema.NullOr(Commenting),
+        commentForm: Schema.Struct({
+          title: Schema.String,
+          note: Schema.String,
+          prompt: Schema.String,
+          add: Schema.String,
+          added: Schema.String,
+          /** Leads to the chat. */
+          open: Schema.String,
+        }).annotate({ identifier: "CommentForm" }),
       }),
       // One row at most: a diff is large, and the state around it changes more often.
       lists: { diff: list(Schema.Struct({ id: Schema.String, value: Diff })) },
@@ -145,6 +123,37 @@ export const reviewContract = defineFeature("review", {
       payload: File,
       result: Schema.Struct({ fileName: Schema.String, text: Schema.String }),
       errors: ["unavailable"],
+    }),
+    /** The picked lines, for the form over them. */
+    quote: command({
+      payload: Lines,
+      result: Schema.Struct({
+        /** "store.ts · Lines 3–5". */
+        label: Schema.String,
+        kinds: Schema.String,
+        text: Schema.String,
+      }),
+      errors: ["unavailable"],
+    }),
+    /**
+     * Puts a comment with its lines into the chat's draft: the lines `quote` answered with, which
+     * can have changed on the machine since.
+     */
+    comment: command({
+      payload: Schema.Struct({
+        ...Lines.fields,
+        kinds: Schema.String,
+        text: Schema.String,
+        body: Schema.String,
+      }),
+      result: Schema.Struct({
+        /** The form of the new chat the text waits in; null when it went to the chat itself. */
+        newChatFormId: Text,
+      }),
+    }),
+    setHidesWhitespace: command({
+      payload: Schema.Struct({ hides: Schema.Boolean }),
+      result: Empty,
     }),
     setWrapsLines: command({ payload: Schema.Struct({ wraps: Schema.Boolean }), result: Empty }),
   },

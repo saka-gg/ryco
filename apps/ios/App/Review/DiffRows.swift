@@ -1,6 +1,5 @@
 import Foundation
 import RycoMarkdown
-import RycoRuntime
 
 /// A diff as the rows of a list. Built on a worker: a large one has thousands.
 struct DiffRows: Sendable {
@@ -20,8 +19,18 @@ struct DiffRows: Sendable {
     let whole: String?
     /// How many monospaced columns `text` takes; nil when it has to be measured.
     let columns: Int?
-    let number: Int?
-    let section: ReviewSection?
+    /// The line's number on each side; nil where that side does not have it.
+    let old: Int?
+    let new: Int?
+    var number: Int? { new ?? old }
+    /// Counts the stretches that are shown in one piece.
+    let hunk: Int
+    /// Where a comment on it goes; nil for what is not a line.
+    var anchor: DiffAnchor? {
+      if let new { return DiffAnchor(line: new, side: .right) }
+      return old.map { DiffAnchor(line: $0, side: .left) }
+    }
+    let section: DiffSection?
   }
 
   /// A longer line is minified code or data.
@@ -37,35 +46,28 @@ struct DiffRows: Sendable {
   /// Digits of the highest line number.
   let digits: Int
 
-  @concurrent static func read(_ diff: ReviewDiff) async -> DiffRows {
+  @concurrent static func read(_ diff: DiffContent) async -> DiffRows {
     var sections = diff.sections[...]
     var (old, new) = (0, 0)
     var widest = 0
+    var hunk = 0
     // By bytes: with Windows line ends, "\r\n" is one character that is not "\n".
     let lines = diff.text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
       .map { Substring($0) }
     let rows = zip(diff.kinds, lines).enumerated().map { index, line in
       let kind = Kind(rawValue: line.0) ?? .remark
-      var section: ReviewSection?
+      var section: DiffSection?
       while let next = sections.first, next.line <= index {
         (old, new) = (next.oldLine, next.newLine)
         section = next
+        hunk += 1
         sections.removeFirst()
       }
-      let number: Int?
-      switch kind {
-      case .context:
-        number = new
-        old += 1
-        new += 1
-      case .added:
-        number = new
-        new += 1
-      case .deleted:
-        number = old
-        old += 1
-      case .separator, .remark: number = nil
-      }
+      let hasOld = kind == .context || kind == .deleted
+      let hasNew = kind == .context || kind == .added
+      let numbers = (old: hasOld ? old : nil, new: hasNew ? new : nil)
+      if hasOld { old += 1 }
+      if hasNew { new += 1 }
       let shown = shown(line.1)
       let isPlain = shown.text.utf8.allSatisfy { $0 < 0x80 }
       let length = isPlain ? shown.text.utf8.count : shown.text.count
@@ -73,7 +75,7 @@ struct DiffRows: Sendable {
       widest = max(widest, isPlain ? length : length * 2)
       return Row(
         kind: kind, text: shown.text, whole: shown.isWhole ? nil : String(line.1),
-        columns: isPlain ? length : nil, number: number,
+        columns: isPlain ? length : nil, old: numbers.old, new: numbers.new, hunk: hunk,
         section: kind == .separator ? section : nil)
     }
     return DiffRows(rows: rows, columns: widest, digits: String(max(old, new)).count)
@@ -90,6 +92,10 @@ struct DiffRows: Sendable {
     if hasTabs { text = text.replacing("\t", with: "    ") }
     if isLong { text += "…" }
     return (text, false)
+  }
+
+  func index(of anchor: DiffAnchor) -> Int? {
+    rows.firstIndex { (anchor.side == .left ? $0.old : $0.new) == anchor.line }
   }
 
   /// The lines around `index` that changed or stand together: what is between two separators.

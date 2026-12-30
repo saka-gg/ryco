@@ -503,6 +503,11 @@ offers no action before the machine has answered again. The diffs of a chat's tu
 A pull past the end of a line turns to the next file (`DiffTableView`), but only when the lines already stood at that
 edge as the finger came down, so scrolling through a long line never does.
 
+A comment on lines of a chat's changes goes into that chat's message, quoted as text; nothing is sent. "Hide whitespace"
+is one preference for every diff on the phone (`diffHidesWhitespace`): a line that differs only in whitespace counts as
+unchanged, and a comment is about the lines as they show. Find in a diff (`DiffSearch.swift`) looks through the whole
+line, also where it is drawn cut off.
+
 ### Tasks
 
 The Tasks tab is the person's own to-do list, which each machine keeps for itself; an agent's runs are
@@ -546,6 +551,22 @@ again when sent. While the same revision is only read again, what is on screen s
 Resolving a thread, reopening one and running failed checks again have no question, as on the web: a thread's row
 changes at the tap and goes back with a sentence when the host refuses. They, replies and
 the linked chats are not on the Expo app's screen.
+
+**The changes** are the Files tab and `file`, one file in the same `DiffView` as Review. The list is in the order of
+the review guide, under its headings. "Viewed · Next" marks a file and goes to the next one that is not; a mark goes on
+to the host after the screen is closed.
+
+- **Comments** stand under their line as cards, and what has no line any more at the end of the file or of the list of
+  files. A tap picks a line, a second one a range. A range that starts on the other side is kept to the side it ends on
+  (`onSideOf`): hosts count its lines on one side. A new comment goes into the unsent review on this phone, with the
+  head it was written on; one about an older head stays readable and is never sent.
+- **An unsent review** is somebody's own text. "Clear cache" leaves it, as it leaves composer drafts; forgetting the
+  machine and signing out delete it. Sending it, approving and requesting changes always ask first, and a refused one
+  keeps its text.
+- **Kept for offline** is a choice in the Files tab: at most 512 KB each, four for a machine and sixteen in all,
+  for 7 days (`persistence/offlineReviews.ts`). A copy belongs to an account, a pairing and a role, and to one
+  revision; anything else never sees it. Clearing the cache, forgetting the machine, pairing again, signing out and
+  the storage switch remove it. The list names the kept ones while their machine is away.
 
 The screens' own texts are in the `mobilePullRequests` catalog and come with the topics; the list's fixed ones are
 its `words`. Sentences the Expo app shares (`features/pullRequests/model/`: readiness, next steps, questions, tabs,
@@ -1162,10 +1183,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   to the chat (`ryco.send`), and shows as a tile in the conversation, not in place.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Pull requests** (`App/PullRequests`): the Files tab lists the changed files and says that the diff is not in this app
-  yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
-  the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
-  the saved pull requests.
+- **Pull requests** (`App/PullRequests`): moving an unsent review between devices is only in `apps/mobile`. A copy kept from a machine on the Hub cannot be read after a start at which the Hub does not
+  answer, as in the Expo app.
 - **A machine's settings**: adding or changing an MCP server, the registry of ACP agents and signing in to one, usage
   prices, and importing conversations are only in `apps/mobile`.
 - **Files** (`App/Files`): editing a file, find in all files (`ThreadFileSearchRoute`), and SVG and HTML as
@@ -1218,6 +1237,6 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
   storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
   What the Expo app shares of the Pull requests screens is English too.
-- **Review and source control**: comments on lines, staging single files, comparing branches, publishing a repository
-  and notes have no screen yet. Whitespace changes cannot be hidden, and a diff has no search.
+- **Review and source control**: staging single files, comparing branches, publishing a repository and notes have no
+  screen yet. Find in a diff skips unchanged stretches that are not opened.
 - **Largest text sizes**: the machine picker lists about three machines before it has to be scrolled.

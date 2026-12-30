@@ -124,6 +124,7 @@ struct PullRequestNoticeRow: View {
   let text: String
   var symbol: String?
   var action: String?
+  var identifier = "pullrequests.notice"
   var run: () -> Void = {}
 
   var body: some View {
@@ -133,6 +134,7 @@ struct PullRequestNoticeRow: View {
         .rycoFont(.label)
         .foregroundStyle(.ryco.foregroundMuted)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, .ryco.x2_5)
       if let action {
         Button(action: run) {
           Text(action)
@@ -143,14 +145,13 @@ struct PullRequestNoticeRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.rycoPress)
-        .accessibilityIdentifier("pullrequests.notice.action")
+        .accessibilityIdentifier("\(identifier).action")
       }
     }
     .padding(.horizontal, .ryco.x3)
-    .padding(.vertical, action == nil ? .ryco.x2_5 : 0)
     .background(.ryco.subtle, in: .ryco(.control))
     .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("pullrequests.notice")
+    .accessibilityIdentifier(identifier)
   }
 }
 

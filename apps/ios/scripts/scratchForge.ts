@@ -11,6 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { writeShellSetup } from "./scratchShell.ts";
+import { forgeDiff, type ForgeFile } from "./scratchForgeDiff.ts";
 
 /** Ryco takes any host with "github" in its name for one, and this one resolves nowhere. */
 const HOST = "github.example.invalid";
@@ -21,9 +22,19 @@ const VERSION = "gh version 2.80.0 (2026-01-01)";
 
 /**
  * What a test can have go wrong until it says otherwise: resolving a thread, running checks again,
- * the lists of issues and pull requests, and every fetch.
+ * the lists of issues and pull requests, every fetch, reading a diff, marking a file viewed and
+ * sending a review.
  */
-export const FORGE_TROUBLES = ["resolve", "rerun", "issues", "pulls", "fetch"] as const;
+export const FORGE_TROUBLES = [
+  "resolve",
+  "rerun",
+  "issues",
+  "pulls",
+  "fetch",
+  "diff",
+  "viewed",
+  "review",
+] as const;
 type Trouble = (typeof FORGE_TROUBLES)[number];
 /** Refused at once, this many seconds late, or refused only after them. */
 export type ForgeTrouble = "refuse" | number | `refuse after ${number}`;
@@ -45,14 +56,34 @@ interface Comment {
 interface Thread {
   readonly id: string;
   readonly path: string;
-  readonly line: number;
+  readonly line: number | null;
+  /** The first line of several. */
+  readonly startLine?: number;
+  readonly side?: "LEFT" | "RIGHT";
+  /** Written on a line the pull request no longer has. */
+  readonly isOutdated?: boolean;
   readonly hunk: string;
   resolvedBy: string | null;
   readonly comments: Comment[];
 }
 
+/** As a review is sent with it. */
+interface ReviewComment {
+  readonly path: string;
+  readonly line: number;
+  readonly start_line?: number;
+  readonly side?: "LEFT" | "RIGHT";
+  readonly body: string;
+}
+
 interface Review extends Comment {
   readonly state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
+}
+
+interface Commit {
+  readonly sha: string;
+  readonly title: string;
+  readonly files: ReadonlyArray<ForgeFile>;
 }
 
 interface Pull {
@@ -76,13 +107,35 @@ interface Pull {
   readonly comments: Comment[];
   readonly threads: Thread[];
   readonly reviews: Review[];
-  readonly files: ReadonlyArray<readonly [path: string, additions: number, deletions: number]>;
+  readonly files: ReadonlyArray<ForgeFile>;
+  /** Without them it has the one of its head, with every file. */
+  readonly commits?: ReadonlyArray<Commit>;
+  /** The files its reader marked. */
+  viewed: string[];
 }
 
 const LABELS = [
   { name: "bug", color: "d73a4a", description: "Something is broken" },
   { name: "ios", color: "1d76db", description: "The iPhone app" },
   { name: "dependencies", color: "0366d6", description: "Updates a dependency" },
+];
+function changed(path: string, additions: number, deletions: number): ForgeFile {
+  return { path, additions, deletions };
+}
+const ROUNDING: ReadonlyArray<ForgeFile> = [
+  changed("src/prices/read.ts", 30, 9),
+  { ...changed("src/receipts/receipt.ts", 6, 2), from: "src/receipt.ts" },
+  { path: "assets/receipt.png", additions: 0, deletions: 0, status: "binary" },
+  { path: "src/prices/legacyRounding.ts", additions: 0, deletions: 12, status: "deleted" },
+];
+const BASKET: ReadonlyArray<ForgeFile> = [
+  changed("src/basket/store.ts", 40, 10),
+  changed("src/basket/expiry.ts", 9, 0),
+];
+const LARGE_FILE = "src/prices/table.ts";
+const LARGE: ReadonlyArray<ForgeFile> = [
+  changed(LARGE_FILE, 3600, 400),
+  changed("src/prices/read.ts", 30, 9),
 ];
 /** The lower one first. */
 const STACK = [55, 56];
@@ -117,7 +170,8 @@ function seed(): Pull[] {
     comments: [],
     threads: [],
     reviews: [],
-    files: [["src/shop.ts", 18, 4]],
+    files: [changed("src/shop.ts", 18, 4)],
+    viewed: [],
     ...rest,
   });
   const comment = (id: string, author: string, body: string, hoursAgo: number): Comment => ({
@@ -161,9 +215,9 @@ function seed(): Pull[] {
       ],
       reviews: [{ ...comment("PRR_1", "ben", "", 4), state: "COMMENTED" }],
       files: [
-        ["src/invoices/filter.ts", 42, 6],
-        ["src/invoices/InvoiceList.tsx", 31, 12],
-        ["test/invoices/filter.test.ts", 58, 0],
+        changed("src/invoices/filter.ts", 42, 6),
+        changed("src/invoices/InvoiceList.tsx", 31, 12),
+        { path: "test/invoices/filter.test.ts", additions: 58, deletions: 0, status: "added" },
       ],
     }),
     pull(52, 2, {
@@ -217,6 +271,73 @@ function seed(): Pull[] {
       head: "feature/voucher-reasons-in-the-checkout",
       mergeState: "BEHIND",
       labels: ["ios", "bug"],
+    }),
+    pull(58, 30, {
+      title: "Round prices to whole cents",
+      author: "anna",
+      head: "feature/round-prices",
+      files: ROUNDING,
+      commits: [
+        { sha: sha(0x581), title: "Round while reading", files: ROUNDING.slice(0, 1) },
+        { sha: sha(0x582), title: "Round in the receipt too", files: ROUNDING.slice(1, 3) },
+        { sha: sha(58), title: "Drop the old helper", files: ROUNDING.slice(3) },
+      ],
+    }),
+    pull(59, 31, {
+      title: "Keep the basket for a week",
+      author: "anna",
+      head: "feature/keep-basket",
+      files: BASKET,
+      threads: [
+        {
+          id: "PRRT_59_1",
+          path: "src/basket/store.ts",
+          line: 26,
+          startLine: 24,
+          hunk: "",
+          resolvedBy: null,
+          comments: [comment("PRRC_59_1", "ben", "What happens after a **week**?", 5)],
+        },
+        {
+          id: "PRRT_59_2",
+          path: "src/basket/store.ts",
+          line: 21,
+          side: "LEFT",
+          hunk: "",
+          resolvedBy: "anna",
+          comments: [comment("PRRC_59_2", "ben", "This one can go.", 6)],
+        },
+        {
+          id: "PRRT_59_3",
+          path: "src/basket/store.ts",
+          line: null,
+          isOutdated: true,
+          hunk: "@@ -90,2 +90,2 @@\n const old = 1;\n+const kept = 2;",
+          resolvedBy: null,
+          comments: [comment("PRRC_59_3", "ben", "Written before the last push.", 9)],
+        },
+      ],
+    }),
+    pull(60, 32, {
+      title: "Send the receipt by mail",
+      author: "ben",
+      head: "feature/mail-receipt",
+      files: BASKET,
+    }),
+    pull(61, 33, {
+      title: "Move every price into one table",
+      author: "ben",
+      head: "feature/one-price-table",
+      files: LARGE,
+      threads: Array.from({ length: 40 }, (_, index) => ({
+        id: `PRRT_61_${index}`,
+        path: LARGE_FILE,
+        // The first added line of a hunk, further and further down.
+        line: 21 + index * 5 * 64,
+        hunk: "",
+        resolvedBy: null,
+        comments: [comment(`PRRC_61_${index}`, "anna", `Remark ${index + 1} on the table.`, 40)],
+      })),
     }),
     pull(41, 90, {
       title: "Sort the invoices by date",
@@ -372,7 +493,12 @@ const actor = (login: string) => ({ __typename: "User", login, avatarUrl: null }
 /** Of the run and the job, as in the address of a real one. */
 const checkUrl = (pull: Pull, check: Check, index: number) =>
   `https://${HOST}/${REPOSITORY}/actions/runs/${check.workflow === "CI" ? "" : "9"}${pull.number}/job/${pull.number * 10 + index}`;
-const sum = (pull: Pull, column: 1 | 2) =>
+const commitsOf = (pull: Pull): ReadonlyArray<Commit> =>
+  pull.commits?.map((commit) =>
+    // The last one is the head, also after a push.
+    commit === pull.commits?.at(-1) ? { ...commit, sha: pull.headSha } : commit,
+  ) ?? [{ sha: pull.headSha, title: pull.title, files: pull.files }];
+const sum = (pull: Pull, column: "additions" | "deletions") =>
   pull.files.reduce((total, file) => total + file[column], 0);
 
 function reviewDecision(pull: Pull): string {
@@ -402,8 +528,8 @@ function core(pull: Pull) {
     closedAt: over,
     mergedAt: pull.state === "MERGED" ? over : null,
     reviewDecision: reviewDecision(pull),
-    additions: sum(pull, 1),
-    deletions: sum(pull, 2),
+    additions: sum(pull, "additions"),
+    deletions: sum(pull, "deletions"),
     changedFiles: pull.files.length,
     headRepository: { nameWithOwner: REPOSITORY },
     headRepositoryOwner: { login: REPOSITORY.split("/")[0] },
@@ -449,19 +575,13 @@ function forCommand(pull: Pull) {
       submittedAt: entry.createdAt,
     })),
     reviewRequests: pull.reviewRequests.map((login) => ({ __typename: "User", login })),
-    commits: [
-      {
-        oid: pull.headSha,
-        messageHeadline: pull.title,
-        committedDate: pull.createdAt,
-        authors: [{ login: pull.author, name: pull.author }],
-      },
-    ],
-    files: pull.files.map(([file, additions, deletions]) => ({
-      path: file,
-      additions,
-      deletions,
+    commits: commitsOf(pull).map((commit) => ({
+      oid: commit.sha,
+      messageHeadline: commit.title,
+      committedDate: pull.createdAt,
+      authors: [{ login: pull.author, name: pull.author }],
     })),
+    files: pull.files.map(({ path, additions, deletions }) => ({ path, additions, deletions })),
     statusCheckRollup: pull.checks.map((check, index) => ({
       ...checkRun(pull, check, index),
       workflowName: check.workflow,
@@ -550,20 +670,20 @@ function forGraph(pull: Pull, pulls: ReadonlyArray<Pull>) {
     reactionGroups: [],
   });
   const timeline = [
-    {
+    ...commitsOf(pull).map((commit, index) => ({
       __typename: "PullRequestCommit",
-      id: `PRC_${pull.number}`,
+      id: `PRC_${pull.number}${index === 0 ? "" : `_${index}`}`,
       createdAt: pull.createdAt,
       commit: {
-        oid: pull.headSha,
-        abbreviatedOid: pull.headSha.slice(0, 7),
-        messageHeadline: pull.title,
+        oid: commit.sha,
+        abbreviatedOid: commit.sha.slice(0, 7),
+        messageHeadline: commit.title,
         messageBody: "",
         committedDate: pull.createdAt,
         author: { name: pull.author, user: actor(pull.author) },
         statusCheckRollup: null,
       },
-    },
+    })),
     ...pull.comments.map((entry) => ({
       __typename: "IssueComment",
       id: entry.id,
@@ -599,14 +719,14 @@ function forGraph(pull: Pull, pulls: ReadonlyArray<Pull>) {
         id: thread.id,
         path: thread.path,
         line: thread.line,
-        startLine: null,
-        originalLine: thread.line,
-        originalStartLine: null,
-        diffSide: "RIGHT",
-        startDiffSide: null,
+        startLine: thread.startLine ?? null,
+        originalLine: thread.line ?? 90,
+        originalStartLine: thread.startLine ?? null,
+        diffSide: thread.side ?? "RIGHT",
+        startDiffSide: thread.startLine === undefined ? null : (thread.side ?? "RIGHT"),
         subjectType: "LINE",
         isResolved: thread.resolvedBy !== null,
-        isOutdated: false,
+        isOutdated: thread.isOutdated ?? false,
         resolvedBy: thread.resolvedBy === null ? null : { login: thread.resolvedBy },
         viewerCanReply: true,
         viewerCanResolve: thread.resolvedBy === null,
@@ -756,7 +876,33 @@ function graph(query: string, variables: Variables): unknown {
     change(pulls, pull);
     return { updatePullRequestBranch: { pullRequest: core(pull) } };
   }
+  if (query.includes("arkFileAsViewed")) {
+    meetTrouble("viewed");
+    const pull = find(pulls, String(variables["id"]).replace("PR_", ""));
+    const undo = query.includes("unmarkFileAsViewed");
+    pull.viewed = pull.viewed.filter((entry) => entry !== variables["path"]);
+    if (!undo) pull.viewed.push(String(variables["path"]));
+    // Nobody else learns of it, so it is no change of the pull request.
+    save(pulls);
+    const answer = { pullRequest: { id: `PR_${pull.number}`, headRefOid: pull.headSha } };
+    return undo ? { unmarkFileAsViewed: answer } : { markFileAsViewed: answer };
+  }
   if (query.includes("mutation")) throw new Unknown("mutation");
+  if (query.includes("viewerViewedState")) {
+    const pull = find(pulls, String(variables["id"]).replace("PR_", ""));
+    return {
+      node: {
+        headRefOid: pull.headSha,
+        files: {
+          nodes: pull.files.map((entry) => ({
+            path: entry.path,
+            viewerViewedState: pull.viewed.includes(entry.path) ? "VIEWED" : "UNVIEWED",
+          })),
+          pageInfo: { hasNextPage: false, endCursor: null },
+        },
+      },
+    };
+  }
   if (query.includes("node(id: $id)")) {
     const { pull, thread } = threadOf(variables["id"]);
     const node = forGraph(pull, pulls).reviewThreads.nodes.find((entry) => entry.id === thread.id);
@@ -877,6 +1023,19 @@ function api(args: ReadonlyArray<string>): unknown {
     };
   }
   const pulls = load();
+  const listed = /^pulls\/(\d+)\/commits\b/u.exec(rest);
+  if (listed !== null) {
+    return commitsOf(find(pulls, Number(listed[1])))
+      .map((commit) => commit.sha)
+      .join("\n");
+  }
+  const one = /^commits\/([0-9a-f]+)$/u.exec(rest);
+  if (one !== null) {
+    meetTrouble("diff");
+    const commit = pulls.flatMap(commitsOf).find((entry) => entry.sha === one[1]);
+    if (commit === undefined) throw new Unknown("commit");
+    return forgeDiff(commit.files);
+  }
   const [, number, action] = /^pulls\/(\d+)\/(merge-async|reviews)$/u.exec(rest) ?? [];
   if (action === "merge-async") {
     const pull = find(pulls, Number(number));
@@ -892,8 +1051,9 @@ function api(args: ReadonlyArray<string>): unknown {
     return { status: "merged", details: { message: "Merged", sha: BASE_SHA } };
   }
   if (action === "reviews") {
+    meetTrouble("review");
     const pull = find(pulls, Number(number));
-    const { event, body } = input();
+    const { event, body, comments = [] } = input();
     const state =
       event === "APPROVE"
         ? "APPROVED"
@@ -902,6 +1062,18 @@ function api(args: ReadonlyArray<string>): unknown {
           : "COMMENTED";
     const review = { ...said("PRR", String(body ?? "")), state } as const;
     pull.reviews.push(review);
+    for (const [index, entry] of (comments as ReadonlyArray<ReviewComment>).entries()) {
+      pull.threads.push({
+        id: `PRRT_${Date.now()}_${index}`,
+        path: entry.path,
+        line: entry.line,
+        ...(entry.start_line === undefined ? {} : { startLine: entry.start_line }),
+        side: entry.side ?? "RIGHT",
+        hunk: "",
+        resolvedBy: null,
+        comments: [said(`PRRC_${index}`, entry.body)],
+      });
+    }
     change(pulls, pull);
     return { node_id: review.id, state, html_url: url(pull) };
   }
@@ -936,6 +1108,9 @@ function answer(args: ReadonlyArray<string>): unknown {
       return LABELS;
     case "pr view":
       return forCommand(find(load(), reference));
+    case "pr diff":
+      meetTrouble("diff");
+      return forgeDiff(find(load(), reference).files);
     case "pr list": {
       const [state = "open"] = flags(args, "--state");
       const [head] = flags(args, "--head");

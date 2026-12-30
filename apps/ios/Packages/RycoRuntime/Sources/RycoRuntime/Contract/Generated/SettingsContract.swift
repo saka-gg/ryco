@@ -131,16 +131,18 @@ public struct SettingsLookTopic: BridgeTopic, Codable, Hashable {
     public var codeFontSize: Double
     public var terminalFontSize: Double
     public var wrapsCode: Bool
+    public var hidesWhitespace: Bool
     public var streamHaptics: Bool
     public var language: String
 
-    public init(isKnown: Bool, theme: SettingsTheme, baseFontSize: Double, codeFontSize: Double, terminalFontSize: Double, wrapsCode: Bool, streamHaptics: Bool, language: String) {
+    public init(isKnown: Bool, theme: SettingsTheme, baseFontSize: Double, codeFontSize: Double, terminalFontSize: Double, wrapsCode: Bool, hidesWhitespace: Bool, streamHaptics: Bool, language: String) {
       self.isKnown = isKnown
       self.theme = theme
       self.baseFontSize = baseFontSize
       self.codeFontSize = codeFontSize
       self.terminalFontSize = terminalFontSize
       self.wrapsCode = wrapsCode
+      self.hidesWhitespace = hidesWhitespace
       self.streamHaptics = streamHaptics
       self.language = language
     }
@@ -152,6 +154,7 @@ public struct SettingsLookTopic: BridgeTopic, Codable, Hashable {
       guard left.codeFontSize == right.codeFontSize else { return false }
       guard left.terminalFontSize == right.terminalFontSize else { return false }
       guard left.wrapsCode == right.wrapsCode else { return false }
+      guard left.hidesWhitespace == right.hidesWhitespace else { return false }
       guard left.streamHaptics == right.streamHaptics else { return false }
       guard ExactText.equal(left.language, right.language) else { return false }
       return true
@@ -1693,5 +1696,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "5ef2fb62f3d10f9b"
+  public static let fingerprint = "e462155d633d9c8f"
 }

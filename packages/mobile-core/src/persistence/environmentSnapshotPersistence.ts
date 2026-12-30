@@ -29,7 +29,10 @@ import {
   type StoredEnvironmentSnapshotThread,
   ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
 } from "./environmentSnapshotCodec.ts";
-import { purgeEnvironmentDeviceData } from "./environmentDevicePurge.ts";
+import {
+  purgeEnvironmentDeviceData,
+  type EnvironmentPurgeReason,
+} from "./environmentDevicePurge.ts";
 import {
   forgetEnvironmentSavedThreadBodies,
   forgetSavedThreadBody,
@@ -589,7 +592,10 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   };
   if (deps.subscribeBackground) uninstallers.push(deps.subscribeBackground(flushPending));
 
-  const purgeEnvironment = async (environmentId: EnvironmentId): Promise<void> => {
+  const purgeEnvironment = async (
+    environmentId: EnvironmentId,
+    reason: EnvironmentPurgeReason = "forget",
+  ): Promise<void> => {
     serializers.delete(environmentId);
     lastCapturedAt.delete(environmentId);
     const pending = dirtyTimers.get(environmentId);
@@ -605,7 +611,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     await whileRemoving(environmentId, () =>
       Promise.all([
         serialize(environmentId, () => removeStoredSnapshot(environmentId, taskRemoval)),
-        purgeEnvironmentDeviceData(environmentId),
+        purgeEnvironmentDeviceData(environmentId, reason),
       ]),
     );
   };

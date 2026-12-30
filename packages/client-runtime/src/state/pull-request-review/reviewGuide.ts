@@ -29,7 +29,7 @@ type GuideFile = Pick<GuideStop, "path" | "additions" | "deletions"> & {
 };
 
 // A reading order based on file names, never a claim about the safety of a patch.
-function sectionOf(file: GuideFile): GuideSection {
+export function guideSectionOf(file: GuideFile): GuideSection {
   const tier = file.tier ?? changeRequestFileTier(file.path);
   if (tier === "test") return "tests";
   if (tier === "generated" || tier === "docs" || file.additions + file.deletions === 0)
@@ -54,7 +54,7 @@ export function buildReviewGuide<File extends GuideFile>(
 ): ReviewGuideSnapshot {
   const sections = new Map<GuideSection, GuideStop[]>();
   for (const file of files) {
-    const section = sectionOf(file);
+    const section = guideSectionOf(file);
     const entries = sections.get(section) ?? [];
     const location = firstChange(file);
     entries.push({

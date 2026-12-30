@@ -196,3 +196,71 @@ describe("a workspace", () => {
     await vi.waitFor(() => expect(read().state.notice).toBeNull());
   });
 });
+
+describe("comments on local changes", () => {
+  const LINES = {
+    file: "src/a.ts",
+    from: { line: 4, side: "left" },
+    to: { line: 5, side: "right" },
+  };
+  const PICKED = { kinds: "-++", text: "four\n4\nfour and a half" };
+  const QUOTE = "`src/a.ts` · Old line 4 – Line 5\n\n```diff\n-four\n+4\n+four and a half\n```";
+
+  it("gather in the chat's message behind what is there", async () => {
+    const read = file(CHAT);
+    await vi.waitFor(() => expect(read().state.commenting).not.toBeNull());
+    const { drafts } = host.core.composer.services;
+    const key = `${HERE.environmentId}:${HERE.threadId}`;
+    drafts.replaceText(key, () => "First");
+    const comment = { ...CHAT, ...LINES };
+    expect(await host.bridge.run("review.quote", comment)).toEqual({
+      value: { label: "a.ts · Old line 4 – Line 5", ...PICKED },
+    });
+    // Also when the machine has other lines there by now.
+    const written = { ...comment, ...PICKED, file: "src/gone.ts", body: "Why?" };
+    expect(await host.bridge.run("review.comment", written)).toEqual({
+      value: { newChatFormId: null },
+    });
+    expect(drafts.read(key).text).toBe(
+      `First\n\n${QUOTE.replace("src/a.ts", "src/gone.ts")}\n\nWhy?`,
+    );
+    const gone = { ...comment, to: { line: 90, side: "right" } };
+    expect(await host.bridge.run("review.quote", gone)).toMatchObject({
+      error: { code: "unavailable" },
+    });
+  });
+
+  it("gather in one new chat for a workspace, until that is sent", async () => {
+    const read = file(WORK);
+    await vi.waitFor(() => expect(read().state.commenting).not.toBeNull());
+    const { drafts } = host.core.composer.services;
+    const run = async (body: string) => {
+      const answer = await host.bridge.run("review.comment", {
+        ...WORK,
+        ...LINES,
+        ...PICKED,
+        body,
+      });
+      return (answer as { value: { newChatFormId: string } }).value.newChatFormId;
+    };
+    const form = await run("One");
+    expect(await run("Two")).toBe(form);
+    const key = `new-task:${form}`;
+    expect(drafts.read(key).text).toBe(`${QUOTE}\n\nOne\n\n${QUOTE}\n\nTwo`);
+    drafts.replaceText(key, () => "");
+    expect(await run("Three")).not.toBe(form);
+  });
+});
+
+it("hides whitespace changes once chosen, and says so where nothing else changed", async () => {
+  const patch = PATCH.replace(/\+4\n\+four and a half/u, "+  four");
+  const changed = await vcs.readLocalChanges();
+  const readLocalChanges = async () => ({ ...changed, unstaged: { patch, files: [] } });
+  Object.assign(host.machine, { vcs: { ...vcs, readLocalChanges } });
+  const read = file(WORK);
+  await vi.waitFor(() => expect(read().lists.diff).toHaveLength(1));
+  await host.bridge.run("review.setHidesWhitespace", { hides: true });
+  await vi.waitFor(() => expect(read().state.message?.title).toBe("Only whitespace changed"));
+  await host.bridge.run("review.setHidesWhitespace", { hides: false });
+  await vi.waitFor(() => expect(read().lists.diff).toHaveLength(1));
+});

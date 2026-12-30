@@ -15,24 +15,18 @@ import type {
 } from "@ryco/contracts";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 
-import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
-import {
-  isContentTurnedOff,
-  type ThreadContentCacheSetting,
-} from "@ryco/mobile-core/persistence/threadContentSetting";
-import {
-  planSavedQueryEvictions,
-  storedSavedQueryVersion,
-} from "@ryco/mobile-core/persistence/savedQueryStore";
-import { payloadByteLength, type SavedQueryStat, type SnapshotDb } from "./snapshotDb";
+import { nodeRoleAllows } from "../connection/nodeRoleAccess.ts";
+import { registerEnvironmentDevicePurge } from "./environmentDevicePurge.ts";
+import { isContentTurnedOff, type ThreadContentCacheSetting } from "./threadContentSetting.ts";
+import { planSavedQueryEvictions, storedSavedQueryVersion } from "./savedQueryStore.ts";
+import { payloadByteLength, type SavedQueryStat, type SnapshotDb } from "./snapshotDb.ts";
 
 /**
  * An explicitly saved comparison shares the client cache's SQLite table, storage
  * meter and eviction budget. It is never a live query result. Only the identity
  * and date are indexed on the phone. Opening a copy reads its patch once.
  */
-const PREFIX = "offline-review:";
+export const OFFLINE_REVIEW_KEY_PREFIX = "offline-review:";
 const SCHEMA = storedSavedQueryVersion(1);
 export const MAX_OFFLINE_REVIEWS_PER_MACHINE = 4;
 const MAX_OFFLINE_REVIEWS = 16;
@@ -133,7 +127,7 @@ function entryFor(stat: SavedQueryStat, now: number): SavedReviewEntry | null {
   )
     return null;
   try {
-    const raw = JSON.parse(stat.key.slice(PREFIX.length));
+    const raw = JSON.parse(stat.key.slice(OFFLINE_REVIEW_KEY_PREFIX.length));
     const identity = decodeOfflineReviewIdentity(raw);
     if (typeof raw?.authority !== "string" || !raw.authority || raw.authority.length > 4096)
       return null;
@@ -209,14 +203,14 @@ export function createOfflineReviewStore(deps: {
   const reload = async (generation: number, valid?: () => boolean) => {
     // The choice cannot be read: the copies are not shown, and stay for when it can be.
     if (!enabled() && !turnedOff()) return;
-    const stats = await db.listSavedQueryStats(PREFIX);
+    const stats = await db.listSavedQueryStats(OFFLINE_REVIEW_KEY_PREFIX);
     if (generation !== epoch || disposed) return;
     const retained: SavedReviewEntry[] = [];
     const drop: SavedQueryStat[] = [];
     const seen = new Set<string>();
     const counts = new Map<string, number>();
     for (const stat of stats
-      .filter((row) => row.key.startsWith(PREFIX))
+      .filter((row) => row.key.startsWith(OFFLINE_REVIEW_KEY_PREFIX))
       .toSorted((left, right) => right.updatedAt - left.updatedAt)) {
       const row = enabled() ? entryFor(stat, now()) : null;
       const count = counts.get(stat.environmentId) ?? 0;
@@ -244,11 +238,11 @@ export function createOfflineReviewStore(deps: {
     const generation = ++epoch;
     publish(indexed.filter((entry) => environmentId && entry.environmentId !== environmentId));
     await enqueue(async () => {
-      const rows = await db.listSavedQueryStats(PREFIX);
+      const rows = await db.listSavedQueryStats(OFFLINE_REVIEW_KEY_PREFIX);
       await db.removeSavedQueries(
         rows.filter(
           (row) =>
-            row.key.startsWith(PREFIX) &&
+            row.key.startsWith(OFFLINE_REVIEW_KEY_PREFIX) &&
             (environmentId === undefined || row.environmentId === environmentId),
         ),
       );
@@ -298,7 +292,9 @@ export function createOfflineReviewStore(deps: {
     purgeMachine: (environmentId: string) => purge(environmentId),
     forgetEvictions(evictions: readonly SavedQueryStat[]) {
       const removed = new Set(
-        evictions.filter((row) => row.key.startsWith(PREFIX)).map((row) => row.key),
+        evictions
+          .filter((row) => row.key.startsWith(OFFLINE_REVIEW_KEY_PREFIX))
+          .map((row) => row.key),
       );
       if (removed.size) publish(indexed.filter((entry) => !removed.has(entry.key)));
     },
@@ -317,7 +313,9 @@ export function createOfflineReviewStore(deps: {
       if (!safe) return false;
       const payload = JSON.stringify({ ...safe, authority });
       if (payloadByteLength(payload) > OFFLINE_REVIEW_MAX_BYTES) return false;
-      const key = PREFIX + JSON.stringify({ ...decodeOfflineReviewIdentity(safe), authority });
+      const key =
+        OFFLINE_REVIEW_KEY_PREFIX +
+        JSON.stringify({ ...decodeOfflineReviewIdentity(safe), authority });
       const environmentId = safe.environmentId;
       return enqueue(async () => {
         if (!valid()) return false;

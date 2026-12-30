@@ -221,7 +221,8 @@ import XCTest
     let submit = app.buttons["pullrequest.sheet.submit"]
     try waitUntil(submit, "is not enabled") { $0.isEnabled }
     submit.tap()
-    if alert.waitForExistence(timeout: 3) { alert.buttons.element(boundBy: 1).tap() }
+    try require(alert, "Requesting changes did not ask first.")
+    alert.buttons["Request changes"].tap()
     try waitUntil(text, "did not close", within: 40) { !$0.exists }
     try reach(said(summary))
     let verdict = NSPredicate(format: "label CONTAINS[c] 'requested changes'")

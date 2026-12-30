@@ -10,7 +10,9 @@ import XCTest
 
   override func tearDown() async throws {
     // Whatever a test had go wrong is over with it.
-    for what in ["resolve", "rerun", "issues", "pulls", "fetch"] {
+    for what in [
+      "resolve", "rerun", "issues", "pulls", "fetch", "diff", "viewed", "review",
+    ] {
       try? await node?.setForge(what, nil)
     }
   }
@@ -65,9 +67,12 @@ import XCTest
       {
         return
       }
-      let goesUp = element.exists ? start < top : tries >= 14
+      let isKnown = element.exists && !frame.isEmpty
+      // Down first, then all the way up, and round again: it may have moved meanwhile.
+      let goesUp = isKnown ? start < top : tries % 42 >= 14
+      if !isKnown { (step, wentUp) = (0.15, nil) }
       tries += 1
-      if element.exists, let wentUp, wentUp != goesUp { step = max(step / 2, 0.04) }
+      if isKnown, let wentUp, wentUp != goesUp { step = max(step / 2, 0.04) }
       wentUp = goesUp
       let away = goesUp ? -step : step
       let from = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5 + away))

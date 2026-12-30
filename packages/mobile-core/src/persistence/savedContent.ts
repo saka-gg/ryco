@@ -12,11 +12,22 @@ import { createCell } from "../bridge/source.ts";
 import { createHubRosterStorage } from "../hostedHub/rosterStorage.ts";
 import type { PreferencesStore } from "../preferences/preferences.ts";
 import { evictCachedEnvironmentState } from "./cachedEnvironmentState.ts";
-import { purgeEnvironmentDeviceData } from "./environmentDevicePurge.ts";
+import {
+  purgeEnvironmentDeviceData,
+  type EnvironmentPurgeReason,
+} from "./environmentDevicePurge.ts";
 import {
   createSnapshotPersistenceRuntime,
   type SnapshotPersistenceRuntime,
 } from "./environmentSnapshotPersistence.ts";
+import {
+  createOfflineReviewStore,
+  installOfflineReviewStore,
+  mayReadSavedReview,
+  OFFLINE_REVIEW_KEY_PREFIX,
+  offlineReviewStore,
+} from "./offlineReviews.ts";
+import { createReviewAuthority, type ReviewAccess } from "./savedReviewAccess.ts";
 import { setSavedQueryStore } from "./savedQueries.ts";
 import { createSavedQueryStore } from "./savedQueryStore.ts";
 import { hydrateSavedServerConfigs, installServerConfigSaving } from "./serverConfigPersistence.ts";
@@ -34,6 +45,8 @@ export interface SavedContentUsage {
   readonly imageBytes: number;
   readonly threads: number;
   readonly projects: number;
+  /** The changes of pull requests kept for offline. */
+  readonly pullRequests: number;
   readonly totalBytes: number;
 }
 
@@ -50,10 +63,11 @@ export function createSavedContent(deps: {
   >;
   readonly preferences: PreferencesStore;
   readonly appLifecycle: AppLifecycleService;
+  readonly reviewAccess: ReviewAccess;
   /** What else the first screen is drawn from: it would jump if that came later. */
   readonly firstScreen: () => ReadonlyArray<Promise<unknown>>;
 }) {
-  const { catalog, db, preferences, appLifecycle, firstScreen } = deps;
+  const { catalog, db, preferences, appLifecycle, firstScreen, reviewAccess } = deps;
   const isEnabled = () =>
     preferences.isPreferencesHydrated() && preferences.isThreadContentCacheEnabled();
   const warn = (what: string) => (error: unknown) =>
@@ -62,11 +76,14 @@ export function createSavedContent(deps: {
   /** Whether the saved lists are in the stores, or are no longer waited for. */
   const launched = createCell(false);
 
-  const purge = async (environmentId: EnvironmentId): Promise<void> => {
-    if (snapshots !== null) return await snapshots.purgeEnvironment(environmentId);
+  const purge = async (
+    environmentId: EnvironmentId,
+    reason: EnvironmentPurgeReason = "forget",
+  ): Promise<void> => {
+    if (snapshots !== null) return await snapshots.purgeEnvironment(environmentId, reason);
     await Promise.all([
       db.removeEnvironment(environmentId),
-      purgeEnvironmentDeviceData(environmentId),
+      purgeEnvironmentDeviceData(environmentId, reason),
     ]);
   };
 
@@ -76,16 +93,31 @@ export function createSavedContent(deps: {
     /** A machine's list changed: it is saved shortly after. */
     markChanged: (environmentId: EnvironmentId) => snapshots?.markDirty(environmentId),
     start: (): (() => void) => {
-      const now = () => Date.now();
       const onBackground = (listener: () => void) =>
         appLifecycle.subscribe((event) => {
           if (event === "background") listener();
         });
+      const ready = preferences.whenPreferencesHydrated();
+      const now = () => Date.now();
+      const reviews = createOfflineReviewStore({
+        db,
+        now,
+        setting: {
+          isEnabled,
+          isTurnedOff: () =>
+            preferences.isPreferencesHydrated() && preferences.isThreadContentTurnedOff(),
+          ready,
+          subscribe: preferences.subscribePreferences,
+        },
+        ...createReviewAuthority(reviewAccess),
+      });
+      installOfflineReviewStore(reviews);
       const answers = createSavedQueryStore({
         db,
         isEnabled,
-        ready: preferences.whenPreferencesHydrated(),
+        ready,
         now,
+        onEvictions: reviews.forgetEvictions,
       });
       setSavedQueryStore(answers);
       const roster = createHubRosterStorage({ db, now });
@@ -100,6 +132,8 @@ export function createSavedContent(deps: {
         },
         // `phoneHub.ts` keeps the roster that is shown.
         loadStoredRoster: roster.load,
+        purgeOfflineReviews: reviews.purgeMachine,
+        mayReadReviews: mayReadSavedReview,
         // This app saves no message text. What an earlier app left goes once the person says so.
         contentCache: {
           isEnabled: () => false,
@@ -143,10 +177,13 @@ export function createSavedContent(deps: {
         snapshots = null;
         runtime.dispose();
         roster.dispose();
+        installOfflineReviewStore(null);
         setSavedQueryStore(null);
         answers.dispose();
       };
     },
+    /** What this phone may do on the machine, also before it answered; undefined when unknown. */
+    roleOf: (environmentId: EnvironmentId) => reviewAccess.paired(environmentId)?.role ?? undefined,
     /**
      * What each machine takes up on this device, the largest first. `machines` names the ones the
      * app lists; one that only left data here is "Cached device".
@@ -155,6 +192,7 @@ export function createSavedContent(deps: {
       machines: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>,
     ): Promise<ReadonlyArray<SavedContentUsage>> => {
       const stats = await db.listEnvironmentCacheStats();
+      const reviews = await db.listSavedQueryStats(OFFLINE_REVIEW_KEY_PREFIX);
       const labels = new Map<string, string>(
         machines.map(({ environmentId, label }) => [environmentId, label]),
       );
@@ -174,6 +212,8 @@ export function createSavedContent(deps: {
             imageBytes,
             threads: saved?.threadCount ?? 0,
             projects: saved?.projectCount ?? 0,
+            // Also those nobody can read before the account or the machine has answered.
+            pullRequests: reviews.filter((entry) => entry.environmentId === id).length,
             totalBytes: snapshotBytes + imageBytes,
           };
         }),
@@ -183,11 +223,16 @@ export function createSavedContent(deps: {
           right.totalBytes - left.totalBytes || left.label.localeCompare(right.label),
       );
     },
-    /** Only what the machine can send again: no draft, no queued message, no credential. */
+    /** Only what the machine can send again: no draft or unsent review, no queued message, no
+     * credential. */
     clearEnvironment: async (environmentId: EnvironmentId): Promise<void> => {
-      await purge(environmentId);
+      await purge(environmentId, "clear");
       clearProjectIconCache(environmentId);
       evictCachedEnvironmentState(environmentId);
+    },
+    /** The changes of pull requests kept from a machine that is paired again. */
+    forgetReviews: (environmentId: EnvironmentId) => {
+      void offlineReviewStore()?.purgeMachine(environmentId).catch(warn("removed"));
     },
     /** Everything kept from a machine the person forgets. */
     forgetEnvironment: (environmentId: EnvironmentId) => {

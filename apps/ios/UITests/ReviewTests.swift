@@ -137,6 +137,89 @@ import XCTest
     screenshot("diff large wrapped")
   }
 
+  /// Words are found where they are not drawn, and changes of nothing but whitespace can go.
+  func testFindsAndHidesWhitespace() async throws {
+    _ = try await openChanges("Find")
+    try require(file("src/spaces.ts"), "The turn's files are missing.")
+    file("src/spaces.ts").tap()
+    try require(line(containing: "const one = 1"), "The diff did not open.")
+    try choose("Hide whitespace changes")
+    try require(app.staticTexts["Only whitespace changed"], "The changes still show.")
+    screenshotInBothAppearances("whitespace hidden")
+    try choose("Hide whitespace changes")
+    try require(line(containing: "const one = 1"), "The changes did not come back.")
+    back()
+
+    file("src/large.ts").tap()
+    try require(line(containing: "before0 "), "The large diff did not open.")
+    try choose("Find in this file")
+    let field = app.searchFields.firstMatch
+    try require(field, "The find bar is missing.")
+    look(for: "after2400", in: field)
+    try require(line(containing: "after2400 "), "What was looked for is not on screen.")
+    XCTAssertTrue(line(containing: "after2400 ").isHittable, "It is behind the keyboard.")
+    screenshotInBothAppearances("found")
+    back()
+    try waitUntil(field, "stays when the file is left") { !$0.exists }
+
+    // The end of a line that is drawn only in part.
+    file("data/wide.json").tap()
+    try require(line(containing: "0-3"), "The wide file did not open.")
+    try choose("Find in this file")
+    try require(field, "The find bar is missing.")
+    look(for: "11-897", in: field)
+    try require(app.staticTexts["1 of 1"].firstMatch, "The end of a long line is not found.")
+    screenshot("found past the drawn text")
+  }
+
+  /// Comments gather in the chat's message, and nothing is sent.
+  func testCommentsForTheAgent() async throws {
+    _ = try await openChanges("Comments")
+    try require(file("src/settings.ts"), "The turn's files are missing.")
+    file("src/settings.ts").tap()
+    try require(line(containing: "timeout = 20"), "The diff did not open.")
+    try comment("Why twenty?", on: "timeout = 20")
+    screenshotInBothAppearances("comment added")
+    try comment("And this one?", on: "timeout = 20")
+    let open = app.buttons["Open chat"].firstMatch
+    try require(open, "Nothing leads to the chat.")
+    open.tap()
+    let message = app.textViews["composer.text"].firstMatch
+    try waitUntil(message, "does not have the comments") {
+      guard $0.exists, let text = $0.value as? String else { return false }
+      return text.contains("Why twenty?") && text.contains("And this one?")
+        && text.contains("src/settings.ts") && text.contains("```diff")
+    }
+    screenshotInBothAppearances("comments in the message")
+  }
+
+  /// The bar starts with what was looked for last.
+  private func look(for words: String, in field: XCUIElement) {
+    let old = (field.value as? String)?.count ?? 0
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + words)
+  }
+
+  private func choose(_ entry: String) throws {
+    app.buttons["diff.menu"].tap()
+    let button = app.buttons[entry].firstMatch
+    try require(button, "The menu has no entry \(entry).")
+    button.tap()
+  }
+
+  private func comment(_ text: String, on words: String) throws {
+    line(containing: words).tap()
+    let comment = app.buttons["diff.comment"]
+    try require(comment, "No comment is offered.")
+    comment.tap()
+    let field = app.descendants(matching: .any)["diff.comment.text"].firstMatch
+    try require(field, "The form did not open.")
+    try require(app.descendants(matching: .any)["diff.quote"].firstMatch, "The lines are missing.")
+    field.typeText(text)
+    screenshotInBothAppearances("comment for the agent")
+    app.buttons["diff.comment.add"].tap()
+    try waitUntil(field, "did not close") { !$0.exists }
+  }
+
   func testLargestText() async throws {
     _ = try await openChanges("Largest text", arguments: Self.largestText)
     try require(
@@ -147,6 +230,8 @@ import XCTest
     file("src/settings.ts").tap()
     try require(line(containing: "timeout = 20"), "The diff did not open.")
     screenshotInBothAppearances("largest diff")
+    try comment("Why twenty?", on: "timeout = 20")
+    screenshot("largest comment added")
   }
 
   // MARK: Getting there

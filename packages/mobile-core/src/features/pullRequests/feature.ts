@@ -1,9 +1,10 @@
-import { i18n } from "@ryco/client-runtime/i18n";
+import { splitFilePath } from "@ryco/client-runtime/state/pull-request-review";
 
-import { implementFeature, type Feature } from "../../bridge/implement.ts";
+import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { machineFactsSource, workspaceSource } from "../chats/sources.ts";
 import { pullRequestsContract } from "./contract.ts";
+import { createFileMemo } from "./filePresentation.ts";
 import { openPullRequestDetail, type PullRequestDetailView } from "./detailView.ts";
 import {
   openPullRequestList,
@@ -24,6 +25,16 @@ export function pullRequestsFeature(core: PhoneCore): Feature {
   const tab = pullRequestTabCommands(core.pullRequests.tabState);
 
   const viewOf = (viewId: string) => lists.get(viewId) ?? details.get(viewId);
+  const openDetail = (viewId: string) => {
+    const view = details.get(viewId);
+    if (view === undefined) throw new Error("The pull request is not open.");
+    return view;
+  };
+  /** The screen's topics share one view, whichever is subscribed first. */
+  const holdDetail =
+    (params: Parameters<typeof openPullRequestDetail>[2]) => (onChange: () => void) =>
+      details.hold(params.viewId, () => openPullRequestDetail(core, workspace, params), onChange);
+  const patchFailure = failureOf(pullRequestsContract.commands.patch);
   /** A command of a screen that has gone does nothing. */
   const onDetail =
     <Payload extends { readonly viewId: string }>(
@@ -61,33 +72,16 @@ export function pullRequestsFeature(core: PhoneCore): Feature {
         };
       },
       detail: (params) => ({
-        read: () => {
-          const view = details.get(params.viewId);
-          if (view === undefined) throw new Error("The pull request is not open.");
-          return view.read();
-        },
-        subscribe: (onChange) =>
-          details.hold(
-            params.viewId,
-            () => openPullRequestDetail(core, workspace, params),
-            onChange,
-          ),
+        read: () => openDetail(params.viewId).read(),
+        subscribe: holdDetail(params),
       }),
-      file: ({ number, path }) => ({
-        read: () => {
-          const t = pullRequestText();
-          return {
-            state: {
-              title: `#${number}`,
-              heading: t("file.title"),
-              detail: t("file.detail", { path }),
-              openLabel: t("file.open"),
-            },
-            lists: {},
-          };
-        },
-        subscribe: i18n.subscribe,
-      }),
+      file: ({ path, ...params }) => {
+        const memo = createFileMemo();
+        return {
+          read: () => openDetail(params.viewId).readFile(path, memo),
+          subscribe: holdDetail(params),
+        };
+      },
     },
     commands: {
       setOnScreen: async ({ viewId, onScreen }) => {
@@ -113,8 +107,27 @@ export function pullRequestsFeature(core: PhoneCore): Feature {
         return EMPTY;
       },
       openCurrent: onDetail((view) => view.openCurrent()),
-      webLink: async ({ viewId }) => ({ url: details.get(viewId)?.webLink() ?? null }),
+      webLink: async ({ viewId, path, line, side }) => ({
+        url:
+          details.get(viewId)?.webLink(
+            path === null
+              ? null
+              : {
+                  path,
+                  anchor: line === null || side === null ? null : { line, side },
+                },
+          ) ?? null,
+      }),
+      setViewed: onDetail((view, { path, viewed }) => view.setViewed(path, viewed)),
+      keepPatch: onDetail((view, { keep }) => view.keepPatch(keep)),
+      patch: async ({ viewId, path }) => {
+        const text = details.get(viewId)?.patchOf(path) ?? null;
+        if (text === null) throw patchFailure("unavailable", pullRequestText()("file.failed"));
+        return { fileName: `${splitFilePath(path).name}.patch`, text };
+      },
       openSheet: onDetail((view, { kind, threadId }) => view.openSheet(kind, threadId)),
+      commentOnLines: onDetail((view, { path, from, to }) => view.commentOnLines(path, from, to)),
+      editComment: onDetail((view, { commentId }) => view.editComment(commentId)),
       closeSheet: onDetail((view) => view.closeSheet()),
       editSheet: onDetail((view, { title, body }) => view.editSheet(title, body)),
       selectSheetOption: onDetail((view, { id }) => view.selectSheetOption(id)),

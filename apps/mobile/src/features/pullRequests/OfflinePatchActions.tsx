@@ -1,8 +1,4 @@
-import {
-  createOfflineReview,
-  type OfflineReview,
-  type OfflineReviewIdentity,
-} from "@ryco/client-runtime/state/pull-request-review";
+import type { OfflineReview } from "@ryco/client-runtime/state/pull-request-review";
 import type { NodeSessionRole } from "@ryco/contracts";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
@@ -14,9 +10,15 @@ import {
   offlineReviewsSnapshot,
   subscribeOfflineReviews,
   type SavedReviewEntry,
-} from "../../persistence/offlineReviews";
+} from "@ryco/mobile-core/persistence/offlineReviews";
 import { OfflinePatchReader } from "./OfflinePatchReader";
-import { offlinePatchActions, type OfflinePatchInput } from "./offlineReviewModel";
+import {
+  changeOfflinePatch,
+  offlinePatchActions,
+  offlinePatchHintText,
+  type OfflinePatchInput,
+} from "@ryco/mobile-core/features/pullRequests/model/offlinePatchModel";
+import type { PullRequestData, PullRequestDiffData } from "./usePullRequestData";
 import type { PullRequestRepositoryChoice } from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
 
 function useSavedReviews() {
@@ -70,33 +72,22 @@ function OpenSavedPatch({ entry }: { readonly entry: SavedReviewEntry }) {
   );
 }
 
-async function updateSavedCopy(
-  store: NonNullable<ReturnType<typeof offlineReviewStore>>,
-  input: OfflinePatchInput,
-  entry: SavedReviewEntry | null,
-  canSave: OfflineReviewIdentity | null,
-): Promise<string | null> {
-  if (entry) {
-    await store.remove(entry);
-    return null;
-  }
-  if (!canSave) return null;
-  const { diff, pullRequest } = input;
-  const stillCurrent = () => pullRequest.readsStillCurrent() && diff.patchStillCurrent();
-  const changed = "The review changed. Refresh before saving.";
-  if (!stillCurrent()) return changed;
-  const record = createOfflineReview(
-    canSave,
-    pullRequest.detail.data?.title ?? "",
-    diff.patch ?? "",
-  );
-  if (!record) return "Only complete patches up to 512 KB can be saved.";
-  return (await store.save(record, stillCurrent)) ? null : changed;
+export interface OfflinePatchProps extends OfflinePatchInput {
+  readonly pullRequest: Pick<
+    PullRequestData,
+    "detail" | "activity" | "freshness" | "readsStillCurrent"
+  >;
+  readonly diff: Pick<
+    PullRequestDiffData,
+    "current" | "patch" | "status" | "files" | "patchStillCurrent"
+  >;
 }
 
-export function OfflinePatchActions(input: OfflinePatchInput) {
+export function OfflinePatchActions(input: OfflinePatchProps) {
   const state = useSavedReviews();
-  const { entry, readable, canSave, hint } = offlinePatchActions(input, state);
+  const actions = offlinePatchActions(input, state);
+  const { entry, readable, canSave } = actions;
+  const hint = actions.hint && offlinePatchHintText(actions.hint);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,9 +97,12 @@ export function OfflinePatchActions(input: OfflinePatchInput) {
     pending.current = true;
     setBusy(true);
     setError(null);
-    const message = await updateSavedCopy(store, input, entry, canSave).catch(
-      () => "Couldn’t update the saved patch. Try again.",
-    );
+    const { diff, pullRequest } = input;
+    const message = await changeOfflinePatch(store, actions, {
+      title: pullRequest.detail.data?.title ?? "",
+      patch: diff.patch ?? "",
+      stillCurrent: () => pullRequest.readsStillCurrent() && diff.patchStillCurrent(),
+    });
     setError(message);
     pending.current = false;
     setBusy(false);

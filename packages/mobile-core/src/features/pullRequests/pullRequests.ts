@@ -11,7 +11,12 @@ import {
 } from "../../persistence/mobileQueryCache.ts";
 import { createSourceControlReads } from "../sourceControl/sourceControlReads.ts";
 import { clearPullRequestDeviceData } from "./pullRequestDeviceData.ts";
+import {
+  createSharedFilesViewed,
+  type PullRequestFilesViewedDeps,
+} from "./pullRequestFilesViewed.ts";
 import { createPullRequestReads } from "./pullRequestReads.ts";
+import { createActionStates } from "./pullRequestActionStates.ts";
 import { createPullRequestTabStateStore } from "./pullRequestTabState.ts";
 
 /**
@@ -25,11 +30,12 @@ export function createPullRequests(deps: {
 }) {
   const { supervisor } = deps.registry.driver;
   const apis = createEnvironmentApis(supervisor);
-  const reads = createPullRequestReads({
+  const connection: PullRequestFilesViewedDeps = {
     readClient: (environmentId) => supervisor.read(environmentId)?.client ?? null,
     readSession: (environmentId) =>
       supervisor.read(environmentId)?.shellSnapshotReadiness.read() ?? null,
-  });
+  };
+  const reads = createPullRequestReads(connection);
   const drafts = createReviewDraftStore({ storage: deps.kv });
   const tabState = createPullRequestTabStateStore(deps.kv);
   return {
@@ -37,13 +43,24 @@ export function createPullRequests(deps: {
     apis,
     reads,
     sourceControl: createSourceControlReads({ ensureApi: apis.ensure }),
+    /** Which files the reader viewed; the screens of one pull request share a reading. */
+    filesViewed: createSharedFilesViewed(connection),
     drafts,
+    /** What the screens of one pull request know of its changes: only one goes out at a time. */
+    actionStates: createActionStates(),
     tabState,
-    /** From here on a machine's cached content takes its pull requests with it. */
+    /**
+     * From here on a machine's cached content takes its pull requests with it. A review that was
+     * not sent is the reader's own text: only forgetting the machine or signing out deletes it.
+     */
     start: () =>
-      registerEnvironmentDevicePurge((environmentId) => {
+      registerEnvironmentDevicePurge((environmentId, reason) => {
         reads.clearPullRequestCache(environmentId);
         clearScreenCaches(environmentId);
+        if (reason === "clear") {
+          tabState.reset();
+          return;
+        }
         return clearPullRequestDeviceData(drafts, tabState, environmentId);
       }),
     /** Everything read from a machine the person forgets, on screen or not. */

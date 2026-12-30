@@ -68,6 +68,16 @@ export function createDeviceCache({ savedContent, settings }: SettingsCore) {
           projects: usage.projects,
         }),
       }),
+      ...(usage.pullRequests === 0
+        ? []
+        : [
+            plainRow({
+              id: `${usage.environmentId}.pullRequests`,
+              label: t("cache.pullRequests"),
+              value: String(usage.pullRequests),
+              detail: t("cache.pullRequestsDetail"),
+            }),
+          ]),
       plainRow({
         id: `${usage.environmentId}.images`,
         label: t("cache.images"),

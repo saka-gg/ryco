@@ -58,6 +58,7 @@ import { createPullRequests, type PullRequests } from "./features/pullRequests/p
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createTerminals, type Terminals } from "./features/terminal/terminals.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
+import { catalogReviewAccess } from "./persistence/savedReviewAccess.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
 import type { RemoteFrameSink } from "./remoteScreens/remoteFrames.ts";
@@ -241,6 +242,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       wokeSeen.hydrate();
       return [preferences.whenPreferencesHydrated(), groupChoices.ready];
     },
+    reviewAccess: catalogReviewAccess(catalog, createSavedSessionHints(platform.kv)),
   });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   const composer = createComposer({ platform, registry, hub, preferences, settings });
@@ -311,6 +313,8 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
           ).mobileE2eeTrustStore.forgetEnvironment(environmentId),
       },
       purgeEnvironmentContent: forgetEnvironment,
+      // Another credential for the same machine can be somebody else's.
+      purgeSavedReviewCopies: savedContent.forgetReviews,
     }),
     hub,
     start: () => {
