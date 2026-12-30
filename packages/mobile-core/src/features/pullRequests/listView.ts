@@ -458,9 +458,11 @@ export function openPullRequestList(
   function read(): ListValue {
     const { environments, choice, choices, machineIds, machineId } = selection();
     const answers = [state.read(), authored.read(), requested.read()] as const;
+    const offline = choice !== null && !choice.connected;
     const part = (answer: (typeof answers)[number]) => ({
       data: answer.data,
-      error: answer.error,
+      // A machine that is away refuses nothing: what is kept of it is shown as it was.
+      error: offline && answer.data !== null ? null : answer.error,
       isLoading: answer.isLoading,
     });
     const chosen = filters();
@@ -476,7 +478,6 @@ export function openPullRequestList(
     const machine = environments.find(
       (environment) => environment.environmentId === choice?.environmentId,
     );
-    const offline = choice !== null && !choice.connected;
     const shown = filtersOf(chosen, screen, derivePullRequestsCapabilities(host).listCheckRollup);
     const searched = query.read();
     // The reads for "Mine" and "To review" may have answered where the whole list did not.

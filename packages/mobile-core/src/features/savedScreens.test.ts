@@ -116,6 +116,7 @@ beforeEach(async () => {
   await host.run("selectSegment", { segment: "all" });
   const [pulls, changes] = [openPullRequests(), openChanges()];
   await eventually(() => expect(references(pulls)).toEqual(expect.arrayContaining(["#7", "#8"])));
+  await eventually(() => expect(pulls.read().state.segments).toHaveLength(3));
   await eventually(() => expect(changes.read().lists.files).toHaveLength(1));
   host.leaveFront();
   await eventually(async () => {
