@@ -47,6 +47,8 @@ extension RycoLineGlyph {
       case .question: .question
       case .plan: .plan
       case .delivery: .warning
+      case .group: .group
+      case .temporary: .temporary
       case .pinned: .pin
       case .queued: .queue
       case .pullRequest, .pullRequestClosed: .pullRequest
@@ -58,6 +60,9 @@ extension RycoLineGlyph {
   init(_ icon: ChatsActionIcon) {
     self =
       switch icon {
+      case .approval: .approval
+      case .pencil: .pencil
+      case .undo: .undo
       case .pin: .pin
       case .clock: .clock
       case .check: .check
@@ -105,7 +110,8 @@ extension RycoInboxRow.Part {
 extension RycoPanelEntry {
   init(_ action: ChatsRowAction) {
     self.init(
-      id: action.id, title: action.title, glyph: .init(action.icon), isDisabled: !action.enabled)
+      id: action.id, title: action.title, detail: action.detail, glyph: .init(action.icon),
+      isDisabled: !action.enabled)
   }
 }
 

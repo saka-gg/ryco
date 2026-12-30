@@ -8,6 +8,8 @@ struct ChatsSearchResults: View {
   let words: ChatsWords
 
   @Environment(Router.self) private var router
+  @State private var position = ScrollPosition(idType: RowID.self)
+  @State private var shown = ShownRows()
 
   var body: some View {
     LatestTopicReader(topic: ChatsSearchTopic(query: query)) { found in
@@ -17,11 +19,16 @@ struct ChatsSearchResults: View {
           if let found, let state = found.state {
             RycoInboxHeading(state.heading, isQuiet: true)
               .accessibilityIdentifier("chats.search.heading")
-            ChatsRows(rows: found.lists.rows.rows, actionSets: state.actionSets, words: words)
+            ChatsRows(
+              rows: found.lists.rows.rows, actionSets: state.actionSets, words: words,
+              shown: shown)
           }
         }
+        .scrollTargetLayout()
         .padding(.bottom, .ryco.x6)
       }
+      .revealsRows(of: shown, position: $position)
+      .scrollPosition($position)
       .scrollDismissesKeyboard(.immediately)
       .accessibilityIdentifier("chats.search.results")
       .topicFailureBanner(found)

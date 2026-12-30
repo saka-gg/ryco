@@ -9,6 +9,9 @@ struct ChatsRows: View {
   let words: ChatsWords
   /// Something stands over the first row.
   var isBelowLine = false
+  let shown: ShownRows
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     let actionSets = Dictionary(uniqueKeysWithValues: actionSets.map { ($0.id, $0) })
@@ -16,15 +19,36 @@ struct ChatsRows: View {
     ForEach(rows) { row in
       ChatsRowView(
         row: row.value, actions: row.value.actionsId.flatMap { actionSets[$0] }, words: words,
-        isTop: row.id == first
+        isTop: row.id == first, shown: shown
       )
       // Rows come and go at once; what stays slides to its new place.
-      .transition(.identity)
+      .transition(row.value.isInOpenGroup && !reduceMotion ? .groupMember : .identity)
+      // The rows after a group slide over its chats, so that these are uncovered in their place.
+      .zIndex(row.value.isInOpenGroup ? -1 : 0)
     }
   }
 }
 
+extension AnyTransition {
+  /// The chats of a group fade while the rows after them slide away, all at once.
+  fileprivate static var groupMember: AnyTransition {
+    .asymmetric(
+      insertion: .opacity.animation(
+        .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.2).delay(0.06)),
+      removal: .opacity.animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.16)))
+  }
+}
+
 extension ChatsRow {
+  /// One that comes and goes with its group: a chat of it, or its last line.
+  fileprivate var isInOpenGroup: Bool {
+    switch content {
+    case .chat(let chat): chat.member
+    case .groupMore: true
+    default: false
+    }
+  }
+
   fileprivate var actionsId: String? {
     if case .chat(let chat) = content { chat.actionsId } else { nil }
   }
@@ -36,6 +60,7 @@ private struct ChatsRowView: View {
   let actions: ChatsRowActions?
   let words: ChatsWords
   let isTop: Bool
+  let shown: ShownRows
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
@@ -53,6 +78,18 @@ private struct ChatsRowView: View {
       .accessibilityAddTraits(.isHeader)
       .accessibilityIdentifier("chats.working")
     case .chat(let chat): ChatRow(row: row, chat: chat, actions: actions, words: words)
+    case .group(let group): GroupRow(row: row, group: group, words: words)
+    case .groupMore(let end):
+      RycoInboxGroupEnd(
+        more: end.moreLabel, close: end.closeLabel,
+        closeAccessibilityLabel: end.closeAccessibilityLabel
+      ) {
+        core.send(ChatsShowWholeGroupCommand(rowId: end.groupId))
+      } onClose: {
+        UISelectionFeedbackGenerator().selectionChanged()
+        shown.reveal(RowID(end.groupId))
+        core.send(ChatsToggleWorkGroupCommand(rowId: end.groupId))
+      }
     case .delegated(let group):
       let button = Button {
         core.send(ChatsToggleGroupCommand(hostId: group.hostId))
@@ -130,6 +167,76 @@ private struct ChatsRowView: View {
   private var startsCard: Bool { row.id == "section:needs-you" }
 }
 
+// MARK: - A group
+
+/// Several chats that work together, as one row. A tap opens or closes it; the capsule goes
+/// straight to the chat that waits.
+private struct GroupRow: View {
+  let row: ChatsRow
+  let group: ChatsRowContentGroup
+  let words: ChatsWords
+
+  @Environment(RycoCore.self) private var core
+  @Environment(ChatActions.self) private var runner
+  @State private var swipe = RycoSwipeRowState()
+
+  var body: some View {
+    RycoSwipeRow(
+      swipe, leading: group.pin.map { block($0, tone: .secondary) },
+      primary: group.archive.map { block($0, tone: .primary) },
+      secondary: group.settle.map { block($0, tone: .secondary) }, style: .blocks
+    ) {
+      RycoHoldButton(action: toggle, onHold: showDetails) {
+        RycoInboxRow(
+          group.title, titleHit: group.titleHit, now: group.now.map(RycoInboxRow.Now.init),
+          capsule: group.waiting.map { .init($0.label, glyph: .init($0.icon)) },
+          isExpanded: group.expanded, parts: group.parts.map(RycoInboxRow.Part.init))
+      }
+      .buttonStyle(.rycoInboxRow(group.compact ? .compact : .regular, hasLine: !row.first))
+      .accessibilityLabel(group.accessibilityLabel)
+      .accessibilityValue(group.expanded ? words.expanded : words.collapsed)
+      .accessibilityHint(group.expanded ? "" : words.showsChats)
+      .accessibilityIdentifier("chats.\(row.id)")
+      .accessibilityActions {
+        if let waiting = group.waiting {
+          Button(waiting.accessibilityLabel) { open(waiting) }
+        }
+        ForEach(actions, id: \.id) { action in
+          Button(action.title) { run(action) }
+        }
+        Button(words.showDetails, action: showDetails)
+      }
+      .rycoInboxCapsule({ if let waiting = group.waiting { open(waiting) } }, onHold: showDetails)
+    }
+  }
+
+  /// What the hold panel offers. The capsule has its own.
+  private var actions: [ChatsRowAction] {
+    group.menu.filter { $0.enabled && !(group.waiting != nil && $0.icon == .approval) }
+  }
+
+  private func toggle() {
+    UISelectionFeedbackGenerator().selectionChanged()
+    core.send(ChatsToggleWorkGroupCommand(rowId: row.id))
+  }
+
+  private func open(_ waiting: ChatsGroupWaiting) {
+    runner.open(
+      environmentId: waiting.environmentId, threadId: waiting.threadId, rowId: waiting.rowId)
+  }
+
+  private func showDetails() { runner.showDetails(of: row.id, swipe: swipe) }
+
+  private func run(_ action: ChatsRowAction) { runner.run(action, on: row.id, swipe: swipe) }
+
+  private func block(_ action: ChatsRowAction, tone: RycoSwipeAction.Tone) -> RycoSwipeAction {
+    RycoSwipeAction(
+      action.shortTitle, glyph: .init(action.icon), tone: tone,
+      accessibilityLabel: "\(action.title) \(group.title)", dismissesRow: action.dismisses
+    ) { run(action) }
+  }
+}
+
 // MARK: - A chat
 
 /// A chat with its swipes, and what a long press shows of it.
@@ -143,7 +250,6 @@ private struct ChatRow: View {
   let words: ChatsWords
 
   @Environment(RycoCore.self) private var core
-  @Environment(Router.self) private var router
   @Environment(ChatActions.self) private var runner
   @State private var swipe = RycoSwipeRowState()
 
@@ -182,12 +288,12 @@ private struct ChatRow: View {
   }
 
   private var kind: RycoInboxRowStyle.Kind {
-    row.card ? .card : chat.compact ? .compact : .regular
+    if chat.member { return chat.parts.isEmpty ? .member : .compact }
+    return row.card ? .card : chat.compact ? .compact : .regular
   }
 
   private func open() {
-    core.send(ChatsOpenedCommand(rowId: row.id))
-    router.open(ThreadRoute(environmentId: chat.environmentId, threadId: chat.threadId))
+    runner.open(environmentId: chat.environmentId, threadId: chat.threadId, rowId: row.id)
   }
 
   private func showDetails() { runner.showDetails(of: row.id, swipe: swipe) }
