@@ -21,6 +21,14 @@ The permissions belong to **Ryco Computer Use**, a small helper app inside Ryco 
 
 After that, any chat from this Mac can use the computer; you don't need a command. `/computer-use` followed by a task still works, also when **Use in every chat** is off. A chat that cannot use the computer (unsupported provider, external OpenCode, Agent Control off, setup not finished) is sent without it; a `/computer-use` task reports what blocks it instead. Turning Computer Use off leaves Agent Control on for its other uses.
 
+Codex brings its own Computer Use app, so **Use in every chat** leaves Codex chats to it. Start a Codex task with `/computer-use` to use Ryco's for that task, or turn on **Also in every Codex chat**.
+
+### Instructions for agents
+
+A session that can use the computer gets a short text about it: which tools to start with, and what to ask you first. It goes into the agent's system prompt (Claude, Copilot, OpenCode), the developer instructions (Codex) or, as Cursor's protocol has neither, the host context sent once with the session's first prompt. It is never part of your message. Longer guidance stays behind `computer_help`.
+
+**Settings → Computer Use → Instructions for agents** edits the text or turns it off, so nothing is sent. There are two: one for Full Access and Auto chats, which use Cua's own tools, and one for the guarded `computer_*` tools. A change applies from a chat's next message, which restarts its session. The instructions only guide the agent: permissions, app approvals and the modes' limits are enforced without them. The setting is `computerInstructions` on the node; the built-in texts are in `packages/shared/src/computerInstructions.ts`.
+
 Drag the view-only preview anywhere in the chat above the composer. Resize it from any edge or corner. Hover or focus to expand, shrink or hide it. Use **Show Computer** to bring it back.
 
 Choose **Place below sidebar** or drag the preview to the far right below the sidebar icons. The preview fits between the icons and the composer. If space runs out, it moves into the chat until there’s room again. Choose **Return to chat** or drag it away to move it freely.

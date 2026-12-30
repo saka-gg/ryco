@@ -17,6 +17,8 @@ export interface ComputerTurnPlan {
   readonly foregroundAuthorized?: boolean;
   readonly createdAt?: string;
   readonly previousAssistantText?: string;
+  /** For the session's system or developer prompt; absent when the user turned them off. */
+  readonly instructions?: string;
 }
 /** A mode change while a send is waiting may restrict its desktop access, never increase it. */
 export function computerTurnRuntimeMode(accepted: RuntimeMode, current: RuntimeMode): RuntimeMode {

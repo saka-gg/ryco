@@ -73,6 +73,7 @@ import {
   type ClaudeAdapterLiveOptions,
   type ClaudeTranscriptEntry,
 } from "./ClaudeAdapter.ts";
+import { stageComputerTurn } from "../../computer/computerTurnLifecycle.ts";
 import type { AgentControlProviderBridge } from "../../agentControl/ProviderInjection.ts";
 import {
   assertTurnIdsOnly,
@@ -912,6 +913,33 @@ describe("ClaudeAdapterLive", () => {
         ASSISTANT_ATTACHMENT_INSTRUCTIONS,
       );
     }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("puts a Computer turn's instructions in the system prompt, not the message", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      stageComputerTurn(THREAD_ID, {
+        text: "Inspect Calculator",
+        intent: { mode: "request", generation: "test:0" },
+        runtimeMode: "full-access",
+        label: "Calculator",
+        instructions: "Ask before purchases.",
+      });
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-claudeadapter-computer"),
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+      const options = harness.getLastCreateQueryInput()?.options;
+      assert.isDefined(options);
+      assert.include(readPresetSystemPromptAppend(options) ?? "", "Ask before purchases.");
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => stageComputerTurn(THREAD_ID, undefined))),
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
     );

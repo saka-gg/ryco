@@ -34,12 +34,19 @@ describe("computerUseSendBlocker", () => {
  * A desktop like the real one: permissions read as missing until a check, and `prepare` checks
  * them first. `granted` is what macOS would report.
  */
-function fakeDesktop(options: { readonly defaultEnabled: boolean; readonly granted: boolean }) {
+function fakeDesktop(options: {
+  readonly defaultEnabled: boolean;
+  readonly granted: boolean;
+  readonly codexDefaultEnabled?: boolean;
+}) {
   let checked = false;
   const intent: ComputerTurnIntent = { mode: "chat", generation: "epoch:0:thread" };
   const state = () =>
     ({
-      preferences: { defaultEnabled: options.defaultEnabled },
+      preferences: {
+        defaultEnabled: options.defaultEnabled,
+        codexDefaultEnabled: options.codexDefaultEnabled,
+      },
       setup: {
         missing: checked && options.granted ? [] : ["accessibility", "screenRecording"],
       },
@@ -68,6 +75,7 @@ describe("resolveComputerSendIntent", () => {
     const resolution = await resolveComputerSendIntent({
       threadId: "thread-1",
       explicit: false,
+      provider: "claudeAgent",
       computer,
       readBlocker: noBlocker,
     });
@@ -80,10 +88,31 @@ describe("resolveComputerSendIntent", () => {
     const resolution = await resolveComputerSendIntent({
       threadId: "thread-1",
       explicit: false,
+      provider: "claudeAgent",
       computer,
       readBlocker: noBlocker,
     });
     expect(resolution).toEqual({ intent: null, prepared: false, setupMissing: true });
+  });
+
+  it("leaves Codex to its own Computer Use unless asked for or switched on", async () => {
+    const send = (explicit: boolean, codexDefaultEnabled?: boolean) => {
+      const { computer } = fakeDesktop({
+        defaultEnabled: true,
+        granted: true,
+        ...(codexDefaultEnabled === undefined ? {} : { codexDefaultEnabled }),
+      });
+      return resolveComputerSendIntent({
+        threadId: "thread-1",
+        explicit,
+        provider: "codex",
+        computer,
+        readBlocker: noBlocker,
+      });
+    };
+    expect((await send(false)).intent).toBeNull();
+    expect((await send(true)).intent).toMatchObject({ mode: "request" });
+    expect((await send(false, true)).intent).toMatchObject({ mode: "chat" });
   });
 
   it("asks nothing when Use in every chat is off", async () => {
@@ -92,6 +121,7 @@ describe("resolveComputerSendIntent", () => {
     const resolution = await resolveComputerSendIntent({
       threadId: "thread-1",
       explicit: false,
+      provider: "claudeAgent",
       computer,
       readBlocker,
     });
@@ -104,10 +134,22 @@ describe("resolveComputerSendIntent", () => {
     const { computer } = fakeDesktop({ defaultEnabled: true, granted: true });
     const readBlocker = async () => "This provider does not support Computer Use.";
     await expect(
-      resolveComputerSendIntent({ threadId: "thread-1", explicit: false, computer, readBlocker }),
+      resolveComputerSendIntent({
+        threadId: "thread-1",
+        explicit: false,
+        provider: "claudeAgent",
+        computer,
+        readBlocker,
+      }),
     ).resolves.toEqual({ intent: null, prepared: false, setupMissing: false });
     await expect(
-      resolveComputerSendIntent({ threadId: "thread-1", explicit: true, computer, readBlocker }),
+      resolveComputerSendIntent({
+        threadId: "thread-1",
+        explicit: true,
+        provider: "claudeAgent",
+        computer,
+        readBlocker,
+      }),
     ).rejects.toThrow("does not support");
     expect(computer.prepare).not.toHaveBeenCalled();
   });
@@ -118,6 +160,7 @@ describe("resolveComputerSendIntent", () => {
       resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: true,
+        provider: "claudeAgent",
         computer: ready.computer,
         readBlocker: noBlocker,
       }),
@@ -127,6 +170,7 @@ describe("resolveComputerSendIntent", () => {
       resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: true,
+        provider: "claudeAgent",
         computer: unready.computer,
         readBlocker: noBlocker,
       }),
@@ -141,6 +185,7 @@ describe("resolveComputerSendIntent", () => {
       const resolution = resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: false,
+        provider: "claudeAgent",
         computer,
         readBlocker: noBlocker,
       });
@@ -162,6 +207,7 @@ describe("resolveComputerSendIntent", () => {
       const resolution = resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: false,
+        provider: "claudeAgent",
         computer,
         readBlocker: () => new Promise(() => {}),
         deadlineMs: 200,
@@ -181,6 +227,7 @@ describe("resolveComputerSendIntent", () => {
       resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: false,
+        provider: "claudeAgent",
         computer,
         readBlocker: noBlocker,
       }),
@@ -189,6 +236,7 @@ describe("resolveComputerSendIntent", () => {
       resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: false,
+        provider: "claudeAgent",
         computer,
         readBlocker: async () => {
           throw new Error("settings unavailable");
@@ -211,6 +259,7 @@ describe("resolveComputerSendIntent", () => {
       const resolution = resolveComputerSendIntent({
         threadId: "thread-1",
         explicit: true,
+        provider: "claudeAgent",
         computer,
         readBlocker: noBlocker,
       });

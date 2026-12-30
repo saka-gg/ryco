@@ -38,6 +38,8 @@ export interface ThreadProviderStart {
    * only while a plan is staged, so a session started without one cannot serve a Computer turn.
    */
   readonly computerTurn: boolean;
+  /** That plan's instructions; adapters read them from the plan at session start. */
+  readonly computerInstructions: string | undefined;
   /**
    * Ryco's MCP servers and hidden skills for the session (`agentTools/sessionAgentTools`),
    * with `agentToolsKey` standing for them in the start key: the values are `Redacted`.
@@ -104,6 +106,7 @@ export function threadProviderStartKey(start: ThreadProviderStart): string {
     tokenSaving: start.tokenSaving,
     customSystemPrompt: start.customSystemPrompt ?? null,
     computerTurn: start.computerTurn,
+    computerInstructions: start.computerInstructions ?? null,
     agentTools: start.agentToolsKey,
   });
 }

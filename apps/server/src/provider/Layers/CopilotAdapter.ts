@@ -15,6 +15,7 @@ import {
 import type { PermissionRequestResult, SessionConfig, SessionEvent } from "@github/copilot-sdk";
 import { Effect, Queue, Stream } from "effect";
 
+import { computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
 import { ServerConfig } from "../../config.ts";
 import { makeServerQueueMetrics } from "../../observability/QueueMetrics.ts";
 import { getProviderOptionStringSelectionValue } from "@ryco/shared/model";
@@ -275,7 +276,9 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         "Summarize what was verified, including URL and important observations. " +
         "Avoid unnecessary browser use when terminal or file tools are sufficient." +
         (input.agentControl
-          ? `\n\n${input.agentControl.hostContext}`
+          ? ["", input.agentControl.hostContext, computerTurnPlan(input.threadId)?.instructions]
+              .filter((part) => part !== undefined)
+              .join("\n\n")
           : options?.agentControl
             ? `\n\n${agentControlHostContext(false)}`
             : ""),

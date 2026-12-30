@@ -72,6 +72,11 @@ export type MacProfileService = (typeof MAC_PROFILE_SERVICES)[number];
 export interface ComputerBetaPreferences {
   /** Computer Use is available in every chat from this Mac without `/computer-use`. */
   defaultEnabled: boolean;
+  /**
+   * Codex chats get it without `/computer-use` too. Off unless chosen: Codex brings its own
+   * Computer Use.
+   */
+  codexDefaultEnabled?: boolean;
   autoPreview: boolean;
   backgroundOnly?: boolean;
   previewSize: "compact" | "large";
