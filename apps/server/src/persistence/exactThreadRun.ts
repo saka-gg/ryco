@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { hasTurnStartCancelled, hasTurnStartFailure } from "./delegatedRunStatus.ts";
+import { hasTurnStartCancelled, hasTurnStartFailure } from "./turnStartStatus.ts";
 import { toPersistenceSqlError } from "./Errors.ts";
 
 export type ThreadRunInput = {

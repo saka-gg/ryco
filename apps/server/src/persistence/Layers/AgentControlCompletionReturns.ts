@@ -21,7 +21,7 @@ import { NodeLinkId } from "@ryco/contracts/node-links";
 import { Context, Effect, Layer, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../Errors.ts";
-import { hasTurnStartFailure } from "../delegatedRunStatus.ts";
+import { hasTurnStartFailure } from "../turnStartStatus.ts";
 import {
   readLatestUserMessageId,
   readPendingTurnStart,

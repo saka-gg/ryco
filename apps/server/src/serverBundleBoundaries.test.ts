@@ -268,6 +268,9 @@ describe("server boot import boundaries", () => {
     const operations = /^apps\/server\/src\/hubApps\//u;
     const boot = staticGraph("src/cliMain.ts").files;
     expect(boot.filter((file) => operations.test(file))).toEqual([]);
+    // Startup checks for failed or cancelled starts need neither of the full run readers.
+    expect(boot).not.toContain("apps/server/src/persistence/exactThreadRun.ts");
+    expect(boot).not.toContain("apps/server/src/persistence/delegatedRunStatus.ts");
     expect(boot).toContain("apps/server/src/agentControl/connectedApps.ts");
     const connector = staticGraph("src/hubConnector/HubConnectorLive.ts").files;
     expect(connector.filter((file) => operations.test(file))).toEqual([]);
