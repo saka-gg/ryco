@@ -15,6 +15,7 @@
 //        notices, and the coordinator plus node IO loaded with the first copy.
 //        No DOM or React Native code here.
 
+import type { ProjectToolsTranslator } from "../i18n/catalogs/en/mobileProjectTools.ts";
 import type {
   AgentControlClientExecutionResult,
   EnvironmentApi,
@@ -1486,27 +1487,33 @@ export function createProjectCopyManager(ports: ProjectCopyManagerPorts) {
     });
   }
 
+  function interruptedView(record: ProjectCopyJobRecord, t?: ProjectToolsTranslator) {
+    const title = recordTitle(record);
+    const target =
+      nodeLabel(record.targetEnvironmentId) ?? t?.("copy.destination") ?? "the destination";
+    return {
+      title: t
+        ? t("copy.interrupted", { project: title ?? t("copy.thisProject"), machine: target })
+        : title
+          ? `Copying ${title} to ${target} stopped`
+          : `A copy to ${target} stopped`,
+      description:
+        t?.("copy.interruptedDetail") ?? "Ryco closed during the upload. Resume sends the rest.",
+    };
+  }
+
   /** Says, once per app start, that a copy stopped and can go on (no other window runs it). */
   async function offerInterruptedCopy(record: ProjectCopyJobRecord): Promise<void> {
     try {
       const claimed = await claim(copyClaimKey(record.copyId));
       if (claimed === null) return;
       claimed.release();
-      const title = recordTitle(record);
-      const target = nodeLabel(record.targetEnvironmentId) ?? "the destination";
       // The dialogs' surface hosts the dialog the toast's Resume opens.
       ports.onCopiesActive?.();
-      ports.notices.showInterrupted(
-        record.copyId,
-        {
-          title: title ? `Copying ${title} to ${target} stopped` : `A copy to ${target} stopped`,
-          description: "Ryco closed during the upload. Resume sends the rest.",
-        },
-        {
-          onResume: () => openInterruptedProjectCopy(record.copyId),
-          onDiscard: () => discardProjectCopy(record.copyId),
-        },
-      );
+      ports.notices.showInterrupted(record.copyId, interruptedView(record), {
+        onResume: () => openInterruptedProjectCopy(record.copyId),
+        onDiscard: () => discardProjectCopy(record.copyId),
+      });
     } catch (error) {
       console.warn("Offering a stopped project copy failed.", error);
     }
@@ -1618,6 +1625,7 @@ export function createProjectCopyManager(ports: ProjectCopyManagerPorts) {
     resumeProjectCopies,
     projectCopyResumesInDialog,
     readProjectCopyRecord,
+    interruptedView,
     openInterruptedProjectCopy,
     discardProjectCopy,
     registerProjectCopyViewer,

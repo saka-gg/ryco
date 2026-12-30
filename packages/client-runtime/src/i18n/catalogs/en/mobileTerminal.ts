@@ -3,6 +3,7 @@ import { defineMessages } from "../../messages.ts";
 
 export const mobileTerminalMessages = defineMessages("mobileTerminal", {
   title: "Terminal",
+  "output.omitted": "Older output omitted on this device.",
   "list.title": "Terminals",
   "list.new": "New terminal",
   "list.full": "A chat can have {max} terminals. Close one to open another.",

@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import {
   createProjectCopyJobRecord,
   type ProjectCopyJobRecord,
@@ -245,6 +246,94 @@ describe("copying a project to another machine", () => {
         ],
       },
     });
+  });
+
+  it("rewords the form, progress, and notice without repeating a read or a copy", async () => {
+    projects.pathHints.mockResolvedValue({ ...HINTS, defaultProjectDirectory: "/Users/ada/dev" });
+    const page = await readyPage();
+    const bar = notice();
+    const reads = projects.exportInspect.mock.calls.length;
+    try {
+      await i18n.select(resolveLocaleSelection("de", ["de-DE"]));
+      await eventually(() =>
+        expect(page.read().state.form).toMatchObject({
+          start: "Auf Laptop kopieren",
+          status:
+            "+ 3 offene Änderungen · 2 lokale Commits · Einstellungen · führt bun install aus",
+          folder: { tag: "Neuer Ordner" },
+        }),
+      );
+      const note = page.read().state.form?.folder?.note ?? [];
+      expect(note.map((segment) => segment.text).join("")).toBe(
+        "Auf Laptop gibt es ~/Code nicht. Ryco verwendet deshalb ~/dev.",
+      );
+      expect(note.filter((segment) => segment.mono).map((segment) => segment.text)).toEqual([
+        "~/Code",
+        "~/dev",
+      ]);
+      expect(projects.exportInspect).toHaveBeenCalledTimes(reads);
+      await host.run("setSetupCommand", { ...PAGE, command: " " });
+      await eventually(() =>
+        expect(page.read().state.form).toMatchObject({
+          canStart: false,
+          status: "Gib den Setup-Befehl ein oder deaktiviere das Setup.",
+        }),
+      );
+      await host.run("setSetupCommand", { ...PAGE, command: "make" });
+      await host.run("start", PAGE);
+      await eventually(() =>
+        expect(page.read().state.progress).toMatchObject({
+          heading: "ryco wird auf Laptop kopiert",
+          detail: "Verbindung zu Laptop wird aufgebaut …",
+          footer: "Lass Ryco geöffnet, bis Laptop mit dem Kopieren beginnt.",
+        }),
+      );
+      expect(page.read().lists.steps.find((step) => step.id === "setup")?.label).toEqual([
+        { text: "make", mono: true },
+        { text: " ausführen", mono: false },
+      ]);
+      host.runs[0]?.report({
+        phase: "upload",
+        uploadedBytes: 1572864,
+        totalBytes: 2 * 1024 * 1024,
+      });
+      await eventually(() => expect(page.read().state.progress?.detail).toContain("1,5 von 2 MB"));
+      page.close();
+      await eventually(() =>
+        expect(bar.read().state.notice?.title).toBe("ryco wird auf Laptop kopiert"),
+      );
+      await i18n.select(resolveLocaleSelection("en", []));
+      await eventually(() => expect(bar.read().state.notice?.title).toBe("Copying ryco to Laptop"));
+      expect(host.runs).toHaveLength(1);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
+  });
+
+  it("keeps a nonempty destination blocked in German", async () => {
+    projects.previewDestination.mockResolvedValue({
+      resolvedPath: "/srv/app",
+      state: "exists-not-empty",
+      existingProjectId: null,
+      existingRepositoryCanonicalKey: null,
+      suggestedPath: null,
+      detail: null,
+    });
+    try {
+      await i18n.select(resolveLocaleSelection("de", []));
+      const page = host.open("page", PAGE);
+      await eventually(() =>
+        expect(page.read().state.form).toMatchObject({
+          canStart: false,
+          status: "Der Ordner ist nicht leer.",
+          folder: { isProblem: true, note: [{ text: "Der Ordner ist nicht leer." }] },
+        }),
+      );
+      await host.run("start", PAGE);
+      expect(host.runs).toHaveLength(0);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
   });
 
   it("asks the machine about the folder that was typed, and holds what it cannot take", async () => {

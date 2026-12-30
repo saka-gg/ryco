@@ -1,7 +1,11 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import type { EnvironmentId } from "@ryco/contracts";
 
 import type { NodeAcquire } from "./acquireNode.ts";
 import type { AcquiredNode } from "@ryco/client-runtime/state/nodes";
+
+const translator = () => i18n.translator(i18n.getSnapshot(), mobileProjectToolsMessages);
 
 export const errorText = (cause: unknown, fallback: string): string =>
   cause instanceof Error && cause.message.trim().length > 0 ? cause.message : fallback;
@@ -36,7 +40,8 @@ export function createKeyedRead<Value>(isLookedAt: () => boolean, changed: () =>
       };
       run().then(
         (data) => settle({ data, error: null }),
-        (cause: unknown) => settle({ data: null, error: errorText(cause, "Couldn't read it.") }),
+        (cause: unknown) =>
+          settle({ data: null, error: errorText(cause, translator()("copy.couldNotRead")) }),
       );
       return NOTHING;
     },
@@ -96,7 +101,7 @@ export function createNodeHold(
         held.state = {
           status: "failed",
           transport: null,
-          error: errorText(cause, "Couldn't connect."),
+          error: errorText(cause, translator()("copy.couldNotConnect")),
         };
         changed();
       },

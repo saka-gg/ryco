@@ -119,6 +119,14 @@ describe("terminal renderer protocol", () => {
     ).toBeNull();
   });
 
+  it("counts the translated omission marker against the UTF-8 limit", () => {
+    const marker = "\r\n[terminal] Ältere Ausgaben fehlen.\r\n";
+    const limit = utf8ByteLength(marker) + 10;
+    const history = "x".repeat(limit) + "\n😀\r\n";
+    expect(boundTerminalHistory(history, limit, marker)).toBe(marker + "😀\r\n");
+    expect(boundTerminalHistory("short", limit, marker)).toBe("short");
+  });
+
   it("bounds history by UTF-8 bytes, complete lines and Unicode code points", () => {
     const bounded = boundTerminalHistory(`discard this line\n${"😀".repeat(20)}\nlast\n`, 72);
     expect(bounded.startsWith(TERMINAL_HISTORY_OMISSION_MARKER)).toBe(true);

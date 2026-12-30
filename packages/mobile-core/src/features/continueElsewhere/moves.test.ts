@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import {
   startContinueElsewhere,
   type ContinueElsewhereOutcome,
@@ -124,6 +125,24 @@ describe("a running move", () => {
       expect(host.core.composer.questions.read()).toMatchObject([{ title: "Moved to Laptop" }]),
     );
     expect(host.core.moves.arrival.read().count).toBe(1);
+  });
+
+  it("does not claim the incomplete chat was discarded when cleanup failed", async () => {
+    try {
+      await i18n.select(resolveLocaleSelection("de", []));
+      await begin();
+      finish({
+        ...FAILED,
+        afterSwitch: { threadId: ThreadId.make("incomplete"), discarded: false },
+      });
+      await eventually(() =>
+        expect(host.core.composer.questions.read()).toMatchObject([
+          { message: expect.stringContaining("Lösche den unvollständigen Chat dort.") },
+        ]),
+      );
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
   });
 
   it("tells a failure to whoever left its page", async () => {

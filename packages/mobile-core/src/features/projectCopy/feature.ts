@@ -14,7 +14,6 @@ import {
   type CopyProgressContext,
   type CopyTextSegment,
 } from "@ryco/client-runtime/projectCopy/dialog";
-import { copyResumeNotice } from "@ryco/client-runtime/projectCopy/form";
 import type { ProjectCopyEntry } from "@ryco/client-runtime/projectCopy/manager";
 import { projectCopyView } from "@ryco/client-runtime/projectCopy/progressView";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
@@ -100,11 +99,13 @@ function progressPage(entry: ProjectCopyEntry, started: StartedCopy | null): Pag
     progress,
     { title: project, sourceLabel, targetLabel: machine, action },
     throughput,
+    t,
   );
   const steps = copyProgressSteps(
     progress,
     started?.context ?? contextOf(entry, machine),
     throughput,
+    t,
   );
   const isRunning = entry.running && view.kind === "progress";
   const copied = view.kind === "done" ? entry.project : null;
@@ -118,7 +119,7 @@ function progressPage(entry: ProjectCopyEntry, started: StartedCopy | null): Pag
         detail: view.description,
         percent: copyOverallPercent(steps, progress),
         hasFailed: view.kind === "failed",
-        footer: isRunning ? copyProgressFooter(progress, machine, throughput) : null,
+        footer: isRunning ? copyProgressFooter(progress, machine, throughput, t) : null,
         background: isRunning ? t("copy.background") : null,
         cancel: isRunning ? t("copy.cancel") : null,
         retry: view.kind === "failed" && entry.hasPlan ? view.retryLabel : null,
@@ -166,28 +167,34 @@ function formPage(form: CopyFormReading, wasCancelled: boolean): PageValue {
     ? inspected.workingTree.trackedChangeCount + inspected.workingTree.untrackedCount
     : 0;
   const manual = form.parentFolder.path;
-  const tag = copyFolderTag(suggestion);
-  const note = copyFolderNote({
-    suggestion,
-    manual: manual !== null || form.exactPath !== null,
-    remembered: form.parentFolder.remembered,
-    sourceLabel: form.sourceLabel,
-    targetLabel: machine,
-    targetHome: hints?.homeDirectory ?? null,
-    projectTitle: project,
-  });
+  const tag = copyFolderTag(suggestion, t);
+  const note = copyFolderNote(
+    {
+      suggestion,
+      manual: manual !== null || form.exactPath !== null,
+      remembered: form.parentFolder.remembered,
+      sourceLabel: form.sourceLabel,
+      targetLabel: machine,
+      targetHome: hints?.homeDirectory ?? null,
+      projectTitle: project,
+    },
+    t,
+  );
   const summary =
     options &&
     copySegmentsText(
-      copyOptionsSummary({
-        mode,
-        changes: options.choices.bringChanges ? changes : 0,
-        commits: options.choices.bringCommits ? options.bringCommits.unpushedCommitCount : 0,
-        ignoredFiles: 0,
-        copySettings: options.choices.copySettings,
-        setupCommand: form.runSetup ? form.setupCommand : null,
-        followUp: form.followUpOn,
-      }),
+      copyOptionsSummary(
+        {
+          mode,
+          changes: options.choices.bringChanges ? changes : 0,
+          commits: options.choices.bringCommits ? options.bringCommits.unpushedCommitCount : 0,
+          ignoredFiles: 0,
+          copySettings: options.choices.copySettings,
+          setupCommand: form.runSetup ? form.setupCommand : null,
+          followUp: form.followUpOn,
+        },
+        t,
+      ),
     );
   const problem = form.error ?? (hasTarget ? form.blockedReason : null);
   const start = form.starting
@@ -209,14 +216,14 @@ function formPage(form: CopyFormReading, wasCancelled: boolean): PageValue {
         notice: wasCancelled
           ? { text: t("copy.wasCancelled"), discard: null }
           : pin && {
-              text: copyResumeNotice(form.resumeLabel),
+              text: t("copy.resumeNotice", { machine: form.resumeLabel }),
               discard: form.starting ? null : t("copy.discardStopped"),
             },
         from: t("copy.fromMachine", { machine: form.sourceLabel }),
         fromPath: form.sourceRow?.displayPath ?? "",
         sourcesTitle: t("copy.from"),
         targetsTitle: t("copy.to"),
-        noTargets: hasTarget ? null : copyNoTargetMessage(project, form.cards),
+        noTargets: hasTarget ? null : copyNoTargetMessage(project, form.cards, t),
         alreadyOn:
           already.length > 0 ? t("copy.alreadyOn", { machines: already.join(", ") }) : null,
         folder: hasTarget
@@ -465,9 +472,20 @@ export function projectCopyFeature(core: PhoneCore): Feature {
           const t = translator();
           const notice = copies.readNotice();
           if (notice === null) return { state: { notice: null }, lists: {} };
-          const { view } = notice;
+          // A notice can outlive a language change. Read its current facts without
+          // replaying an action or altering what a tap does.
+          const entry = manager.readProjectCopyEntry(notice.copyId);
+          const stopped =
+            notice.kind === "interrupted" ? manager.readProjectCopyRecord(notice.copyId) : null;
+          const view =
+            entry && !stopped
+              ? projectCopyView(entry.progress, entry, entry.throughput, t)
+              : "kind" in notice.view
+                ? notice.view
+                : null;
+          const text = stopped ? manager.interruptedView(stopped, t) : (view ?? notice.view);
           const kind: NoticeKind =
-            notice.kind === "interrupted" || !("kind" in view)
+            notice.kind === "interrupted" || view === null
               ? "stopped"
               : view.kind === "progress"
                 ? "running"
@@ -477,14 +495,14 @@ export function projectCopyFeature(core: PhoneCore): Feature {
               notice: {
                 copyId: notice.copyId,
                 kind,
-                title: view.title,
-                detail: view.description,
-                fraction: "percent" in view && view.percent !== null ? view.percent / 100 : null,
+                title: text.title,
+                detail: text.description,
+                fraction: view !== null && view.percent !== null ? view.percent / 100 : null,
                 primary:
                   notice.primary === null
                     ? null
                     : notice.primary.action === "retry"
-                      ? (("retryLabel" in view ? view.retryLabel : null) ?? t("copy.retry"))
+                      ? (view?.retryLabel ?? t("copy.retry"))
                       : t(`copy.${notice.primary.action}`),
                 discard: notice.discard === null ? null : t("copy.discard"),
                 dismiss: t("copy.dismiss"),

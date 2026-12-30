@@ -1,13 +1,11 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import { parseScopedThreadKey, scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import type { ProjectCopyNodeIo } from "@ryco/client-runtime/projectCopy/nodeIo";
 import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import type { NodeCatalogEntry } from "@ryco/client-runtime/state/nodes";
-import {
-  THREAD_FORK_COPY,
-  threadForkShellPorts,
-  useStore,
-} from "@ryco/client-runtime/state/threads";
+import { threadForkShellPorts, useStore } from "@ryco/client-runtime/state/threads";
 import {
   readCarriedForkApi,
   readCarriedForkSource,
@@ -15,7 +13,6 @@ import {
 } from "@ryco/client-runtime/state/threads/carriedFork";
 import {
   carryOverContinueElsewhere,
-  CONTINUE_ELSEWHERE_COPY,
   type ContinueElsewhereCarryOverInput,
   continueElsewhereExportCheck,
   type ContinueElsewherePhase,
@@ -50,6 +47,8 @@ import { WS_METHODS } from "@ryco/contracts/rpc";
 import type { EnvironmentApis } from "../../connection/environmentApis.ts";
 import type { NodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 
+const translator = () => i18n.translator(i18n.getSnapshot(), mobileProjectToolsMessages);
+
 export interface ThreadMove {
   readonly phase: "idle" | ContinueElsewherePhase;
   readonly progress: ContinueElsewhereProgress | null;
@@ -69,7 +68,7 @@ const IDLE: ThreadMove = {
   notice: null,
   retry: null,
   retryTarget: null,
-  sourceLabel: "this machine",
+  sourceLabel: "",
   targetLabel: null,
   begun: false,
 };
@@ -181,23 +180,31 @@ export function createThreadMoves(ports: ThreadMovePorts) {
   }
 
   /** The source's export check for the thread's checkout (Git LFS changes, the Hub's cap). */
-  async function preflight(input: {
+  async function preflightReader(input: {
     readonly sourceEnvironmentId: EnvironmentId;
     readonly targetEnvironmentId: EnvironmentId;
     readonly projectId: ProjectId;
     readonly checkoutPath: string | null;
     readonly attachmentBytes: number;
-  }): Promise<string | null> {
+  }): Promise<() => string | null> {
     const inspection = await readContinueElsewhereInspection({
       exportInspect: ports.readApi(input.sourceEnvironmentId)?.projects.exportInspect,
       projectId: input.projectId,
       checkoutPath: input.checkoutPath,
     });
-    return continueElsewhereExportCheck({
+    // Keep the inspection while its page is open. Changing language needs no new machine read.
+    const facts = {
       relayed: relayed(input.sourceEnvironmentId, input.targetEnvironmentId),
       inspection,
       attachmentBytes: input.attachmentBytes,
-    });
+    };
+    return () => continueElsewhereExportCheck(facts, translator());
+  }
+
+  /** Expo and the final check before a move need the current message only. */
+  async function preflight(input: Parameters<typeof preflightReader>[0]): Promise<string | null> {
+    const message = await preflightReader(input);
+    return message();
   }
 
   /** One call on a node, behind its hosted capability and reviewed readiness. */
@@ -209,12 +216,12 @@ export function createThreadMoves(ports: ThreadMovePorts) {
     return async (input) => {
       const capability = ports.capability(environmentId, method);
       if (!capability.allowed) {
-        throw new Error(capability.reason ?? "that machine accepts no changes right now");
+        throw new Error(capability.reason ?? translator()("move.couldNotChange"));
       }
       captureReviewedSendReadiness(
         environmentId,
         () => ports.readConnection(environmentId),
-        "the connection changed",
+        translator()("move.connectionChanged"),
       )();
       return call(input);
     };
@@ -289,7 +296,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
     if (continueElsewhereBusy(before.phase) || !picked.enabled || picked.projectId === null) return;
     const targetProjectId = picked.projectId;
     const sourceEnvironmentId = threadRef.environmentId;
-    const sourceLabel = machineLabel(sourceEnvironmentId, "This machine");
+    const sourceLabel = machineLabel(sourceEnvironmentId, translator()("move.thisMachine"));
     const retry =
       before.retry !== null && before.retryTarget?.environmentId === picked.environmentId
         ? before.retry
@@ -310,7 +317,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
       ports.ended({
         kind: "failed",
         threadRef,
-        title: THREAD_FORK_COPY.titles.failed,
+        title: translator()("move.failed"),
         message,
         viewed: viewed(key),
       });
@@ -325,12 +332,12 @@ export function createThreadMoves(ports: ThreadMovePorts) {
       const assertTargetReady = captureReviewedSendReadiness(
         picked.environmentId,
         () => ports.readConnection(picked.environmentId),
-        THREAD_FORK_COPY.connectionChanged,
+        translator()("move.connectionChanged"),
       );
       const sourceApi = ports.readApi(sourceEnvironmentId);
-      if (!sourceApi) return fail(THREAD_FORK_COPY.connectionChanged);
+      if (!sourceApi) return fail(translator()("move.connectionChanged"));
       const io = await ports.createIo().catch(() => null);
-      if (io === null) return fail(THREAD_FORK_COPY.connectionChanged);
+      if (io === null) return fail(translator()("move.connectionChanged"));
       if (isForgotten()) return io.dispose();
       const takes = continueElsewhereTargetTakes(ports.readConfig(picked.environmentId));
       // Two steps when the target takes them: the thread opens there at once, its files follow.
@@ -366,6 +373,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
       };
 
       const run = startContinueElsewhere({
+        translate: translator,
         source: {
           environmentId: sourceEnvironmentId,
           label: sourceLabel,
@@ -424,7 +432,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
                 if (arrive === undefined) {
                   return {
                     status: "failed",
-                    message: THREAD_FORK_COPY.connectionChanged,
+                    message: translator()("move.connectionChanged"),
                     detail: null,
                   };
                 }
@@ -434,14 +442,14 @@ export function createThreadMoves(ports: ThreadMovePorts) {
                 } catch (error) {
                   return {
                     status: "failed",
-                    message: errorMessage(error, "The files couldn't be laid into the worktree."),
+                    message: errorMessage(error, translator()("move.failedArrival")),
                     detail: null,
                   };
                 }
               },
               discardOnTarget: async (targetThreadId) => {
                 const api = ports.readApi(picked.environmentId);
-                if (!api) throw new Error("not connected");
+                if (!api) throw new Error(translator()("move.disconnected"));
                 await api.orchestration.dispatchCommand({
                   type: "thread.trash",
                   commandId: CommandId.make(ports.newId()),
@@ -456,7 +464,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
             return {
               status: "refused",
               awaiting: true,
-              message: THREAD_FORK_COPY.connectionChanged,
+              message: translator()("move.connectionChanged"),
               error: null,
             };
           }
@@ -466,7 +474,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
         recordOnSource: (command) =>
           guarded(sourceEnvironmentId, ORCHESTRATION_WS_METHODS.dispatchCommand, async () => {
             const api = ports.readApi(sourceEnvironmentId);
-            if (!api) throw new Error("this machine is not connected");
+            if (!api) throw new Error(translator()("move.disconnected"));
             await api.orchestration.dispatchCommand(command);
           })(undefined),
         mintForkKey,
@@ -502,7 +510,12 @@ export function createThreadMoves(ports: ThreadMovePorts) {
           ...outcome.warnings,
           ...(outcome.notMarkedReason === null
             ? []
-            : [CONTINUE_ELSEWHERE_COPY.notMarked(picked.label, outcome.notMarkedReason)]),
+            : [
+                translator()("move.notMarked", {
+                  machine: picked.label,
+                  reason: outcome.notMarkedReason,
+                }),
+              ]),
         ];
         ports.ended({
           kind: "moved",
@@ -528,7 +541,10 @@ export function createThreadMoves(ports: ThreadMovePorts) {
           movedRef: moved,
           opened,
           title: outcome.message,
-          message: CONTINUE_ELSEWHERE_COPY.arrivalFailed(sourceLabel),
+          message: translator()(
+            outcome.afterSwitch.discarded ? "move.arrivalDiscarded" : "move.arrivalKept",
+            { machine: sourceLabel },
+          ),
         });
         return;
       }
@@ -536,7 +552,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
         patchRun(key, { phase: "idle", progress: null });
         return;
       }
-      const notice = continueElsewhereFailureNotice(outcome);
+      const notice = continueElsewhereFailureNotice(outcome, translator());
       patchRun(key, {
         phase: "failed",
         notice,
@@ -548,7 +564,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
       if (isForgotten()) return;
       cancels.delete(key);
       ports.progress?.(key, null);
-      fail(errorMessage(error, "The move failed."));
+      fail(errorMessage(error, translator()("move.failed")));
     });
   }
 
@@ -575,6 +591,7 @@ export function createThreadMoves(ports: ThreadMovePorts) {
       };
     },
     preflight,
+    preflightReader,
     start,
     /** Stops the thread's move while nothing went to the other machine yet; ignored after. */
     cancel: (threadRef: ScopedThreadRef) => cancels.get(scopedThreadKey(threadRef))?.(),

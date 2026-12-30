@@ -5,6 +5,7 @@
 //          every surface words a copy the same way.
 // Layer: Pure web presentation over the coordinator's `ProjectCopyProgress`.
 
+import type { ProjectToolsTranslator } from "../i18n/catalogs/en/mobileProjectTools.ts";
 import type { ProjectCopyProgress } from "./run.ts";
 import type { ProjectImportSnapshot, ProjectImportStepId } from "@ryco/contracts/project-copy";
 
@@ -85,12 +86,20 @@ export function lastOutputLine(outputTail: string): string | null {
 const MEGABYTE = 1024 * 1024;
 
 /** "12 of 38 MB"; one decimal under 10 MB so small uploads still move. */
-export function formatCopyTransfer(uploadedBytes: number, totalBytes: number): string {
+export function formatCopyTransfer(
+  uploadedBytes: number,
+  totalBytes: number,
+  t?: ProjectToolsTranslator,
+): string {
   const format = (bytes: number) => {
     const megabytes = bytes / MEGABYTE;
     return megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes).toString();
   };
-  return `${format(uploadedBytes)} of ${format(totalBytes)} MB`;
+  const sent = format(uploadedBytes);
+  const total = format(totalBytes);
+  return (
+    t?.("copy.transfer", { sent: Number(sent), total: Number(total) }) ?? `${sent} of ${total} MB`
+  );
 }
 
 /* ───────── Upload speed ───────── */
@@ -151,29 +160,40 @@ export function copyThroughput(
 }
 
 /** "3.2 MB/s", "640 KB/s"; one decimal under 10 MB/s. */
-export function formatCopySpeed(bytesPerSecond: number): string {
-  if (bytesPerSecond < MEGABYTE) return `${Math.max(0, Math.round(bytesPerSecond / 1024))} KB/s`;
+export function formatCopySpeed(bytesPerSecond: number, t?: ProjectToolsTranslator): string {
+  if (bytesPerSecond < MEGABYTE) {
+    const rate = Math.max(0, Math.round(bytesPerSecond / 1024));
+    return t?.("copy.speedKB", { rate }) ?? `${rate} KB/s`;
+  }
   const megabytes = bytesPerSecond / MEGABYTE;
-  return `${megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes)} MB/s`;
+  const rate = megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes);
+  return t?.("copy.speedMB", { rate: Number(rate) }) ?? `${rate} MB/s`;
 }
 
 /** "8 s left", "3 min left", "1 h 5 min left". */
-export function formatCopyTimeLeft(seconds: number): string {
+export function formatCopyTimeLeft(seconds: number, t?: ProjectToolsTranslator): string {
   const whole = Math.max(1, Math.ceil(seconds));
-  if (whole < 60) return `${whole} s left`;
+  if (whole < 60) return t?.("copy.leftSeconds", { seconds: whole }) ?? `${whole} s left`;
   const minutes = Math.ceil(whole / 60);
-  if (minutes < 60) return `${minutes} min left`;
+  if (minutes < 60) return t?.("copy.leftMinutes", { minutes }) ?? `${minutes} min left`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
+  if (t)
+    return rest === 0
+      ? t("copy.leftHours", { hours })
+      : t("copy.leftTime", { hours, minutes: rest });
   return rest === 0 ? `${hours} h left` : `${hours} h ${rest} min left`;
 }
 
 /** "3.2 MB/s · 8 s left", or only the speed while the time left is unknown. */
-export function formatCopyThroughput(throughput: ProjectCopyThroughput): string {
-  const speed = formatCopySpeed(throughput.bytesPerSecond);
+export function formatCopyThroughput(
+  throughput: ProjectCopyThroughput,
+  t?: ProjectToolsTranslator,
+): string {
+  const speed = formatCopySpeed(throughput.bytesPerSecond, t);
   return throughput.secondsLeft === null
     ? speed
-    : `${speed} · ${formatCopyTimeLeft(throughput.secondsLeft)}`;
+    : `${speed} · ${formatCopyTimeLeft(throughput.secondsLeft, t)}`;
 }
 
 /** "12 of 38 MB · 3.2 MB/s · 8 s left" while the speed is known, else "12 of 38 MB". */
@@ -181,9 +201,10 @@ export function formatCopyUpload(
   uploadedBytes: number,
   totalBytes: number,
   throughput: ProjectCopyThroughput | null | undefined,
+  t?: ProjectToolsTranslator,
 ): string {
-  const transfer = formatCopyTransfer(uploadedBytes, totalBytes);
-  return throughput ? `${transfer} · ${formatCopyThroughput(throughput)}` : transfer;
+  const transfer = formatCopyTransfer(uploadedBytes, totalBytes, t);
+  return throughput ? `${transfer} · ${formatCopyThroughput(throughput, t)}` : transfer;
 }
 
 const clampPercent = (value: number): number => Math.max(0, Math.min(100, Math.round(value)));
@@ -227,21 +248,35 @@ function progressLine(
   progress: ProjectCopyProgress,
   labels: ProjectCopyLabels,
   throughput: ProjectCopyThroughput | null,
+  t?: ProjectToolsTranslator,
 ): string {
-  const target = labels.targetLabel ?? "the destination";
+  const target = labels.targetLabel ?? t?.("copy.destination") ?? "the destination";
   switch (progress.phase) {
     case "acquire":
       return progress.uploadedBytes > 0 || progress.canCloseClient
-        ? `Reconnecting to ${target}…`
-        : `Connecting to ${target}…`;
-    case "export":
-      return `Preparing the files on ${labels.sourceLabel ?? "the source"}…`;
-    case "upload":
-      return progress.totalBytes > 0
-        ? `Sending ${formatCopyUpload(progress.uploadedBytes, progress.totalBytes, throughput)}. Keep Ryco open until the upload finishes.`
-        : "Keep Ryco open until the upload finishes.";
+        ? (t?.("copy.reconnecting", { machine: target }) ?? `Reconnecting to ${target}…`)
+        : (t?.("copy.connect", { machine: target }) ?? `Connecting to ${target}…`);
+    case "export": {
+      const source = labels.sourceLabel ?? t?.("copy.source") ?? "the source";
+      return t?.("copy.preparing", { machine: source }) ?? `Preparing the files on ${source}…`;
+    }
+    case "upload": {
+      if (progress.totalBytes <= 0)
+        return t?.("copy.upload") ?? "Keep Ryco open until the upload finishes.";
+      const status = formatCopyUpload(progress.uploadedBytes, progress.totalBytes, throughput, t);
+      return (
+        t?.("copy.sending", { status }) ??
+        `Sending ${status}. Keep Ryco open until the upload finishes.`
+      );
+    }
     case "import": {
       const step = progress.importSnapshot ? currentImportStep(progress.importSnapshot) : null;
+      if (t) {
+        const name = step ? t(`copy.phase.${step.id}`) : t(`copy.begin.${labels.action ?? "copy"}`);
+        return progress.canCloseClient
+          ? t("copy.onMachine", { machine: target, step: name })
+          : t("copy.inApp", { step: name });
+      }
       const doing = step
         ? projectImportStepLabel(step.id)
         : `Starting the ${ACTION_WORDS[labels.action ?? "copy"].word}`;
@@ -262,17 +297,20 @@ export function projectCopyView(
   progress: ProjectCopyProgress,
   labels: ProjectCopyLabels,
   throughput: ProjectCopyThroughput | null = null,
+  t?: ProjectToolsTranslator,
 ): ProjectCopyView {
   const title = labels.title ?? progress.importSnapshot?.title ?? null;
-  const target = labels.targetLabel ?? "the destination";
-  const name = title ?? "The project";
-  const words = ACTION_WORDS[labels.action ?? "copy"];
+  const target = labels.targetLabel ?? t?.("copy.destination") ?? "the destination";
+  const name = title ?? t?.("copy.thisProject") ?? "The project";
+  const action = labels.action ?? "copy";
+  const words = ACTION_WORDS[action];
+  const values = { project: name, machine: target };
   const onTarget = `${words.toTarget} ${target}`;
   switch (progress.phase) {
     case "done":
       return {
         kind: "done",
-        title: `${name} is ready on ${target}`,
+        title: t?.("copy.ready", values) ?? `${name} is ready on ${target}`,
         description:
           progress.importSnapshot && progress.importSnapshot.warnings.length > 0
             ? progress.importSnapshot.warnings[0]!
@@ -284,28 +322,34 @@ export function projectCopyView(
     case "failed":
       return {
         kind: "failed",
-        title: title
-          ? `Couldn't ${words.word} ${title} ${onTarget}`
-          : `Couldn't ${words.word} ${onTarget}`,
-        description: progress.error?.message ?? `The ${words.word} failed.`,
+        title:
+          t?.(`copy.fail.${action}`, values) ??
+          (title
+            ? `Couldn't ${words.word} ${title} ${onTarget}`
+            : `Couldn't ${words.word} ${onTarget}`),
+        description:
+          progress.error?.message ?? t?.(`copy.error.${action}`) ?? `The ${words.word} failed.`,
         percent: null,
         keepOpen: false,
         retryLabel:
           progress.error?.retry === "send-files"
-            ? "Send files instead"
+            ? (t?.("copy.sendInstead") ?? "Send files instead")
             : progress.error?.retry === "resume"
-              ? "Resume"
+              ? (t?.("copy.resume") ?? "Resume")
               : null,
       };
     case "cancelled":
       return {
         kind: "cancelled",
-        title: title
-          ? `Stopped ${words.doing.toLowerCase()} ${title}`
-          : `${capitalized(words.word)} stopped`,
+        title:
+          t?.(`copy.stopped.${action}`, { project: name }) ??
+          (title
+            ? `Stopped ${words.doing.toLowerCase()} ${title}`
+            : `${capitalized(words.word)} stopped`),
         description: progress.canCloseClient
-          ? `${target} cancelled the ${words.word}.`
-          : "Nothing was left behind.",
+          ? (t?.(`copy.cancelled.${action}`, { machine: target }) ??
+            `${target} cancelled the ${words.word}.`)
+          : (t?.("copy.nothingLeft") ?? "Nothing was left behind."),
         percent: null,
         keepOpen: false,
         retryLabel: null,
@@ -313,8 +357,10 @@ export function projectCopyView(
     default:
       return {
         kind: "progress",
-        title: title ? `${words.doing} ${title} ${onTarget}` : `${words.doing} ${onTarget}`,
-        description: progressLine(progress, labels, throughput),
+        title:
+          t?.(`copy.running.${action}`, values) ??
+          (title ? `${words.doing} ${title} ${onTarget}` : `${words.doing} ${onTarget}`),
+        description: progressLine(progress, labels, throughput, t),
         percent: projectCopyPercent(progress),
         keepOpen: !progress.canCloseClient,
         retryLabel: null,

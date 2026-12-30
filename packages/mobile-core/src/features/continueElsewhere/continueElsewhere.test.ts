@@ -1,6 +1,7 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type { ServerConfig } from "@ryco/contracts";
-import { ThreadId } from "@ryco/contracts/base-schemas";
+import { ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@ryco/contracts/provider-instance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -136,6 +137,35 @@ describe("moving a chat to another machine", () => {
     );
   });
 
+  it("translates the approval blocker and a cached checkout warning without re-reading files", async () => {
+    exportInspect.mockResolvedValue({
+      estimates: [],
+      lfsChanges: {
+        uncommittedCount: 3,
+        uncommittedPaths: ["film.mov"],
+        unpushedCount: 0,
+        unpushedPaths: [],
+      },
+    });
+    const page = host.open("page", CHAT);
+    await eventually(() => expect(page.read().state.warning).toContain("film.mov and 2 more"));
+    const reads = exportInspect.mock.calls.length;
+    try {
+      await i18n.select(resolveLocaleSelection("de", []));
+      await eventually(() => expect(page.read().state.warning).toContain("film.mov und 2 weitere"));
+      expect(exportInspect).toHaveBeenCalledTimes(reads);
+      host.sync([thread("chat", { hasPendingApprovals: true })], {
+        projects: [project("ryco", "ryco", PROJECT)],
+      });
+      await eventually(() =>
+        expect(page.read().state.blocked).toBe("Entscheide zuerst über die offene Freigabe."),
+      );
+      expect(page.read().state.canStart).toBe(false);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
+  });
+
   it("holds a checkout whose files cannot travel", async () => {
     exportInspect.mockResolvedValue({
       estimates: [],
@@ -149,6 +179,15 @@ describe("moving a chat to another machine", () => {
     const page = host.open("page", CHAT);
     await eventually(() => expect(page.read().state.warning).toContain("film.mov"));
     expect(page.read().state.canStart).toBe(false);
+    // Expo reads the same warning as a string, without subscribing to language changes.
+    const warning = await host.core.moves.preflight({
+      sourceEnvironmentId: STUDIO,
+      targetEnvironmentId: LAPTOP,
+      projectId: ProjectId.make("ryco"),
+      checkoutPath: null,
+      attachmentBytes: 0,
+    });
+    expect(warning).toBe(page.read().state.warning);
   });
 
   it("does not move a chat that works", async () => {

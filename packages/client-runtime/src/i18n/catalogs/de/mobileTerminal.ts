@@ -7,6 +7,7 @@ import type { mobileTerminalMessages } from "../en/mobileTerminal.ts";
 
 export default {
   title: "Terminal",
+  "output.omitted": "Ältere Ausgaben werden auf diesem Gerät nicht angezeigt.",
   "list.title": "Terminals",
   "list.new": "Neues Terminal",
   "list.full": "Ein Chat kann {max} Terminals haben. Schließe eins, um ein anderes zu öffnen.",

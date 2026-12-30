@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import {
   buildProjectCopyRunPlan,
   judgeCopyDestination,
@@ -117,6 +119,7 @@ export function createCopyForm(
   input: CopyFormInput,
 ) {
   const { apis, copyNodes, copies } = core;
+  const translator = () => i18n.translator(i18n.getSnapshot(), mobileProjectToolsMessages);
   const picks = createCell<Picks>(NO_PICKS);
   const attempt = createCell<{ readonly starting: boolean; readonly error: string | null }>({
     starting: false,
@@ -217,7 +220,12 @@ export function createCopyForm(
         member.cwd,
         hold.status === "failed"
           ? hold.error
-          : inspected.error && `Couldn't read ${member.name} on ${node.label}: ${inspected.error}`,
+          : inspected.error &&
+              translator()("copy.readFailed", {
+                project: member.name,
+                machine: node.label,
+                reason: inspected.error,
+              }),
       );
     }
     return known(
@@ -314,6 +322,7 @@ export function createCopyForm(
 
   /** Everything the page shows and Start needs, from one reading of the machines. */
   function read() {
+    const t = translator();
     const { nodes } = copyNodes.catalog.read();
     const picked = picks.read();
     if (resumeRecord === undefined && isStored.read()) {
@@ -324,7 +333,7 @@ export function createCopyForm(
     }
     const members = membersOf({ projects: selectProjectsAcrossEnvironments(useStore.getState()) });
 
-    const sourceRows = copySourceRows({ members, nodes, labelOf: () => "Machine" });
+    const sourceRows = copySourceRows({ members, nodes, labelOf: () => t("copy.machine") }, t);
     const sourceRow =
       sourceRows.find((row) => row.key === picked.sourceKey && row.selectable) ??
       initialCopySource(sourceRows, input.project);
@@ -334,17 +343,17 @@ export function createCopyForm(
           environmentId === sourceRow?.ref.environmentId && id === sourceRow.ref.projectId,
       ) ?? null;
     const source = readSource(sourceProject, nodes);
-    const title = sourceProject?.name ?? members[0]?.name ?? "Project";
-    const sourceLabel = sourceRow?.label ?? "the source";
+    const title = sourceProject?.name ?? members[0]?.name ?? t("copy.thisProject");
+    const sourceLabel = sourceRow?.label ?? t("copy.source");
     // Where this checkout was copied to last time.
     const remembered = sourceRow ? copies.destinations.read(sourceRow.ref) : null;
 
-    const cards = copyTargetCards({ nodes, members, nowMs: openedAt });
+    const cards = copyTargetCards({ nodes, members, nowMs: openedAt }, t);
     // A stopped copy goes on only to its own machine, waiting for it if it is not back yet.
     const resumeLabel =
       nodes.find((node) => node.environmentId === resumeRecord?.targetEnvironmentId)?.label ??
-      "its machine";
-    const pin = copyResumePin({ record: resumeRecord ?? null, cards, targetLabel: resumeLabel });
+      t("copy.theMachine");
+    const pin = copyResumePin({ record: resumeRecord ?? null, cards, targetLabel: resumeLabel }, t);
     const pickedCard = cards.find((card) => card.node.environmentId === picked.targetId);
     const targetId =
       pin !== null
@@ -357,7 +366,7 @@ export function createCopyForm(
               remembered?.targetEnvironmentId ?? null,
             );
     const targetNode = cards.find((card) => card.node.environmentId === targetId)?.node ?? null;
-    const targetLabel = targetNode?.label ?? "the destination";
+    const targetLabel = targetNode?.label ?? t("copy.destination");
     const held = targetHold.hold(targetId);
     const support = targetNode?.projectCopySupport ?? "unknown";
 
@@ -390,7 +399,7 @@ export function createCopyForm(
       destination: folder.suggestion,
     };
     const optionsWith = (target: ProjectCopyTargetFacts) =>
-      source.facts && targetNode ? planCopyOptions(source.facts, target, picked.choices) : null;
+      source.facts && targetNode ? planCopyOptions(source.facts, target, picked.choices, t) : null;
     const draft = optionsWith(facts);
     const remoteUrl = draft?.modes.clone.available ? draft.modes.clone.remoteUrl : null;
     const targetApi = targetId === null ? undefined : apis.read(targetId);
@@ -410,31 +419,34 @@ export function createCopyForm(
     const prefill = options?.setup.command ?? null;
     const runSetup = picked.runSetup ?? prefill !== null;
     const setupCommand = picked.setupCommand ?? prefill ?? "";
-    const followUp = projectCopyFollowUpDefaults({ title, targetLabel, targetConfig: config });
+    const followUp = projectCopyFollowUpDefaults({ title, targetLabel, targetConfig: config }, t);
     const followUpPrompt = picked.followUpPrompt ?? followUp.prompt;
     const followUpInvalid =
       picked.followUp && (followUp.modelSelection === null || followUpPrompt.trim() === "");
     const blockedReason =
       pin?.waitingReason ??
-      copyFormBlockedReason({
-        title,
-        sourceLabel,
-        targetLabel,
-        hasSource: sourceRow !== null,
-        sourceError: source.error,
-        sourceChecked: source.facts !== null,
-        targetHoldError: held.status === "failed" ? held.error : null,
-        targetSupport: support,
-        options,
-        destination: folder.suggestion,
-        destinationError: folder.error,
-        // The phone holds direct machines without slots and few Hub ones at once.
-        capReason: null,
-        setupInvalid: runSetup && setupCommand.trim() === "",
-        followUpProblem: followUpInvalid
-          ? (followUp.unavailableReason ?? "Write what the agent should do.")
-          : null,
-      });
+      copyFormBlockedReason(
+        {
+          title,
+          sourceLabel,
+          targetLabel,
+          hasSource: sourceRow !== null,
+          sourceError: source.error,
+          sourceChecked: source.facts !== null,
+          targetHoldError: held.status === "failed" ? held.error : null,
+          targetSupport: support,
+          options,
+          destination: folder.suggestion,
+          destinationError: folder.error,
+          // The phone holds direct machines without slots and few Hub ones at once.
+          capReason: null,
+          setupInvalid: runSetup && setupCommand.trim() === "",
+          followUpProblem: followUpInvalid
+            ? (followUp.unavailableReason ?? t("copy.promptRequired"))
+            : null,
+        },
+        t,
+      );
     return {
       members,
       sourceRows,
@@ -514,7 +526,7 @@ export function createCopyForm(
     });
     // Never a new copy in place of the stopped one: that takes discarding it first.
     const mismatch = copyResumeMismatch(pin, resume);
-    if (mismatch !== null) return refuse(mismatch);
+    if (mismatch !== null) return refuse(translator()("copy.different"));
     attempt.write({ starting: true, error: null });
     try {
       const { copyId } = await copies.manager.startManagedProjectCopy({
@@ -545,7 +557,7 @@ export function createCopyForm(
         }),
       };
     } catch (cause) {
-      return refuse(errorText(cause, "The copy did not start."));
+      return refuse(errorText(cause, translator()("copy.startFailed")));
     }
   }
 

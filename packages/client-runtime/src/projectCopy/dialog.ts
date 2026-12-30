@@ -8,8 +8,9 @@
 //        progress types and the import snapshot. The dialog and the Copies
 //        block render these; the coordinator decides what is possible.
 
+import type { ProjectToolsTranslator } from "../i18n/catalogs/en/mobileProjectTools.ts";
 import type { ProjectCopyJobRecord } from "./jobRecord.ts";
-import type { CopyDestinationSuggestion, ProjectCopyMode } from "./plan.ts";
+import { copyFolderRefusal, type CopyDestinationSuggestion, type ProjectCopyMode } from "./plan.ts";
 import type { ProjectCopyProgress } from "./run.ts";
 import type { NodeCatalogEntry } from "../state/nodes/index.ts";
 import type { EnvironmentId, ProjectId, ScopedProjectRef, VcsStatusResult } from "@ryco/contracts";
@@ -40,6 +41,10 @@ export interface CopyTextSegment {
 
 const mono = (text: string): CopyTextSegment => ({ text, mono: true });
 const plain = (text: string): CopyTextSegment => ({ text });
+
+/** Let a translation move the path or command without losing the fixed-width span. */
+const localizedSegments = (parts: ReadonlyArray<string | CopyTextSegment>): CopyTextSegment[] =>
+  parts.map((part) => (typeof part === "string" ? plain(part) : part));
 
 export function copySegmentsText(segments: ReadonlyArray<CopyTextSegment>): string {
   return segments.map((segment) => segment.text).join("");
@@ -98,11 +103,14 @@ export function copyCheckoutKey(ref: ScopedProjectRef): string {
 }
 
 /** The From rows: every checkout of the project, offline nodes disabled. */
-export function copySourceRows(input: {
-  readonly members: ReadonlyArray<CopyCheckoutMember>;
-  readonly nodes: ReadonlyArray<NodeCatalogEntry>;
-  readonly labelOf: (environmentId: EnvironmentId) => string;
-}): CopySourceRow[] {
+export function copySourceRows(
+  input: {
+    readonly members: ReadonlyArray<CopyCheckoutMember>;
+    readonly nodes: ReadonlyArray<NodeCatalogEntry>;
+    readonly labelOf: (environmentId: EnvironmentId) => string;
+  },
+  t?: ProjectToolsTranslator,
+): CopySourceRow[] {
   return input.members.map((member) => {
     const node = input.nodes.find((entry) => entry.environmentId === member.environmentId) ?? null;
     const label = node?.label ?? input.labelOf(member.environmentId);
@@ -116,7 +124,9 @@ export function copySourceRows(input: {
       path: member.cwd,
       displayPath: displayProjectPath(member.cwd),
       selectable: !offline,
-      reason: offline ? `${label} is offline` : null,
+      reason: offline
+        ? (t?.("copy.nodeOffline", { machine: label }) ?? `${label} is offline`)
+        : null,
       offline,
     };
   });
@@ -161,27 +171,42 @@ export function copyTargetUpdateReason(label: string): string {
 }
 
 /** The To cards: every node, those that can't take the copy disabled with why. */
-export function copyTargetCards(input: {
-  readonly nodes: ReadonlyArray<NodeCatalogEntry>;
-  readonly members: ReadonlyArray<CopyCheckoutMember>;
-  readonly nowMs: number;
-}): CopyTargetCard[] {
+export function copyTargetCards(
+  input: {
+    readonly nodes: ReadonlyArray<NodeCatalogEntry>;
+    readonly members: ReadonlyArray<CopyCheckoutMember>;
+    readonly nowMs: number;
+  },
+  t?: ProjectToolsTranslator,
+): CopyTargetCard[] {
   return input.nodes.map((node) => {
     const checkout = input.members.find((member) => member.environmentId === node.environmentId);
     if (checkout) {
-      const sub = `has it · ${displayProjectPath(checkout.cwd)}`;
+      const sub =
+        t?.("copy.alreadyHere", { path: displayProjectPath(checkout.cwd) }) ??
+        `has it · ${displayProjectPath(checkout.cwd)}`;
       return { node, state: "has-it", selectable: false, sub, reason: sub };
     }
     if (node.presence === "offline") {
       const sub = describeNodePresence(node, input.nowMs).text;
-      return { node, state: "offline", selectable: false, sub, reason: `${node.label} is offline` };
+      return {
+        node,
+        state: "offline",
+        selectable: false,
+        sub,
+        reason: t?.("copy.nodeOffline", { machine: node.label }) ?? `${node.label} is offline`,
+      };
     }
     if (node.projectCopySupport === "no") {
-      const reason = copyTargetUpdateReason(node.label);
+      const reason =
+        t?.("copy.update", { machine: node.label }) ?? copyTargetUpdateReason(node.label);
       return { node, state: "outdated", selectable: false, sub: reason, reason };
     }
     if (!node.canMutate && node.presence === "online") {
-      const reason = node.mutateBlockedReason ?? `You can't add projects on ${node.label}`;
+      const reason =
+        t?.("copy.notAllowed", { machine: node.label }) ??
+        node.mutateBlockedReason ??
+        `You can't add projects on ${node.label}`;
       return { node, state: "blocked", selectable: false, sub: reason, reason };
     }
     const os = nodeOsLabel(node.platformOs);
@@ -190,11 +215,20 @@ export function copyTargetCards(input: {
         node,
         state: "unknown",
         selectable: true,
-        sub: os ?? describeNodePresence(node, input.nowMs).text,
+        sub:
+          os ??
+          t?.(node.presence === "online" ? "copy.online" : "copy.connecting") ??
+          describeNodePresence(node, input.nowMs).text,
         reason: null,
       };
     }
-    return { node, state: "ready", selectable: true, sub: os ?? "online", reason: null };
+    return {
+      node,
+      state: "ready",
+      selectable: true,
+      sub: os ?? t?.("copy.online") ?? "online",
+      reason: null,
+    };
   });
 }
 
@@ -205,7 +239,11 @@ const asSentence = (text: string): string => (/[.!?]$/u.test(text) ? text : `${t
  * it (or are offline) is "already on every online node"; otherwise it says
  * why the others can't, such as a Ryco to update (A23).
  */
-export function copyNoTargetMessage(title: string, cards: ReadonlyArray<CopyTargetCard>): string {
+export function copyNoTargetMessage(
+  title: string,
+  cards: ReadonlyArray<CopyTargetCard>,
+  t?: ProjectToolsTranslator,
+): string {
   const reasons = new Set<string>();
   for (const card of cards) {
     if ((card.state === "outdated" || card.state === "blocked") && card.reason !== null) {
@@ -213,9 +251,15 @@ export function copyNoTargetMessage(title: string, cards: ReadonlyArray<CopyTarg
     }
   }
   if (reasons.size === 0) {
-    return `${title} is already on every online node. Add a node to copy it somewhere new.`;
+    return (
+      t?.("copy.allHaveIt", { project: title }) ??
+      `${title} is already on every online node. Add a node to copy it somewhere new.`
+    );
   }
-  return [`No node can take a copy of ${title} right now.`, ...reasons].join(" ");
+  return [
+    t?.("copy.noneReady", { project: title }) ?? `No node can take a copy of ${title} right now.`,
+    ...reasons,
+  ].join(" ");
 }
 
 /**
@@ -257,17 +301,18 @@ export function copyAlreadyOn(cards: ReadonlyArray<CopyTargetCard>): CopyTargetC
 /** The tag beside the destination path. */
 export function copyFolderTag(
   suggestion: CopyDestinationSuggestion | null,
+  t?: ProjectToolsTranslator,
 ): { readonly text: string; readonly tone: "muted" | "warning" | "info" } | null {
   if (suggestion === null) return null;
   switch (suggestion.status) {
     case "available":
       return suggestion.preview.state === "exists-empty"
-        ? { text: "empty folder", tone: "muted" }
-        : { text: "new folder", tone: "muted" };
+        ? { text: t?.("copy.folder.empty") ?? "empty folder", tone: "muted" }
+        : { text: t?.("copy.folder.new") ?? "new folder", tone: "muted" };
     case "renamed":
-      return { text: "renamed, folder exists", tone: "warning" };
+      return { text: t?.("copy.folder.renamed") ?? "renamed, folder exists", tone: "warning" };
     case "link":
-      return { text: "existing checkout", tone: "info" };
+      return { text: t?.("copy.folder.existing") ?? "existing checkout", tone: "info" };
     case "existing-project":
     case "blocked":
       return null;
@@ -279,67 +324,114 @@ export function copyFolderTag(
  * place as on X" / "<path> doesn't exist on D, so this uses <path> instead"),
  * or what is wrong with it.
  */
-export function copyFolderNote(input: {
-  readonly suggestion: CopyDestinationSuggestion | null;
-  readonly manual: boolean;
-  /** The manual folder is the one used the last time this checkout was copied there. */
-  readonly remembered?: boolean | undefined;
-  readonly sourceLabel: string;
-  readonly targetLabel: string;
-  readonly targetHome: string | null;
-  readonly projectTitle: string;
-}): { readonly segments: ReadonlyArray<CopyTextSegment>; readonly tone: "muted" | "negative" } {
+export function copyFolderNote(
+  input: {
+    readonly suggestion: CopyDestinationSuggestion | null;
+    readonly manual: boolean;
+    /** The manual folder is the one used the last time this checkout was copied there. */
+    readonly remembered?: boolean | undefined;
+    readonly sourceLabel: string;
+    readonly targetLabel: string;
+    readonly targetHome: string | null;
+    readonly projectTitle: string;
+  },
+  t?: ProjectToolsTranslator,
+): { readonly segments: ReadonlyArray<CopyTextSegment>; readonly tone: "muted" | "negative" } {
   const { suggestion, targetLabel } = input;
   if (suggestion === null) {
-    return { segments: [plain(`Checking ${targetLabel}…`)], tone: "muted" };
+    return {
+      segments: [
+        plain(t?.("copy.checking", { machine: targetLabel }) ?? `Checking ${targetLabel}…`),
+      ],
+      tone: "muted",
+    };
   }
   if (suggestion.status === "blocked") {
     return {
-      segments: [plain(suggestion.detail ?? `Ryco can't use this folder on ${targetLabel}.`)],
+      segments: [
+        plain(
+          t
+            ? copyFolderRefusal(suggestion, t)
+            : (suggestion.detail ?? `Ryco can't use this folder on ${targetLabel}.`),
+        ),
+      ],
       tone: "negative",
     };
   }
   if (suggestion.status === "existing-project") {
     return {
-      segments: [plain(`${input.projectTitle} is already a project there.`)],
+      segments: [
+        plain(
+          t?.("copy.folder.already", { project: input.projectTitle }) ??
+            `${input.projectTitle} is already a project there.`,
+        ),
+      ],
       tone: "negative",
     };
   }
   if (suggestion.status === "link") {
     return {
-      segments: [
-        plain(`Already a checkout of ${input.projectTitle} on ${targetLabel}. Linking adds it as `),
-        plain("a project without copying anything."),
-      ],
+      segments: t
+        ? [plain(t("copy.folder.link", { machine: targetLabel, project: input.projectTitle }))]
+        : [
+            plain(
+              `Already a checkout of ${input.projectTitle} on ${targetLabel}. Linking adds it as `,
+            ),
+            plain("a project without copying anything."),
+          ],
       tone: "muted",
     };
   }
   if (input.manual) {
     return {
       segments: [
-        plain(input.remembered ? "The folder you used last time." : "You picked this folder."),
+        plain(
+          t?.(input.remembered ? "copy.folder.last" : "copy.folder.picked") ??
+            (input.remembered ? "The folder you used last time." : "You picked this folder."),
+        ),
       ],
       tone: "muted",
     };
   }
   if (suggestion.basis === "same-place") {
-    return { segments: [plain(`Same place as on ${input.sourceLabel}.`)], tone: "muted" };
-  }
-  const parent = parentOfNodePath(suggestion.takenPath ?? suggestion.path);
-  const shownParent = displayProjectPath(parent, input.targetHome);
-  if (suggestion.missingMirroredParent !== null) {
     return {
       segments: [
-        mono(displayProjectPath(suggestion.missingMirroredParent, input.targetHome)),
-        plain(` doesn’t exist on ${targetLabel}, so this uses `),
-        mono(shownParent),
-        plain(" instead."),
+        plain(
+          t?.("copy.folder.same", { machine: input.sourceLabel }) ??
+            `Same place as on ${input.sourceLabel}.`,
+        ),
       ],
       tone: "muted",
     };
   }
+  const parent = parentOfNodePath(suggestion.takenPath ?? suggestion.path);
+  const shownParent = displayProjectPath(parent, input.targetHome);
+  if (suggestion.missingMirroredParent !== null) {
+    const missing = mono(displayProjectPath(suggestion.missingMirroredParent, input.targetHome));
+    return {
+      segments: t
+        ? localizedSegments(
+            t.rich("copy.folder.missing", {
+              machine: targetLabel,
+              missing,
+              folder: mono(shownParent),
+            }),
+          )
+        : [
+            missing,
+            plain(` doesn’t exist on ${targetLabel}, so this uses `),
+            mono(shownParent),
+            plain(" instead."),
+          ],
+      tone: "muted",
+    };
+  }
   return {
-    segments: [plain("Uses "), mono(shownParent), plain(`, the code folder on ${targetLabel}.`)],
+    segments: t
+      ? localizedSegments(
+          t.rich("copy.folder.code", { machine: targetLabel, folder: mono(shownParent) }),
+        )
+      : [plain("Uses "), mono(shownParent), plain(`, the code folder on ${targetLabel}.`)],
     tone: "muted",
   };
 }
@@ -388,21 +480,46 @@ export function shortSetupCommand(command: string): string {
  * The one-line Options summary: "+ 2 uncommitted changes · 1 unpushed commit ·
  * settings · runs `bun install …`" ("Nothing extra" when it brings nothing).
  */
-export function copyOptionsSummary(input: CopyOptionsSummaryInput): ReadonlyArray<CopyTextSegment> {
+export function copyOptionsSummary(
+  input: CopyOptionsSummaryInput,
+  t?: ProjectToolsTranslator,
+): ReadonlyArray<CopyTextSegment> {
   const parts: CopyTextSegment[][] = [];
   if (input.mode !== "link") {
-    if (input.changes > 0) parts.push([plain(formatCount(input.changes, "uncommitted change"))]);
-    if (input.commits > 0) parts.push([plain(formatCount(input.commits, "unpushed commit"))]);
+    if (input.changes > 0)
+      parts.push([
+        plain(
+          t?.("copy.summary.changes", { count: input.changes }) ??
+            formatCount(input.changes, "uncommitted change"),
+        ),
+      ]);
+    if (input.commits > 0)
+      parts.push([
+        plain(
+          t?.("copy.summary.commits", { count: input.commits }) ??
+            formatCount(input.commits, "unpushed commit"),
+        ),
+      ]);
     if (input.ignoredFiles > 0) {
-      parts.push([plain(formatCount(input.ignoredFiles, input.ignoredFileNoun ?? "ignored file"))]);
+      parts.push([
+        plain(
+          t?.("copy.summary.ignored", { count: input.ignoredFiles }) ??
+            formatCount(input.ignoredFiles, input.ignoredFileNoun ?? "ignored file"),
+        ),
+      ]);
     }
   }
-  if (input.copySettings) parts.push([plain("settings")]);
+  if (input.copySettings) parts.push([plain(t?.("copy.summary.settings") ?? "settings")]);
   if (input.setupCommand !== null && input.setupCommand.trim().length > 0) {
-    parts.push([plain("runs "), mono(shortSetupCommand(input.setupCommand))]);
+    const command = mono(shortSetupCommand(input.setupCommand));
+    parts.push(
+      t
+        ? localizedSegments(t.rich("copy.summary.command", { command }))
+        : [plain("runs "), command],
+    );
   }
-  if (input.followUp) parts.push([plain("an agent finishes setup")]);
-  if (parts.length === 0) return [plain("Nothing extra")];
+  if (input.followUp) parts.push([plain(t?.("copy.summary.agent") ?? "an agent finishes setup")]);
+  if (parts.length === 0) return [plain(t?.("copy.summary.none") ?? "Nothing extra")];
   const segments: CopyTextSegment[] = [plain("+ ")];
   parts.forEach((part, index) => {
     if (index > 0) segments.push(plain(" · "));
@@ -508,50 +625,71 @@ function firstLine(command: string): string {
 export function copyImportStepLabel(
   id: ProjectImportStepId,
   context: CopyProgressContext,
+  t?: ProjectToolsTranslator,
 ): ReadonlyArray<CopyTextSegment> {
   switch (id) {
-    case "preflight":
-      return context.mode === "link"
-        ? [plain("Check "), mono(displayProjectPath(context.destinationPath, context.targetHome))]
-        : [plain("Create "), mono(displayProjectPath(context.destinationPath, context.targetHome))];
-    case "clone":
-      return context.mode === "send-files"
-        ? [plain("Unpack the files")]
-        : context.remoteUrl
-          ? [plain("Clone "), mono(displayRemoteUrl(context.remoteUrl))]
-          : [plain("Clone the repository")];
+    case "preflight": {
+      const folder = mono(displayProjectPath(context.destinationPath, context.targetHome));
+      return t
+        ? localizedSegments(
+            t.rich(context.mode === "link" ? "copy.step.check" : "copy.step.create", { folder }),
+          )
+        : [plain(context.mode === "link" ? "Check " : "Create "), folder];
+    }
+    case "clone": {
+      if (context.mode === "send-files")
+        return [plain(t?.("copy.step.unpack") ?? "Unpack the files")];
+      if (!context.remoteUrl) return [plain(t?.("copy.step.cloneRepo") ?? "Clone the repository")];
+      const remote = mono(displayRemoteUrl(context.remoteUrl));
+      return t
+        ? localizedSegments(t.rich("copy.step.clone", { remote }))
+        : [plain("Clone "), remote];
+    }
     case "remotes":
-      return [plain("Add the remotes")];
+      return [plain(t?.("copy.step.remotes") ?? "Add the remotes")];
     case "commits":
-      return [plain("Add the unpushed commits")];
-    case "checkout":
-      return context.branch
-        ? [plain("Check out "), mono(context.branch)]
-        : [plain("Check out the branch")];
+      return [plain(t?.("copy.step.commits") ?? "Add the unpushed commits")];
+    case "checkout": {
+      if (!context.branch)
+        return [plain(t?.("copy.step.checkoutBranch") ?? "Check out the branch")];
+      const branch = mono(context.branch);
+      return t
+        ? localizedSegments(t.rich("copy.step.checkout", { branch }))
+        : [plain("Check out "), branch];
+    }
     case "changes":
       return context.changeCount > 0
         ? [
             plain(
-              `Apply ${context.changeCount} uncommitted change${context.changeCount === 1 ? "" : "s"}`,
+              t?.("copy.step.changesCount", { count: context.changeCount }) ??
+                `Apply ${context.changeCount} uncommitted change${context.changeCount === 1 ? "" : "s"}`,
             ),
           ]
-        : [plain("Apply the uncommitted changes")];
+        : [plain(t?.("copy.step.changes") ?? "Apply the uncommitted changes")];
     case "submodules":
-      return [plain("Update submodules")];
+      return [plain(t?.("copy.step.submodules") ?? "Update submodules")];
     case "lfs":
-      return [plain("Fetch large files")];
+      return [plain(t?.("copy.step.lfs") ?? "Fetch large files")];
     case "register":
-      return [plain(`Add the project on ${context.targetLabel}`)];
+      return [
+        plain(
+          t?.("copy.step.register", { machine: context.targetLabel }) ??
+            `Add the project on ${context.targetLabel}`,
+        ),
+      ];
     case "settings":
-      return [plain("Copy project settings")];
+      return [plain(t?.("copy.step.settings") ?? "Copy project settings")];
     case "avatar":
-      return [plain("Copy the avatar")];
-    case "setup":
-      return context.setupCommand
-        ? [plain("Run "), mono(firstLine(context.setupCommand))]
-        : [plain("Run the setup command")];
+      return [plain(t?.("copy.step.avatar") ?? "Copy the avatar")];
+    case "setup": {
+      if (!context.setupCommand) return [plain(t?.("copy.step.setup") ?? "Run the setup command")];
+      const command = mono(firstLine(context.setupCommand));
+      return t
+        ? localizedSegments(t.rich("copy.step.command", { command }))
+        : [plain("Run "), command];
+    }
     case "follow-up":
-      return [plain("Start the setup thread")];
+      return [plain(t?.("copy.step.followUp") ?? "Start the setup thread")];
   }
 }
 
@@ -577,12 +715,13 @@ function importStepRow(
   step: ProjectImportStep,
   snapshot: ProjectImportSnapshot,
   context: CopyProgressContext,
+  t?: ProjectToolsTranslator,
 ): CopyProgressStep {
   const status: CopyStepStatus = step.status === "skipped" ? "done" : step.status;
   const running = status === "running";
   return {
     id: step.id,
-    label: copyImportStepLabel(step.id, context),
+    label: copyImportStepLabel(step.id, context, t),
     status,
     percent: running ? step.progressPercent : null,
     log:
@@ -651,6 +790,7 @@ export function copyProgressSteps(
   progress: ProjectCopyProgress,
   context: CopyProgressContext,
   throughput: ProjectCopyThroughput | null = null,
+  t?: ProjectToolsTranslator,
 ): CopyProgressStep[] {
   const snapshot = progress.importSnapshot;
   const uploads = context.uploads && context.sourceLabel !== null;
@@ -682,7 +822,8 @@ export function copyProgressSteps(
           ? (progress.error?.message ?? null)
           : status === "running"
             ? reconnecting
-              ? `Reconnecting to ${context.targetLabel}…`
+              ? (t?.("copy.reconnecting", { machine: context.targetLabel }) ??
+                `Reconnecting to ${context.targetLabel}…`)
               : (extra.log ?? null)
             : null,
       weight: STEP_WEIGHTS[id]!,
@@ -690,10 +831,22 @@ export function copyProgressSteps(
   };
 
   const steps: CopyProgressStep[] = [
-    clientStep("connect", [plain(`Connect to ${context.targetLabel}`)]),
+    clientStep("connect", [
+      plain(
+        t?.("copy.step.connect", { machine: context.targetLabel }) ??
+          `Connect to ${context.targetLabel}`,
+      ),
+    ]),
   ];
   if (uploads) {
-    steps.push(clientStep("prepare", [plain(`Prepare the files on ${context.sourceLabel}`)]));
+    steps.push(
+      clientStep("prepare", [
+        plain(
+          t?.("copy.step.prepare", { machine: context.sourceLabel }) ??
+            `Prepare the files on ${context.sourceLabel}`,
+        ),
+      ]),
+    );
     const measuring = progress.phase === "upload" && progress.totalBytes > 0;
     steps.push(
       clientStep(
@@ -701,8 +854,10 @@ export function copyProgressSteps(
         [
           plain(
             context.mode === "send-files"
-              ? `Send files from ${context.sourceLabel}`
-              : `Send local work from ${context.sourceLabel}`,
+              ? (t?.("copy.step.send", { machine: context.sourceLabel }) ??
+                  `Send files from ${context.sourceLabel}`)
+              : (t?.("copy.step.local", { machine: context.sourceLabel }) ??
+                  `Send local work from ${context.sourceLabel}`),
           ),
         ],
         {
@@ -710,7 +865,7 @@ export function copyProgressSteps(
             ? Math.round((progress.uploadedBytes / progress.totalBytes) * 100)
             : null,
           log: measuring
-            ? formatCopyUpload(progress.uploadedBytes, progress.totalBytes, throughput)
+            ? formatCopyUpload(progress.uploadedBytes, progress.totalBytes, throughput, t)
             : null,
         },
       ),
@@ -719,7 +874,7 @@ export function copyProgressSteps(
   if (snapshot !== null) {
     for (const step of snapshot.steps) {
       if (step.status === "skipped") continue;
-      steps.push(importStepRow(step, snapshot, context));
+      steps.push(importStepRow(step, snapshot, context, t));
     }
     return steps;
   }
@@ -728,7 +883,7 @@ export function copyProgressSteps(
     const refused = failed && position === CLIENT_POSITION.import && index === 0;
     steps.push({
       id,
-      label: copyImportStepLabel(id, context),
+      label: copyImportStepLabel(id, context, t),
       status: position === CLIENT_POSITION.done ? "done" : refused ? "failed" : "pending",
       percent: null,
       log: refused ? (progress.error?.message ?? null) : null,
@@ -764,17 +919,28 @@ export function copyProgressFooter(
   progress: ProjectCopyProgress,
   targetLabel: string,
   throughput: ProjectCopyThroughput | null = null,
+  t?: ProjectToolsTranslator,
 ): string {
-  if (progress.canCloseClient) return `Runs on ${targetLabel}; you can close Ryco.`;
+  if (progress.canCloseClient)
+    return (
+      t?.("copy.footer.running", { machine: targetLabel }) ??
+      `Runs on ${targetLabel}; you can close Ryco.`
+    );
   if (progress.totalBytes > 0) {
     // Once the speed is known, the time left says more than the sizes (the step shows both).
     const status =
       throughput?.secondsLeft != null
-        ? formatCopyTimeLeft(throughput.secondsLeft)
-        : formatCopyTransfer(progress.uploadedBytes, progress.totalBytes);
-    return `Keep Ryco open until the upload finishes (${status}).`;
+        ? formatCopyTimeLeft(throughput.secondsLeft, t)
+        : formatCopyTransfer(progress.uploadedBytes, progress.totalBytes, t);
+    return (
+      t?.("copy.footer.upload", { status }) ??
+      `Keep Ryco open until the upload finishes (${status}).`
+    );
   }
-  return `Keep Ryco open until ${targetLabel} starts the copy.`;
+  return (
+    t?.("copy.footer.wait", { machine: targetLabel }) ??
+    `Keep Ryco open until ${targetLabel} starts the copy.`
+  );
 }
 
 /* ───────── Copies block (A36(3)) ───────── */

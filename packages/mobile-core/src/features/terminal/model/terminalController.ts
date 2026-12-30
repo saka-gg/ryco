@@ -121,6 +121,8 @@ export interface TerminalControllerPorts {
   readonly historyMirrors?: TerminalHistoryMirrorCache;
   /** Shows the scrollback `historyMirrors` kept at once, read-only until the node has answered. */
   readonly showsKeptHistory?: boolean;
+  /** The native app uses the current language when restoring a long history. */
+  readonly historyOmissionMarker?: () => string;
   /**
    * Asks for the shown terminal again whenever its machine is back, before anything is typed, also
    * when the connection is the same one: a machine that restarted lost its shells and does not say
@@ -851,7 +853,7 @@ export class TerminalController {
         type: "hydrate",
         terminalId: surface.terminalId,
         hydration,
-        history: boundTerminalHistory(history),
+        history: boundTerminalHistory(history, undefined, this.#ports.historyOmissionMarker?.()),
       })
     ) {
       this.#failRenderer();
@@ -1128,7 +1130,7 @@ export class TerminalController {
       terminalId: surface.terminalId,
       // Its acknowledgement matches no pending hydration, so it never makes input possible.
       hydration: ++this.#hydrationCounter,
-      history: boundTerminalHistory(history),
+      history: boundTerminalHistory(history, undefined, this.#ports.historyOmissionMarker?.()),
     });
   }
 

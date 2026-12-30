@@ -29,6 +29,7 @@
  *
  * Loaded only with the move dialog (subpath `@ryco/client-runtime/state/threads/continueElsewhere`).
  */
+import type { ProjectToolsTranslator } from "../../i18n/catalogs/en/mobileProjectTools.ts";
 import type {
   EnvironmentId,
   ProjectId,
@@ -301,6 +302,8 @@ export type ContinueElsewhereOutcome =
   | { readonly status: "cancelled" };
 
 export interface StartContinueElsewhereInput {
+  /** Optional words for local notices. The carried chat itself is unchanged. */
+  readonly translate?: () => ProjectToolsTranslator;
   readonly source: {
     readonly environmentId: EnvironmentId;
     readonly label: string;
@@ -537,11 +540,14 @@ export function continueElsewhereAttachments(
  * Whether a move fits through the Hub, from the export's estimates and the attachments' bytes:
  * the message to show before anything is packed, or null. A direct connection has no cap.
  */
-export function continueElsewhereSizeCheck(input: {
-  readonly relayed: boolean;
-  readonly estimates: ReadonlyArray<ProjectExportArtifactEstimate> | null;
-  readonly attachmentBytes: number;
-}): string | null {
+export function continueElsewhereSizeCheck(
+  input: {
+    readonly relayed: boolean;
+    readonly estimates: ReadonlyArray<ProjectExportArtifactEstimate> | null;
+    readonly attachmentBytes: number;
+  },
+  t?: ProjectToolsTranslator,
+): string | null {
   if (!input.relayed) return null;
   let bytes = input.attachmentBytes;
   for (const estimate of input.estimates ?? []) {
@@ -550,7 +556,7 @@ export function continueElsewhereSizeCheck(input: {
       bytes += estimate.estimatedBytes;
     }
   }
-  return bytes > PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES ? relayTooLargeMessage(bytes) : null;
+  return bytes > PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES ? relayTooLargeMessage(bytes, t) : null;
 }
 
 /** The newest reply a move ends at: its turn's last finished assistant message. */
@@ -615,10 +621,17 @@ export function continueElsewhereUnansweredPrompts(input: {
 }
 
 /** "a.psd, b.bin and 3 more": the paths an inspection lists, with what it left out. */
-function listedLfsPaths(paths: ReadonlyArray<string>, count: number): string {
+function listedLfsPaths(
+  paths: ReadonlyArray<string>,
+  count: number,
+  t?: ProjectToolsTranslator,
+): string {
   const shown = paths.slice(0, 5);
   const more = Math.max(count, paths.length) - shown.length;
-  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+  const listed = shown.join(", ");
+  return more > 0
+    ? (t?.("move.morePaths", { paths: listed, count: more }) ?? `${listed} and ${more} more`)
+    : listed;
 }
 
 /**
@@ -628,48 +641,57 @@ function listedLfsPaths(paths: ReadonlyArray<string>, count: number): string {
  * the move goes through it. An inspection from a node that predates `lfsChanges` passes the
  * LFS check; the export's own refusal (`continueElsewhereWorkspace`) still stops it.
  */
-export function continueElsewhereExportCheck(input: {
-  readonly relayed: boolean;
-  readonly inspection: Pick<ProjectExportInspection, "estimates" | "lfsChanges"> | null;
-  readonly attachmentBytes: number;
-}): string | null {
+export function continueElsewhereExportCheck(
+  input: {
+    readonly relayed: boolean;
+    readonly inspection: Pick<ProjectExportInspection, "estimates" | "lfsChanges"> | null;
+    readonly attachmentBytes: number;
+  },
+  t?: ProjectToolsTranslator,
+): string | null {
   const lfs = input.inspection?.lfsChanges;
   if (lfs !== undefined && (lfs.uncommittedCount > 0 || lfs.uncommittedPaths.length > 0)) {
-    return CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(
-      listedLfsPaths(lfs.uncommittedPaths, lfs.uncommittedCount),
+    const paths = listedLfsPaths(lfs.uncommittedPaths, lfs.uncommittedCount, t);
+    return (
+      t?.("move.lfsUncommitted", { paths }) ?? CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(paths)
     );
   }
   if (lfs !== undefined && (lfs.unpushedCount > 0 || lfs.unpushedPaths.length > 0)) {
-    return CONTINUE_ELSEWHERE_COPY.blocked.lfsUnpushed(
-      listedLfsPaths(lfs.unpushedPaths, lfs.unpushedCount),
-    );
+    const paths = listedLfsPaths(lfs.unpushedPaths, lfs.unpushedCount, t);
+    return t?.("move.lfsUnpushed", { paths }) ?? CONTINUE_ELSEWHERE_COPY.blocked.lfsUnpushed(paths);
   }
-  return continueElsewhereSizeCheck({
-    relayed: input.relayed,
-    estimates: input.inspection?.estimates ?? null,
-    attachmentBytes: input.attachmentBytes,
-  });
+  return continueElsewhereSizeCheck(
+    {
+      relayed: input.relayed,
+      estimates: input.inspection?.estimates ?? null,
+      attachmentBytes: input.attachmentBytes,
+    },
+    t,
+  );
 }
 
 /** The carried conversation: every message up to the newest settled reply, approval-required. */
-export function buildContinueElsewhereHistory(input: {
-  readonly read: CarriedForkSourceRead;
-  readonly source: StartContinueElsewhereInput["source"];
-  /** The machine it moves to, named on its divider there. */
-  readonly targetLabel?: string;
-  readonly model: CarriedThreadHistory["model"];
-  readonly state: CarriedThreadState | undefined;
-  /** The source's Tasks the thread belongs to, for a target that takes them. */
-  readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly title: string }> | undefined;
-  /** For the unanswered prompts' `createdAt` when the source's is unreadable. */
-  readonly now?: Date | undefined;
-}):
+export function buildContinueElsewhereHistory(
+  input: {
+    readonly read: CarriedForkSourceRead;
+    readonly source: StartContinueElsewhereInput["source"];
+    /** The machine it moves to, named on its divider there. */
+    readonly targetLabel?: string;
+    readonly model: CarriedThreadHistory["model"];
+    readonly state: CarriedThreadState | undefined;
+    /** The source's Tasks the thread belongs to, for a target that takes them. */
+    readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly title: string }> | undefined;
+    /** For the unanswered prompts' `createdAt` when the source's is unreadable. */
+    readonly now?: Date | undefined;
+  },
+  t?: ProjectToolsTranslator,
+):
   | { readonly ok: true; readonly history: CarriedThreadHistory }
   | { readonly ok: false; readonly message: string } {
   const { read } = input;
   const boundary = continueElsewhereBoundary(read);
   if (boundary === undefined)
-    return { ok: false, message: CONTINUE_ELSEWHERE_COPY.blocked.noReply };
+    return { ok: false, message: t?.("move.noReply") ?? CONTINUE_ELSEWHERE_COPY.blocked.noReply };
   const unanswered = continueElsewhereUnansweredPrompts({
     read,
     model: input.model,
@@ -677,14 +699,17 @@ export function buildContinueElsewhereHistory(input: {
     now: input.now ?? new Date(),
   });
   if (unanswered === null)
-    return { ok: false, message: CONTINUE_ELSEWHERE_COPY.blocked.promptTooLong };
+    return {
+      ok: false,
+      message: t?.("move.promptTooLong") ?? CONTINUE_ELSEWHERE_COPY.blocked.promptTooLong,
+    };
   const state = withUnansweredPrompts(input.state, unanswered);
   if (state === "too-many") {
     return {
       ok: false,
-      message: CONTINUE_ELSEWHERE_COPY.blocked.tooManyFollowUps(
-        CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS,
-      ),
+      message:
+        t?.("move.tooMany", { max: CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS }) ??
+        CONTINUE_ELSEWHERE_COPY.blocked.tooManyFollowUps(CARRIED_THREAD_MAX_QUEUED_FOLLOW_UPS),
     };
   }
   const built = buildCarriedThreadHistory({
@@ -730,9 +755,11 @@ function withUnansweredPrompts(
 /** The `workspace` start for an export, or why the checkout can't travel. */
 export function continueElsewhereWorkspace(
   delivery: Pick<ProjectCopyDelivery, "result" | "transfers">,
+  t?: ProjectToolsTranslator,
 ): WorkspaceStart | string {
   const { result, transfers } = delivery;
-  if (result.workingTree.hasConflicts) return CONTINUE_ELSEWHERE_COPY.blocked.conflicts;
+  if (result.workingTree.hasConflicts)
+    return t?.("move.conflicts") ?? CONTINUE_ELSEWHERE_COPY.blocked.conflicts;
   // The export leaves changed LFS files out of the patch; a move must not arrive without them.
   const lfsLeftOut = (result.skipped ?? []).flatMap((entry) =>
     entry.kind === "changes-patch" && entry.reason.startsWith(PROJECT_EXPORT_SKIPPED_LFS_PREFIX)
@@ -740,11 +767,14 @@ export function continueElsewhereWorkspace(
       : [],
   );
   if (lfsLeftOut.length > 0) {
-    return CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(lfsLeftOut.slice(0, 5).join(", "));
+    const paths = lfsLeftOut.slice(0, 5).join(", ");
+    return (
+      t?.("move.lfsUncommitted", { paths }) ?? CONTINUE_ELSEWHERE_COPY.blocked.lfsUncommitted(paths)
+    );
   }
   const commit = result.repository.headOid;
   if (!result.repository.isGitRepository || commit === null) {
-    return CONTINUE_ELSEWHERE_COPY.blocked.detachedUnborn;
+    return t?.("move.noCommit") ?? CONTINUE_ELSEWHERE_COPY.blocked.detachedUnborn;
   }
   const commitsTransferId = transfers["commits-bundle"] ?? null;
   return {
@@ -774,7 +804,7 @@ export {
 } from "./continueElsewhereCarryOver.ts";
 
 export function startContinueElsewhere(input: StartContinueElsewhereInput): ContinueElsewhereRun {
-  const { source, target } = input;
+  const { source, target, translate } = input;
   const cancelController = new AbortController();
   let progress: ContinueElsewhereProgress = { phase: "reading", uploadedBytes: 0, totalBytes: 0 };
   let sentToTarget = false;
@@ -880,7 +910,7 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
       },
       deliver: async (delivery) => {
         warnings = delivery.warnings;
-        const start = continueElsewhereWorkspace(delivery);
+        const start = continueElsewhereWorkspace(delivery, translate?.());
         if (typeof start === "string") {
           failure = new MoveFailure(start, null, null);
           throw new ProjectCopyDeliveryError("export-failed", start);
@@ -891,7 +921,11 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
           failure =
             error instanceof MoveFailure
               ? error
-              : new MoveFailure(errorMessage(error, "The move failed."), null, null);
+              : new MoveFailure(
+                  errorMessage(error, translate?.()("move.failed") ?? "The move failed."),
+                  null,
+                  null,
+                );
           throw new ProjectCopyDeliveryError("import-rejected", failure.message);
         }
       },
@@ -905,7 +939,7 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
     if (outcome.progress.phase === "cancelled") throw new MoveCancelled();
     const error = outcome.progress.error;
     throw new MoveFailure(
-      error?.message ?? "The work couldn't be sent.",
+      error?.message ?? translate?.()("move.notSent") ?? "The work couldn't be sent.",
       null,
       error?.code === "too-large" ? null : { forkKey, sent: null },
     );
@@ -922,7 +956,11 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
       };
       // The export's own strings, checked against the target's schema before anything goes.
       if (!isCarriedInput(request)) {
-        throw new MoveFailure(CONTINUE_ELSEWHERE_COPY.unsendable, null, null);
+        throw new MoveFailure(
+          translate?.()("move.unsendable") ?? CONTINUE_ELSEWHERE_COPY.unsendable,
+          null,
+          null,
+        );
       }
       return { result: await create(request), workspace: start.workspace };
     });
@@ -944,7 +982,11 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
         async (start) => {
           const request = { forkKey, workspace: start.workspace, attachments };
           if (!isArriveInput(request)) {
-            throw new MoveFailure(CONTINUE_ELSEWHERE_COPY.unsendable, null, null);
+            throw new MoveFailure(
+              translate?.()("move.unsendable") ?? CONTINUE_ELSEWHERE_COPY.unsendable,
+              null,
+              null,
+            );
           }
           emit({ phase: "arriving" });
           const arrived = await arrive(request);
@@ -971,8 +1013,15 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
         error instanceof MoveFailure
           ? error
           : error instanceof MoveCancelled
-            ? new MoveFailure("The move was stopped.", null, null)
-            : new MoveFailure(errorMessage(error, "The files couldn't be sent."), null, null);
+            ? new MoveFailure(translate?.()("move.stopped") ?? "The move was stopped.", null, null)
+            : new MoveFailure(
+                errorMessage(
+                  error,
+                  translate?.()("move.filesNotSent") ?? "The files couldn't be sent.",
+                ),
+                null,
+                null,
+              );
       let discarded = false;
       try {
         await input.discardOnTarget?.(opened.threadId);
@@ -994,10 +1043,17 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
       read = await input.readSource(cancelController.signal);
     } catch (error) {
       if (cancelController.signal.aborted) throw new MoveCancelled();
-      throw new MoveFailure(errorMessage(error, "The conversation couldn't be read."), null, {
-        forkKey,
-        sent: input.retry?.sent ?? null,
-      });
+      throw new MoveFailure(
+        errorMessage(
+          error,
+          translate?.()("move.failedRead") ?? "The conversation couldn't be read.",
+        ),
+        null,
+        {
+          forkKey,
+          sent: input.retry?.sent ?? null,
+        },
+      );
     }
     if (cancelController.signal.aborted) throw new MoveCancelled();
     const arrive = input.forkCarriedArrive;
@@ -1029,7 +1085,11 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
         const sourceProviders = input.sourceProviders();
         const model = carriedForkModel(read.thread.modelSelection, sourceProviders);
         if (model === null) {
-          throw new MoveFailure("This thread's provider is not turned on here.", null, null);
+          throw new MoveFailure(
+            translate?.()("move.providerOff") ?? "This thread's provider is not turned on here.",
+            null,
+            null,
+          );
         }
         const state = buildContinueElsewhereState({
           thread: read.thread,
@@ -1038,15 +1098,18 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
         });
         const tasks = await (input.linkedTasks?.() ?? Promise.resolve([])).catch(() => []);
         if (cancelController.signal.aborted) throw new MoveCancelled();
-        const built = buildContinueElsewhereHistory({
-          read,
-          source,
-          targetLabel: target.label,
-          model,
-          state,
-          tasks,
-          now: input.now(),
-        });
+        const built = buildContinueElsewhereHistory(
+          {
+            read,
+            source,
+            targetLabel: target.label,
+            model,
+            state,
+            tasks,
+            now: input.now(),
+          },
+          translate?.(),
+        );
         if (!built.ok) throw new MoveFailure(built.message, null, null);
         history = built.history;
       }
@@ -1071,7 +1134,11 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
           history,
         };
         if (!isCarriedInput(opening)) {
-          throw new MoveFailure(CONTINUE_ELSEWHERE_COPY.unsendable, null, null);
+          throw new MoveFailure(
+            translate?.()("move.unsendable") ?? CONTINUE_ELSEWHERE_COPY.unsendable,
+            null,
+            null,
+          );
         }
         const opened = await create(opening);
         try {
@@ -1117,12 +1184,18 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
         createdAt: input.now().toISOString(),
       } as ThreadContinuationRecordCommand);
     } catch (error) {
-      notMarkedReason = errorMessage(error, "the connection changed");
+      notMarkedReason = errorMessage(
+        error,
+        translate?.()("move.connectionChanged") ?? "the connection changed",
+      );
     }
     const carriedOver = await (
       input.carryOver?.(result, { sourceMarked: notMarkedReason === null }) ?? Promise.resolve([])
     ).catch((error: unknown) => [
-      errorMessage(error, "Some links of the thread stayed on this machine."),
+      errorMessage(
+        error,
+        translate?.()("move.someLinks") ?? "Some links of the thread stayed on this machine.",
+      ),
     ]);
     emit({ phase: "done" });
     return {
@@ -1150,7 +1223,7 @@ export function startContinueElsewhere(input: StartContinueElsewhereInput): Cont
     }
     return {
       status: "failed",
-      message: errorMessage(error, "The move failed."),
+      message: errorMessage(error, translate?.()("move.failed") ?? "The move failed."),
       detail: null,
       retry: { forkKey, sent: null },
     };

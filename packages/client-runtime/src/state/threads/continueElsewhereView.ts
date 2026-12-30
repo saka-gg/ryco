@@ -7,6 +7,7 @@
  *
  * Loaded only with the move UI (subpath `@ryco/client-runtime/state/threads/continueElsewhereView`).
  */
+import type { ProjectToolsTranslator } from "../../i18n/catalogs/en/mobileProjectTools.ts";
 import type { EnvironmentId, ProjectId, ScopedThreadRef, ServerConfig } from "@ryco/contracts";
 import type {
   ProjectExportInspectInput,
@@ -71,24 +72,33 @@ export const CONTINUE_ELSEWHERE_MAX_PULL_REQUESTS = 10;
  * Why the thread can't move now, or null: a chat without a project, a source machine too old to
  * send a move, an archived thread, or one that is not at rest (`threadSummaryMoveBlocker`).
  */
-export function continueElsewhereBlockedReason(input: {
-  readonly project: ProjectKindCarrier | null | undefined;
-  readonly sourceConfig: ContinueElsewhereServerFacts | null | undefined;
-  /** The thread's sidebar summary (`selectSidebarThreadSummaryByRef`). */
-  readonly summary: object | null | undefined;
-}): string | null {
-  if (!input.project || isChatProject(input.project)) return CONTINUE_ELSEWHERE_COPY.blocked.chat;
+export function continueElsewhereBlockedReason(
+  input: {
+    readonly project: ProjectKindCarrier | null | undefined;
+    readonly sourceConfig: ContinueElsewhereServerFacts | null | undefined;
+    /** The thread's sidebar summary (`selectSidebarThreadSummaryByRef`). */
+    readonly summary: object | null | undefined;
+  },
+  t?: ProjectToolsTranslator,
+): string | null {
+  if (!input.project || isChatProject(input.project))
+    return t?.("move.blocked.chat") ?? CONTINUE_ELSEWHERE_COPY.blocked.chat;
   if (!continueElsewhereSourceSupported(input.sourceConfig)) {
-    return CONTINUE_ELSEWHERE_COPY.blocked.sourceOutdated;
+    return t?.("move.blocked.sourceOutdated") ?? CONTINUE_ELSEWHERE_COPY.blocked.sourceOutdated;
   }
   // An archived stub carries none of the idle fields: it is archived, which blocks a move.
   if (!input.summary || isArchivedThreadStub(input.summary)) {
-    return threadProjectMoveBlockerMessage("thread-archived");
+    return (
+      t?.("move.blocked.thread-archived") ?? threadProjectMoveBlockerMessage("thread-archived")
+    );
   }
   const summary = input.summary as SidebarThreadSummary;
-  if (summary.temporary !== undefined) return TEMPORARY_THREAD_MOVE_BLOCKED;
+  if (summary.temporary !== undefined)
+    return t?.("move.blocked.temporary") ?? TEMPORARY_THREAD_MOVE_BLOCKED;
   const blocker = threadSummaryMoveBlocker(summary);
-  return blocker === null ? null : threadProjectMoveBlockerMessage(blocker);
+  return blocker === null
+    ? null
+    : (t?.(`move.blocked.${blocker}`) ?? threadProjectMoveBlockerMessage(blocker));
 }
 
 /**
@@ -199,9 +209,12 @@ export function continueElsewhereProgressFraction(
  */
 export function continueElsewhereFailureNotice(
   outcome: Extract<ContinueElsewhereOutcome, { readonly status: "failed" }>,
+  t?: ProjectToolsTranslator,
 ): { readonly message: string; readonly detail: string | null } {
   return {
-    message: `${outcome.message} ${CONTINUE_ELSEWHERE_COPY.failedNothingChanged}`,
+    message:
+      t?.("move.unchanged", { reason: outcome.message }) ??
+      `${outcome.message} ${CONTINUE_ELSEWHERE_COPY.failedNothingChanged}`,
     detail: outcome.detail,
   };
 }

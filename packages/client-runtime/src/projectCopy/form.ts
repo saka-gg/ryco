@@ -6,6 +6,7 @@
 //          share these.
 // Layer: Client runtime, pure.
 
+import type { ProjectToolsTranslator } from "../i18n/catalogs/en/mobileProjectTools.ts";
 import { DEFAULT_PROJECT_METADATA_DIR } from "@ryco/contracts/orchestration";
 import type { NodePathHints, ProjectExportInspection } from "@ryco/contracts/project-copy";
 import { inferHomeDirectory } from "@ryco/shared/projectPaths";
@@ -54,6 +55,7 @@ export function planCopyOptions(
   source: ProjectCopySourceFacts,
   target: ProjectCopyTargetFacts,
   choices: CopyUserChoices,
+  t?: ProjectToolsTranslator,
 ): ProjectCopyOptionsPlan {
   const requested = (
     mode: ProjectCopyChoices["mode"] | undefined,
@@ -69,9 +71,10 @@ export function planCopyOptions(
   const first = planProjectCopyOptions(
     { source, target },
     requested(linking ? "link" : (choices.mode ?? undefined)),
+    t,
   );
   if (first.choices.mode === "send-files" && !first.choices.bringChanges) {
-    return planProjectCopyOptions({ source, target }, requested("send-files"));
+    return planProjectCopyOptions({ source, target }, requested("send-files"), t);
   }
   return first;
 }
@@ -149,17 +152,24 @@ export interface CopyResumePin {
  * its folder. Starting over somewhere else takes discarding the stopped copy
  * first, which the form offers explicitly.
  */
-export function copyResumePin(input: {
-  readonly record: ProjectCopyJobRecord | null;
-  readonly cards: ReadonlyArray<CopyTargetCard>;
-  readonly targetLabel: string;
-}): CopyResumePin | null {
+export function copyResumePin(
+  input: {
+    readonly record: ProjectCopyJobRecord | null;
+    readonly cards: ReadonlyArray<CopyTargetCard>;
+    readonly targetLabel: string;
+  },
+  t?: ProjectToolsTranslator,
+): CopyResumePin | null {
   const { record } = input;
   if (record === null) return null;
   const card = input.cards.find((entry) => entry.node.environmentId === record.targetEnvironmentId);
   const waitingReason = card?.selectable
     ? null
-    : `Waiting for ${input.targetLabel}${card?.reason ? ` (${card.reason})` : ""}. The copy goes on there once it is back, or discard it to start over.`;
+    : t
+      ? card?.reason
+        ? t("copy.waitingReason", { machine: input.targetLabel, reason: card.reason })
+        : t("copy.waiting", { machine: input.targetLabel })
+      : `Waiting for ${input.targetLabel}${card?.reason ? ` (${card.reason})` : ""}. The copy goes on there once it is back, or discard it to start over.`;
   return {
     record,
     targetEnvironmentId: record.targetEnvironmentId,
@@ -225,19 +235,31 @@ export interface CopyFormReadinessInput {
 }
 
 /** Why the copy can't start yet, in the words the form shows; null when it can. */
-export function copyFormBlockedReason(input: CopyFormReadinessInput): string | null {
-  if (!input.hasSource) return `Every checkout of ${input.title} is offline.`;
+export function copyFormBlockedReason(
+  input: CopyFormReadinessInput,
+  t?: ProjectToolsTranslator,
+): string | null {
+  if (!input.hasSource)
+    return (
+      t?.("copy.noSource", { project: input.title }) ??
+      `Every checkout of ${input.title} is offline.`
+    );
   return (
     input.sourceError ??
     input.targetHoldError ??
-    (input.sourceChecked ? null : `Checking ${input.sourceLabel}…`) ??
+    (input.sourceChecked
+      ? null
+      : (t?.("copy.checking", { machine: input.sourceLabel }) ??
+        `Checking ${input.sourceLabel}…`)) ??
     input.options?.blockedReason ??
     input.destinationError ??
     (input.destination === null && input.targetSupport === "yes"
-      ? `Checking ${input.targetLabel}…`
+      ? (t?.("copy.checking", { machine: input.targetLabel }) ?? `Checking ${input.targetLabel}…`)
       : null) ??
     input.capReason ??
-    (input.setupInvalid ? "Enter the setup command, or turn setup off." : null) ??
+    (input.setupInvalid
+      ? (t?.("copy.setupRequired") ?? "Enter the setup command, or turn setup off.")
+      : null) ??
     input.followUpProblem
   );
 }

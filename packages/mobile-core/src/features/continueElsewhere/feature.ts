@@ -12,7 +12,10 @@ import {
   selectSidebarThreadSummaryByRef,
   useStore,
 } from "@ryco/client-runtime/state/threads";
-import { carriedForkModel } from "@ryco/client-runtime/state/threads/carriedFork";
+import {
+  carriedForkModel,
+  CARRIED_FORK_COPY,
+} from "@ryco/client-runtime/state/threads/carriedFork";
 import {
   CONTINUE_ELSEWHERE_COPY,
   type ContinueElsewhereTarget,
@@ -46,14 +49,18 @@ const translator = () => i18n.translator(i18n.getSnapshot(), mobileProjectToolsM
 /** The answer to "can the checkout go there?", for the pick and checkout it was asked for. */
 interface Preflight {
   readonly key: string;
-  readonly message: string | null;
+  readonly message: () => string | null;
 }
 
 const refOf = (params: { readonly environmentId: string; readonly threadId: string }) =>
   scopeThreadRef(EnvironmentId.make(params.environmentId), ThreadId.make(params.threadId));
 
 /** The machine's part of the page, in this phone's language. */
-function targetDetail(target: ContinueElsewhereTarget, model: string): string {
+function targetDetail(
+  target: ContinueElsewhereTarget,
+  model: string,
+  driver: string | null,
+): string {
   const t = translator();
   const machine = target.label;
   if (target.enabled) {
@@ -73,6 +80,8 @@ function targetDetail(target: ContinueElsewhereTarget, model: string): string {
       return t("move.noProject", { machine });
     case reasons.ambiguousProject(machine):
       return t("move.ambiguousProject", { machine });
+    case CARRIED_FORK_COPY.targetNoProvider(driver ?? "matching"):
+      return driver === null ? t("move.noMatchingProvider") : t("move.noProvider", { driver });
     default:
       return target.disabledReason ?? "";
   }
@@ -122,6 +131,11 @@ export function continueElsewhereFeature(core: PhoneCore): Feature {
     const configs = getEnvironmentServerConfigsSnapshot();
     const sourceConfig = configs.get(environmentId) ?? null;
     const machines = environments.read();
+    const driver =
+      live === null
+        ? null
+        : (carriedForkModel(live.modelSelection, carriedForkProvidersOf(sourceConfig))?.driver ??
+          null);
     const targets =
       live === null || !project || isChatProject(project)
         ? []
@@ -132,9 +146,7 @@ export function continueElsewhereFeature(core: PhoneCore): Feature {
               cwd: project.cwd,
               repositoryIdentity: project.repositoryIdentity ?? null,
             },
-            driver:
-              carriedForkModel(live.modelSelection, carriedForkProvidersOf(sourceConfig))?.driver ??
-              null,
+            driver,
             candidates: buildContinueElsewhereCandidates({
               machines,
               configs,
@@ -169,11 +181,15 @@ export function continueElsewhereFeature(core: PhoneCore): Feature {
       project,
       machineLabel:
         machines.find((machine) => machine.environmentId === environmentId)?.label ?? "Ryco",
-      blocked: continueElsewhereBlockedReason({
-        project,
-        sourceConfig,
-        summary: selectSidebarThreadSummaryByRef(state, ref),
-      }),
+      blocked: continueElsewhereBlockedReason(
+        {
+          project,
+          sourceConfig,
+          summary: selectSidebarThreadSummaryByRef(state, ref),
+        },
+        translator(),
+      ),
+      driver,
       targets,
       run,
       isBusy: continueElsewhereBusy(run.phase),
@@ -209,7 +225,7 @@ export function continueElsewhereFeature(core: PhoneCore): Feature {
     const t = translator();
     const { live, run, isBusy, isRetry, target, blocked } = reading;
     const known = preflight !== null && preflight.key === preflightKey(reading);
-    const warning = known && !isBusy ? preflight.message : null;
+    const warning = known && !isBusy ? preflight.message() : null;
     return {
       state: {
         title: t("move.title"),
@@ -248,7 +264,7 @@ export function continueElsewhereFeature(core: PhoneCore): Feature {
         targets: reading.targets.map((entry) => ({
           id: entry.environmentId,
           label: entry.label,
-          detail: targetDetail(entry, live?.modelSelection.model ?? ""),
+          detail: targetDetail(entry, live?.modelSelection.model ?? "", reading.driver),
           enabled: entry.enabled && !isBusy && !isRetry,
           selected: entry.environmentId === target?.environmentId,
           copyProject:
@@ -275,7 +291,7 @@ export function continueElsewhereFeature(core: PhoneCore): Feature {
           asked = key;
           if (key === null || !reading.target || reading.projectId === null) return;
           void moves
-            .preflight({
+            .preflightReader({
               sourceEnvironmentId: ref.environmentId,
               targetEnvironmentId: reading.target.environmentId,
               projectId: reading.projectId,

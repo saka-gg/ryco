@@ -114,14 +114,12 @@ export function chunkTerminalBridgeData(
 export function boundTerminalHistory(
   history: string,
   maxBytes = MAX_RENDERER_HISTORY_BYTES,
+  omissionMarker = TERMINAL_HISTORY_OMISSION_MARKER,
 ): string {
-  const limit = Math.max(
-    utf8ByteLength(TERMINAL_HISTORY_OMISSION_MARKER) + 1,
-    Math.trunc(maxBytes),
-  );
+  const limit = Math.max(utf8ByteLength(omissionMarker) + 1, Math.trunc(maxBytes));
   if (utf8ByteLength(history) <= limit) return history;
 
-  const tailLimit = limit - utf8ByteLength(TERMINAL_HISTORY_OMISSION_MARKER);
+  const tailLimit = limit - utf8ByteLength(omissionMarker);
   const reversed: string[] = [];
   let bytes = 0;
   for (let index = history.length; index > 0;) {
@@ -139,7 +137,7 @@ export function boundTerminalHistory(
   if (firstLineBreak >= 0 && firstLineBreak < tail.length - 1) {
     tail = tail.slice(firstLineBreak + 1);
   }
-  return `${TERMINAL_HISTORY_OMISSION_MARKER}${tail}`;
+  return `${omissionMarker}${tail}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -120,6 +120,7 @@ export function terminalScreenTopic(
     createTerminalId: () => createMobileTerminalId(core.platform.randomUUID()),
     historyMirrors,
     showsKeptHistory: true,
+    historyOmissionMarker: () => `\r\n[terminal] ${translate()("output.omitted")}\r\n`,
     reopensAfterReconnect: true,
     scheduleFrame: (callback) => frameScheduler.scheduleFrame(callback),
     setTimer: (callback, delayMs) => setTimeout(callback, delayMs),

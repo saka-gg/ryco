@@ -9,6 +9,7 @@
  *
  * @module projectCopy/plan
  */
+import type { ProjectToolsTranslator } from "../i18n/catalogs/en/mobileProjectTools.ts";
 import type {
   EnvironmentId,
   ExecutionEnvironmentPlatformOs,
@@ -505,16 +506,18 @@ export function formatCopyMegabytes(bytes: number): string {
   return `${Math.max(1, Math.ceil(bytes / MIB))} MB`;
 }
 
-export const relayTooLargeMessage = (bytes: number): string =>
+export const relayTooLargeMessage = (bytes: number, t?: ProjectToolsTranslator): string =>
+  t?.("copy.tooLargeHub", { size: formatCopyMegabytes(bytes) }) ??
   `Too large to send through the Hub (${formatCopyMegabytes(bytes)}). Push the branch, or connect both devices directly.`;
 
 const directTooLargeMessage = (bytes: number): string =>
   `Too large to copy (${formatCopyMegabytes(bytes)}).`;
 
 /** Why a plain folder can't be sent, from its export's `skippedReason`. */
-const folderTooLargeMessage = (reason: string): string =>
+const folderTooLargeMessage = (reason: string, t?: ProjectToolsTranslator): string =>
   reason === "over limit"
-    ? "Too many files to copy. Copy a smaller folder, or make it a git repository and push it."
+    ? (t?.("copy.tooManyFiles") ??
+      "Too many files to copy. Copy a smaller folder, or make it a git repository and push it.")
     : sentenceCase(reason);
 
 const updateRycoOn = (label: string, what: string): string => `Update Ryco on ${label} to ${what}.`;
@@ -527,11 +530,14 @@ const PLATFORM_LABELS: Record<ExecutionEnvironmentPlatformOs, string | null> = {
 };
 
 /** The setup to prefill: the source's worktree setup script (A18). */
-export function projectCopySetupPrefill(input: {
-  readonly scripts: ReadonlyArray<ProjectScript>;
-  readonly sourceOs: ExecutionEnvironmentPlatformOs | null;
-  readonly targetOs: ExecutionEnvironmentPlatformOs | null;
-}): { readonly command: string | null; readonly osNote: string | null } {
+export function projectCopySetupPrefill(
+  input: {
+    readonly scripts: ReadonlyArray<ProjectScript>;
+    readonly sourceOs: ExecutionEnvironmentPlatformOs | null;
+    readonly targetOs: ExecutionEnvironmentPlatformOs | null;
+  },
+  t?: ProjectToolsTranslator,
+): { readonly command: string | null; readonly osNote: string | null } {
   const command = input.scripts.find((script) => script.runOnWorktreeCreate)?.command ?? null;
   const source = input.sourceOs ? PLATFORM_LABELS[input.sourceOs] : null;
   const target = input.targetOs ? PLATFORM_LABELS[input.targetOs] : null;
@@ -539,7 +545,8 @@ export function projectCopySetupPrefill(input: {
     command,
     osNote:
       command !== null && source !== null && target !== null && source !== target
-        ? `This setup was written on ${source}; it may need changes on ${target}.`
+        ? (t?.("copy.setupOs", { source, target }) ??
+          `This setup was written on ${source}; it may need changes on ${target}.`)
         : null,
   };
 }
@@ -608,6 +615,45 @@ export function projectCopySourceTitle(source: ProjectCopySourceFacts): string {
   }
 }
 
+/** Known export reasons are wire values. Keep a newer machine's own explanation intact. */
+function exportReason(reason: string, t?: ProjectToolsTranslator): string {
+  if (!t) return sentenceCase(reason);
+  switch (reason) {
+    case "nothing unpushed":
+      return t("copy.noLocalCommits");
+    case "no changes":
+      return t("copy.noChanges");
+    case "Repository has no commits yet":
+      return t("copy.noCommits");
+    case "no remote":
+      return t("copy.skip.noRemote");
+    case "shallow repository":
+      return t("copy.skip.shallow");
+    case "sparse checkout":
+      return t("copy.skip.sparse");
+    case "conflicts":
+      return t("copy.skip.conflicts");
+    case "over limit":
+      return t("copy.skip.limit");
+    default:
+      return sentenceCase(reason);
+  }
+}
+
+/** Translate the fallback for a blocked folder at read time, without repeating the preview. */
+export function copyFolderRefusal(
+  destination: CopyDestinationSuggestion,
+  t: ProjectToolsTranslator,
+): string {
+  const { preview } = destination;
+  return (
+    preview.detail ??
+    (preview.state === "exists-not-empty" || preview.state === "is-git-repository"
+      ? t("copy.notEmpty")
+      : t("copy.unusable"))
+  );
+}
+
 const sentenceCase = (reason: string): string =>
   reason.length === 0 ? reason : `${reason[0]?.toUpperCase() ?? ""}${reason.slice(1)}`;
 
@@ -618,6 +664,7 @@ const sentenceCase = (reason: string): string =>
 export function planProjectCopyOptions(
   input: ProjectCopyPlanningInput,
   requested: Partial<ProjectCopyChoices> = {},
+  t?: ProjectToolsTranslator,
 ): ProjectCopyOptionsPlan {
   const { source, target } = input;
   const title = projectCopySourceTitle(source);
@@ -627,9 +674,10 @@ export function planProjectCopyOptions(
     target.transport === "relay" || (inspected !== null && inspected.transport === "relay");
   const sizeLimit = (bytes: number): string | null =>
     relayed && bytes > PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES
-      ? relayTooLargeMessage(bytes)
+      ? relayTooLargeMessage(bytes, t)
       : bytes > PROJECT_COPY_MAX_ARTIFACT_BYTES
-        ? directTooLargeMessage(bytes)
+        ? (t?.("copy.tooLarge", { size: formatCopyMegabytes(bytes) }) ??
+          directTooLargeMessage(bytes))
         : null;
   const estimate = (kind: ProjectExportArtifactKind) =>
     inspected?.inspection.estimates.find((entry) => entry.kind === kind) ?? null;
@@ -642,28 +690,35 @@ export function planProjectCopyOptions(
   // ── Whole-copy blockers ──
   let blockedReason: string | null = null;
   if (target.projectCopySupport === "no") {
-    blockedReason = updateRycoOn(target.label, "copy projects here");
+    blockedReason =
+      t?.("copy.update", { machine: target.label }) ??
+      updateRycoOn(target.label, "copy projects here");
   } else if (target.projectCopySupport === "unknown") {
-    blockedReason = `Checking ${target.label}…`;
+    blockedReason = t?.("copy.checking", { machine: target.label }) ?? `Checking ${target.label}…`;
   } else if (plainFolder && folder === null) {
-    blockedReason = updateRycoOn(inspected.label, "copy plain folders");
+    blockedReason =
+      t?.("copy.updateFolders", { machine: inspected.label }) ??
+      updateRycoOn(inspected.label, "copy plain folders");
   } else if (plainFolder && target.folderCopySupport === "no") {
-    blockedReason = updateRycoOn(target.label, "copy plain folders here");
+    blockedReason =
+      t?.("copy.updateFolders", { machine: target.label }) ??
+      updateRycoOn(target.label, "copy plain folders here");
   } else if (plainFolder && target.folderCopySupport !== "yes") {
-    blockedReason = `Checking ${target.label}…`;
+    blockedReason = t?.("copy.checking", { machine: target.label }) ?? `Checking ${target.label}…`;
   }
 
   // ── Clone from origin ──
   const cloneRemote = cloneRemoteOf(source);
   const cloneKind = cloneRemote ? classifyRemoteUrl(cloneRemote.url) : null;
   const cloneUnavailableReason = plainFolder
-    ? `${title} is a plain folder, not a git repository.`
+    ? (t?.("copy.plain", { project: title }) ?? `${title} is a plain folder, not a git repository.`)
     : cloneRemote === null || cloneKind === null
-      ? `${title} has no remote.`
+      ? (t?.("copy.noRemote", { project: title }) ?? `${title} has no remote.`)
       : cloneKind === "http"
-        ? "Plain http remotes are not cloned; send the files instead."
+        ? (t?.("copy.insecure") ?? "Plain http remotes are not cloned; send the files instead.")
         : !isCloneableRemoteKind(cloneKind)
-          ? "Its remote can only be reached from the source; send the files instead."
+          ? (t?.("copy.localOnly") ??
+            "Its remote can only be reached from the source; send the files instead.")
           : null;
   if (cloneRemote === null && source.kind !== "repository" && !plainFolder) {
     notes.push(`${title} has no remote, so the copy shows as a separate project.`);
@@ -675,7 +730,9 @@ export function planProjectCopyOptions(
     reachable: target.remoteAccess?.reachable ?? null,
     reachabilityDetail:
       target.remoteAccess && !target.remoteAccess.reachable
-        ? (target.remoteAccess.detail ?? `${target.label} can't reach the remote.`)
+        ? (target.remoteAccess.detail ??
+          t?.("copy.mode.unreachable", { machine: target.label }) ??
+          `${target.label} can't reach the remote.`)
         : null,
   };
 
@@ -683,18 +740,20 @@ export function planProjectCopyOptions(
   const bundleEstimate = estimate("repository-bundle");
   const sendFilesReason = plainFolder
     ? folder === null
-      ? updateRycoOn(inspected.label, "copy plain folders")
+      ? (t?.("copy.updateFolders", { machine: inspected.label }) ??
+        updateRycoOn(inspected.label, "copy plain folders"))
       : folder.skippedReason !== null
-        ? folderTooLargeMessage(folder.skippedReason)
+        ? folderTooLargeMessage(folder.skippedReason, t)
         : sizeLimit(folder.totalBytes)
     : inspected === null
       ? source.kind === "legacy"
-        ? updateRycoOn(source.label, "send files")
-        : "There are no files to send."
+        ? (t?.("copy.updateSend", { machine: source.label }) ??
+          updateRycoOn(source.label, "send files"))
+        : (t?.("copy.noFiles") ?? "There are no files to send.")
       : bundleEstimate === null
-        ? "Sending files is not possible for this project."
+        ? (t?.("copy.mode.cannotSend") ?? "Sending files is not possible for this project.")
         : bundleEstimate.skippedReason !== null
-          ? sentenceCase(bundleEstimate.skippedReason)
+          ? exportReason(bundleEstimate.skippedReason, t)
           : sizeLimit(bundleEstimate.estimatedBytes);
   const sendFiles = {
     available: sendFilesReason === null,
@@ -709,9 +768,13 @@ export function planProjectCopyOptions(
     reason: null,
   };
   if (destination?.status === "blocked") {
-    blockedReason ??= destination.detail ?? "Ryco can't use this folder.";
+    blockedReason ??= t
+      ? copyFolderRefusal(destination, t)
+      : (destination.detail ?? "Ryco can't use this folder.");
   } else if (destination?.status === "existing-project") {
-    blockedReason ??= `${title} is already on ${target.label} at ${destination.path}.`;
+    blockedReason ??=
+      t?.("copy.exists", { project: title, machine: target.label, path: destination.path }) ??
+      `${title} is already on ${target.label} at ${destination.path}.`;
   }
 
   // ── Mode ──
@@ -737,6 +800,7 @@ export function planProjectCopyOptions(
       (plainFolder ? sendFiles.reason : null) ??
       clone.reason ??
       sendFiles.reason ??
+      t?.("copy.blocked", { project: title }) ??
       `${title} can't be copied.`;
   }
 
@@ -747,21 +811,22 @@ export function planProjectCopyOptions(
   const unpushedCommitCount = pushedState?.unpushedCommitCount ?? 0;
   // Whether a commits bundle exists at all, whatever the mode.
   const commitsBaseReason = plainFolder
-    ? "A plain folder has no commits."
+    ? (t?.("copy.plainCommits") ?? "A plain folder has no commits.")
     : source.kind === "legacy"
-      ? updateRycoOn(source.label, "bring unpushed commits")
+      ? (t?.("copy.updateCommits", { machine: source.label }) ??
+        updateRycoOn(source.label, "bring unpushed commits"))
       : inspected === null
         ? null
         : commitsEstimate?.skippedReason
-          ? sentenceCase(commitsEstimate.skippedReason)
+          ? exportReason(commitsEstimate.skippedReason, t)
           : unpushedCommitCount === 0 || commitsEstimate === null
-            ? "Nothing unpushed."
+            ? (t?.("copy.noLocalCommits") ?? "Nothing unpushed.")
             : sizeLimit(commitsEstimate.estimatedBytes);
   const commitsModeReason =
     mode === "link"
-      ? "Linking keeps the existing checkout as it is."
+      ? (t?.("copy.keepsExisting") ?? "Linking keeps the existing checkout as it is.")
       : mode === "send-files"
-        ? "Included in the files sent."
+        ? (t?.("copy.included") ?? "Included in the files sent.")
         : null;
   const commitsAvailable =
     inspected !== null && commitsBaseReason === null && commitsModeReason === null;
@@ -774,23 +839,24 @@ export function planProjectCopyOptions(
   const changesBytes =
     estimatedBytes("changes-patch") + (changesNeedCommits ? estimatedBytes("commits-bundle") : 0);
   const changesReason = plainFolder
-    ? "Included in the files sent."
+    ? (t?.("copy.included") ?? "Included in the files sent.")
     : source.kind === "legacy"
-      ? updateRycoOn(source.label, "bring uncommitted changes")
+      ? (t?.("copy.updateChanges", { machine: source.label }) ??
+        updateRycoOn(source.label, "bring uncommitted changes"))
       : inspected === null
         ? null
         : mode === "link"
-          ? "Linking keeps the existing checkout as it is."
+          ? (t?.("copy.keepsExisting") ?? "Linking keeps the existing checkout as it is.")
           : repository?.headOid === null
-            ? "The repository has no commits yet."
+            ? (t?.("copy.noCommits") ?? "The repository has no commits yet.")
             : changesEstimate?.skippedReason
-              ? sentenceCase(changesEstimate.skippedReason)
+              ? exportReason(changesEstimate.skippedReason, t)
               : workingTree === null ||
                   workingTree.trackedChangeCount + workingTree.untrackedCount === 0 ||
                   changesEstimate === null
-                ? "No uncommitted changes."
+                ? (t?.("copy.noChanges") ?? "No uncommitted changes.")
                 : changesNeedCommits && !commitsAvailable
-                  ? "Needs unpushed commits."
+                  ? (t?.("copy.needsCommits") ?? "Needs unpushed commits.")
                   : sizeLimit(changesBytes);
   const changesAvailable = inspected !== null && changesReason === null;
 
@@ -811,7 +877,7 @@ export function planProjectCopyOptions(
       : avatarEstimate === null
         ? null
         : avatarEstimate.skippedReason
-          ? sentenceCase(avatarEstimate.skippedReason)
+          ? exportReason(avatarEstimate.skippedReason, t)
           : null;
   const avatarAvailable = hasAvatar && source.kind === "inspected" && avatarReason === null;
 
@@ -843,7 +909,7 @@ export function planProjectCopyOptions(
     (bringChanges ? estimatedBytes("changes-patch") : 0) +
     (copyAvatar ? estimatedBytes("avatar") : 0);
   if (relayed && plannedBytes > PROJECT_COPY_RELAY_MAX_ARTIFACT_BYTES) {
-    blockedReason ??= relayTooLargeMessage(plannedBytes);
+    blockedReason ??= relayTooLargeMessage(plannedBytes, t);
   }
   if (
     mode === "clone" &&
@@ -886,11 +952,14 @@ export function planProjectCopyOptions(
       reason: avatarReason,
       estimatedBytes: estimatedBytes("avatar"),
     },
-    setup: projectCopySetupPrefill({
-      scripts,
-      sourceOs: source.kind === "repository" ? null : source.platformOs,
-      targetOs: target.platformOs,
-    }),
+    setup: projectCopySetupPrefill(
+      {
+        scripts,
+        sourceOs: source.kind === "repository" ? null : source.platformOs,
+        targetOs: target.platformOs,
+      },
+      t,
+    ),
     relayed,
     choices,
     plannedBytes,
@@ -941,11 +1010,14 @@ export function resolveFollowUpModelSelection(
 }
 
 /** What "Ask an agent to finish setup" prefills; the dialog lets the user edit all of it. */
-export function projectCopyFollowUpDefaults(input: {
-  readonly title: string;
-  readonly targetLabel: string;
-  readonly targetConfig: Pick<ServerConfig, "providers" | "settings"> | null;
-}): ProjectCopyFollowUpDefaults {
+export function projectCopyFollowUpDefaults(
+  input: {
+    readonly title: string;
+    readonly targetLabel: string;
+    readonly targetConfig: Pick<ServerConfig, "providers" | "settings"> | null;
+  },
+  t?: ProjectToolsTranslator,
+): ProjectCopyFollowUpDefaults {
   const modelSelection = resolveFollowUpModelSelection(input.targetConfig);
   return {
     title: `Finish setting up ${input.title}`.slice(0, PROJECT_COPY_THREAD_TITLE_MAX_CHARS),
@@ -954,7 +1026,10 @@ export function projectCopyFollowUpDefaults(input: {
     envMode: "local",
     modelSelection,
     unavailableReason:
-      modelSelection === null ? `No agent provider is ready on ${input.targetLabel}.` : null,
+      modelSelection === null
+        ? (t?.("copy.noAgent", { machine: input.targetLabel }) ??
+          `No agent provider is ready on ${input.targetLabel}.`)
+        : null,
   };
 }
 

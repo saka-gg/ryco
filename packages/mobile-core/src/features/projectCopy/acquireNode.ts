@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileProjectToolsMessages } from "@ryco/client-runtime/i18n/messages/mobileProjectTools";
 import {
   createHostedMutationLeases,
   getHostedEnvironmentSessions,
@@ -14,7 +16,6 @@ import type { WorkspaceMachineCatalogEntry } from "@ryco/client-runtime/state/wo
 import {
   acquireNodeConnection,
   awaitBootstrappedNodeConnection,
-  NODE_ACQUIRE_TIMEOUT_MESSAGE,
   projectCopyNodeRefusal,
   type AcquiredNode,
   type NodeAcquirePorts,
@@ -134,12 +135,14 @@ export function createNodeAcquire({ registry, nodes, newId }: NodeAcquireDeps) {
       ),
   });
 
+  const translator = () => i18n.translator(i18n.getSnapshot(), mobileProjectToolsMessages);
+
   function timeoutMessageFor(environmentId: EnvironmentId): () => string {
     return () => {
       const node = nodes.read().nodes.find((entry) => entry.environmentId === environmentId);
       return node?.presence === "offline"
-        ? `${node.label} is offline`
-        : NODE_ACQUIRE_TIMEOUT_MESSAGE;
+        ? translator()("copy.nodeOffline", { machine: node.label })
+        : translator()("copy.busy");
     };
   }
 
@@ -170,12 +173,12 @@ export function createNodeAcquire({ registry, nodes, newId }: NodeAcquireDeps) {
     const purpose = options?.purpose ?? "copy";
     const record = registry().catalog.get(environmentId);
     if (record && isSavedEnvironmentSwitchedOff(record)) {
-      throw new Error(`${record.label} is switched off`);
+      throw new Error(translator()("copy.switchedOff", { machine: record.label }));
     }
     const catalog = nodes.read();
     const node = catalog.nodes.find((entry) => entry.environmentId === environmentId);
     // An id this phone does not know is refused, never guessed at.
-    if (!node) throw new Error("This machine is not one Ryco knows here.");
+    if (!node) throw new Error(translator()("copy.unknownMachine"));
     const owner = catalog.ownerEnvironmentIds.has(environmentId);
     const hostedNode = record
       ? undefined
@@ -213,7 +216,7 @@ export function createNodeAcquire({ registry, nodes, newId }: NodeAcquireDeps) {
         timeoutMessage: timeoutMessageFor(environmentId),
       };
     } else {
-      throw new Error("This machine is not connected to Ryco here.");
+      throw new Error(translator()("copy.disconnected"));
     }
     return acquireNodeConnection({
       environmentId,
