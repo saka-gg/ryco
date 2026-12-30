@@ -3585,7 +3585,7 @@ it.live("ProviderServiceLive routes steering to a Claude-shaped adapter and defe
         assert.equal(unsupported.reason, "unsupported");
         assert.equal(
           unsupported.detail,
-          "Cursor can't steer a running turn. The message stays queued.",
+          "Grok Build can't steer a running turn. The message stays queued.",
         );
       }
 
@@ -3636,7 +3636,7 @@ it.live("ProviderServiceLive steers a provider without native steering by stoppi
         assert.equal(deferred.reason, "restarting");
         assert.equal(
           deferred.detail,
-          "Cursor can't take a message mid-turn, so Ryco stopped the turn. Your message is sent next.",
+          "Grok Build can't take a message mid-turn, so Ryco stopped the turn. Your message is sent next.",
         );
       }
       assert.equal(cursor.steerTurn.mock.calls.length, 0);

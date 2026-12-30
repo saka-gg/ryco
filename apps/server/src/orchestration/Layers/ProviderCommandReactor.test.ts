@@ -2168,7 +2168,7 @@ describe("ProviderCommandReactor", () => {
       await waitFor(() => harness.generateThreadTitle.mock.calls.length === 1);
       expect(harness.generateThreadTitle.mock.calls[0]?.[0].modelSelection).toEqual({
         instanceId: ProviderInstanceId.make("cursor"),
-        model: "composer-2",
+        model: "auto",
       });
     });
 
