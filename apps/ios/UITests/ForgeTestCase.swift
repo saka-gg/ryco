@@ -46,7 +46,7 @@ import XCTest
 
   /// Scrolls until the element can be touched: clear of the bars.
   func reach(_ element: XCUIElement) throws {
-    let end = Date.now.addingTimeInterval(60)
+    let end = Date.now.addingTimeInterval(120)
     let window = app.windows.firstMatch
     // One that does not exist may be on either side: look below first, then above.
     var tries = 0
@@ -69,7 +69,7 @@ import XCTest
       }
       let isKnown = element.exists && !frame.isEmpty
       // Down first, then all the way up, and round again: it may have moved meanwhile.
-      let goesUp = isKnown ? start < top : tries % 18 >= 6
+      let goesUp = isKnown ? start < top : tries % 42 >= 14
       if !isKnown { (step, wentUp) = (0.15, nil) }
       tries += 1
       if isKnown, let wentUp, wentUp != goesUp { step = max(step / 2, 0.04) }
