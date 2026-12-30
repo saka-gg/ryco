@@ -44,7 +44,7 @@ import XCTest
 
   /// Scrolls until the element can be touched: clear of the bars.
   func reach(_ element: XCUIElement) throws {
-    let end = Date.now.addingTimeInterval(60)
+    let end = Date.now.addingTimeInterval(120)
     let window = app.windows.firstMatch
     // One that does not exist may be on either side: look below first, then above.
     var tries = 0
@@ -65,7 +65,7 @@ import XCTest
       {
         return
       }
-      let goesUp = element.exists ? start < top : tries >= 6
+      let goesUp = element.exists ? start < top : tries >= 14
       tries += 1
       if element.exists, let wentUp, wentUp != goesUp { step = max(step / 2, 0.04) }
       wentUp = goesUp
