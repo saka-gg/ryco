@@ -16,6 +16,7 @@ import * as path from "node:path";
 const SHARED = [
   { name: "Ryco Native A", udid: "55847D4B-079E-43ED-AFD4-35A0272700F8" },
   { name: "Ryco Native B", udid: "0A88A31E-9DAC-4293-94FD-35943984A4A1" },
+  { name: "Ryco Native C", udid: "E4F8DC1A-CC93-4361-93F0-546F871457C1" },
 ] as const;
 const defaultLocks = path.join(os.homedir(), "Library/Caches/ryco-native/locks");
 
