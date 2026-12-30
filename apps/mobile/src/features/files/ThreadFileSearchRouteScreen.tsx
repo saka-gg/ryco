@@ -1,13 +1,13 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileFileSearchMessages } from "@ryco/client-runtime/i18n/messages/mobileFileSearch";
 import {
   createWorkspaceContentSearch,
-  groupContentSearchMatches,
   selectProjectContentSearchSupported,
-  type ContentSearchFileGroup,
 } from "@ryco/client-runtime/state/files";
-import type { ProjectContentMatch } from "@ryco/contracts";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+import { previewRuns, searchRows, searchView } from "@ryco/mobile-core/features/fileSearch/model";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 
@@ -19,7 +19,6 @@ import { ensureEnvironmentApi } from "../../connection/environmentApi";
 import { cn } from "../../lib/cn";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { ToolTextField } from "../sourceControl/gitToolsParts";
-import { previewRuns } from "./fileEditModel";
 import { useThreadWorkspaceCwd } from "./useThreadWorkspaceRoot";
 
 type ThreadFileSearchRouteProps = StaticScreenProps<{
@@ -32,24 +31,7 @@ const IDLE_SEARCH = {
   subscribe: () => () => {},
 };
 
-type Row =
-  | { readonly kind: "file"; readonly key: string; readonly group: ContentSearchFileGroup }
-  | {
-      readonly kind: "match";
-      readonly key: string;
-      readonly match: ProjectContentMatch;
-    };
-
-function rowsOf(groups: ReadonlyArray<ContentSearchFileGroup>): Row[] {
-  return groups.flatMap((group) => [
-    { kind: "file" as const, key: `f:${group.path}`, group },
-    ...group.matches.map((match) => ({
-      kind: "match" as const,
-      key: `m:${group.path}:${match.lineNumber}:${match.preview.length}`,
-      match,
-    })),
-  ]);
-}
+const t = sourceTranslator(mobileFileSearchMessages);
 
 function OptionChip(props: {
   readonly label: string;
@@ -105,10 +87,8 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
   useEffect(() => () => search?.dispose(), [search]);
   const source = search ?? IDLE_SEARCH;
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
-  const rows = useMemo(
-    () => (snapshot ? rowsOf(groupContentSearchMatches(snapshot.matches)) : []),
-    [snapshot],
-  );
+  const rows = useMemo(() => searchRows(snapshot?.matches ?? []), [snapshot?.matches]);
+  const view = searchView(snapshot);
 
   const onChangeQuery = (value: string) => {
     setQuery(value);
@@ -118,24 +98,10 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
   if (!supported) {
     return (
       <View className="flex-1 bg-screen px-5 py-16">
-        <EmptyState
-          variant="plain"
-          title="Find in files unavailable"
-          detail="Update Ryco on this machine to search file contents from the phone."
-        />
+        <EmptyState variant="plain" title={t("unsupported")} detail={t("unsupportedDetail")} />
       </View>
     );
   }
-
-  const status = snapshot ? snapshot.status : "idle";
-  const footer =
-    status === "tooShort"
-      ? "Type at least two characters."
-      : snapshot?.partial
-        ? "Only part of this workspace was searched."
-        : snapshot?.capped
-          ? "Showing the first 2,000 matches."
-          : null;
 
   return (
     <View className="flex-1 bg-screen">
@@ -144,15 +110,15 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
           mono
           value={query}
           onChangeText={onChangeQuery}
-          placeholder="Find in files"
-          accessibilityLabel="Find in files"
+          placeholder={view.title}
+          accessibilityLabel={view.title}
           returnKeyType="search"
           autoFocus
         />
         <View className="flex-row items-center gap-2">
           <OptionChip
             label="Aa"
-            accessibilityLabel="Match case"
+            accessibilityLabel={view.matchCase}
             on={snapshot?.options.caseSensitive === true}
             onPress={() =>
               search?.setOptions({ caseSensitive: snapshot?.options.caseSensitive !== true })
@@ -160,21 +126,15 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
           />
           <OptionChip
             label="ab"
-            accessibilityLabel="Whole word"
+            accessibilityLabel={view.wholeWord}
             on={snapshot?.options.wholeWord === true}
             onPress={() => search?.setOptions({ wholeWord: snapshot?.options.wholeWord !== true })}
           />
-          <Text className="flex-1 text-right text-[12px] text-foreground-muted">
-            {status === "searching"
-              ? "Searching…"
-              : status === "ready"
-                ? `${snapshot?.matches.length ?? 0}${snapshot?.hasMore ? "+" : ""} matches`
-                : ""}
-          </Text>
+          <Text className="flex-1 text-right text-[12px] text-foreground-muted">{view.status}</Text>
         </View>
         {snapshot?.error ? (
-          <Pressable onPress={() => search?.retry()}>
-            <ErrorBanner message={`${snapshot.error.message} Tap to retry.`} />
+          <Pressable accessibilityRole="button" onPress={() => search?.retry()}>
+            <ErrorBanner message={t("retryHint", { message: snapshot.error.message })} />
           </Pressable>
         ) : null}
       </View>
@@ -204,7 +164,7 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
           ) : (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${item.match.path} line ${item.match.lineNumber}: ${item.match.preview}`}
+              accessibilityLabel={`${item.match.path} ${t("line", { number: String(item.match.lineNumber) })}: ${item.match.preview}`}
               onPress={() =>
                 navigation.navigate("ThreadFile", {
                   environmentId,
@@ -240,22 +200,18 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
           )
         }
         ListEmptyComponent={
-          status === "ready" ? (
-            <EmptyState
-              variant="plain"
-              title="No matches"
-              detail="Nothing in this workspace matches."
-            />
+          view.empty && view.emptyDetail ? (
+            <EmptyState variant="plain" title={view.empty} detail={view.emptyDetail} />
           ) : null
         }
         ListFooterComponent={
-          snapshot?.stoppedEarly ? (
+          view.keepSearching ? (
             <Pressable onPress={() => search?.keepSearching()} className="items-center py-4">
-              <Text className="text-[13px] font-ryco-bold text-accent">Keep searching</Text>
+              <Text className="text-[13px] font-ryco-bold text-accent">{view.keepSearching}</Text>
             </Pressable>
-          ) : footer ? (
+          ) : view.footer ? (
             <Text className="px-4 py-4 text-center text-[12px] text-foreground-muted">
-              {footer}
+              {view.footer}
             </Text>
           ) : null
         }

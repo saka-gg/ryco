@@ -747,6 +747,10 @@
       "types": "./src/i18n/catalogs/en/mobileFiles.ts",
       "import": "./src/i18n/catalogs/en/mobileFiles.ts"
     },
+    "./i18n/messages/mobileFileSearch": {
+      "types": "./src/i18n/catalogs/en/mobileFileSearch.ts",
+      "import": "./src/i18n/catalogs/en/mobileFileSearch.ts"
+    },
     "./i18n/messages/mobileProjectIssues": {
       "types": "./src/i18n/catalogs/en/mobileProjectIssues.ts",
       "import": "./src/i18n/catalogs/en/mobileProjectIssues.ts"

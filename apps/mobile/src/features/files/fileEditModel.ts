@@ -1,14 +1,6 @@
-import type {
-  ProjectContentMatchRange,
-  ProjectReadFileResult,
-  ProjectWriteFileInput,
-} from "@ryco/contracts";
+import type { ProjectReadFileResult, ProjectWriteFileInput } from "@ryco/contracts";
 
-/**
- * The phone's minimal editor and find-in-files, without React: which files it
- * edits, what a failed save means, and how a search match's preview splits
- * into plain and highlighted runs.
- */
+export { previewRuns, type PreviewRun } from "@ryco/mobile-core/features/fileSearch/model";
 
 /**
  * Longest file the phone edits. A native multiline text field re-lays out the
@@ -108,38 +100,4 @@ export function fileSaveFailureMessage(error: unknown): string {
         ? error.message
         : "The file could not be saved.";
   }
-}
-
-export interface PreviewRun {
-  readonly text: string;
-  readonly match: boolean;
-}
-
-/**
- * A match preview split at its highlighted ranges. Ranges are UTF-16 offsets;
- * overlapping, out-of-order or out-of-bounds ones are clamped and merged so a
- * malformed answer never drops or repeats text.
- */
-export function previewRuns(
-  preview: string,
-  ranges: ReadonlyArray<ProjectContentMatchRange>,
-): PreviewRun[] {
-  const sorted = ranges
-    .map((range) => ({
-      start: Math.max(0, Math.min(range.start, preview.length)),
-      end: Math.max(0, Math.min(range.end, preview.length)),
-    }))
-    .filter((range) => range.end > range.start)
-    .toSorted((left, right) => left.start - right.start);
-  const runs: PreviewRun[] = [];
-  let cursor = 0;
-  for (const range of sorted) {
-    const start = Math.max(range.start, cursor);
-    if (range.end <= start) continue;
-    if (start > cursor) runs.push({ text: preview.slice(cursor, start), match: false });
-    runs.push({ text: preview.slice(start, range.end), match: true });
-    cursor = range.end;
-  }
-  if (cursor < preview.length) runs.push({ text: preview.slice(cursor), match: false });
-  return runs;
 }

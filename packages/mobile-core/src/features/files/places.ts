@@ -5,6 +5,7 @@ import { EnvironmentId as EnvironmentIds } from "@ryco/contracts/base-schemas";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 
 import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
+import { nodeRoleAllows } from "../../connection/nodeRoleAccess.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { workspaceSource } from "../chats/sources.ts";
 
@@ -77,6 +78,30 @@ export function createPlaces(core: PhoneCore) {
 
   return {
     read,
+    /** File tools must not use a cached path or an old connection. Each method also has
+     * its own permission, independent of the ability to display a saved file. */
+    live(scope: FilesScopeParams, method: string, write = false) {
+      if ((scope.projectId === null) === (scope.threadId === null)) return null;
+      const place = read(scope);
+      if (!place?.api) return null;
+      const { environmentId, api } = place;
+      const machine = workspace
+        .read()
+        .environments.find((row) => row.environmentId === environmentId);
+      const shell = core.registry.driver.supervisor
+        .read(environmentId)
+        ?.shellSnapshotReadiness.read();
+      if (
+        !shell ||
+        !machine?.shellCurrent ||
+        machine.stale ||
+        (write && (machine.connectionState !== "connected" || !machine.mutationReady)) ||
+        (machine.role !== undefined && !nodeRoleAllows(machine.role, method)) ||
+        !readNodeMethodCapability(apis.readConnection(environmentId), environmentId, method).allowed
+      )
+        return null;
+      return { ...place, api, shell };
+    },
     /** False until every listed machine's chats arrived, so nothing is called gone too early. */
     isSettled: (id: string): boolean => {
       const machine = workspace

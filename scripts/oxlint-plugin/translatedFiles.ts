@@ -6,6 +6,7 @@
  * `translatedFiles.test.ts` fails on a listed path that no longer exists.
  */
 export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
+  "apps/mobile/src/features/files/ThreadFileSearchRouteScreen.tsx",
   "apps/mobile/src/features/projectExplorer/issuesModel.ts",
   "apps/mobile/src/features/projectExplorer/projectExplorerModel.ts",
   "apps/mobile/src/features/projectExplorer/workItemsModel.ts",
@@ -361,7 +362,11 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "packages/mobile-core/src/features/devices/model/deviceViewerModel.ts",
   "packages/mobile-core/src/features/devices/sheet.ts",
   "packages/mobile-core/src/features/devices/viewer.ts",
+  "packages/mobile-core/src/features/fileSearch/contract.ts",
+  "packages/mobile-core/src/features/fileSearch/feature.ts",
+  "packages/mobile-core/src/features/fileSearch/model.ts",
   "packages/mobile-core/src/features/files/feature.ts",
+  "packages/mobile-core/src/features/files/places.ts",
   "packages/mobile-core/src/features/hub/account.ts",
   "packages/mobile-core/src/features/hub/contract.ts",
   "packages/mobile-core/src/features/hub/feature.ts",

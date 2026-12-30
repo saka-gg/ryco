@@ -9,6 +9,7 @@ import hubEnrollment from "./hubEnrollment.ts";
 import hubNearby from "./hubNearby.ts";
 import mobileAutomations from "./mobileAutomations.ts";
 import mobileFiles from "./mobileFiles.ts";
+import mobileFileSearch from "./mobileFileSearch.ts";
 import mobileProjectIssues from "./mobileProjectIssues.ts";
 import mobileProjectWorkflows from "./mobileProjectWorkflows.ts";
 import mobileProjectWorkItems from "./mobileProjectWorkItems.ts";
@@ -78,6 +79,7 @@ const messages: LocaleMessages = {
   hubNearby,
   mobileAutomations,
   mobileFiles,
+  mobileFileSearch,
   mobileProjectIssues,
   mobileProjectWorkflows,
   mobileProjectWorkItems,

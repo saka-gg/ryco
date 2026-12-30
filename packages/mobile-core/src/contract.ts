@@ -16,6 +16,7 @@ import { newTaskContract } from "./features/newTask/contract.ts";
 import { notesContract } from "./features/notes/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
 import { projectsContract } from "./features/projects/contract.ts";
+import { fileSearchContract } from "./features/fileSearch/contract.ts";
 import { projectWorkItemsContract } from "./features/projectWorkItems/contract.ts";
 import { projectWorkflowsContract } from "./features/projectWorkflows/contract.ts";
 import { projectIssuesContract } from "./features/projectIssues/contract.ts";
@@ -57,6 +58,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   notesContract,
   notificationsContract,
   projectsContract,
+  fileSearchContract,
   projectWorkItemsContract,
   projectWorkflowsContract,
   projectIssuesContract,
