@@ -21,11 +21,9 @@ import XCTest
     XCTAssertTrue(row(soon).label.contains("high priority"), row(soon).label)
     try show(row(loose))
     let headings = ["Today", "Upcoming", "No date"].map { app.staticTexts[$0].firstMatch }
-    app.swipeDown(velocity: .fast)
-    app.swipeDown(velocity: .fast)
+    scrollToTop()
     for heading in headings { try show(heading) }
-    app.swipeDown(velocity: .fast)
-    app.swipeDown(velocity: .fast)
+    scrollToTop()
     screenshotInBothAppearances("tasks list")
 
     // Only what is in the project.
@@ -654,8 +652,7 @@ import XCTest
     let all = app.buttons["tasks.scheduled.all"]
     try require(all, "The automations are not over the tasks.", within: 40)
     try show(row(task))
-    // Back to the top, however many tasks the tests before left.
-    for _ in 0..<8 where !(all.exists && all.isHittable) { app.swipeDown(velocity: .fast) }
+    scrollToTop()
     screenshotInBothAppearances("tasks schedules")
     let first = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH 'tasks.scheduled.' AND identifier != %@", "tasks.scheduled.all")
@@ -812,6 +809,12 @@ import XCTest
   /// One that grows with its text is a text view to the system.
   private func field(_ id: String) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
+  }
+
+  /// However many tasks the tests before left.
+  private func scrollToTop() {
+    let first = app.buttons["tasks.scheduled.all"]
+    for _ in 0..<8 where !(first.exists && first.isHittable) { app.swipeDown(velocity: .fast) }
   }
 
   /// Waits for something on the list, and scrolls down to it if need be.
