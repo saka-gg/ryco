@@ -226,6 +226,15 @@ import XCTest
       app.swipeUp()
       settle(1)
       screenshotInBothAppearances("context german largest text")
+      app.swipeDown()
+      app.buttons["Close"].firstMatch.tap()
+      app.buttons["composer.model"].firstMatch.tap()
+      try require(app.buttons["composer.models.cache"].firstMatch, "The picker has no room for the note.")
+      XCTAssertTrue(
+        app.buttons.matching(identifier: "composer.models.row").firstMatch.isHittable,
+        "The picker has no room for a model.")
+      settle(1)
+      screenshotInBothAppearances("picker german largest text")
     } catch {
       try await node.setProvider(.claude, isOn: false)
       throw error

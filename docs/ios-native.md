@@ -344,7 +344,11 @@ the machine's shell live, and, through the Hub, does its session allow the comma
 is refused, never kept.
 
 `contextUse` says how full the context window is, or that nobody knows it yet. Claude reports how large its
-window is only when a turn ends; until then the window on the model pill counts.
+window is only when a turn ends; until then the window on the model pill counts. The report is an activity, which a long
+stretch of subagent work pushes out of what the phone loads, so the machine sends the newest one with every chat
+(`contextWindowActivities.ts` in `apps/server`). The topic `composer.context` behind the ring lists the parts only when
+they add up to the use, and otherwise calls them what the last request was. The model picker's line about the prompt
+cache (`composer.models`, `cache`) opens the same sheet.
 
 A reply has a copy button only when it is the last one with text of a turn that has ended
 (`features/thread/model/copyableReplies.ts`). Any other is copied by selecting its text.
@@ -362,18 +366,34 @@ longest that fits. Never let a line of text the core wrote be cut where it happe
   layouts stay as they are, and report where the current one is (`MarkdownView.markdownHighlight`, `FoundText`);
   `ThreadFeedModel.showMatch` scrolls the conversation there. Code and tables scroll sideways to it themselves.
 - **Agents** (`agents.ts`). One list of a chat's subagents and of the chats it handed work to. A row with a
-  `threadId` opens that chat, the others open in place. A chat that has a parent says so under its header.
+  `threadId` opens that chat, the others open in place. A chat that has a parent says so under its header. A subagent
+  can be stopped and written to where the agent offers it (`agentActions.ts`); a message that was sent says so, and
+  stays in the field when it was not.
+- **Side chat** (`features/composer/sideChat.ts`, `ThreadSideChatSheet`). Questions beside the chat, from its menu or
+  with `/btw`. It lives in memory for as long as the app runs, and the machine stores nothing of it. While it has
+  something in it, a pill over the composer leads back.
+- **Goal** (`goal.ts`, `ThreadGoalSheet`). A chip over the composer says how the goal stands, and opens the sheet that
+  changes or clears it.
+- **Pull request watch** (`pullRequestWatch.ts`, in the details card). The rules are those of
+  `client-runtime/state/threads/pullRequestWatch`, which the web uses too.
 - **Artifacts** (`artifacts.ts`). The pages and files the agent published, read from the messages: there is no
   request of their own. Asking for older ones reads older messages.
 - **Pages** (`ThreadPageScreen`). The core wraps a page in the document of `model/htmlRenderDocument.ts`, where it
   is a sandboxed frame. The web view keeps nothing, its top frame never leaves that document, and one message
   handler takes text from the top frame only. A link opens outside the app when it follows a tap within a
   second. Do not give the web view anything else: a page is another program's work. `PageViewTests` and
-  `ThreadExtrasTests.testKeepsAPageInItsFrame` hold a page to that.
+  `ThreadExtrasTests.testKeepsAPageInItsFrame` hold a page to that. The page in the conversation (`PageInPlace`) is the
+  same view with the same limits; `ThreadActions.page(_:)` keeps the last twelve, because a cell loses its state.
+  `ryco.send` only asks: `PageQuestion` shows the whole text, and nothing is sent before the reader has seen its end
+  and tapped Send. The core checks the text again (`pageMessages.ts`).
 - **Gallery** (`ThreadGallery`). The images of the loaded conversation. It reads the originals of the image on
   screen and of its neighbours, those only when they are small enough to load unasked.
 - **Forks** (`fork.ts`, `forkOffer.ts`). A reply has the button when `forkMessageId` is there. A fork's name is
   given to it afterwards, because the machine's request has no field for one.
+
+A saved chat whose Hub machine cannot be connected says why (`connectionReason.ts`). That only reads what the Hub and the
+supervisor say; it decides nothing about what may be sent. Where waiting may help (the Hub cannot be reached), the
+composer stays open and the message waits on the phone; where it cannot (access was taken back), it is closed.
 
 Their words come from the catalog `mobileThreadExtras`. Swift reads the fixed ones from the topic `thread.words`
 as `actions.words`; add one to `features/thread/words.ts`.
@@ -901,8 +921,6 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 
 ## Open
 
-- **How full the context window is** comes from an activity of the chat. After a long stretch of subagent work it
-  can lie outside the activities the phone holds, and the ring is empty until the agent reports again.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
@@ -952,18 +970,14 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   naming a branch, and the notice of runs missed while a machine was off are missing; one set up elsewhere keeps
   its values. A machine on the Hub that is asleep is not woken up to be asked. The names of permissions are English.
   A notification or link that opens another screen closes a form without asking.
-- **Thread**: the "Started by" line of a chat a connected app started, side chats and pull request watches are not
-  in the core yet. A subagent cannot be stopped or written to from the list of agents. A page cannot send a message
-  to the chat (`ryco.send`), and shows as a tile in the conversation, not in place.
-  A saved chat on a Hub machine that cannot be connected says "cached", not why
-  (`threadConnectionRetarget.ts` in `apps/mobile`).
+- **Thread**: a side chat cannot be continued as a chat of its own, which only the web offers. The text of a page does not
+  follow the phone's text size, as on the web. Why a machine refused a pull request watch, and the rows of the
+  automatic fixes, are in English.
 - **Pull requests** (`App/PullRequests`): the Files tab lists the changed files and says that the diff is not in this app
   yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
   the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
   the saved pull requests.
 - **Settings**: a machine's own settings are a placeholder. The workspace page misses Expo's "Update everything".
-- **Composer** (`App/Composer`): a goal's screen (`/goal` sets one), the context window's details and
-  the prompt cache note of the model picker are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.
@@ -991,9 +1005,6 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   person chooses another language. So do labels and buttons, on the newest screens these: the new task's form, its
   pickers and its Workspace sheet (`App/Tasks/NewTaskScreen.swift`, `NewTaskPickers.swift`, `NewTaskWorkspace.swift`), "Retry", "Edit
   task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`).
-- **Touch areas under 44 pt**, or running into a neighbour's: the clip and the model in the composer's footer, whose
-  neighbours leave no more width, the model picker's tabs and stars, the buttons of its dial, and the copy and edit
-  buttons under a message. More needs more room between them.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
 - **Languages**: only Settings, the chats list, Tasks, Pull requests, the sources of a new task, Automations, Review,

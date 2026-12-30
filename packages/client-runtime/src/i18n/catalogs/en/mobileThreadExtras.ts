@@ -37,7 +37,6 @@ export const mobileThreadExtrasMessages = defineMessages("mobileThreadExtras", {
   "words.forkOtherName": "The fork has another name",
   "words.branchOrCommit": "Branch or commit",
   "words.sideChat": "Side chat",
-  "words.sideHint": "Asks about this chat without becoming part of it",
   "words.sideEmpty": "Ask about this chat",
   "words.sideEmptyDetail":
     "The answer reads the finished replies and uses no tools. The chat goes on as it was, and nothing here is saved.",
@@ -49,7 +48,6 @@ export const mobileThreadExtrasMessages = defineMessages("mobileThreadExtras", {
   "words.sideUse": "Add to the question",
   "words.sideDiscard": "Discard",
   "words.sideAnswering": "Answering…",
-  "words.agentStop": "Stop",
   "words.agentMessage": "Message this agent",
   "words.agentSend": "Send to agent",
   "words.agentStopFailed": "Could not stop the agent",

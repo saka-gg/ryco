@@ -57,6 +57,8 @@ struct ComposerModelPicker: View {
       if let cache = list?.state?.cache, let onContext {
         divider
         cacheRow(cache)
+          // The list needs its room.
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
           .onDisappear { if opensContext { onContext() } }
       }
       if let control = choice.control(), let dial = control.dial {
@@ -64,6 +66,7 @@ struct ComposerModelPicker: View {
         ComposerTuningDial(choice: choice, dial: dial, modelLabel: control.label) {
           reveal(control.tab)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       }
     }
     .onChange(of: topic, initial: true) {
@@ -78,15 +81,25 @@ struct ComposerModelPicker: View {
   private var divider: some View { Rectangle().fill(.ryco.border).frame(height: 1) }
 
   private func cacheRow(_ cache: ComposerCacheNote) -> some View {
-    Button {
+    let title = Text(cache.title).rycoFont(.label).foregroundStyle(.ryco.foreground)
+    let summary = Text(cache.summary).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+    return Button {
       opensContext = true
       dismiss()
     } label: {
       HStack(spacing: .ryco.x2) {
-        Text(cache.title).rycoFont(.label).foregroundStyle(.ryco.foreground)
-          .layoutPriority(1)
-        Text(cache.summary).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
-          .frame(maxWidth: .infinity, alignment: .trailing)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: .ryco.x2) {
+            title.fixedSize()
+            Spacer(minLength: 0)
+            summary.fixedSize()
+          }
+          VStack(alignment: .leading, spacing: 0) {
+            title
+            summary
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
         RycoSymbol("chevron.right", size: 9).foregroundStyle(.ryco.iconMuted)
       }
       .padding(.horizontal, .ryco.x3)

@@ -35,7 +35,6 @@ export default {
   "words.forkOtherName": "Die Abzweigung heißt anders",
   "words.branchOrCommit": "Branch oder Commit",
   "words.sideChat": "Nebenchat",
-  "words.sideHint": "Fragt etwas zu diesem Chat, ohne Teil davon zu werden",
   "words.sideEmpty": "Frag etwas zu diesem Chat",
   "words.sideEmptyDetail":
     "Die Antwort liest die fertigen Antworten und nutzt keine Werkzeuge. Der Chat läuft weiter wie bisher, und hier wird nichts gespeichert.",
@@ -47,7 +46,6 @@ export default {
   "words.sideUse": "Zur Frage hinzufügen",
   "words.sideDiscard": "Verwerfen",
   "words.sideAnswering": "Antwortet…",
-  "words.agentStop": "Stoppen",
   "words.agentMessage": "Diesem Agenten schreiben",
   "words.agentSend": "An den Agenten senden",
   "words.agentStopFailed": "Der Agent konnte nicht gestoppt werden",

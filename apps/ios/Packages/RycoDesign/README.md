@@ -118,7 +118,8 @@ Main buttons use `.buttonStyle(.rycoPrimary)`; custom rows and icons use `.butto
 
 1. Check that no system control does it, and that no component here takes a new variant.
 2. Take plain values and closures, not app models. Name it `Ryco…`, use tokens only, give icon-only
-   buttons a label, and keep touch targets at 44 pt.
+   buttons a label, and keep touch targets at 44 pt: `.rycoIconArea()` for a small icon,
+   `RycoTouchRow` for several.
 3. Show each of its states in `Sources/RycoDesign/Gallery/`.
 4. Run the tests and look at the pictures, in both appearances:
 
