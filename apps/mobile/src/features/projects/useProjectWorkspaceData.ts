@@ -2,54 +2,26 @@ import {
   type DiskUsageReading,
   readDiskUsageProgressively,
 } from "@ryco/client-runtime/projectSettings/diskUsage";
-import type { EnvironmentId, ProjectId, WorkspaceLifecycleSummary } from "@ryco/contracts";
+import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { projectDiskUsageMirror, projectWorkspacesMirror } from "../../rpc/projectSettingsAtoms";
 import { useSavedMirror } from "../../rpc/useMobileQuery";
 
-export type ProjectWorkspaceInspection =
-  | { readonly status: "unavailable" }
-  | { readonly status: "loading" }
-  | { readonly status: "error"; readonly message: string }
-  | {
-      readonly status: "ready";
-      readonly summaries: readonly WorkspaceLifecycleSummary[];
-      /** A newer inspection is running; these are the previous results. */
-      readonly refreshing: boolean;
-    };
-
-type SettledInspection = Exclude<ProjectWorkspaceInspection, { status: "unavailable" | "loading" }>;
-type SettledDisk = Exclude<DiskUsageReading, { status: "loading" }>;
+import {
+  currentDisk,
+  currentInspection,
+  type ProjectWorkspaceInspection,
+  type SettledDisk,
+  type SettledInspection,
+} from "@ryco/mobile-core/features/projectWorkspaces/data";
+export type { ProjectWorkspaceInspection } from "@ryco/mobile-core/features/projectWorkspaces/data";
 
 const failureMessage = (reason: unknown) =>
   reason instanceof Error && reason.message
     ? reason.message
     : "The workspaces could not be inspected.";
-
-/** The latest answer for this request, the previous one (refreshing) meanwhile, else loading. */
-function currentInspection(
-  settled: { readonly requestKey: string; readonly value: SettledInspection } | null,
-  requestKey: string,
-): ProjectWorkspaceInspection {
-  if (!settled) return { status: "loading" };
-  if (settled.value.status !== "ready") {
-    return settled.requestKey === requestKey ? settled.value : { status: "loading" };
-  }
-  return { ...settled.value, refreshing: settled.requestKey !== requestKey };
-}
-
-function currentDisk(
-  settled: { readonly requestKey: string; readonly value: SettledDisk } | null,
-  requestKey: string,
-): DiskUsageReading {
-  if (!settled) return { status: "loading" };
-  if (settled.requestKey === requestKey) return settled.value;
-  return settled.value.status === "ready"
-    ? { ...settled.value, refreshing: true }
-    : { status: "loading" };
-}
 
 /**
  * The machine's inspection of a project's workspaces (Git state, conversations, allowed actions)

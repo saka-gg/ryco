@@ -7,7 +7,7 @@ import {
   type WorkspaceReviewFailure,
   type WorkspaceReviewPreview,
 } from "@ryco/client-runtime/projectSettings/workspaceReview";
-import { workspaceActionRequest } from "@ryco/client-runtime/state/lifecycle";
+import { previewWorkspaceDelete } from "@ryco/mobile-core/features/projectWorkspaces/actions";
 import type { EnvironmentId, WorktreeId } from "@ryco/contracts";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Switch, View } from "react-native";
@@ -106,11 +106,7 @@ function WorkspaceReviewBody(props: {
   useEffect(() => {
     if (!lifecycle) return;
     let cancelled = false;
-    lifecycle
-      .previewWorkspace({
-        worktreeId,
-        ...workspaceActionRequest("delete-workspace", { deleteConversations }),
-      })
+    previewWorkspaceDelete(lifecycle, worktreeId, deleteConversations)
       .then(
         (preview): WorkspaceReviewPreview => ({ status: "ready", preview }),
         (error: unknown): WorkspaceReviewPreview => ({

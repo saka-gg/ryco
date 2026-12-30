@@ -4,19 +4,12 @@ import {
   buildProjectMetaUpdateCommand,
   type ProjectMetaPatch,
 } from "@ryco/client-runtime/projectSettings/commands";
+import type { WorkspaceDirectAction } from "@ryco/client-runtime/projectSettings/workspaceActions";
+import type { WorkspaceReviewFailure } from "@ryco/client-runtime/projectSettings/workspaceReview";
 import {
-  runDirectWorkspaceAction,
-  type DirectWorkspaceActionOutcome,
-  type WorkspaceDirectAction,
-} from "@ryco/client-runtime/projectSettings/workspaceActions";
-import {
-  WORKSPACE_REVIEW_APPLY_FAILED,
-  WORKSPACE_REVIEW_UNSUPPORTED,
-  workspaceReviewApplyError,
-  workspaceReviewErrorMessage,
-  workspaceReviewResultFailure,
-  type WorkspaceReviewFailure,
-} from "@ryco/client-runtime/projectSettings/workspaceReview";
+  applyReviewedDelete,
+  changeWorkspace,
+} from "@ryco/mobile-core/features/projectWorkspaces/actions";
 import type {
   EnvironmentId,
   ProjectId,
@@ -77,9 +70,7 @@ export async function runProjectWorkspaceAction(
 ): Promise<void> {
   const lifecycle = ensureEnvironmentApi(environmentId).lifecycle;
   if (!lifecycle) throw new Error("This machine does not support workspace actions.");
-  const outcome: DirectWorkspaceActionOutcome = await runDirectWorkspaceAction(lifecycle, target);
-  if (outcome.kind === "blocked") throw new Error(outcome.blockers.join("\n"));
-  if (outcome.result.outcome !== "completed") throw new Error(outcome.result.message);
+  return changeWorkspace(lifecycle, target);
 }
 
 /**
@@ -91,18 +82,5 @@ export async function applyWorkspaceDelete(
   environmentId: EnvironmentId,
   preview: WorkspaceLifecyclePreview,
 ): Promise<WorkspaceReviewFailure | null> {
-  const lifecycle = readEnvironmentApi(environmentId)?.lifecycle;
-  if (!lifecycle) {
-    return workspaceReviewApplyError("delete-workspace", WORKSPACE_REVIEW_UNSUPPORTED);
-  }
-  return lifecycle
-    .applyWorkspace({ ...preview.request, expectedFingerprint: preview.fingerprint })
-    .then(
-      (result) => workspaceReviewResultFailure("delete-workspace", result),
-      (error: unknown) =>
-        workspaceReviewApplyError(
-          "delete-workspace",
-          workspaceReviewErrorMessage(error, WORKSPACE_REVIEW_APPLY_FAILED),
-        ),
-    );
+  return applyReviewedDelete(readEnvironmentApi(environmentId)?.lifecycle, preview);
 }
