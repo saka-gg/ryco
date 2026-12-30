@@ -1,4 +1,3 @@
-import { shownThreadTitle } from "../../sharingMode";
 import { useAppKeybindings } from "../../appKeybindings";
 import { Outlet, useParams } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
@@ -29,6 +28,19 @@ import {
 } from "../../threadTitleRegeneration";
 
 const selectConfirmThreadUnpin = (settings: UnifiedSettings) => settings.confirmThreadUnpin;
+
+/** Sharing mode stays out of the boot chunk; the lists on screen have loaded it already. */
+async function toggleActiveThreadPin(
+  thread: NonNullable<ReturnType<typeof selectThreadByRef>>,
+  confirmUnpin: boolean,
+) {
+  const { shownThreadTitle } = await import("../../sharingMode");
+  await toggleThreadPin({
+    threadKey: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    threadTitle: shownThreadTitle(thread),
+    confirmUnpin,
+  });
+}
 
 function ChatRouteGlobalShortcuts() {
   const clearSelection = useThreadSelectionStore((state) => state.clearSelection);
@@ -103,11 +115,7 @@ function ChatRouteGlobalShortcuts() {
       if (!activeThread) return;
       event.preventDefault();
       event.stopPropagation();
-      void toggleThreadPin({
-        threadKey: scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id)),
-        threadTitle: shownThreadTitle(activeThread),
-        confirmUnpin: confirmThreadUnpin,
-      });
+      void toggleActiveThreadPin(activeThread, confirmThreadUnpin);
       return;
     }
 

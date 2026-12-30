@@ -83,6 +83,7 @@ import {
   sidebarUndo,
 } from "./sidebarUndo";
 import { setSharingMode } from "./sharingMode";
+import "./sidebarUndoPrivacy";
 import { requestThreadPinChange } from "./threadPinning";
 import { toastManager } from "./components/ui/toastManager";
 const target = { environmentId: EnvironmentId.make("node"), threadId: ThreadId.make("thread") };

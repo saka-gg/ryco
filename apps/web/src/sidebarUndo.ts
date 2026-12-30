@@ -1,7 +1,6 @@
 import {
   createSidebarUndoHistory,
   createSidebarUndoLocalContextReader,
-  undoNoticesWhileSharing,
   type SidebarUndoNotice,
 } from "@ryco/client-runtime/state/threads";
 import { type ScopedThreadRef } from "@ryco/contracts";
@@ -12,7 +11,6 @@ import { readHostedWorkspaceState } from "./hostedHub/hostedConnectionCoordinato
 import { isHostedHubMode } from "./env";
 import { selectSidebarThreadSummaryByRef, selectProjectByRef, useStore } from "./store";
 import { newCommandId } from "./lib/utils";
-import { readSharingPrivacy, useSharingModeStore } from "./sharingMode";
 import { stackedThreadToast } from "./components/ui/toastHelpers";
 import { toastManager } from "./components/ui/toastManager";
 import { errorMessage } from "~/lib/errorMessage";
@@ -34,12 +32,22 @@ const visible = new Map<
     nameHidden: boolean;
   }
 >();
+type NoticeFilter = (notices: readonly SidebarUndoNotice[]) => readonly SidebarUndoNotice[];
 let current: readonly SidebarUndoNotice[] = [];
+let shownNotices: NoticeFilter = (notices) => notices;
+
+/**
+ * What sharing mode lets the notices say (`sidebarUndoPrivacy.ts`); a notice on screen follows.
+ * Set from outside, so that this module, which the app starts with, does not bring the rule along.
+ */
+export function setSidebarUndoNoticeFilter(filter: NoticeFilter) {
+  shownNotices = filter;
+  presentSidebarUndoNotices(current);
+}
+
 export function presentSidebarUndoNotices(notices: readonly SidebarUndoNotice[]) {
   current = notices;
-  const shown = undoNoticesWhileSharing(notices, readSharingPrivacy(), (target) =>
-    selectSidebarThreadSummaryByRef(useStore.getState(), target),
-  );
+  const shown = shownNotices(notices);
   for (const [id, entry] of visible) {
     if (!notices.some((notice) => notice.id === id)) {
       visible.delete(id);
@@ -97,9 +105,6 @@ export function presentSidebarUndoNotices(notices: readonly SidebarUndoNotice[])
     }
   }
 }
-
-// A notice already on screen loses its thread's name as sharing starts.
-useSharingModeStore.subscribe(() => presentSidebarUndoNotices(current));
 
 export const readSidebarUndoLocalContext = createSidebarUndoLocalContextReader({
   getState: () => useStore.getState(),

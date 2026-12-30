@@ -56,6 +56,7 @@ import {
 } from "../logicalProject";
 import { useServerConfig, useServerWelcomeSubscription } from "../rpc/serverState";
 import { isWebPerfProfileEnabled } from "../perf/perfInstrumentation";
+import "../sidebarUndoPrivacy";
 import { useStore } from "../store";
 import { useUiStateStore } from "../uiStateStore";
 import {
