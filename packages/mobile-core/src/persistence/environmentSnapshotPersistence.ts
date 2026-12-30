@@ -134,8 +134,11 @@ export interface SnapshotPersistenceDeps {
    * not purge its store rows or its snapshot.
    */
   readonly hasDirectEnvironment: (environmentId: EnvironmentId) => boolean;
-  /** Removes the saved task lists of one machine, or of every one (null). */
-  readonly purgeTasks: (environmentId: EnvironmentId | null) => Promise<void>;
+  /**
+   * Removes the saved task lists of one machine, or of every one (null). Omitted by an app that
+   * keeps them among the machine's own rows.
+   */
+  readonly purgeTasks?: (environmentId: EnvironmentId | null) => Promise<void>;
   /** Source patches, unlike the directory itself, require a review-capable role. */
   readonly purgeOfflineReviews?: (environmentId: EnvironmentId) => Promise<void>;
   /** Whether a machine's saved reviews may be read under this Hub role. */
@@ -145,6 +148,11 @@ export interface SnapshotPersistenceDeps {
    * kept for when it is switched on, but not shown while it is off.
    */
   readonly isEnvironmentSwitchedOff?: (environmentId: EnvironmentId) => boolean;
+  /**
+   * The Hub's machines an earlier run stored. An app whose roster mirror reads them on its own
+   * leaves the shown roster to it: here they only say which machines may be shown.
+   */
+  readonly loadStoredRoster?: () => Promise<ReadonlyArray<CachedHubNodeRecord>>;
   /** App backgrounding; pending captures are flushed before the OS may suspend us. */
   readonly subscribeBackground?: (listener: () => void) => () => void;
   /**
@@ -190,6 +198,8 @@ interface PersistedSlices {
   readonly threadIds: unknown;
   readonly threadShellById: unknown;
   readonly sidebarThreadSummaryById: unknown;
+  /** A thread saved before may name a chat that turned out to be temporary. */
+  readonly temporaryIds: unknown;
   /** Null while bodies are not stored, so a change of the setting is a change here. */
   readonly messageIdsByThreadId: unknown;
   readonly messageByThreadId: unknown;
@@ -197,8 +207,13 @@ interface PersistedSlices {
   readonly activityByThreadId: unknown;
 }
 
-function persistedSlices(state: EnvironmentState, includeContent: boolean): PersistedSlices {
+function persistedSlices(
+  state: EnvironmentState,
+  includeContent: boolean,
+  temporaryIds: ReadonlySet<string>,
+): PersistedSlices {
   return {
+    temporaryIds,
     projectIds: state.projectIds,
     projectById: state.projectById,
     worktreeIds: state.worktreeIds,
@@ -215,6 +230,7 @@ function persistedSlices(state: EnvironmentState, includeContent: boolean): Pers
 
 function samePersistedSlices(left: PersistedSlices, right: PersistedSlices): boolean {
   return (
+    left.temporaryIds === right.temporaryIds &&
     left.projectIds === right.projectIds &&
     left.projectById === right.projectById &&
     left.worktreeIds === right.worktreeIds &&
@@ -290,7 +306,18 @@ function storedRowsOf(rows: EnvironmentRows): StoredRows {
   };
 }
 
+/** What is shown of a machine wins over what was stored of it. */
+function newestRosterRecords(
+  stored: ReadonlyArray<CachedHubNodeRecord>,
+  current: ReadonlyArray<CachedHubNodeRecord>,
+): ReadonlyArray<CachedHubNodeRecord> {
+  const known = new Set(current.map((record) => record.nodeId));
+  return [...current, ...stored.filter((record) => !known.has(record.nodeId))];
+}
+
 export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) {
+  const purgeTasks = async (environmentId: EnvironmentId | null) =>
+    await deps.purgeTasks?.(environmentId);
   const debounceMs = deps.debounceMs ?? SNAPSHOT_WRITE_DEBOUNCE_MS;
   const maxWaitMs = Math.max(debounceMs, deps.maxWaitMs ?? SNAPSHOT_WRITE_MAX_WAIT_MS);
   const windowOverridden = deps.debounceMs !== undefined || deps.maxWaitMs !== undefined;
@@ -358,7 +385,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   const removeStoredSnapshot = async (
     environmentId: EnvironmentId,
     contentRemoval: Promise<void> = Promise.all([
-      deps.purgeTasks(environmentId),
+      purgeTasks(environmentId),
       deps.purgeOfflineReviews?.(environmentId),
     ]).then(() => undefined),
   ): Promise<void> => {
@@ -373,6 +400,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     ]);
   };
   let disposed = false;
+  let temporaryIds: ReadonlySet<string> = new Set();
   const uninstallers: Array<() => void> = [];
 
   const contentCache = deps.contentCache;
@@ -446,7 +474,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     // second, so the serializer re-stringifies only that row, and only the
     // rows whose hash changed are written.
     const includeContent = contentEnabled();
-    const slices = persistedSlices(environmentState, includeContent);
+    const slices = persistedSlices(environmentState, includeContent, temporaryIds);
     const previous = written.get(environmentId);
     const epoch = removalEpochOf(environmentId);
     if (
@@ -469,6 +497,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     const readSequence = deps.readThreadSequence;
     const rows = serializer.serialize(environmentState, environmentId, {
       content: includeContent,
+      temporaryIds,
       ...(readSequence
         ? { readSequence: (threadId: string) => readSequence(environmentId, threadId as ThreadId) }
         : {}),
@@ -565,7 +594,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     dirtySince.delete(environmentId);
     // Cancel a task hydration immediately, without waiting behind a snapshot write.
     // An explicit purge includes saved reviews through the device purge registry.
-    const taskRemoval = deps.purgeTasks(environmentId).catch(warn("could not purge saved tasks"));
+    const taskRemoval = purgeTasks(environmentId).catch(warn("could not purge saved tasks"));
     // Marked from the moment it is asked for, also while it waits behind a write.
     await whileRemoving(environmentId, () =>
       Promise.all([
@@ -603,7 +632,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     replaceSavedThreadBodyKeys([]);
     // This also runs at launch if storage is off, even if Tasks never opens.
     const tasks = contentCache
-      ? deps.purgeTasks(null).catch(warn("could not purge saved tasks"))
+      ? purgeTasks(null).catch(warn("could not purge saved tasks"))
       : undefined;
     const stats = await deps.db.listEnvironmentCacheStats();
     // A machine being written right now may not be listed yet. Each removal
@@ -641,16 +670,49 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
           void deps.db.clearSavedQueries().catch(warn("could not remove saved answers"));
         }
         if (!enabled || wasEnabled) return;
-        for (const [environmentId, state] of Object.entries(
-          deps.store.getState().environmentStateById,
-        )) {
-          if (state.bootstrapComplete && state.hydratedFromCacheAt === undefined) {
-            markDirty(environmentId as EnvironmentId);
-          }
-        }
+        captureSettled(deps.store.getState().environmentStateById);
       }),
     );
   }
+
+  const captureSettled = (environments: Record<string, EnvironmentState>) => {
+    for (const [environmentId, state] of Object.entries(environments)) {
+      if (state.bootstrapComplete && state.hydratedFromCacheAt === undefined) {
+        markDirty(environmentId as EnvironmentId);
+      }
+    }
+  };
+
+  // Which chats are temporary, on every machine, and the worktrees they used: a chat of one may name one of another. One that
+  // is gone counts on while the app runs, since what it left may still name it.
+  const observedSummaries = new Map<string, EnvironmentState["sidebarThreadSummaryById"]>();
+  const noticeTemporaryChats = (environments: Record<string, EnvironmentState>) => {
+    let next: Set<string> | null = null;
+    for (const environmentId in environments) {
+      const summaries = environments[environmentId]!.sidebarThreadSummaryById;
+      if (observedSummaries.get(environmentId) === summaries) continue;
+      observedSummaries.set(environmentId, summaries);
+      for (const threadId in summaries) {
+        const summary = summaries[threadId as ThreadId];
+        const worktreeId = summary?.temporary === undefined ? null : (summary.worktreeId ?? null);
+        if (worktreeId !== null && !(next ?? temporaryIds).has(worktreeId)) {
+          next ??= new Set(temporaryIds);
+          next.add(worktreeId);
+        }
+        const isTemporary = summary?.temporary !== undefined;
+        if (isTemporary === (next ?? temporaryIds).has(threadId)) continue;
+        next ??= new Set(temporaryIds);
+        if (isTemporary) next.add(threadId);
+        else next.delete(threadId);
+      }
+    }
+    for (const environmentId of observedSummaries.keys()) {
+      if (!Object.hasOwn(environments, environmentId)) observedSummaries.delete(environmentId);
+    }
+    if (next === null) return;
+    temporaryIds = next;
+    captureSettled(environments);
+  };
 
   // A thread's body can change without a shell or orchestration event
   // marking the environment dirty (its detail snapshot, an older page of
@@ -675,6 +737,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     const previous = observedEnvironments;
     if (environments === previous) return;
     observedEnvironments = environments;
+    noticeTemporaryChats(environments);
     const included = contentEnabled();
     for (const environmentId in environments) {
       const state = environments[environmentId] as EnvironmentState;
@@ -941,14 +1004,19 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     `${environmentId}\u0000${threadId}`;
 
   const hydrateNow = async (): Promise<void> => {
+    let stored: ReadonlyArray<CachedHubNodeRecord> = [];
     try {
-      const nodes = await rosterStorage.load();
-      if (nodes.length > 0) setCachedHubNodeRoster(nodes);
+      stored = await (deps.loadStoredRoster ?? rosterStorage.load)();
+      if (deps.loadStoredRoster === undefined && stored.length > 0) setCachedHubNodeRoster(stored);
     } catch (error) {
+      // Without it a Hub machine reads as unknown, whose rows go: here they wait for the next start.
+      if (deps.loadStoredRoster !== undefined) throw error;
       warn("could not hydrate hub node roster")(error);
     }
 
-    const roster = getCachedHubNodeRoster();
+    const roster = deps.loadStoredRoster
+      ? newestRosterRecords(stored, getCachedHubNodeRoster())
+      : getCachedHubNodeRoster();
     const revokedEnvironmentIds = new Set(
       roster.filter((record) => record.revokedAt !== null).map((record) => record.environmentId),
     );
@@ -1128,6 +1196,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     lastCapturedAt.clear();
     serializers.clear();
     observedBodies.clear();
+    observedSummaries.clear();
     rosterStorage.dispose();
     for (const uninstall of uninstallers.splice(0)) uninstall();
   };

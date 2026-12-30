@@ -30,14 +30,7 @@ import {
   type ChatsAction,
   type ChatsState,
 } from "./model/chatsState.ts";
-import {
-  groupChoice,
-  isFoundGroupId,
-  isGroupOpen,
-  withGroupChoice,
-  type HomeGroup,
-  type HomeGroupChoice,
-} from "./model/homeGroupModel.ts";
+import { groupChoice, isGroupOpen, type HomeGroup } from "./model/homeGroupModel.ts";
 import type { HomeChat } from "./model/homeListModel.ts";
 import { epochOf, untilLabel, type HomeTexts } from "./model/homeWords.ts";
 import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
@@ -121,9 +114,9 @@ export function createChatsSession(core: PhoneCore) {
   const view = createCell(openView(createChatsState()));
   /**
    * The work groups opened or closed here, by the id of their row. They outlive a change of the
-   * chip or the machine, and are not saved.
+   * chip or the machine, and the app.
    */
-  const groupChoices = createCell<ReadonlyMap<string, HomeGroupChoice>>(new Map());
+  const { groupChoices } = core;
   let searchedFor: string | null = null;
   const { renameWorkGroup } = createThreadSessionActions({
     newCommandId,
@@ -255,19 +248,15 @@ export function createChatsSession(core: PhoneCore) {
     toggleGroup: (rowId: string, group: HomeGroup) => {
       const known = groupChoices.read();
       const open = !isGroupOpen(group, groupChoice(known, rowId, group));
-      groupChoices.write(withGroupChoice(known, rowId, group, { open, showsAll: false }));
+      groupChoices.choose(rowId, group, { open, showsAll: false });
     },
     showWholeGroup: (rowId: string, group: HomeGroup) =>
-      groupChoices.write(
-        withGroupChoice(groupChoices.read(), rowId, group, { open: true, showsAll: true }),
-      ),
+      groupChoices.choose(rowId, group, { open: true, showsAll: true }),
     /** Another search lists its groups closed again. */
     searchFor: (query: string) => {
       if (query === searchedFor) return;
       searchedFor = query;
-      const known = [...groupChoices.read()];
-      const kept = known.filter(([rowId]) => !isFoundGroupId(rowId));
-      if (kept.length < known.length) groupChoices.write(new Map(kept));
+      groupChoices.forgetFound();
     },
     showMore: () => {
       const current = view.read();

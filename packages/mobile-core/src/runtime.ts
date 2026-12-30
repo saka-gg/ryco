@@ -38,6 +38,7 @@ import {
   createDeviceThreadPinStore,
   type DeviceThreadPinStore,
 } from "./features/chats/model/threadPinStore.ts";
+import { createGroupChoices, type GroupChoices } from "./features/chats/model/groupChoices.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
@@ -86,6 +87,8 @@ export interface PhoneCore {
   readonly settings: PhoneSettings;
   /** The chats pinned on this phone. */
   readonly threadPins: DeviceThreadPinStore;
+  /** Which work groups are open on this phone. */
+  readonly groupChoices: GroupChoices;
   /** When this phone last saw each chat that woke from snooze. */
   readonly wokeSeen: ReturnType<typeof createSnoozeWokeSeenStore>;
   /** Drafts, sends and the offline outbox, for every chat. */
@@ -146,6 +149,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         ...hooks,
         clearThreadDraft: (ref) => composer.forgetChat(ref),
         onThreadRemoved: (ref) => composer.forgetChat(ref),
+        onEnvironmentProjectionChanged: (environmentId) => savedContent.markChanged(environmentId),
       }),
     // The features below own these stores once they exist in this app.
     markPromotedDraftThread: () => undefined,
@@ -164,10 +168,19 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   );
   const preferences = createPreferencesStore(platform.kv);
   preferences.hydratePreferences();
+  const groupChoices = createGroupChoices(platform.kv);
+  const threadPins = createDeviceThreadPinStore(platform.kv);
+  const wokeSeen = createSnoozeWokeSeenStore(platform.kv);
   const savedContent = createSavedContent({
     db,
+    catalog,
     preferences,
     appLifecycle,
+    firstScreen: () => {
+      threadPins.hydrate();
+      wokeSeen.hydrate();
+      return [preferences.whenPreferencesHydrated(), groupChoices.ready];
+    },
   });
   const composer = createComposer({ platform, registry, hub, preferences });
   const pullRequests = createPullRequests({ kv: platform.kv, registry });
@@ -201,8 +214,9 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     savedContent,
     settings,
-    threadPins: createDeviceThreadPinStore(platform.kv),
-    wokeSeen: createSnoozeWokeSeenStore(platform.kv),
+    threadPins,
+    groupChoices,
+    wokeSeen,
     composer,
     tasks,
     newTaskLaunches,
@@ -224,6 +238,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       seedWsConnectionOnlineStatus(appLifecycle);
       const stops = [
         savedContent.start(),
+        groupChoices.start(),
         composer.start(),
         tasks.start(),
         newTaskLaunches.run(),

@@ -27,7 +27,7 @@ import type { SearchGroup } from "./model/searchModel.ts";
  * are asked from here until `close`: hold it only while the results are on screen.
  */
 export function openAllRepositoriesSearch(
-  core: Pick<PhoneCore, "hub" | "registry" | "settings" | "pullRequests">,
+  core: Pick<PhoneCore, "hub" | "platform" | "registry" | "settings" | "pullRequests">,
   onChange: () => void,
 ) {
   const { reads, supervisor } = core.pullRequests;

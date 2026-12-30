@@ -548,7 +548,22 @@ describe("writing to a chat on a Hub machine", () => {
 });
 
 describe("what an ended account leaves on the phone", () => {
-  /** A draft in one chat and a message that waits for the machine in the other. */
+  /** The machine's projects and chats, as rows of the client cache. */
+  const savedLists = async (
+    { clientCache }: Pick<Awaited<ReturnType<typeof launchPhone>>, "clientCache">,
+    machine: string,
+  ) =>
+    (
+      await Promise.all(
+        ["environment_envelopes", "environment_threads", "saved_queries"].map((table) =>
+          clientCache.getAllAsync(`SELECT 1 FROM ${table} WHERE environment_id = ?`, [machine]),
+        ),
+      )
+    ).flat().length;
+  /**
+   * A draft in one chat and a message that waits for the machine in the other, beside the
+   * machine's saved lists.
+   */
   const written = async (
     { hub, machine }: Awaited<ReturnType<typeof world>>,
     phone: Awaited<ReturnType<typeof launchPhone>>,
@@ -559,6 +574,7 @@ describe("what an ended account leaves on the phone", () => {
       () => expect(phone.value<ComposerTopics["draft"]>(draft).state.loaded).toBe(true),
       WAIT,
     );
+    await vi.waitFor(async () => expect(await savedLists(phone, machine)).toBeGreaterThan(2), WAIT);
     phone.signal("network-path", { online: false, path: null });
     hub.setReachable(false);
     await vi.waitFor(() => expect(openChannels(hub)).toBe(0), WAIT);
@@ -584,8 +600,13 @@ describe("what an ended account leaves on the phone", () => {
       relaunch: () => hosted.launch({ storage, secrets, deviceSecrets, deviceKey, clientCache }),
     };
   };
-  const nothingLeft = async (stored: () => string) =>
-    await vi.waitFor(() => {
+  const nothingLeft = async (
+    stored: () => string,
+    phone: Parameters<typeof savedLists>[0],
+    machine: string,
+  ) =>
+    await vi.waitFor(async () => {
+      expect(await savedLists(phone, machine)).toBe(0);
       expect(stored()).not.toContain("Waiting text");
       expect(stored()).not.toContain("Unsent text");
     }, WAIT);
@@ -596,7 +617,7 @@ describe("what an ended account leaves on the phone", () => {
     hosted.hub.setListed(0, false);
     const phone = await relaunch();
     await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
-    await nothingLeft(stored);
+    await nothingLeft(stored, phone, hosted.machine);
   });
 
   it("removes it when another account signs in after the session expired and a relaunch", async () => {
@@ -611,7 +632,7 @@ describe("what an ended account leaves on the phone", () => {
     hosted.hub.setListed(0, false);
     await phone.signIn();
     await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
-    await nothingLeft(stored);
+    await nothingLeft(stored, phone, hosted.machine);
   });
 
   it("removes it on a sign-out before the Hub listed any machine", async () => {
@@ -622,7 +643,7 @@ describe("what an ended account leaves on the phone", () => {
     await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
     expect(phone.hosted.hostedHubStore.getState().directoryStatus).not.toBe("ready");
     await phone.run("hub.signOut", {});
-    await nothingLeft(stored);
+    await nothingLeft(stored, phone, hosted.machine);
     release();
   });
 
@@ -652,10 +673,7 @@ describe("what an ended account leaves on the phone", () => {
     const phone = await hosted.signedIn();
     const stored = await written(hosted, phone);
     await phone.run("hub.signOut", {});
-    await vi.waitFor(() => {
-      expect(stored()).not.toContain("Waiting text");
-      expect(stored()).not.toContain("Unsent text");
-    }, WAIT);
+    await nothingLeft(stored, phone, hosted.machine);
   });
 
   it("keeps both when the session only expired", async () => {
@@ -672,6 +690,63 @@ describe("what an ended account leaves on the phone", () => {
     await vi.waitFor(() => expect(stored()).toContain("Typed later"), WAIT);
     expect(stored()).toContain("Waiting text");
     expect(stored()).toContain("Unsent text");
+    expect(await savedLists(phone, hosted.machine)).toBeGreaterThan(2);
+  });
+
+  it("shows the lists last seen while the Hub cannot be reached, and allows nothing on them", async () => {
+    const hosted = await world(1, "owner");
+    const phone = await hosted.signedIn({ clientCache: createTestClientCache() });
+    await vi.waitFor(
+      async () => expect(await savedLists(phone, hosted.machine)).toBeGreaterThan(2),
+      WAIT,
+    );
+    phone.dispose();
+    hosted.hub.setReachable(false);
+    const { storage, secrets, deviceSecrets, deviceKey, clientCache } = phone;
+    const again = await hosted.launch({ storage, secrets, deviceSecrets, deviceKey, clientCache });
+    const gate = again.subscribe("access.gate", {});
+    type Gate = (typeof accessContract)["topics"]["gate"];
+    await vi.waitFor(() => expect(again.value<Gate>(gate).state.status).toBe("unlocked"), WAIT);
+    // The lists come with the gate, not after it.
+    const row = again.list().lists.rows.find(({ content }) => content.kind === "chat");
+    expect(row).toMatchObject({ content: { environmentId: hosted.machine } });
+    const { value } = await again.run("chats.runAction", { rowId: row!.id, actionId: "archive" });
+    expect(value).toMatchObject({ outcome: { kind: "failed" } });
+    expect(JSON.stringify(again.list().state)).not.toContain("Not verified");
+  });
+
+  it("keeps the rows of the Hub's machines while the next start asks for them again", async () => {
+    const hosted = await world(1, "owner");
+    const phone = await hosted.signedIn({ clientCache: createTestClientCache() });
+    await vi.waitFor(
+      async () => expect(await savedLists(phone, hosted.machine)).toBeGreaterThan(2),
+      WAIT,
+    );
+    phone.dispose();
+    const { storage, secrets, deviceSecrets, deviceKey, clientCache } = phone;
+    const again = await hosted.launch({ storage, secrets, deviceSecrets, deviceKey, clientCache });
+    const gate = again.subscribe("access.gate", {});
+    type Gate = (typeof accessContract)["topics"]["gate"];
+    await vi.waitFor(() => expect(again.value<Gate>(gate).state.status).toBe("unlocked"), WAIT);
+    const chats = () => again.list().lists.rows.filter(({ content }) => content.kind === "chat");
+    const first = chats().map(({ id }) => id);
+    expect(first.length).toBeGreaterThan(0);
+    const seen = new Set<string>();
+    await vi.waitFor(
+      () => {
+        seen.add(
+          chats()
+            .map(({ id }) => id)
+            .join(),
+        );
+        expect(again.account()).toBe("authenticated");
+        expect(again.list().state.machinePicker?.machines ?? []).toMatchObject([
+          { state: "online" },
+        ]);
+      },
+      { ...WAIT, interval: 2 },
+    );
+    expect([...seen]).toEqual([first.join()]);
   });
 });
 

@@ -459,7 +459,12 @@ describe("the Usage tab", () => {
     // Leaving the app writes down what the machine answered.
     emitLifecycle("background");
     await vi.waitFor(async () =>
-      expect(await host.clientCache.getAllAsync("SELECT 1 FROM saved_queries", [])).toHaveLength(1),
+      expect(
+        await host.clientCache.getAllAsync(
+          "SELECT 1 FROM saved_queries WHERE query_key <> 'server-config'",
+          [],
+        ),
+      ).toHaveLength(1),
     );
     host.setConnected(STUDIO, false);
     await vi.waitFor(async () => {

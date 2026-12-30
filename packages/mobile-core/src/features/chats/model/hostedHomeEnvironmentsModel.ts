@@ -21,13 +21,18 @@ export function hostedHomeEnvironments(input: {
   readonly trustByEnvironmentId: NodeTrustByEnvironment;
   readonly shellCurrentByEnvironmentId: Readonly<Record<string, boolean>>;
   readonly environmentsWithApi: ReadonlySet<string>;
+  /**
+   * Machines listed for the rows this phone kept of them, while nothing says yet how far they are
+   * trusted. They are shown as last seen, never as connected.
+   */
+  readonly lastSeenEnvironmentIds?: ReadonlySet<string>;
 }): Required<
   Pick<
     HomeInput,
     "cachedHubNodes" | "deliveryUnknownEnvironmentIds" | "hosted" | "trustByEnvironmentId"
   >
 > {
-  const readable = new Set(
+  const readable = new Set<string>(
     buildMobileNativeWorkspaceCatalog({
       nodes: input.roster,
       connections: input.connections,
@@ -37,6 +42,8 @@ export function hostedHomeEnvironments(input: {
       .filter((machine) => machine.canReadMetadata && machine.cacheDisposition === "available")
       .map((machine) => machine.environmentId),
   );
+  const lastSeen = (environmentId: string) =>
+    !readable.has(environmentId) && input.lastSeenEnvironmentIds?.has(environmentId) === true;
   return {
     hosted: input.connections
       .filter((connection) => readable.has(connection.environmentId))
@@ -50,7 +57,7 @@ export function hostedHomeEnvironments(input: {
         apiAvailable: input.environmentsWithApi.has(connection.environmentId),
       })),
     cachedHubNodes: input.roster
-      .filter((node) => readable.has(node.environmentId))
+      .filter((node) => readable.has(node.environmentId) || lastSeen(node.environmentId))
       .map((node) => ({
         environmentId: node.environmentId,
         label: node.label,
@@ -62,7 +69,11 @@ export function hostedHomeEnvironments(input: {
       })),
     deliveryUnknownEnvironmentIds: input.deliveryUnknownEnvironmentIds,
     trustByEnvironmentId: deriveNodeTrustByEnvironment({
-      authoritativeTrustByEnvironmentId: input.trustByEnvironmentId,
+      // "Not verified" would be a claim, and nothing is known yet.
+      authoritativeTrustByEnvironmentId:
+        input.lastSeenEnvironmentIds === undefined
+          ? input.trustByEnvironmentId
+          : new Map([...input.trustByEnvironmentId].filter(([id]) => !lastSeen(id))),
     }),
   };
 }

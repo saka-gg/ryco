@@ -85,6 +85,6 @@ export function createComposerContext({ platform, registry, hub, preferences }: 
     prewarm: createThreadSessionPrewarm({ readEnvironmentApi: apis.read }),
     files,
     uploads: createUploads({ registry, files }),
-    environments: homeEnvironmentsSource({ registry, hub }),
+    environments: homeEnvironmentsSource({ platform, registry, hub }),
   };
 }

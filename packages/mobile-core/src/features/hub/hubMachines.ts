@@ -318,6 +318,24 @@ function isTrustSettled(trust: Trust, node: { readonly environmentId: string }):
   return known !== undefined && !(enrolling && known === "unverified");
 }
 
+/**
+ * Whether it is still open how far this phone trusts a machine, which is no word against it. Until
+ * the Hub has answered, `retained` says whether the saved sign-in still opens what was saved.
+ */
+export function isMachineTrustPending(
+  trust: Trust,
+  environmentId: string,
+  retained: boolean,
+): boolean {
+  if (trust.get(environmentId) === "identity-conflict") return false;
+  if (readHubState().accountStatus !== "authenticated") return retained;
+  return (
+    !isTrustSettled(trust, { environmentId }) ||
+    (trust.get(environmentId) === "unverified" &&
+      getMobileNativeE2eeEnrollmentState().status === "retrying")
+  );
+}
+
 /** The nodes of the account that is signed in whose trust this phone knows. */
 export function settledHubNodes(trust: Trust): ReadonlyArray<HostedHubNode> {
   const { accountStatus, nodes } = readHubState();
