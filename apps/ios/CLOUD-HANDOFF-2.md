@@ -1,6 +1,6 @@
 # Native iPhone app · Agent 2
 
-Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `8df9357cb864`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
+Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `577ae6fbdc41`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
 
 ## Work in order
 
@@ -12,6 +12,10 @@ Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No
 6. `513a2b6a5` keeps the full mobile Usage catalog out of the web chat bundle by sharing only the five quota labels it needs.
 
 7. `134354848` moved the remaining section and checkout models. `ff71c6842` added workspace usage, archive, restore and deletion review. `439efd908` added Git and project actions. `e6bff2ae4` added machine defaults and account links. Expo imports the moved logic and keeps its existing first-account suggestions. Native preserves explicit unlinks. The shared runtime gained catalogs and optional translated workspace facts. Its web and desktop defaults are unchanged.
+
+8. `fd6aa1ab3` and `3ccb8eade` added repository cloning, tracking, cancellation and resuming an accepted import.
+9. `787af7d97`, `4cdfcf4ae`, `87aaead28` and `4b5ed39f0` added the shared project explorer, issues, workflow runs and Jira work items.
+10. `8df9357cb` added workspace content search. `c635c75fb` and `577ae6fbd` added guarded file editing. The SVG and HTML preview below is design only.
 
 No merge conflicts. No changes to the connection or hosted Hub policy directories. No changes to shared test timing, storage, the web phone layout, or the Expo screen flow. Web and Expo callers that omit a translator keep English. The Expo transfer preflight still resolves to a string or null. Native holds a reader for the same result. The translation registry accepts app and mobile-core source paths only. Shared client-runtime translations are covered by catalog and helper tests.
 
@@ -49,10 +53,29 @@ Hold `fileSearch.page` with the machine and exactly one chat or project ID. The 
 
 Expo and native share grouping, text spans, messages and the existing search controller. Native discards invalid paths and hides server diagnostics. No query or result goes into persistent storage.
 
+### Editing a file for the Mac
+
+Open `fileEditor.page` for exactly one chat or project, with the canonical relative path, machine and a unique stable editor ID. Keep that subscription while the editor is presented, including confirmations and comparisons. Start a plain monospace field from the first editable `draft`. Disable smart punctuation and autocorrect. Keep local text and selection through updates. Apply a new seed only after the first read or a confirmed reload. A hidden or revoked editor must obscure its contents. Close it and release all text if the machine is forgotten.
+
+Send `edit` with that revision, increasing sequence and the full text. Coalesce keystrokes while preserving the newest local value. Ignore older echoes. Send `save` with the latest sequence and text even if the last edit has not arrived yet. Never close while a save is pending. Acknowledgment covers only the submitted text. Dismiss after success only when the sequence still matches and nothing remains dirty.
+
+The core checks the live machine, method access, worktree, file version, byte size including the original BOM and line endings, and the phone’s character limit. A mixed-ending file stays read-only. The server has no separate file-write capability bit. A watch is optional. Its notices and `refresh` compare the disk version without resetting the editor. On conflict, show the disk copy when available beside the draft and keep Copy my edits available. Never force a write. Use the supplied discard question before leaving or reloading a dirty buffer. Echo the exact token for `reload`. A failed read or further typing invalidates replacement.
+
+No editor text is stored on disk by the phone. Cache clearing drops the comparison and preserves the open draft. Forgetting the machine clears the entire session. The existing device purge now distinguishes those two events. Other consumers retain their cleanup behavior. Expo imports the moved model and keeps the original fallback for machine errors.
+
+### SVG and HTML previews · design only
+
+Keep the existing source reader available. Offer Preview and Source when a bounded, successful text read classifies the file as SVG or HTML. Use the machine, workspace, relative path and version to identify the preview. Invalidate it on a change, loss of access, sharing restrictions or leaving the viewer. Keep the last source position. Show a localized failure with a route back to Source if rendering fails. Treat the workspace as untrusted throughout.
+
+- **SVG** should render as an image. Use a static decoder with explicit size, pixel and complexity limits. Disable external resource resolution and script execution. Reject unsupported active content, external references, embedded foreign documents and unsafe expansion. Scale to fit, with zoom and an accessible file name. Preserve transparency on a neutral background in either appearance. Keep Source as the fallback for malformed, oversized or unsupported input.
+- **HTML** should use the existing workspace-specific `buildSandboxedHtmlDocument` in `features/thread/model/htmlPreview.ts`. After the Thread merge, share that tested helper and `isAllowedHtmlPreviewNavigation` with Files. Embed the escaped document exactly once inside the empty-sandbox srcdoc frame. Keep the inherited content security policy that denies all fetches by default and permits only inline styles and data images. Supply no base URL, local file grants, injected scripts, message handlers or chat commands. The interactive page viewer has additional privileges and must stay separate.
+- On the Mac use a nonpersistent WKWebView with JavaScript, windows, downloads, file access and external navigation disabled. Permit only the wrapper and its internal frame load. Block network and custom-scheme requests, redirects, file links, popup and external browser handoff. Destroy the view and its state on dismissal or loss of scope. A content process failure falls back to Source.
+- Require the existing document tests and `PageViewTests` to stay green. Add device-level checks for an escaped attribute, passive image and CSS loads, scripts, form submission, storage, top navigation, refresh, nested frames, popup and bridge requests. Assert zero external traffic and no ambient file access. Cover malformed SVG, oversize and decoder failure, source switching, rotation, dark appearance and VoiceOver. No new renderer has been implemented or verified.
+
 ### Remaining work and decisions
 
 - No report of the six merges yet. Keep the restricted areas untouched. Reconcile this branch with integration when notified. Search still shows task and pull request subtitles from those features. Thread can pass a translator to the shared move refusal helper after its merge. Server, provider and runtime error details, host freeze notices and some direct connection descriptions can still be in the source language. Standalone design previews retain English defaults.
-- Proceed to file editing and the preview design. Review waits for the reported merge of `pr-diff`. No new SwiftUI screen was written.
+- Review waits for the reported merge of `pr-diff`. Merge the updated integration branch here before editing Review. No new SwiftUI screen was written.
 - Browserless Hub sign-in needs a separate authentication review. Reuse Expo's shared account flow, including challenge handling, cancellation, session installation, secure storage and sign-out. Keep credentials out of topic snapshots, saved lists and logs. A native passkey prompt also needs the associated domain entitlement and a matching Hub association. Keep browser sign-in until reviewed.
 - Should saved project instructions and scripts be cached on the phone? Recommend no additional persistence pending the owner's file protection decision. Should the project page expose scripts? Recommend a link to the existing actions screen. No decision was implemented.
 
@@ -65,6 +88,10 @@ Expo and native share grouping, text spans, messages and the existing search con
 - The project page passed `bun run --cwd packages/mobile-core test -- src/features/projectExplorer src/features/projectIssues src/features/projectWorkflows src/features/projectWorkItems test/swiftContract.test.ts --maxWorkers=2` with 48 passed and one skipped, and `bun run --cwd apps/mobile test -- src/features/projectExplorer` with 58 passed. Both mobile typechecks, German completeness and the three translated-files checks passed. Web build and bundle checks passed again at 807.3 KiB for the chat route. Initial `bun run check` caught formatting in workflow runs during edits. The file was formatted before rerunning. The new Jira cancellation test initially reported `expected "vi.fn()" to be called once, but got 0 times`. It now waits for the actual list request instead of a view update. All 12 Jira tests passed on repeat.
 
 - `bun run --cwd packages/mobile-core test -- src/features/fileSearch src/features/files test/swiftContract.test.ts --maxWorkers=2` passed 65 tests with one skipped. All 11 search bridge cases passed, including purge, a changed worktree and late replies. `bun run --cwd apps/mobile test -- src/features/files` passed 60 and `bun run --cwd packages/client-runtime test -- src/state/files/contentSearch.test.ts` passed 20. Both mobile typechecks passed. Swift generation produced 43 files.
+
+- `bun run --cwd packages/mobile-core test -- src/features/fileEditor src/features/fileSearch src/features/files test/swiftContract.test.ts src/persistence/savedContent.test.ts src/persistence/environmentDevicePurge.test.ts --maxWorkers=2` passed 101 with one skipped. Two new purge checks first retained a draft during an incomplete edit to the cleanup hook. All 21 editor bridge tests then passed, including cache clearing, forgetting a machine, role loss and concurrent typing. The Expo Files suite passed 60 and the translated-files checks passed three.
+- `bun run --cwd packages/mobile-core test -- src/features/thread/model/htmlPreview.test.ts src/features/thread/model/htmlRenderDocument.test.ts --maxWorkers=1` passed 55 existing tests. The sandboxed workspace document is distinct from an interactive page. No WKWebView test ran.
+- After committing the editor, `bun run --cwd packages/mobile-core generate:swift` reported 44 files, zero written and zero removed. `bun run i18n:check` reported German complete. `bun run --cwd packages/mobile-core build` produced a 4,507 KB bundle, 1,389 KB compressed.
 
 ## Earlier verification on Linux
 
@@ -99,7 +126,7 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 
 ## Unbuilt Swift
 
-`xcodebuild` is unavailable here. A Swift tree-sitter parse found no syntax errors in the first 37 files. Static checks matched both generated startup initializers against all 83 connection and 18 navigation fields, plus the 13 design labels. Check startup and language switching first, then the Hub test fixture and shared component defaults. Paths below are relative to `apps/ios`.
+`xcodebuild` is unavailable here. A Swift tree-sitter parse found no syntax errors in all 48 changed files. Static checks matched both generated startup initializers against all 83 connection and 18 navigation fields, plus the 13 design labels. Check startup and language switching first, then the Hub test fixture and shared component defaults. Paths below are relative to `apps/ios`.
 
 - `App/AppModel.swift`
 - `App/Connection/AddDeviceSheet.swift`
@@ -131,6 +158,7 @@ Focused tests used `bun run --cwd packages/mobile-core test -- src/features/<fea
 - `Packages/RycoDesign/Sources/RycoDesign/Components/RycoTrust.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/BridgeContracts.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/ConnectionContract.swift`
+- `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/FileEditorContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/FileSearchContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/HubContract.swift`
 - `Packages/RycoRuntime/Sources/RycoRuntime/Contract/Generated/NavigationContract.swift`
