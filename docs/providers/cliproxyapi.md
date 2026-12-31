@@ -93,25 +93,26 @@ The context meter next to the send button opens a popup that names the provider 
 composer sends with: its display name, the login or plan, and the account email (blurred until
 clicked).
 
-For a Claude instance routed through a hub (see
+For a Claude or Codex instance routed through a hub (see
 [Route a provider through the hub](#route-a-provider-through-the-hub)), the popup reads the node's
 hubs when it opens and shows, instead of the instance's own usage limits:
 
-- **Via CLIProxyAPI · _hub_**: the hub whose address matches the instance's `ANTHROPIC_BASE_URL`.
+- **Via CLIProxyAPI · _hub_**: the hub whose address matches the instance's `ANTHROPIC_BASE_URL`
+  (Claude) or **API base URL** (Codex).
   `localhost`, `127.0.0.1`, `[::1]` and `0.0.0.0` count as the same host, and a trailing `/v1` is
   ignored.
-- **Last request**: the Claude account the hub used last, its plan, and when, followed by that
+- **Last request**: the Claude or Codex account the hub used last, its plan, and when, followed by that
   account's quota windows.
-- **Rotating across N accounts** when the hub used several Claude accounts in the last ten
+- **Rotating across N accounts** when the hub used several of those accounts in the last ten
   minutes, as round-robin routing does, plus the pooled average across accounts.
 - **All accounts** opens Statistics → Limits for that node.
 
 "Last request" is an approximation. The hub picks an account per request and does not tell its
 clients which one it used. Ryco takes the account the hub most recently saw an upstream response
-for (the hub records this when Anthropic returns its rate-limit headers). That signal is hub-wide:
+for (the hub records this when the provider returns its rate-limit headers). That signal is hub-wide:
 another session, or another tool using the same hub, can be the request behind it. Exact
 per-session attribution would need Ryco to proxy the requests itself, which it does not do. With
-a single Claude account on the hub there is nothing to approximate.
+a single account of that provider on the hub there is nothing to approximate.
 
 The popup reads hubs only while it is open, never in the background, and reuses a read (its own or
 the Limits tab's) for 30 seconds, so hovering it repeatedly does not reach the hub each time.
@@ -158,9 +159,17 @@ The token is a client key from the hub's `api-keys` list, not the management key
 instance routed this way has no Claude login of its own, so its provider card shows no usage
 limits; the Limits tab and the composer's usage popup show the hub's accounts instead.
 
-For Codex, configure a custom model provider pointing at `http://127.0.0.1:8317/v1` with
-`wire_api = "responses"` in that instance's Codex home, following the
-[CLIProxyAPI Codex guide](https://help.router-for.me/agent-client/codex.html).
+For Codex, fill in two fields of a Codex provider; no environment variables or Codex configuration
+are needed (see [the Codex guide](./codex.md#i-want-to-use-cliproxyapi-or-another-api-endpoint)):
+
+```text
+API base URL   http://127.0.0.1:8317/v1
+API key        <a key from the hub's api-keys list>
+```
+
+By default the hub rotates accounts on every request. Turn on `routing.session-affinity` in the
+hub's configuration to keep a chat on one account until that account runs out, which lets the
+upstream prompt cache work.
 
 ## Troubleshooting
 

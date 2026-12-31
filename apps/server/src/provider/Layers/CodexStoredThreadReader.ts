@@ -29,6 +29,7 @@ import { Duration, Effect, Exit, Fiber, Layer, Scope, Semaphore } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { timeoutWhileResponsiveOrElse } from "@ryco/shared/responsiveDeadline";
 
+import { codexAppServerArgs } from "../codexApiEndpoint.ts";
 import { buildCodexInitializeParams } from "../codexInitializeParams.ts";
 import { expandHomePath } from "../../pathExpansion.ts";
 
@@ -144,7 +145,7 @@ export const makeCodexStoredThreadReader = Effect.fnUntraced(function* (
       const holder: { reader?: LiveReader } = {};
       const context = yield* CodexClient.layerCommand({
         command: options.binaryPath,
-        args: ["app-server"],
+        args: codexAppServerArgs(options.environment),
         cwd: options.cwd,
         env: {
           ...(options.environment ?? process.env),

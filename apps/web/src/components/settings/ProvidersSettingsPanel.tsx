@@ -1,5 +1,6 @@
 import { settingsProvidersMessages } from "@ryco/client-runtime/i18n/messages/settingsProviders";
 import { CodexResetCredits } from "../usage/CodexResetCredits";
+import { providerInstanceSkipsLogin } from "@ryco/shared/providerSignIn";
 import { updateInstanceModelFavorites } from "@ryco/client-runtime/state/composer";
 import { LoaderIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -653,7 +654,9 @@ export function ProvidersSettingsPanel() {
                   ) : null
                 }
                 resetCreditsNode={
-                  selectedRow.instance.driver === "codex" ? (
+                  // Resets belong to a ChatGPT login, which an API endpoint replaces.
+                  selectedRow.instance.driver === "codex" &&
+                  !providerInstanceSkipsLogin("codex", selectedRow.instance) ? (
                     <CodexResetCredits
                       environmentId={settingsTarget?.environmentId ?? "local"}
                       instanceId={selectedRow.instanceId}

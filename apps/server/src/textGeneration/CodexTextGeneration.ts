@@ -40,6 +40,7 @@ import {
   toJsonSchemaObject,
 } from "./TextGenerationUtils.ts";
 import { getModelSelectionStringOptionValue, normalizeModelSlug } from "@ryco/shared/model";
+import { codexApiEndpointArgs } from "../provider/codexApiEndpoint.ts";
 import { codexServiceTierForSelection } from "../provider/CodexServiceTier.ts";
 import {
   type AgentProcessPriorityShape,
@@ -254,6 +255,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "exec",
           "--ephemeral",
           ...(lightweight ? CODEX_LIGHTWEIGHT_ARGS : toolsEnabled ? [] : CODEX_TOOL_FREE_ARGS),
+          ...codexApiEndpointArgs(environment),
           "--skip-git-repo-check",
           "-s",
           "read-only",

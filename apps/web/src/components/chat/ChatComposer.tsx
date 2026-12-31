@@ -642,8 +642,11 @@ export const ChatComposer = memo(
                 selectedProviderEntry.snapshot.auth.label ??
                 formatCliProxyPlan(selectedProviderEntry.snapshot.rateLimits?.planType),
               email: selectedProviderEntry.snapshot.auth.email,
+              driver: selectedProviderEntry.driverKind,
               checkCliProxyRoute:
-                cliProxyHubsEnabled && selectedProviderEntry.driverKind === "claudeAgent",
+                cliProxyHubsEnabled &&
+                (selectedProviderEntry.driverKind === "claudeAgent" ||
+                  selectedProviderEntry.driverKind === "codex"),
             }
           : undefined,
       [cliProxyHubsEnabled, environmentId, selectedProviderEntry],

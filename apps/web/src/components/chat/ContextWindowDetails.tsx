@@ -11,6 +11,7 @@ import {
   poolCliProxyWindows,
   rateLimitWindowList,
   staleRateLimitsReason,
+  subscriptionProviderForDriver,
 } from "@ryco/client-runtime/usage";
 import { hostResourceMeters } from "@ryco/client-runtime/hostPressure";
 import type {
@@ -33,9 +34,6 @@ import {
   type ContextWindowAccount,
   type ContextWindowMeterProps,
 } from "./ContextWindowMeter";
-
-// The hub's provider slug for the accounts serving a routed Claude instance.
-const CLI_PROXY_CLAUDE_PROVIDER = "claude";
 
 /**
  * Lucide's arrow-up-right, drawn here: importing the icon into this chunk would regroup the
@@ -218,25 +216,27 @@ function PromptCacheSection(props: {
 }
 
 /**
- * Usage of a Claude instance routed through a CLIProxyAPI hub. The hub picks an account per
+ * Usage of an instance routed through a CLIProxyAPI hub. The hub picks an account per
  * request, so "last request" is the account the hub used last for any of its clients.
  */
 function CliProxyRouteSection(props: {
   readonly hub: CliProxyHubSnapshot;
+  /** The hub's provider slug for the accounts serving the instance. */
+  readonly provider: string;
   readonly environmentId: EnvironmentId;
   readonly available: boolean;
   readonly now: number;
 }) {
   const { hub, now } = props;
   const navigate = useNavigate();
-  const current = cliProxyCurrentAccount(hub, CLI_PROXY_CLAUDE_PROVIDER, now);
+  const current = cliProxyCurrentAccount(hub, props.provider, now);
   const quota = current?.account.quota;
   const plan = formatCliProxyPlan(quota?.planType);
   const lastUsed = current?.account.lastUsedAt
     ? formatRelativeTimeLabel(current.account.lastUsedAt, now)
     : undefined;
   const pooled = poolCliProxyWindows(
-    hub.accounts.filter((account) => account.provider === CLI_PROXY_CLAUDE_PROVIDER),
+    hub.accounts.filter((account) => account.provider === props.provider),
   ).filter((window) => window.accountCount > 1);
   return (
     <div className="mt-2.5 space-y-1.5 border-t border-border/60 pt-2 leading-tight">
@@ -426,6 +426,7 @@ export function ContextWindowDetails(
       {route && account ? (
         <CliProxyRouteSection
           hub={route}
+          provider={subscriptionProviderForDriver(account.driver)}
           environmentId={account.environmentId}
           available={props.available === true}
           now={now}
