@@ -13,10 +13,11 @@ import { render } from "vitest-browser-react";
 
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import { useSelectOption } from "../chat/usePendingQuestion";
-import { readAnswerTarget } from "./answerTarget";
+import { giveAnswer, readAnswerTarget } from "./answerTarget";
 import { makeDeckModel, TestDeck } from "./composerDeckTestFixtures";
 import { askSettles } from "./deckTestQueries";
 import type { DeckApprovals } from "./composerDeckContext";
+import { QuestionAsk } from "./QuestionAsk";
 
 // What the running turn waits for: an approval, or an answer.
 
@@ -246,6 +247,48 @@ describe("a question on the deck", () => {
         "the post": ["Meadow"],
       }),
     );
+  });
+
+  it("does not take what was meant for the question, or the request, before it", async () => {
+    const { threadKey } = makeDeckModel();
+    mounted = await render(<Asked prompt={prompt(["the page", "the post"])} onDone={() => {}} />);
+    await askSettles();
+    await button("Something else").click();
+    const page1 = readAnswerTarget(threadKey)!;
+    expect(page1.question).toBe("Which cover for the page?");
+    await button("Paper").click();
+    await expect.element(page.getByText("Which cover for the post?")).toBeVisible();
+    await expect.element(button("Something else")).toHaveAttribute("aria-pressed", "false");
+    expect(readAnswerTarget(threadKey)).toBeNull();
+    expect(giveAnswer(page1, "A photo")).toBe("gone");
+    await mounted.unmount();
+
+    // A chat this one started keeps its place on the deck from one request to the next.
+    const onAnswer = vi.fn();
+    const child = (requestId: string) => (
+      <QuestionAsk
+        place={{ askId: "child:thread", threadKey, inView: true, onFocusMessage: () => {} }}
+        controls={{
+          prompt: { ...prompt(["the page"]), requestId: ApprovalRequestId.make(requestId) },
+          isResponding: false,
+          answers: {},
+          questionIndex: 0,
+          onToggleOption: () => {},
+          onAdvance: () => {},
+        }}
+        onAnswer={onAnswer}
+        icon={null}
+        who="Another chat"
+        state="is waiting"
+      />
+    );
+    mounted = await render(child("first"));
+    await button("Something else").click();
+    const first = readAnswerTarget(threadKey)!;
+    await mounted.rerender(child("second"));
+    await vi.waitFor(() => expect(readAnswerTarget(threadKey)).toBeNull());
+    expect(giveAnswer(first, "A photo")).toBe("gone");
+    expect(onAnswer).not.toHaveBeenCalled();
   });
 
   it("waits for a word when more than one may be chosen", async () => {

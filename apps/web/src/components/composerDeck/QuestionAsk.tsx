@@ -54,6 +54,7 @@ import {
 } from "../chat/optionalQuestionAnswer";
 import {
   isPendingQuestionResponding,
+  pendingQuestionKey,
   usePendingQuestion,
   type PendingQuestionControls,
 } from "../chat/usePendingQuestion";
@@ -91,9 +92,10 @@ export function QuestionAsk(props: {
     keys: place.inView,
     advanceAfterMs: CHOICE_SEEN_MS,
   });
-  const { aimed, aim } = useAim(place);
+  const about = `${pendingQuestionKey(prompt)}:${activeQuestion?.id ?? ""}`;
+  const { aimed, aim } = useAim(place, about);
   const held = isResponding || (props.held === true && progress.isLastQuestion);
-  useAnswerBy(place.askId, held ? null : props.onAnswer);
+  useAnswerBy(place.askId, about, held ? null : props.onAnswer);
   if (!activeQuestion) return null;
   const { options } = activeQuestion;
   const multiple = activeQuestion.multiSelect === true;

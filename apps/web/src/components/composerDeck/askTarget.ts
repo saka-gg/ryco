@@ -3,6 +3,8 @@
 // Layer: Composer
 // Exports: AskPlace, useAim
 
+import { useEffect } from "react";
+
 import { aimAnswer, useAnswerTarget, type AnswerTarget } from "./answerTarget";
 
 /** Where an ask stands on the deck. */
@@ -14,12 +16,19 @@ export interface AskPlace {
   readonly onFocusMessage: () => void;
 }
 
-export function useAim(place: AskPlace) {
-  const target = useAnswerTarget(place.threadKey);
+/** `about`: what exactly is asked there now, as `AnswerTarget` has it. */
+export function useAim(place: AskPlace, about: string) {
+  const { askId, threadKey } = place;
+  const target = useAnswerTarget(threadKey);
+  const mine = target?.askId === askId;
+  const outlived = mine && target.about !== about;
+  useEffect(() => {
+    if (outlived) aimAnswer(threadKey, null);
+  }, [outlived, threadKey]);
   return {
-    aimed: target?.askId === place.askId,
+    aimed: mine && !outlived,
     aim: (kind: AnswerTarget["kind"], question: string) => {
-      aimAnswer(place.threadKey, { askId: place.askId, kind, question });
+      aimAnswer(threadKey, { askId, about, kind, question });
       place.onFocusMessage();
     },
   };

@@ -42,7 +42,10 @@ export interface ComposerSendControlsProps {
   readonly sendsQueueUntilReady?: string | null | undefined;
   /** Why actions that must reach the node at once (stop, plan follow-ups) are unavailable. */
   readonly mutationUnavailableReason?: string | null | undefined;
-  /** The microphone: it gives its place to the follow-ups. */
+  /**
+   * The microphone: idle, it gives its place to the follow-ups. It stays mounted, since it also
+   * ends a recording on Escape and says what went wrong with one.
+   */
   readonly mic: ReactNode;
   readonly meter: ReactNode;
   readonly onInterrupt: () => void;
@@ -153,7 +156,9 @@ export const ComposerSendControls = memo(function ComposerSendControls(
           <StopSquare size={10} />
         </button>
       ) : null}
-      {writes ? null : props.mic}
+      <span className="composer-mic" data-away={writes || undefined}>
+        {props.mic}
+      </span>
       {props.meter}
       {go === "implement" ? (
         <Menu>

@@ -48,7 +48,7 @@ export function ApprovalAsk(props: {
 }) {
   const { approval, place } = props;
   const { allowed, unavailableReason } = useApprovalAvailability(props.environmentId);
-  const { aim } = useAim(place);
+  const { aim } = useAim(place, approval.requestId);
   const [reasonOpen, setReasonOpen] = useState(false);
   const question = approvalQuestion(approval);
   const origin = pendingApprovalOriginLabel(approval);

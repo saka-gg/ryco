@@ -11,6 +11,11 @@ export interface AnswerTarget {
   /** What on the composer asks. */
   readonly askId: string;
   /**
+   * What exactly it asks. An ask can go on to the next question, or to a chat's next request,
+   * without leaving its place; an answer to the one before is not for that.
+   */
+  readonly about: string;
+  /**
    * `text`: the draft is the answer. `approval`: the draft is what to do instead, so sending it
    * declines the approval and steers the turn.
    */
@@ -38,15 +43,23 @@ export function aimAnswer(threadKey: string, target: AnswerTarget | null): void 
 }
 
 /** What each ask on screen does with an answer in the reader's own words; null: not right now. */
-const takers = new Map<string, ((text: string) => void) | null>();
+const takers = new Map<
+  string,
+  { readonly about: string; readonly take: ((text: string) => void) | null }
+>();
 
-export function useAnswerBy(askId: string, onAnswer: ((text: string) => void) | null): void {
+export function useAnswerBy(
+  askId: string,
+  about: string,
+  onAnswer: ((text: string) => void) | null,
+): void {
   useEffect(() => {
-    takers.set(askId, onAnswer);
+    const taker = { about, take: onAnswer };
+    takers.set(askId, taker);
     return () => {
-      if (takers.get(askId) === onAnswer) takers.delete(askId);
+      if (takers.get(askId) === taker) takers.delete(askId);
     };
-  }, [askId, onAnswer]);
+  }, [askId, about, onAnswer]);
 }
 
 /**
@@ -54,9 +67,9 @@ export function useAnswerBy(askId: string, onAnswer: ((text: string) => void) | 
  * `gone`: it is no longer there.
  */
 export function giveAnswer(target: AnswerTarget, text: string): "taken" | "held" | "gone" {
-  const take = takers.get(target.askId);
-  if (take === undefined) return "gone";
-  if (take === null) return "held";
-  take(text);
+  const taker = takers.get(target.askId);
+  if (taker === undefined || taker.about !== target.about) return "gone";
+  if (taker.take === null) return "held";
+  taker.take(text);
   return "taken";
 }
