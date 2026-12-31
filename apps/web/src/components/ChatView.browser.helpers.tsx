@@ -1317,6 +1317,53 @@ function createSnapshotWithPendingUserInput(): OrchestrationReadModel {
   };
 }
 
+/** A thread whose earlier turns each left an optional question open. */
+function createSnapshotWithOptionalQuestions(count: number): OrchestrationReadModel {
+  const snapshot = createSnapshotForTargetUser({
+    targetMessageId: "msg-user-optional-questions-target" as MessageId,
+    targetText: "optional question thread",
+  });
+  return {
+    ...snapshot,
+    threads: snapshot.threads.map((thread) =>
+      thread.id === THREAD_ID
+        ? Object.assign({}, thread, {
+            activities: Array.from({ length: count }, (_, index) => {
+              const id = EventId.make(`activity-optional-question-${index}`);
+              return {
+                id,
+                tone: "info",
+                kind: "user-input.requested",
+                summary: "Optional question — agent continues working",
+                payload: {
+                  requestId: `optional:${index}`,
+                  runtimeSessionId: "runtime-earlier",
+                  userInputIdentity: { requestEventId: id, runtimeSessionId: "runtime-earlier" },
+                  nonBlocking: true,
+                  itemId: `item-${index}`,
+                  questions: [
+                    {
+                      id: "0",
+                      header: "Question 1",
+                      question: `Should release ${index} keep the old settings page as a fallback?`,
+                      options: ["Keep it", "Remove it"].map((label) => ({
+                        label,
+                        description: label,
+                      })),
+                    },
+                  ],
+                },
+                turnId: `turn-earlier-${index}` as TurnId,
+                sequence: index + 1,
+                createdAt: isoAt(1_000 + index),
+              };
+            }),
+          })
+        : thread,
+    ),
+  };
+}
+
 const APPROVAL_DETAIL_HEAD = "Run command: bun run scripts/deploy.ts --target production";
 const APPROVAL_DETAIL_TAIL = "end-of-approval-detail-sentinel";
 const LONG_APPROVAL_DETAIL = [
@@ -2956,6 +3003,7 @@ export {
   createSnapshotWithLongProposedPlan,
   createSnapshotWithSecondaryProject,
   createSnapshotWithPendingUserInput,
+  createSnapshotWithOptionalQuestions,
   APPROVAL_DETAIL_HEAD,
   APPROVAL_DETAIL_TAIL,
   createSnapshotWithPendingApproval,

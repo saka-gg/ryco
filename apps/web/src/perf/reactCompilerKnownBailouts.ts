@@ -30,7 +30,6 @@ export const KNOWN_BAILOUTS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "src/components/chat/AttachmentDocumentPreview.tsx": ["TextAttachmentPreview"],
   "src/components/chat/ChatPanes.tsx": ["ChatPanes"],
   "src/components/chat/ContextHandoffInspectionPanel.tsx": ["ContextHandoffInspectionPanel"],
-  "src/components/chat/OptionalQuestionCard.tsx": ["OptionalQuestionCard"],
   "src/components/chat/PaneFocus.tsx": ["usePaneEffect"],
   "src/components/chat/PdfAttachmentPreview.tsx": ["PdfAttachmentPreview"],
   "src/components/chat/PromoteChatDialog.tsx": ["PromoteChatDialogBody"],

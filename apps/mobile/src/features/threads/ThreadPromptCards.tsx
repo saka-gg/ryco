@@ -6,6 +6,7 @@ import { ScrollView } from "react-native";
 
 import { setPendingNotificationAction } from "../../notifications/pendingNotificationAction";
 import { AgentControlProposalCard } from "./AgentControlProposalCard";
+import { OptionalQuestionsHeader } from "./OptionalQuestionsHeader";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { SecretRequestCard } from "./SecretRequestCard";
@@ -45,6 +46,17 @@ export function ThreadPromptCards(props: {
   readonly agentControlDisabled: boolean;
 }) {
   const { environmentId, threadId, promptsDisabled } = props;
+  const questionCard = (userInput: PendingUserInput) => (
+    <PendingUserInputCard
+      key={userInput.userInputIdentity?.requestEventId ?? userInput.requestId}
+      environmentId={environmentId}
+      threadId={threadId}
+      userInput={userInput}
+      route={resolveOptionalAnswerRoute({ userInput, session: props.session })}
+      onSendAsMessage={props.onSendAsMessage}
+      disabled={promptsDisabled}
+    />
+  );
   return (
     <ScrollView
       className="grow-0"
@@ -91,17 +103,14 @@ export function ThreadPromptCards(props: {
           fromAlert={{ partial: props.alertPartial }}
         />
       ))}
-      {[...props.pendingUserInputs, ...props.optionalUserInputs].map((userInput) => (
-        <PendingUserInputCard
-          key={userInput.userInputIdentity?.requestEventId ?? userInput.requestId}
-          environmentId={environmentId}
-          threadId={threadId}
-          userInput={userInput}
-          route={resolveOptionalAnswerRoute({ userInput, session: props.session })}
-          onSendAsMessage={props.onSendAsMessage}
-          disabled={promptsDisabled}
-        />
-      ))}
+      {props.pendingUserInputs.map(questionCard)}
+      <OptionalQuestionsHeader
+        environmentId={environmentId}
+        threadId={threadId}
+        userInputs={props.optionalUserInputs}
+        disabled={promptsDisabled}
+      />
+      {props.optionalUserInputs.map(questionCard)}
       {props.secretRequests.requests.map((request) => (
         <SecretRequestCard
           key={request.requestId}

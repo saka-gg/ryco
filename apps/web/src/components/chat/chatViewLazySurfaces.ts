@@ -55,6 +55,13 @@ export const LazySecretRequestCards = preloadableLazy(() =>
 );
 
 /**
+ * The agent's open optional questions, in one panel. Only threads that hold one load it.
+ */
+export const LazyOptionalQuestionPanel = preloadableLazy(() =>
+  import("./OptionalQuestionPanel").then((module) => module.OptionalQuestionPanel),
+);
+
+/**
  * The cards for an agent's user action requests (a browser tab or terminal handed to the user).
  * Only threads whose agent handed one over load it.
  */

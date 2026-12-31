@@ -6433,6 +6433,70 @@ describe("ProviderCommandReactor", () => {
     });
   });
 
+  it("optional question: a dismissal settles after the session was replaced, whatever its turn", async () => {
+    const harness = await prepareQuestion({ nonBlocking: true });
+    const createdAt = new Date().toISOString();
+    // A later turn runs in a new provider session: a restart, a model switch or an idle stop.
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.session.set",
+        commandId: CommandId.make("question-safety-session-replaced"),
+        threadId: harness.threadId,
+        session: {
+          threadId: harness.threadId,
+          status: "running",
+          providerName: "codex",
+          runtimeSessionId: RuntimeSessionId.make("question-runtime-2"),
+          runtimeMode: "approval-required",
+          activeTurnId: asTurnId("later-turn"),
+          lastError: null,
+          updatedAt: createdAt,
+        },
+        createdAt,
+      }),
+    );
+    // Only the claimed attempt settles it: a stray resolution of the old session does not.
+    await expect(harness.activity("optional-stray", "user-input.resolved", {})).rejects.toThrow(
+      "Stale question runtime identity",
+    );
+    await harness.respondWith("optional-dismiss-replaced", {});
+    await harness.drain();
+    expect(harness.respondToUserInput).not.toHaveBeenCalled();
+    expect(Option.getOrUndefined(await harness.readQuestion("question-safety"))).toMatchObject({
+      isPending: false,
+      responseState: "settled",
+    });
+  });
+
+  it("optional question: an unconfirmed answer is never resent, but the question can be dismissed", async () => {
+    const harness = await prepareQuestion({ nonBlocking: true });
+    harness.respondToUserInput.mockImplementationOnce(() =>
+      Effect.fail(
+        new ProviderAdapterRequestError({
+          provider: ProviderDriverKind.make("codex"),
+          method: "respondToUserInput",
+          detail: "Transport closed",
+        }),
+      ),
+    );
+    await harness.respondWith("optional-unconfirmed", { "0": "Engineers" });
+    await harness.drain();
+    expect(Option.getOrUndefined(await harness.readQuestion("question-safety"))).toMatchObject({
+      isPending: true,
+      responseState: "uncertain",
+    });
+    await expect(harness.respondWith("optional-resend", { "0": "Engineers" })).rejects.toThrow(
+      "already submitted",
+    );
+    await harness.respondWith("optional-dismiss-unconfirmed", {});
+    await harness.drain();
+    expect(harness.respondToUserInput).toHaveBeenCalledTimes(1);
+    expect(Option.getOrUndefined(await harness.readQuestion("question-safety"))).toMatchObject({
+      isPending: false,
+      responseState: "settled",
+    });
+  });
+
   it("optional question: a steer that found its turn over leaves it open, to be sent as a message", async () => {
     const harness = await prepareQuestion({ nonBlocking: true });
     harness.respondToUserInput.mockImplementationOnce(() =>

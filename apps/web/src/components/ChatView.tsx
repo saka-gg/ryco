@@ -1,15 +1,10 @@
 import { useAppKeybindings } from "../appKeybindings";
 import { notifyWorktreeSubmoduleSetup } from "./worktrees/worktreeCreationNotifications";
 import { closeThreadTerminal } from "../terminalClose";
-import { OptionalQuestionCard } from "./chat/OptionalQuestionCard";
 import {
   composerOptionalQuestionUploads,
   sendOptionalAnswerFromWeb,
 } from "./chat/optionalQuestionAnswer";
-import {
-  questionDraftKey,
-  resolveOptionalAnswerRoute,
-} from "@ryco/client-runtime/state/user-input";
 import type { PendingUserInput } from "@ryco/client-runtime/state/session";
 import { terminalsWaitingForUser } from "@ryco/client-runtime/state/terminal";
 import type { UserActionRequestView } from "@ryco/shared/userActionRequestState";
@@ -420,6 +415,7 @@ import type { OverviewPanelControlsInput } from "./chat/ChatOverviewPanel";
 import { threadMoveCheckpointFloor } from "@ryco/shared/threadMove";
 import {
   LazyAgentControlApprovals,
+  LazyOptionalQuestionPanel,
   LazySecretRequestCards,
   LazyUserActionRequestCards,
   LazyChatOverviewPanel,
@@ -1155,6 +1151,7 @@ export default function ChatView(props: ChatViewProps) {
     respondToApproval: onRespondToApproval,
     submitApprovalDecision,
     respondToUserInput,
+    submitUserInputAnswer,
     revertToTurnCount,
     respondingRequestIds,
     respondingUserInputRequestIds,
@@ -1197,6 +1194,17 @@ export default function ChatView(props: ChatViewProps) {
       await respondToUserInput(...args);
     },
     [mutationUnavailableReason, notifyMutationUnavailable, respondToUserInput],
+  );
+  // The same for an optional question's panel, which reports the refusal itself.
+  const onRespondToOptionalQuestion = useCallback(
+    async (...args: Parameters<typeof submitUserInputAnswer>) => {
+      if (mutationUnavailableReason !== null) {
+        notifyMutationUnavailable(mutationUnavailableReason);
+        throw new Error(mutationUnavailableReason);
+      }
+      await submitUserInputAnswer(...args);
+    },
+    [mutationUnavailableReason, notifyMutationUnavailable, submitUserInputAnswer],
   );
   // Keyed by the ids, not the thread: a thread change (a new row, an activity)
   // must not hand every ref-keyed selector and effect a new ref. Thread
@@ -7380,6 +7388,15 @@ export default function ChatView(props: ChatViewProps) {
       onLoadError: (error, retry) => notifySurfaceLoadFailure("secret requests", error, retry),
     },
   );
+  // The agent's open optional questions, in one panel, off the frozen phone tier as well.
+  const showOptionalQuestions = presentationTier !== "phone" && optionalUserInputs.length > 0;
+  const optionalQuestionPanelReady = useLazyComponentReady(
+    LazyOptionalQuestionPanel,
+    showOptionalQuestions,
+    {
+      onLoadError: (error, retry) => notifySurfaceLoadFailure("optional questions", error, retry),
+    },
+  );
   // An agent's hand-offs of a browser tab or terminal: a card per request with Done / Won't do,
   // loaded only for threads that handed one over, and off the frozen phone tier.
   // Terminals an agent handed to the user: their drawer tab shows a marker until the hand-off
@@ -8102,33 +8119,24 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
             <div className={cn("relative isolate", composerOverlayActive && "pointer-events-auto")}>
-              {presentationTier !== "phone" && activeThread
-                ? optionalUserInputs.map((input) => (
-                    <OptionalQuestionCard
-                      key={input.userInputIdentity?.requestEventId ?? input.requestId}
-                      input={input}
-                      draftKey={questionDraftKey({
-                        environmentId,
-                        threadId: activeThread.id,
-                        requestId: input.requestId,
-                        userInputIdentity: input.userInputIdentity,
-                      })}
-                      route={resolveOptionalAnswerRoute({
-                        userInput: input,
-                        session: activeThread.session,
-                      })}
-                      disabled={
-                        !dispatchCapability.allowed ||
-                        activeEnvironmentUnavailable ||
-                        sideChatConnection.phase !== "connected"
-                      }
-                      disabledReason={mutationUnavailableReason}
-                      onRespond={onRespondToUserInput}
-                      onSendAsMessage={onSendOptionalAnswerAsMessage}
-                      uploads={optionalQuestionUploads}
-                    />
-                  ))
-                : null}
+              {showOptionalQuestions && optionalQuestionPanelReady && activeThread ? (
+                <LazyOptionalQuestionPanel
+                  key={`${environmentId}:${activeThread.id}`}
+                  environmentId={environmentId}
+                  threadId={activeThread.id}
+                  inputs={optionalUserInputs}
+                  session={activeThread.session}
+                  disabled={
+                    !dispatchCapability.allowed ||
+                    activeEnvironmentUnavailable ||
+                    sideChatConnection.phase !== "connected"
+                  }
+                  disabledReason={mutationUnavailableReason ?? "Connect to the node to answer."}
+                  onRespond={onRespondToOptionalQuestion}
+                  onSendAsMessage={onSendOptionalAnswerAsMessage}
+                  uploads={optionalQuestionUploads}
+                />
+              ) : null}
               {showSecretRequests && secretRequestCardsReady && activeThread ? (
                 <LazySecretRequestCards
                   environmentId={environmentId}

@@ -14,6 +14,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { deriveThreadActivityViewModel } from "../session/session-logic.ts";
 import {
+  canAnswerOptionalQuestion,
+  canDismissOptionalQuestion,
+  dismissOptionalQuestions,
   optionalAnswerMessageText,
   optionalAnswerTakesAttachments,
   resolveOptionalAnswerRoute,
@@ -129,6 +132,35 @@ describe("optional question answers", () => {
         answers: { "0": "Engineers" },
       },
     });
+  });
+
+  it("dismisses every question it can, an unconfirmed one too, and counts the refused ones", async () => {
+    const question = (id: string, responseState?: "submitting" | "retryable" | "uncertain") => ({
+      ...optional,
+      requestId: ApprovalRequestId.make(id),
+      ...(responseState ? { responseState } : {}),
+    });
+    const questions = [
+      question("open"),
+      question("retryable", "retryable"),
+      question("uncertain", "uncertain"),
+      question("refused"),
+      question("submitting", "submitting"),
+    ];
+    expect(questions.map(canAnswerOptionalQuestion)).toEqual([true, true, false, true, false]);
+    expect(questions.map(canDismissOptionalQuestion)).toEqual([true, true, true, true, false]);
+    const asked: string[] = [];
+    const result = await dismissOptionalQuestions(questions, async ({ requestId }) => {
+      asked.push(requestId);
+      if (requestId === "refused") throw new Error("offline");
+    });
+    expect(asked).toEqual(["open", "retryable", "uncertain", "refused"]);
+    expect(result.dismissed.map((entry) => entry.requestId)).toEqual([
+      "open",
+      "retryable",
+      "uncertain",
+    ]);
+    expect(result.refused).toBe(1);
   });
 
   it("refuses to send a blocking question or an empty answer as a message", async () => {

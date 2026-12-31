@@ -6,6 +6,8 @@
  */
 import type { PendingUserInput } from "@ryco/client-runtime/state/session";
 import {
+  canAnswerOptionalQuestion,
+  canDismissOptionalQuestion,
   optionalQuestionCardCopy,
   type OptionalAnswerRoute,
 } from "@ryco/client-runtime/state/user-input";
@@ -44,11 +46,8 @@ export function pendingUserInputCardView(input: {
       canDismiss: false,
     };
   }
-  const editable =
-    !input.disabled &&
-    !input.submitting &&
-    input.userInput.responseState !== "submitting" &&
-    input.userInput.responseState !== "uncertain";
+  const ready = !input.disabled && !input.submitting;
+  const editable = ready && canAnswerOptionalQuestion(input.userInput);
   if (!input.userInput.nonBlocking) {
     return {
       title: "Input needed",
@@ -64,7 +63,7 @@ export function pendingUserInputCardView(input: {
     hint: copy.hint,
     editable,
     canSubmit: editable && input.answers !== null && input.route !== "wait",
-    canDismiss: editable,
+    canDismiss: ready && canDismissOptionalQuestion(input.userInput),
   };
 }
 

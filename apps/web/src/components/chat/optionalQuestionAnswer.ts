@@ -20,7 +20,7 @@ import {
 import { readEnvironmentApi } from "../../environmentApi";
 import { readEnvironmentConnection } from "../../environments/runtime";
 import { newCommandId, newMessageId } from "../../lib/utils";
-import type { OptionalQuestionUploads } from "./OptionalQuestionCard";
+import type { OptionalQuestionUploads } from "./OptionalQuestionForm";
 
 /** An answer's files go through the composer's upload queue, under this thread. */
 export function composerOptionalQuestionUploads(input: {

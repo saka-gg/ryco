@@ -273,13 +273,18 @@ always ask. Design: `docs/superpowers/specs/2026-11-06-codex-mcp-elicitation.md`
 
 ## Optional questions while Codex works
 
-When Codex emits a native asynchronous question, Ryco displays an **Optional question** card
-on desktop, web, and the native mobile app. The composer remains available. Open the card,
-choose an option or write an answer, then explicitly submit. Suggested options are never
-submitted automatically. **Dismiss** closes the card without sending an answer or granting
-permission, during the turn or after it.
+When Codex emits a native asynchronous question, Ryco displays an **Optional question** over
+the composer on desktop, web, and the native mobile app. The composer remains available. Open the
+question, choose an option or write an answer, then explicitly submit. Suggested options are never
+submitted automatically. **Dismiss** closes the question without sending an answer or granting
+permission, during the turn or after it, even once its session stopped or was replaced.
 
-While the question's turn runs, your answer reaches that turn. After the turn ends, the card
+On desktop and web, every open question of a thread shares one panel. Closed, it takes one line:
+how many wait, and what the one in view asks. Opened, it shows one question at a time, newest
+first, and **Dismiss all** clears them together. The native app lists the questions as cards,
+with **Dismiss all** above them once more than one waits.
+
+While the question's turn runs, your answer reaches that turn. After the turn ends, the question
 stays: your answer is sent as a new message and starts the next turn, resuming the session if
 it stopped. Once answered, the card leaves every client, and a second answer (from another
 device, or a second press) is refused. While a later turn runs, the card waits: you can answer
@@ -297,9 +302,9 @@ reloading the page or quitting the app clears them.
 
 Ryco admits one answer per question generation. Validation failures before dispatch permit
 correction; an unconfirmed delivery remains claimed and is never automatically retried.
-The card explains this state, and such a question is cleared once a later turn starts. An
-answer that could not reach the turn because it had just ended can be sent again; it then
-starts a new turn.
+The card explains this state, and such a question can be dismissed, or is cleared once a later
+turn starts. An answer that could not reach the turn because it had just ended can be sent
+again; it then starts a new turn.
 
 ### Protocol and capability boundary
 
@@ -317,7 +322,8 @@ question. The node claims the question in that command's transaction and records
 in the same commit, so the message and the settlement land together or not at all. Turn ends,
 superseding turns, session exits and restarts leave an optional question open unless an answer
 to it may already have reached the agent. A dismissal is settled by the node itself and never
-reaches the provider. Thread windows and the activity cap keep open optional questions however
+reaches the provider. A question can outlive the session that asked it, so the attempt that
+claimed it settles it whichever session the thread runs by then. Thread windows and the activity cap keep open optional questions however
 much activity follows them.
 
 Support is gated by the explicit native payload, not a model name, version guess, feature
