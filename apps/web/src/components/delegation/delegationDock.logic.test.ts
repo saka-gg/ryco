@@ -16,7 +16,6 @@ import {
   buildDelegationDockChildren,
   buildDelegationDockLog,
   formatDelegationDockAge,
-  summarizeDelegationDock,
 } from "./delegationDock.logic";
 
 const PARENT = ThreadId.make("parent");
@@ -117,7 +116,7 @@ describe("buildDelegationDockChildren", () => {
     ]);
   });
 
-  it("labels result returns and counts only children that return", () => {
+  it("labels result returns", () => {
     const children = buildDelegationDockChildren(
       [
         thread("working", { backgroundLiveness: "working" }),
@@ -140,14 +139,6 @@ describe("buildDelegationDockChildren", () => {
     expect(children[2]?.result).toMatchObject({ tone: "danger", detail: "blocked detail" });
     // Background work has no turn clock.
     expect(children[0]?.runningSince).toBeNull();
-    expect(summarizeDelegationDock(children)).toEqual({
-      working: 1,
-      needsYou: 1,
-      failed: 1,
-      done: 0,
-      returned: 1,
-      returning: 3,
-    });
   });
 });
 

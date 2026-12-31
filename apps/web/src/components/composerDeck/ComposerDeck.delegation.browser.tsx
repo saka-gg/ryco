@@ -1,5 +1,8 @@
 import "../../index.css";
 
+// The chats a thread handed work to, where it was handed over from itself, and its Agent Control
+// requests, on the deck.
+
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
 import {
   AgentControlProposal,
@@ -17,7 +20,7 @@ import {
 } from "@ryco/contracts";
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 
 import {
@@ -30,15 +33,16 @@ import {
   type AgentControlClientExecutionPreviewState,
   type AgentControlClientExecutor,
 } from "../agent-control/agentControlClientExecutor";
-import { DelegationDock } from "./DelegationDock";
+import { TestDeck } from "./composerDeckTestFixtures";
+import { askSettles, deckChip } from "./deckTestQueries";
 
 const fixture = vi.hoisted(() => ({
   acceptProposal: vi.fn().mockResolvedValue(undefined),
   rejectProposal: vi.fn().mockResolvedValue(undefined),
   dispatchCommand: vi.fn().mockResolvedValue(undefined),
 }));
-const ENV = EnvironmentId.make("delegation-dock-env");
-const PROJECT_ID = ProjectId.make("delegation-dock-project");
+const ENV = EnvironmentId.make("deck-delegation-env");
+const PROJECT_ID = ProjectId.make("deck-delegation-project");
 const COORDINATOR = ThreadId.make("coordinator");
 const REVIEWER = ThreadId.make("reviewer");
 
@@ -179,13 +183,19 @@ const macMiniExecutor: AgentControlClientExecutor = {
 };
 
 const rowTitles = () =>
-  [...document.querySelectorAll('[data-testid="delegation-dock"] button[aria-expanded] .truncate')]
-    .map((node) => node.textContent)
-    .filter(
-      (text) => text === "First worker" || text === "Later worker" || text === "Grandchild worker",
-    );
+  [...document.querySelectorAll('ul[aria-label="Other chats"] .deck-hit .nm')].map(
+    (node) => node.textContent,
+  );
 
-describe("DelegationDock", () => {
+/** The deck of one of these chats. */
+const Deck = ({ threadId = COORDINATOR }: { readonly threadId?: ThreadId }) => (
+  <TestDeck model={{ environmentId: ENV, threadId }} />
+);
+
+const button = (name: string | RegExp) =>
+  page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name });
+
+describe("delegation on the deck", () => {
   beforeEach(() => {
     __setEnvironmentApiOverrideForTests(ENV, {
       agentControl: {
@@ -203,25 +213,18 @@ describe("DelegationDock", () => {
     document.body.innerHTML = "";
   });
 
-  it("renders nothing for a thread without delegation or Agent Control", async () => {
+  it("has nothing to show for a chat without either", async () => {
     seed([shell("coordinator", "Coordinator")]);
-    const onPresenceChange = vi.fn();
-    const mounted = await render(
-      <DelegationDock
-        environmentId={ENV}
-        threadId={COORDINATOR}
-        onPresenceChange={onPresenceChange}
-      />,
-    );
+    const mounted = await render(<Deck />);
     try {
-      expect(document.querySelector('[data-testid="delegation-dock"]')).toBeNull();
-      expect(onPresenceChange).toHaveBeenLastCalledWith(false);
+      expect(document.querySelector(".deck-chip")).toBeNull();
+      expect(document.querySelector("[data-composer-deck]")).toHaveAttribute("data-on", "false");
     } finally {
       await mounted.unmount();
     }
   });
 
-  it("is one line until opened, then lists direct children in creation order", async () => {
+  it("is one chip until opened, then lists the chats it started in the order they came", async () => {
     seed(workers);
     seedQueue([
       proposal("create", {
@@ -231,64 +234,56 @@ describe("DelegationDock", () => {
         ],
       }),
     ]);
-    const mounted = await render(<DelegationDock environmentId={ENV} threadId={COORDINATOR} />);
+    const mounted = await render(<Deck />);
     try {
-      const header = page.getByRole("button", { name: /2 delegated/ });
-      await expect.element(header).toHaveAttribute("aria-expanded", "false");
-      await expect
-        .element(header)
-        .toMatchTextContent(/2 delegated\s*1 working · 1 needs you · 1 of 2 returned/);
+      const chip = button(/^2 chats/);
+      await expect.element(chip).toHaveAttribute("aria-expanded", "false");
+      await expect.element(chip).toHaveAccessibleName("2 chats, 1 needs you · 1 working");
       expect(rowTitles()).toEqual([]);
 
-      await header.click();
-      await expect.element(header).toHaveAttribute("aria-expanded", "true");
-      // Direct children only (spec D8): the grandchild belongs to its own parent's dock.
+      await chip.click();
+      await expect.element(chip).toHaveAttribute("aria-expanded", "true");
+      // Direct children only: the grandchild belongs to its own parent.
       expect(rowTitles()).toEqual(["First worker", "Later worker"]);
-      await expect.element(page.getByText("Result pending")).toBeVisible();
-      await expect.element(page.getByText("Returned", { exact: true })).toBeVisible();
-      await expect.element(page.getByText("Needs your answer").first()).toBeVisible();
-      await expect.element(page.getByText(/Agent Control activity · 1/)).toBeVisible();
+      await expect.element(page.getByText("This chat gets each result as it comes.")).toBeVisible();
+      await expect.element(page.getByText("Needs you", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Agent Control activity · 1")).toBeVisible();
     } finally {
       await mounted.unmount();
     }
   });
 
-  it("scrolls a long opened list under its header, so the dock can always be closed", async () => {
-    await page.viewport(900, 600);
+  it("scrolls a long list above the line, so it can always be closed", async () => {
     seed([
       shell("coordinator", "Coordinator"),
       ...Array.from({ length: 40 }, (_, index) =>
         shell(`worker-${index}`, `Worker ${index}`, {
           createdAt: `2026-10-01T00:00:${String(index + 1).padStart(2, "0")}.000Z`,
           lineage: delegatedFrom(COORDINATOR),
+          backgroundLiveness: "working",
         }),
       ),
     ]);
-    // Composer-like placement: the dock sits at the bottom and grows upward.
+    // Where the composer has it: at the bottom, growing upward.
     const mounted = await render(
       <div style={{ position: "fixed", inset: "auto 0 0 0", width: 640 }}>
-        <DelegationDock environmentId={ENV} threadId={COORDINATOR} />
+        <Deck />
       </div>,
     );
     try {
-      const header = page.getByRole("button", { name: /40 delegated/ });
-      await header.click();
-      await expect.element(header).toHaveAttribute("aria-expanded", "true");
-      const body = document.querySelector<HTMLElement>('[data-testid="delegation-dock-body"]');
-      expect(body).not.toBeNull();
-      expect(body!.scrollHeight).toBeGreaterThan(body!.clientHeight);
-      const dock = document.querySelector<HTMLElement>('[data-testid="delegation-dock"]')!;
-      expect(dock.getBoundingClientRect().height).toBeLessThan(window.innerHeight * 0.6);
-      expect(header.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
-
-      await header.click();
-      await expect.element(header).toHaveAttribute("aria-expanded", "false");
+      const chip = button(/^40 chats/);
+      await chip.click();
+      const panel = page.getByTestId("composer-deck-panel-threads").element();
+      expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+      expect(panel.clientHeight).toBeLessThanOrEqual(300);
+      await chip.click();
+      await expect.element(chip).toHaveAttribute("aria-expanded", "false");
     } finally {
       await mounted.unmount();
     }
   });
 
-  it("keeps a pending approval actionable on one line with its full card behind Details", async () => {
+  it("asks before a request runs, with everything about it behind Details", async () => {
     seed([shell("coordinator", "Coordinator")]);
     const pending = proposal("remove", {
       status: "pending-user-approval",
@@ -309,22 +304,28 @@ describe("DelegationDock", () => {
       promptSummary: "Unlink the old project",
     });
     seedQueue([pending]);
-    const mounted = await render(<DelegationDock environmentId={ENV} threadId={COORDINATOR} />);
+    const mounted = await render(<Deck />);
     try {
-      const row = page.getByTestId("delegation-dock-approval");
-      await expect.element(row).toMatchTextContent(/Unlink project.*Destructive/);
-      await expect.element(page.getByTestId("agent-control-proposal-card")).not.toBeInTheDocument();
-      await page.getByRole("button", { name: "Details" }).click();
-      await expect.element(page.getByTestId("agent-control-proposal-card")).toBeVisible();
+      await askSettles();
+      const ask = page.getByRole("region", { name: /^Unlink project/ });
+      await expect.element(ask).toMatchTextContent(/Unlink project\?\s*Destructive/);
+      const card = page.getByTestId("agent-control-proposal-card");
+      await expect.element(card).not.toBeInTheDocument();
+      await button("Details").click();
+      await expect.element(card).toBeVisible();
       await expect.element(page.getByText("Destructive · Ryco records only")).toBeVisible();
-      // One decision set: the card's own buttons stay hidden in the dock.
-      expect(page.getByRole("button", { name: "Approve", exact: true }).elements()).toHaveLength(1);
-      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      // One set of decisions: the card's own buttons stay hidden here.
+      expect(button("Approve").elements()).toHaveLength(1);
+      await button("Approve").click();
       expect(fixture.acceptProposal).toHaveBeenCalledWith({ proposalId: "remove" });
 
       seedQueue([{ ...pending, status: "approved", decidedAt: "2026-10-01T00:00:06.000Z" }]);
-      await expect.element(page.getByText(/You approved Unlink project/)).toBeVisible();
-      await expect.element(page.getByTestId("delegation-dock-approval")).not.toBeInTheDocument();
+      await expect.element(ask).not.toBeInTheDocument();
+      // Told among what Agent Control did.
+      await button(/^Agent Control/).click();
+      await expect
+        .element(page.getByRole("list", { name: "Agent Control activity" }))
+        .toMatchTextContent(/Unlink project/);
     } finally {
       await mounted.unmount();
     }
@@ -353,20 +354,26 @@ describe("DelegationDock", () => {
       },
     });
     seedQueue([unsupported, copy]);
-    const mounted = await render(<DelegationDock environmentId={ENV} threadId={COORDINATOR} />);
+    const mounted = await render(<Deck />);
     try {
-      const unsupportedRow = page
-        .getByTestId("delegation-dock-approval")
-        .filter({ hasText: "Unsupported request" });
-      await expect.element(unsupportedRow).toMatchTextContent(/mirrorRepository/);
+      await askSettles();
+      // One at a time: the other waits behind the pager.
+      await expect.element(page.getByText("1 of 2")).toBeVisible();
+      await expect
+        .element(page.getByRole("region", { name: /^Unsupported request/ }))
+        .toMatchTextContent(/mirrorRepository/);
       await expect.element(page.getByText("Update Ryco to review this request.")).toBeVisible();
+      expect(button("Approve").elements()).toHaveLength(0);
+      await expect.element(button("Update Ryco")).toBeVisible();
+      await button("Reject").click();
+      expect(fixture.rejectProposal).toHaveBeenCalledWith({ proposalId: "future" });
+
+      await button("Next").click();
       await expect
         .element(page.getByText("Approve in Ryco on a computer connected to Mac mini"))
         .toBeVisible();
-      expect(page.getByRole("button", { name: "Approve", exact: true }).elements()).toHaveLength(0);
-      expect(page.getByRole("button", { name: "Update Ryco" }).elements()).toHaveLength(1);
-      await unsupportedRow.getByRole("button", { name: "Reject", exact: true }).click();
-      expect(fixture.rejectProposal).toHaveBeenCalledWith({ proposalId: "future" });
+      await expect.element(button("Update Ryco")).not.toBeInTheDocument();
+      expect(button("Approve").elements()).toHaveLength(0);
     } finally {
       await mounted.unmount();
     }
@@ -374,12 +381,15 @@ describe("DelegationDock", () => {
     // A client that can run the copy against its target approves it through its executor.
     const withExecutor = await render(
       <AgentControlClientExecutorContext.Provider value={macMiniExecutor}>
-        <DelegationDock environmentId={ENV} threadId={COORDINATOR} />
+        <Deck />
       </AgentControlClientExecutorContext.Provider>,
     );
     try {
-      expect(page.getByRole("button", { name: "Approve", exact: true }).elements()).toHaveLength(1);
-      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await askSettles();
+      expect(button("Approve").elements()).toHaveLength(0);
+      await button("Next").click();
+      await askSettles();
+      await button("Approve").click();
       await expect
         .poll(() => macMiniExecutor.approve)
         .toHaveBeenCalledWith({ environmentId: ENV, proposal: copy });
@@ -443,10 +453,11 @@ describe("DelegationDock", () => {
     };
     const mounted = await render(
       <AgentControlClientExecutorContext.Provider value={executor}>
-        <DelegationDock environmentId={ENV} threadId={COORDINATOR} />
+        <Deck />
       </AgentControlClientExecutorContext.Provider>,
     );
     try {
+      await askSettles();
       await expect.element(page.getByText("Checking Mac mini…")).toBeVisible();
       expect(load).toHaveBeenCalledWith({ environmentId: ENV, proposal: copy });
 
@@ -468,14 +479,14 @@ describe("DelegationDock", () => {
         .element(line)
         .toMatchTextContent(/To\s*\/Users\/me\/Code\/ryco\s*on Mac mini · new folder/);
       await expect.element(line).toMatchTextContent(/Setup thread: Opus 5\.5 · Claude/);
-      // The command it runs, verbatim, on the row too.
+      // The command it runs, verbatim, beside it.
       await expect
         .element(page.getByTestId("agent-control-plan-facts"))
         .toMatchTextContent(/Runs on Mac mini\s*bun install/);
 
       // Details shows the whole preview in the card, in place of the line: the folder, what it
       // brings and the command, without expanding the plan.
-      await page.getByRole("button", { name: "Details" }).click();
+      await button("Details").click();
       const block = page.getByTestId("agent-control-execution-preview");
       await expect.element(block).toMatchTextContent(/On Mac mini/);
       await expect.element(block).toMatchTextContent(/Mac mini's code directory\./);
@@ -489,7 +500,7 @@ describe("DelegationDock", () => {
         .toMatchTextContent(/runs `bun install`/);
       expect(load).toHaveBeenCalledTimes(1);
 
-      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      await button("Approve").click();
       await expect
         .poll(() => executor.approve)
         .toHaveBeenCalledWith({ environmentId: ENV, proposal: copy });
@@ -520,19 +531,19 @@ describe("DelegationDock", () => {
         decidedAt: "2026-10-01T00:00:10.000Z",
       }),
     ]);
-    const mounted = await render(<DelegationDock environmentId={ENV} threadId={child} />);
+    const mounted = await render(<Deck threadId={child} />);
     try {
-      const origin = page.getByRole("button", { name: /Delegated from/ });
+      await button("From Coordinator").click();
+      const panel = page.getByTestId("composer-deck-panel-origin");
+      await expect.element(panel).toMatchTextContent(/Given by Coordinator\s*Managed by Reviewer/);
       await expect
-        .element(origin)
+        .element(panel)
         .toMatchTextContent(
-          /Delegated from\s*Coordinator\s*·\s*Managed by\s*Reviewer\s*· result returns when you finish/,
+          /The result goes back when this chat finishes\s*1 other chat from there/,
         );
-      await origin.click();
       await expect
-        .element(page.getByRole("link", { name: "Open Coordinator ↗" }))
-        .toHaveAttribute("href", "/delegation-dock-env/coordinator");
-      await expect.element(page.getByText(/1 sibling thread/)).toBeVisible();
+        .element(page.getByRole("link", { name: "Coordinator" }))
+        .toHaveAttribute("href", "/deck-delegation-env/coordinator");
     } finally {
       await mounted.unmount();
     }
@@ -557,10 +568,10 @@ describe("DelegationDock", () => {
         decidedAt: "2026-10-01T00:00:09.000Z",
       }),
     ]);
-    const mounted = await render(<DelegationDock environmentId={ENV} threadId={COORDINATOR} />);
+    const mounted = await render(<Deck />);
     try {
-      await expect.element(page.getByRole("button", { name: /2 delegated/ })).toBeVisible();
-      expect(document.body.textContent).not.toMatch(/Managed by|Delegated from/);
+      await expect.element(button(/^2 chats/)).toBeVisible();
+      expect(deckChip("origin")).toBeNull();
     } finally {
       await mounted.unmount();
     }
@@ -626,30 +637,28 @@ describe("DelegationDock", () => {
         },
       };
     });
-    // The dock lives inside the composer's form: answering must never submit it.
+    // The deck lives inside the composer's form: answering must never submit it.
     const composerSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     const mounted = await render(
       <form onSubmit={composerSubmit}>
-        <DelegationDock environmentId={ENV} threadId={COORDINATOR} />
+        <Deck />
       </form>,
     );
     try {
       expect(document.querySelectorAll("form form")).toHaveLength(0);
-      await page.getByRole("button", { name: /2 delegated/ }).click();
-      const firstRow = page.getByRole("button", { name: /First worker/ });
-      await firstRow.click();
+      await button(/^2 chats/).click();
+      const rows = page.getByRole("list", { name: "Other chats" });
+      await rows.getByRole("button", { name: /^First worker/ }).click();
       await expect
         .element(page.getByText("Walking 214 import edges across apps/ and packages/."))
         .toBeVisible();
-      await firstRow.click();
-      await expect.element(page.getByTestId("delegation-dock-peek")).not.toBeInTheDocument();
 
-      await page.getByRole("button", { name: /Later worker/ }).click();
-      await expect.element(page.getByText("Should size include generated files?")).toBeVisible();
-      await page.getByRole("button", { name: "Source only" }).click();
-      expect(document.querySelectorAll("form form")).toHaveLength(0);
-      await page.getByRole("textbox", { name: /^Answer:/ }).click();
-      await userEvent.keyboard("{Enter}");
+      // What the other one asks is answered right here, as the chat that asks it.
+      const ask = page.getByRole("region", { name: "Scope" });
+      await expect.element(ask).toMatchTextContent(/Later worker\s*is waiting/);
+      await expect.element(ask.getByText("Should size include generated files?")).toBeVisible();
+      await askSettles();
+      await button("Source only").click();
       await vi.waitFor(() => expect(fixture.dispatchCommand).toHaveBeenCalled());
       expect(composerSubmit).not.toHaveBeenCalled();
       expect(fixture.dispatchCommand.mock.calls[0]?.[0]).toMatchObject({

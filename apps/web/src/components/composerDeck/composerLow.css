@@ -1,0 +1,548 @@
+/* The composer off the frozen phone tier: what is written, what goes with it, and the bottom
+   row. The deck above it (composerDeck.css) joins onto this surface. */
+.composer-frame {
+  --app-composer-surface: color-mix(in srgb, var(--foreground) 5.5%, var(--background));
+  --deck-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --deck-t3: color-mix(in srgb, var(--foreground) 46%, transparent);
+  --deck-warn: color-mix(in srgb, var(--warning) 80%, var(--foreground));
+}
+
+.composer-low {
+  position: relative;
+  border-radius: 24px;
+  padding-bottom: 7px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 13px;
+  line-height: 20px;
+  container-type: inline-size;
+  transition:
+    border-radius 0.3s var(--deck-ease),
+    box-shadow 0.2s,
+    background-color 0.25s;
+}
+
+.composer-low:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 17%, transparent);
+}
+
+.composer-low.composer-over {
+  background-color: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+
+.deck[data-on="true"] + .composer-low {
+  margin-top: -1px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.composer-low small {
+  display: flex;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--deck-t3);
+}
+
+.composer-low small button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.composer-low .t-warn {
+  color: var(--deck-warn);
+}
+
+.composer-low .t-bad {
+  color: var(--destructive);
+}
+
+/* What goes with the message. */
+.composer-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+
+.composer-tile {
+  position: relative;
+  flex: none;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 14px;
+  animation: composer-up 0.32s var(--deck-ease) both;
+}
+
+.composer-tile[data-kind="picture"] {
+  width: 80px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.composer-tile[data-kind="picture"] > button:first-child {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: zoom-in;
+}
+
+.composer-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.55;
+  filter: blur(9px) saturate(0.6);
+  transform: scale(1.15);
+  transition:
+    filter 0.7s var(--deck-ease),
+    opacity 0.5s,
+    transform 0.7s var(--deck-ease);
+}
+
+.composer-tile[data-ready="true"] img {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+
+.composer-tile[data-kind="picture"] .deck-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px;
+  color: #fff;
+}
+
+.composer-tile[data-kind="picture"] .deck-ring circle:first-child {
+  stroke: rgb(255 255 255 / 0.3);
+}
+
+.composer-tile [data-not-saved] {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--background) 78%, transparent);
+  color: var(--deck-warn);
+}
+
+.composer-tile [data-not-saved] svg {
+  width: 12px;
+  height: 12px;
+}
+
+.composer-tile[data-kind="file"] {
+  display: flex;
+  max-width: 230px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 34px 0 13px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.composer-tile[data-kind="file"] > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.composer-tile[data-kind="file"] > .deck-ring {
+  width: 18px;
+  height: 18px;
+  color: var(--foreground);
+}
+
+.composer-tile-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--background) 78%, transparent);
+  color: var(--foreground);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.composer-tile-remove svg {
+  width: 11px;
+  height: 11px;
+}
+
+.composer-tile:hover .composer-tile-remove,
+.composer-tile-remove:focus-visible {
+  opacity: 1;
+}
+
+.composer-ref {
+  display: inline-flex;
+  max-width: 100%;
+  align-self: end;
+  animation: composer-up 0.32s var(--deck-ease) both;
+}
+
+.composer-ref > span {
+  display: inline-flex;
+  max-width: 100%;
+  height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.composer-ref > span > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.composer-ref > span > button:last-child {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0 -6px 0 -3px;
+  place-items: center;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.composer-ref > span > button:last-child svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* What is written. */
+.composer-text {
+  position: relative;
+  padding: 13px 18px 6px;
+}
+
+.composer-text[data-listening="true"] {
+  display: none;
+}
+
+.composer-text [data-testid="composer-editor"],
+.composer-text [data-composer-placeholder] {
+  font-size: 14.5px;
+  line-height: 1.62;
+}
+
+.composer-text [data-testid="composer-editor"] {
+  min-height: 33px;
+  max-height: 171px;
+  scrollbar-width: thin;
+}
+
+.composer-low[data-chat-composer-compact="true"] [data-testid="composer-editor"] {
+  min-height: 33px;
+  max-height: 33px;
+}
+
+.composer-text [data-composer-placeholder] {
+  overflow: hidden;
+  color: var(--deck-t3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: composer-in 0.3s ease-out both;
+}
+
+.composer-dictation {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px 8px 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.composer-dictation canvas {
+  min-width: 0;
+  height: 34px;
+  flex: 1;
+  color: var(--foreground);
+}
+
+/* The bottom row. */
+.composer-bar {
+  display: flex;
+  min-width: 0;
+  height: 36px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+}
+
+.composer-bar-start {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.composer-bar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.composer-tool {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.composer-tool > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.composer-tool > .deck-ring {
+  width: 18px;
+  height: 18px;
+}
+
+.composer-tool:hover {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.composer-tool[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+.composer-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.composer-tool .composer-plus {
+  transition: transform 0.3s var(--deck-ease);
+}
+
+.composer-tool[aria-expanded="true"] .composer-plus {
+  transform: rotate(45deg);
+}
+
+.composer-follow-ups {
+  display: flex;
+  align-items: center;
+  animation: composer-in 0.2s ease-out both;
+}
+
+.composer-follow-ups button {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer-follow-ups button:hover {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.composer-follow-ups kbd {
+  margin-left: 4px;
+  color: var(--deck-t3);
+  font: inherit;
+}
+
+.composer-go {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-left: 6px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 17px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    width 0.34s var(--deck-ease);
+}
+
+.composer-go[data-go="implement"] {
+  width: 104px;
+}
+
+.composer-go[data-go="refine"] {
+  width: 78px;
+}
+
+.composer-go:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.composer-go-mark {
+  animation: composer-pop 0.32s var(--deck-ease) both;
+}
+
+.composer-go-mark svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+
+.composer-low :is(.composer-tool, .composer-go, .composer-follow-ups button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.deck-ring {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke-width: 2.5;
+  transform: rotate(-90deg);
+}
+
+.deck-ring circle:first-child {
+  stroke: color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+
+.deck-ring circle:last-child {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s var(--deck-ease);
+}
+
+/* ---- where it runs, under the composer ---- */
+
+.composer-env:not([data-tier="phone"] *) {
+  gap: 12px;
+  padding: 8px 14px 12px;
+  color: color-mix(in srgb, var(--foreground) 46%, transparent);
+
+  & > div {
+    gap: 12px;
+  }
+
+  & :is(button, [data-testid="thread-execution-machine"], .worktree-setup-enter) {
+    gap: 6px;
+    height: 24px;
+    min-height: 0;
+    margin-block: -3px;
+    padding-inline: 0;
+    border-color: transparent;
+    background: none;
+    color: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 18px;
+    transition: color 0.2s;
+  }
+
+  & button:is(:hover, [aria-expanded="true"], [data-popup-open]) {
+    color: var(--foreground);
+  }
+
+  & svg {
+    width: 12px;
+    height: 12px;
+    opacity: 1;
+  }
+
+  & [data-env-mark] {
+    display: block;
+  }
+
+  & [data-env-chevron] {
+    display: none;
+  }
+}
+
+@keyframes composer-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes composer-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes composer-pop {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.7);
+  }
+}
+
+@container (max-width: 520px) {
+  .composer-follow-ups [data-first] {
+    display: none;
+  }
+
+  .composer-bar :is(.composer-bar-start, .composer-bar-end) {
+    gap: 0;
+  }
+}
+
+@media (hover: none) {
+  .composer-tile-remove {
+    opacity: 1;
+  }
+
+  .composer-text [data-testid="composer-editor"],
+  .composer-text [data-composer-placeholder] {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-low,
+  .composer-low *,
+  .composer-low *::before {
+    animation: none;
+    transition: none;
+  }
+}

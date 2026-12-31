@@ -106,6 +106,7 @@ import {
   waitForServerConfigToApply,
   wsRequests,
 } from "./ChatView.browser.helpers";
+import { askSettles, openDeckPanel } from "./composerDeck/deckTestQueries";
 import { resetDismissedPromptSuggestionsForTests } from "./chat/usePromptSuggestion";
 
 // Hoisted per suite: a mock registered from the shared helpers runs after this file's static imports.
@@ -773,7 +774,7 @@ describe("ChatView Composer (full app)", () => {
         "Unable to find the composer editor.",
       );
       const surface = editor.closest<HTMLElement>("[data-chat-composer-compact]")!;
-      // Startup can briefly focus the editor. A frame at 26 px can also be
+      // Startup can briefly focus the editor. A frame at one line can also be
       // the start of an expansion, so check the mode and the CSS transition.
       const expectCompact = () =>
         vi.waitFor(() => {
@@ -788,7 +789,7 @@ describe("ChatView Composer (full app)", () => {
                   animation.playState === "running",
               ),
           ).toBe(false);
-          expect(editor.getBoundingClientRect().height).toBeCloseTo(26, 0);
+          expect(editor.getBoundingClientRect().height).toBeCloseTo(33, 0);
         });
       await waitForLayout();
       (document.activeElement as HTMLElement | null)?.blur();
@@ -803,9 +804,10 @@ describe("ChatView Composer (full app)", () => {
       await expectCompact();
 
       editor.focus();
-      await vi.waitFor(() => expect(editor.getBoundingClientRect().height).toBeGreaterThan(60));
-      useComposerDraftStore.getState().setPrompt(THREAD_REF, "Keep this draft");
+      await vi.waitFor(() => expect(surface.dataset.chatComposerCompact).toBe("false"));
+      useComposerDraftStore.getState().setPrompt(THREAD_REF, "Keep this draft\nof three\nlines");
       await vi.waitFor(() => expect(editor.textContent).toContain("Keep this draft"));
+      await vi.waitFor(() => expect(editor.getBoundingClientRect().height).toBeGreaterThan(60));
       const timelineRow = await waitForElement(
         () => document.querySelector<HTMLElement>("[data-message-id]"),
         "Unable to find a timeline message.",
@@ -1762,9 +1764,11 @@ describe("ChatView Composer (full app)", () => {
 
     try {
       const firstOption = await waitForButtonContainingText("Tight");
+      await askSettles();
       firstOption.click();
 
       const finalOption = await waitForButtonContainingText("Conservative");
+      await askSettles();
       finalOption.click();
 
       await vi.waitFor(
@@ -1799,7 +1803,7 @@ describe("ChatView Composer (full app)", () => {
     }
   });
 
-  it("keeps a pile of optional questions to one line over the composer and dismisses them all", async () => {
+  it("shows a pile of optional questions one at a time and dismisses them all", async () => {
     const mounted = await mountChatView({
       viewport: DEFAULT_VIEWPORT,
       snapshot: createSnapshotWithOptionalQuestions(9),
@@ -1810,9 +1814,11 @@ describe("ChatView Composer (full app)", () => {
     });
 
     try {
-      const panel = page.getByTestId("optional-question-panel");
-      await expect.element(panel).toBeVisible();
-      expect(panel.element().getBoundingClientRect().height).toBeLessThan(48);
+      await expect.element(page.getByText("1 of 9")).toBeVisible();
+      expect(
+        document.querySelectorAll('.deck-layer[data-layer="shown"] [data-ask="optional"]'),
+      ).toHaveLength(1);
+      await askSettles();
       await page.getByRole("button", { name: "Dismiss all" }).click();
       await vi.waitFor(() => {
         const dismissals = wsRequests.filter(
@@ -1831,7 +1837,7 @@ describe("ChatView Composer (full app)", () => {
     }
   });
 
-  it("keeps plan follow-up footer actions fused and aligned after a real resize", async () => {
+  it("keeps plan follow-up footer actions together and aligned after a real resize", async () => {
     useUiStateStore.getState().setAlwaysUseBuildMode(false);
     const mounted = await mountChatView({
       viewport: WIDE_FOOTER_VIEWPORT,
@@ -1850,6 +1856,8 @@ describe("ChatView Composer (full app)", () => {
       const initialModelPickerOffset =
         initialModelPicker.getBoundingClientRect().left - footer.getBoundingClientRect().left;
       const initialImplementButton = await waitForButtonByText("Implement");
+      // The round button grows into it.
+      await askSettles();
       const initialImplementWidth = initialImplementButton.getBoundingClientRect().width;
 
       await waitForElement(
@@ -1881,8 +1889,12 @@ describe("ChatView Composer (full app)", () => {
           const compactModelPickerOffset =
             compactModelPicker!.getBoundingClientRect().left - footer.getBoundingClientRect().left;
 
-          expect(Math.abs(implementRect.right - implementActionsRect.left)).toBeLessThanOrEqual(1);
-          expect(Math.abs(implementRect.top - implementActionsRect.top)).toBeLessThanOrEqual(1);
+          const middle = (rect: DOMRect) => rect.top + rect.height / 2;
+          expect(implementRect.left - implementActionsRect.right).toBeGreaterThanOrEqual(0);
+          expect(implementRect.left - implementActionsRect.right).toBeLessThanOrEqual(8);
+          expect(
+            Math.abs(middle(implementRect) - middle(implementActionsRect)),
+          ).toBeLessThanOrEqual(1);
           expect(Math.abs(implementRect.width - initialImplementWidth)).toBeLessThanOrEqual(1);
           expect(Math.abs(compactModelPickerOffset - initialModelPickerOffset)).toBeLessThanOrEqual(
             1,
@@ -2869,6 +2881,7 @@ describe("ChatView Composer (full app)", () => {
       try {
         await submitFollowUp("Fix the failing tests", { mod: false });
         await waitForComposerText("");
+        await openDeckPanel("queue");
         const edit = page.getByRole("button", { name: /^Edit queued message/ });
         await expect.element(edit).toBeEnabled();
         await edit.click();
@@ -2889,6 +2902,7 @@ describe("ChatView Composer (full app)", () => {
       try {
         await submitFollowUp("Queued first", { mod: false });
         await waitForComposerText("");
+        await openDeckPanel("queue");
         await expect
           .element(page.getByRole("button", { name: /^Edit queued message/ }))
           .toBeEnabled();
@@ -2909,7 +2923,7 @@ describe("ChatView Composer (full app)", () => {
         const editor = await waitForComposerEditor();
         await vi.waitFor(() =>
           expect(editor.getAttribute("aria-placeholder") ?? editor.textContent).toContain(
-            "Steer this turn",
+            "Add something to this turn",
           ),
         );
         await submitFollowUp("Steer right now", { mod: false });
@@ -2925,9 +2939,10 @@ describe("ChatView Composer (full app)", () => {
           commandId: harness.steers()[0]!.commandId,
           explicit: false,
         });
-        await expect
-          .element(page.getByRole("button", { name: /Steer queued message.*into the active turn/ }))
-          .toBeDisabled();
+        const panel = await openDeckPanel("queue");
+        expect(panel.textContent).toContain("Steering…");
+        // On its way, so nothing can be done with it.
+        expect(panel.querySelector('button[aria-label*="queued message"]')).toBeNull();
       } finally {
         await harness.cleanup();
       }
@@ -2973,13 +2988,8 @@ describe("ChatView Composer (full app)", () => {
         const harness = await mountSteerableRunningThread("queue", sendShortcut);
         try {
           const editor = await waitForComposerEditor();
+          const escapeRegExp = (text: string) => text.replace(/\+/g, "\\+");
           const inversion = isMacPlatform(navigator.platform) ? "⇧⌘↵" : "Ctrl+Shift+Enter";
-          await vi.waitFor(() =>
-            expect(editor.getAttribute("aria-placeholder") ?? editor.textContent).toContain(
-              `Queue a follow-up · ${inversion} to steer`,
-            ),
-          );
-
           // Enter adds a line instead of sending.
           useComposerDraftStore.getState().setPrompt(THREAD_REF, draft);
           await waitForComposerText(draft);
@@ -2992,9 +3002,16 @@ describe("ChatView Composer (full app)", () => {
           );
           await waitForLayout();
           expect(useMessageQueueStore.getState().queuesByThreadKey[THREAD_KEY] ?? []).toEqual([]);
+          await expect
+            .element(
+              page.getByRole("button", {
+                name: new RegExp(`^Steer\\s*${escapeRegExp(inversion)}$`),
+              }),
+            )
+            .toBeEnabled();
 
-          // Mod+Enter sends as the setting says, a one-line prompt too, so the hint above stays
-          // right; Mod+Shift+Enter does the opposite.
+          // Mod+Enter sends as the setting says, a one-line prompt too, so the shortcuts on the
+          // buttons stay right; Mod+Shift+Enter does the opposite.
           await submitFollowUp("Queue with the send shortcut", { mod: true });
           await waitForLayout();
           expect(harness.steers()).toEqual([]);
@@ -3022,6 +3039,7 @@ describe("ChatView Composer (full app)", () => {
         queue.finishSend(THREAD_KEY, messageId, false);
         await vi.waitFor(() => expect(queuedEntry().deliveryStatus).toBe("failed"));
 
+        await openDeckPanel("queue");
         await page
           .getByRole("button", { name: /Steer queued message.*into the active turn/ })
           .click();
@@ -3050,6 +3068,7 @@ describe("ChatView Composer (full app)", () => {
         const messageId = queuedEntry().id;
         // The first attempt ended without an outcome reaching this client; steer again.
         useMessageQueueStore.getState().endSteer(THREAD_KEY, messageId, String(first.commandId));
+        await openDeckPanel("queue");
         await page
           .getByRole("button", { name: /Steer queued message.*into the active turn/ })
           .click();

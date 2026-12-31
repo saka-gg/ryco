@@ -54,29 +54,6 @@ export const LazyAgentControlApprovals = preloadableLazy(() =>
 );
 
 /**
- * The private cards for an agent's secret requests (`ryco_request_secret`). Only threads whose
- * agent asked for one load it.
- */
-export const LazySecretRequestCards = preloadableLazy(() =>
-  import("./SecretRequestCards").then((module) => module.SecretRequestCards),
-);
-
-/**
- * The agent's open optional questions, in one panel. Only threads that hold one load it.
- */
-export const LazyOptionalQuestionPanel = preloadableLazy(() =>
-  import("./OptionalQuestionPanel").then((module) => module.OptionalQuestionPanel),
-);
-
-/**
- * The cards for an agent's user action requests (a browser tab or terminal handed to the user).
- * Only threads whose agent handed one over load it.
- */
-export const LazyUserActionRequestCards = preloadableLazy(() =>
-  import("./UserActionRequestCards").then((module) => module.UserActionRequestCards),
-);
-
-/**
  * What a selection in the transcript offers. Nothing shows until the reader selects text, so it
  * loads right after the first frame. Annotated: its props interface is module-private.
  */
@@ -121,11 +98,26 @@ export const LazyComposerStashPicker = preloadableLazy(() =>
 );
 
 /**
- * The composer's delegation dock. Only threads that delegate, were delegated
- * or use Agent Control show it, so it loads right after the first frame.
+ * The deck on the composer: what runs beside the turn, the queue and what needs the reader. An
+ * idle chat has none of it, so it loads right after the first frame.
  */
-export const LazyDelegationDock = preloadableLazy(() =>
-  import("../delegation/DelegationDock").then((module) => module.DelegationDock),
+export const LazyComposerDeck = preloadableLazy(() =>
+  import("../composerDeck/deckSurfaces").then((module) => module.ComposerDeck),
+);
+
+/** What goes out with the message, above its text. In the deck's chunk. */
+export const LazyComposerTray = preloadableLazy(() =>
+  import("../composerDeck/deckSurfaces").then((module) => module.ComposerTray),
+);
+
+/** The composer while it listens. In the deck's chunk. */
+export const LazyDictationRow = preloadableLazy(() =>
+  import("../composerDeck/deckSurfaces").then((module) => module.DictationRow),
+);
+
+/** The phone tier's list of queued messages; elsewhere they are on the deck. */
+export const LazyComposerQueuedMessages = preloadableLazy(() =>
+  import("./ComposerQueuedMessages").then((module) => module.ComposerQueuedMessages),
 );
 
 // Annotated through the component type: its props interface is module-private.

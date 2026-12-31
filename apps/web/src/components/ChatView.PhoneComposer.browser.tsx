@@ -1020,11 +1020,11 @@ describe("ChatView PhoneComposer (full app)", () => {
         });
       });
 
-      // Desktop keeps its 14px density.
+      // Desktop reads like the timeline above it.
       await mounted.setViewport(ROTATED_MID_VIEWPORT);
       await vi.waitFor(() => {
         expect(document.documentElement.getAttribute("data-tier")).toBe("desktop");
-        expect(editorFontSize()).toBe(14);
+        expect(editorFontSize()).toBe(14.5);
       });
     } finally {
       await mounted.cleanup();

@@ -11,7 +11,7 @@ import { QuestionPill, QuestionText } from "./QuestionBlock";
 import { readExchangeAnswer } from "./userInputExchangeAnswer.logic";
 
 /**
- * An agent's question once it is over: the block it waited in, with what was chosen marked. An
+ * An agent's question once it is over (it waits in the composer), with what was chosen marked. An
  * answer in the reader's own words stands among the options as one more.
  */
 export const UserInputExchangeRow = memo(function UserInputExchangeRow(props: {

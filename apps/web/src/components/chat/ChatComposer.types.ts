@@ -125,7 +125,6 @@ export interface ChatComposerProps {
   activeThreadSessionProviderInstanceId: ProviderInstanceId | null | undefined;
   activeThreadStarted: boolean;
   isServerThread: boolean;
-  activeThreadGoal: Thread["goal"];
 
   // Session phase
   phase: SessionPhase;
@@ -216,14 +215,6 @@ export interface ChatComposerProps {
    */
   phoneThreadDock: PhoneThreadDockProps | null;
 
-  /**
-   * The thread's delegation dock (its delegated threads and Agent Control),
-   * docked at the top of the composer surface. `null` on the phone tier and
-   * without a thread; serializable so `memo` holds, and the dock reads its own
-   * state.
-   */
-  delegationDock: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
-
   // Misc
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -297,9 +288,4 @@ export interface ChatComposerProps {
   scheduleComposerFocus: () => void;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   onExpandImage: (preview: ExpandedImagePreview) => void;
-  onGoalBudgetChange: (tokenBudget: number | null) => Promise<boolean>;
-  onRetryGoal: () => void;
-  onEditGoal: () => void;
-  onGoalStatusChange: (status: ThreadGoalStatus) => void;
-  onClearGoal: () => void;
 }

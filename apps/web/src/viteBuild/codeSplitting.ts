@@ -134,6 +134,22 @@ export function isShikiModule(moduleId: string): boolean {
   return SHIKI_MODULE.test(moduleId) && !WASM_MODULE.test(moduleId);
 }
 
+export const SMALL_HELPER_MODULES = [
+  "packages/shared/src/terminalPaste.ts",
+  "packages/shared/src/tokenCount.ts",
+  "apps/web/src/components/composerDeck/Ring.tsx",
+  "apps/web/src/components/composerInlineChip.ts",
+  "apps/web/src/hooks/useDelayedUnmount.ts",
+  "apps/web/src/lib/desktopInvokeError.ts",
+  "apps/web/src/lib/disclosureMotion.ts",
+] as const;
+
+/** One of the tiny pure modules that share a chunk instead of having one each. */
+export function isSmallHelperModule(moduleId: string): boolean {
+  const id = moduleId.replaceAll("\\", "/");
+  return SMALL_HELPER_MODULES.some((helper) => id.endsWith(`/${helper}`));
+}
+
 /** The slice of rolldown's `ChunkingContext` the boot group reads. */
 export interface ModuleGraphContext {
   getModuleInfo(moduleId: string): {
@@ -450,6 +466,7 @@ export const MERGED_CHUNK_GROUP_NAMES = [
   "markdown-stack",
   "shiki-engine",
   "page-locations",
+  "small-helpers",
 ] as const;
 
 /**
@@ -570,6 +587,15 @@ export function createWebCodeSplittingOptions(input: {
       {
         name: "page-locations",
         test: /[\\/]src[\\/](issues|tasks|projects|pullRequests)Route\.ts$/,
+        priority: 4,
+      },
+      // Helpers of a few hundred bytes that the thread, its panels and other pages share in ever
+      // different sets, which gave each a file of its own. Only pure modules that import nothing
+      // beyond boot belong here, since a group takes along whatever its modules import, and none
+      // the shell loads, which would then load them all.
+      {
+        name: "small-helpers",
+        test: isSmallHelperModule,
         priority: 4,
       },
     ],

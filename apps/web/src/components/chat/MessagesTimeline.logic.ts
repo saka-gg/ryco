@@ -530,12 +530,6 @@ export type MessagesTimelineRow =
       pendingImages: number;
     }
   | {
-      /** The question the agent waits on, answered right where it was asked. */
-      kind: "pending-question";
-      id: string;
-      createdAt: string | null;
-    }
-  | {
       /** The provider reached its usage limit: what the reader can do about it. */
       kind: "usage-limit";
       id: string;
@@ -1381,8 +1375,6 @@ export function deriveMessagesTimelineRows(input: {
    * Absent, no batch does: the frozen phone tier keeps them all in view.
    */
   finishedSpawnEntryIds?: ReadonlySet<string> | undefined;
-  /** The request the agent waits on, when the transcript is where it is answered. */
-  pendingQuestion?: { readonly requestId: string; readonly createdAt: string } | null | undefined;
   /** The thread stopped at its usage limit, and the transcript says so. */
   showUsageLimit?: boolean | undefined;
 }): MessagesTimelineRow[] {
@@ -1835,13 +1827,6 @@ export function deriveMessagesTimelineRows(input: {
 
   chapters.close();
   attachments.finish(input.isWorking ? unsettledTurnId : null);
-  if (input.pendingQuestion) {
-    nextRows.push({
-      kind: "pending-question",
-      id: `pending-question:${input.pendingQuestion.requestId}`,
-      createdAt: input.pendingQuestion.createdAt,
-    });
-  }
   const last = nextRows.at(-1);
   const compacting = last?.kind === "context-compaction" && last.live;
   chapters.finalize(
@@ -2113,7 +2098,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return a.marker === bc.marker && a.live === bc.live && a.foldTurnId === bc.foldTurnId;
     }
 
-    case "pending-question":
     case "usage-limit":
       return true;
 

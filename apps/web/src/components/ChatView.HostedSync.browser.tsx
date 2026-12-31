@@ -37,7 +37,9 @@ import {
   waitForURL,
   wsRequests,
 } from "./ChatView.browser.helpers";
-import { CONNECTING_WAIT_DEADLINE_MS, ComposerQueuedMessages } from "./chat/ComposerQueuedMessages";
+import { askSettles, deckChip, openDeckPanel } from "./composerDeck/deckTestQueries";
+import { ComposerQueuedMessages } from "./chat/ComposerQueuedMessages";
+import { CONNECTING_WAIT_DEADLINE_MS } from "./chat/queuedMessagesWait";
 
 vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
 
@@ -181,6 +183,11 @@ function userInputResponses(): DispatchedCommand[] {
   );
 }
 
+const shownQuestion = () =>
+  [...document.querySelectorAll('.deck-layer[data-layer="shown"] .deck-options')]
+    .map((options) => options.textContent)
+    .join();
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Types into the thread's composer and presses Send; returns how long it took to be queued. */
@@ -235,6 +242,10 @@ describe("ChatView while its node's connection is being established (full app)",
 
       const elapsedMs = await sendAndTimeQueueing("Sent while the node connects");
       expect(elapsedMs).toBeLessThan(100);
+      await openDeckPanel("queue");
+      expect(deckChip("queue")?.getAttribute("aria-label")).toBe(
+        `1 queued, Sends when ${NODE_LABEL} is ready`,
+      );
       await vi.waitFor(() => {
         expect(
           document.querySelector('[data-queued-messages-wait="connecting"]')?.textContent,
@@ -393,27 +404,18 @@ describe("ChatView while its node's connection is being established (full app)",
     try {
       await waitForButtonContainingText("Tight");
       await setHostedPhase({ kind: "establishing", label: NODE_LABEL });
+      await askSettles();
 
-      // Choosing an option on a question that is not the last moves on.
+      // Choosing an option on a question that is not the last moves on, and back again.
       (await waitForButtonContainingText("Tight")).click();
       await waitForButtonContainingText("Conservative");
-
-      // So does the submit button, back on the first question.
-      (
-        await waitForElement(
-          () =>
-            Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-              (button) =>
-                button.textContent?.trim() === "Previous" ||
-                button.getAttribute("aria-label") === "Previous question",
-            ) ?? null,
-          "Unable to find the previous question button.",
-        )
-      ).click();
-      const next = await waitForButtonContainingText("Next");
-      expect(next.disabled).toBe(false);
-      next.click();
-      await waitForButtonContainingText("Conservative");
+      await askSettles();
+      (await waitForButtonContainingText("Back")).click();
+      await vi.waitFor(() => expect(shownQuestion()).toContain("Tight"));
+      await askSettles();
+      (await waitForButtonContainingText("Tight")).click();
+      await vi.waitFor(() => expect(shownQuestion()).toContain("Conservative"));
+      await askSettles();
 
       // The last question's option answers at once, so it is refused.
       (await waitForButtonContainingText("Conservative")).click();
@@ -422,14 +424,11 @@ describe("ChatView while its node's connection is being established (full app)",
       );
       await sleep(400);
       expect(userInputResponses()).toEqual([]);
-      const submit = await waitForButtonContainingText("Submit");
-      expect(submit.disabled).toBe(true);
-      expect(submit.title).toBe(`Available when ${NODE_LABEL} is connected`);
 
-      // Connected: the kept answers go out.
+      // Connected: choosing it again answers both.
       await setHostedPhase(null);
-      await vi.waitFor(() => expect(submit.disabled).toBe(false));
-      submit.click();
+      await waitForLayout();
+      (await waitForButtonContainingText("Conservative")).click();
       await vi.waitFor(
         () =>
           expect(userInputResponses()).toEqual([

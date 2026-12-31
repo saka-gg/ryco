@@ -1095,15 +1095,6 @@ export function estimateTimelineRowHeight(
           remPx,
         );
       break;
-    case "pending-question":
-      // Not known from the row: one question over one row of pills.
-      height =
-        BLOCK_ROW_GAP_PX +
-        (MESSAGE_TYPE.fontRem * MESSAGE_TYPE.lineHeight +
-          EXCHANGE_OPTIONS_GAP_REM +
-          EXCHANGE_PILL_REM) *
-          remPx;
-      break;
     case "usage-limit":
       height = USAGE_LIMIT_REM * remPx + USAGE_LIMIT_BUTTONS_PX + 2 * STEP_GAP_PX;
       break;
@@ -1145,7 +1136,6 @@ export function estimateTimelineRowHeight(
 export function isLiveTimelineRow(row: MessagesTimelineRow): boolean {
   switch (row.kind) {
     case "working":
-    case "pending-question":
     case "usage-limit":
       return true;
     case "context-compaction":
@@ -1269,7 +1259,6 @@ function computeSignature(row: MessagesTimelineRow): string {
     case "model-switch":
     case "usage-limit-resumed":
       return `k|${row.kind}`;
-    case "pending-question":
     case "usage-limit":
     case "working":
       return "";

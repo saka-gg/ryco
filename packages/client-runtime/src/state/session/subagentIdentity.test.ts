@@ -96,9 +96,14 @@ describe("subagentMonogramInitials", () => {
   });
 
   it("drops a workflow scope and keeps numbering", () => {
-    expect(subagentMonogramInitials("verify:implementor")).toBe("I");
+    expect(subagentMonogramInitials("verify:implementor")).toBe("IM");
     expect(subagentMonogramInitials("Explore 2")).toBe("E2");
     expect(subagentMonogramInitials("codeReviewer")).toBe("CR");
+  });
+
+  it("tells one-word names with the same first letter apart", () => {
+    expect(subagentMonogramInitials("Links")).toBe("LI");
+    expect(subagentMonogramInitials("Layout")).toBe("LA");
   });
 
   it("falls back to a placeholder for a label without letters", () => {

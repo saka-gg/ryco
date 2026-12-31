@@ -344,34 +344,44 @@ export function buildFollowUpQueueEditCommand(
 }
 
 /**
- * Moves an entry one place up or down. Null at the queue's edge or when it is not queued.
- * `thread.queue.move` names the entry it goes before (null: the end).
+ * Moves an entry to a place in the queue: `index` is where it ends up, counted without it.
+ * Null when it is there already or not queued. `thread.queue.move` names the entry it goes
+ * before (null: the end).
  */
-export function buildFollowUpQueueMoveCommand(
+export function buildFollowUpQueuePlaceCommand(
   input: CommandBase & {
     readonly entries: ReadonlyArray<Pick<QueuedFollowUp, "messageId">>;
     readonly messageId: MessageId;
-    readonly direction: "up" | "down";
+    readonly index: number;
   },
 ): FollowUpQueueMoveCommand | null {
-  const index = input.entries.findIndex((entry) => entry.messageId === input.messageId);
-  if (index === -1) return null;
-  let beforeMessageId: MessageId | null;
-  if (input.direction === "up") {
-    if (index === 0) return null;
-    beforeMessageId = input.entries[index - 1]!.messageId;
-  } else {
-    if (index === input.entries.length - 1) return null;
-    beforeMessageId = input.entries[index + 2]?.messageId ?? null;
-  }
+  const from = input.entries.findIndex((entry) => entry.messageId === input.messageId);
+  if (from === -1) return null;
+  const others = input.entries.filter((_, index) => index !== from);
+  const to = Math.min(Math.max(input.index, 0), others.length);
+  if (to === from) return null;
   return {
     type: "thread.queue.move",
     commandId: input.commandId,
     threadId: input.threadId,
     messageId: input.messageId,
-    beforeMessageId,
+    beforeMessageId: others[to]?.messageId ?? null,
     createdAt: input.createdAt,
   };
+}
+
+/** Moves an entry one place up or down. Null at the queue's edge or when it is not queued. */
+export function buildFollowUpQueueMoveCommand({
+  direction,
+  ...input
+}: CommandBase & {
+  readonly entries: ReadonlyArray<Pick<QueuedFollowUp, "messageId">>;
+  readonly messageId: MessageId;
+  readonly direction: "up" | "down";
+}): FollowUpQueueMoveCommand | null {
+  const from = input.entries.findIndex((entry) => entry.messageId === input.messageId);
+  if (from === -1) return null;
+  return buildFollowUpQueuePlaceCommand({ ...input, index: from + (direction === "up" ? -1 : 1) });
 }
 
 export function buildFollowUpQueueRemoveCommand(

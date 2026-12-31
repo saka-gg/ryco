@@ -49,7 +49,7 @@ describe("chat route first-frame graph", () => {
       "./chat/HtmlRenderMessageConfirmation",
       "./chat/ComposerCommandMenu",
       "./agent-control/AgentControlApprovals",
-      "./delegation/DelegationDock",
+      "./composerDeck/deckSurfaces",
       "./shell/phone/PhoneWorkSurface",
     ]) {
       expect(staticValueImports(chatView, specifier)).toEqual([]);
@@ -71,10 +71,13 @@ describe("chat route first-frame graph", () => {
     const attachmentMenus = await readSource("../components/chat/ComposerAttachmentMenus.tsx");
     expect(staticValueImports(attachmentMenus, "./ComposerCommandMenu")).toEqual([]);
     expect(lazySurfaces).toContain('import("../agent-control/AgentControlApprovals")');
-    // The composer mounts the delegation dock through the same lazy registry.
+    // The composer mounts its deck through the same lazy registry; what the chat chunk needs of
+    // it lives in modules of its own.
     const composer = await readSource("../components/chat/ChatComposer.tsx");
-    expect(staticValueImports(composer, "../delegation/DelegationDock")).toEqual([]);
-    expect(lazySurfaces).toContain('import("../delegation/DelegationDock")');
+    for (const specifier of ["deckSurfaces", "ComposerDeck", "ComposerTray", "DictationRow"]) {
+      expect(staticValueImports(composer, `../composerDeck/${specifier}`)).toEqual([]);
+    }
+    expect(lazySurfaces).toContain('import("../composerDeck/deckSurfaces")');
     // The linked-item dialog is split once for the chat and the sidebar.
     const worktreeDialogs = await readSource("../components/worktrees/lazyWorktreeDialogs.ts");
     expect(worktreeDialogs).toContain('import("./LinkedWorktreeItemDialog")');

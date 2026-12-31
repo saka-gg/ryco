@@ -234,7 +234,7 @@ const MONOGRAM_SKIPPED_WORDS: ReadonlySet<string> = new Set([
 
 /**
  * Initials for an agent's monogram avatar, from its row label: "Trace Ryco
- * worktree flow" → "RW", "verify:implementor" → "I", "Explore 2" → "E2". A
+ * worktree flow" → "RW", "verify:implementor" → "IM", "Explore 2" → "E2". A
  * leading task verb and filler words are skipped while two words remain, so
  * agents launched for related tasks still read apart.
  */
@@ -252,11 +252,12 @@ export function subagentMonogramInitials(label: string): string {
   if (named.length === 0) {
     return "?";
   }
-  return named
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0]!)
-    .join("")
-    .toLocaleUpperCase();
+  // One word alone gives its first two letters: "Links" and "Layout" both start with L.
+  const initials =
+    named.length === 1
+      ? Array.from(named[0]!).slice(0, 2)
+      : named.slice(0, 2).map((word) => Array.from(word)[0]!);
+  return initials.join("").toLocaleUpperCase();
 }
 
 /** Runtime task ids are raw while transcript keys use `subagent:<id>`. */

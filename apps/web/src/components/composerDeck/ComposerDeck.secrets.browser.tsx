@@ -1,6 +1,7 @@
 import "../../index.css";
 
 import { appAtomRegistry, serverConfigAtom } from "@ryco/client-runtime/rpc";
+import { secretRequestPrivacyNote } from "@ryco/client-runtime/secretRequests";
 import {
   EnvironmentId,
   EventId,
@@ -13,6 +14,7 @@ import {
   type SecretRequestAnswerInput,
   type ServerConfig,
 } from "@ryco/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@ryco/contracts/settings";
 import { page, userEvent } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { render } from "vitest-browser-react";
@@ -26,7 +28,8 @@ import {
   writePrimaryEnvironmentDescriptor,
 } from "../../environments/primary";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
-import { SecretRequestCards } from "./SecretRequestCards";
+import { TestDeck } from "./composerDeckTestFixtures";
+import { askSettles } from "./deckTestQueries";
 
 const ENVIRONMENT = EnvironmentId.make("env-secret-requests");
 const THREAD = ThreadId.make("thread-secret-requests");
@@ -64,7 +67,10 @@ function fakeNode(input: { readonly answers: boolean; readonly fail?: unknown })
     },
   };
   writePrimaryEnvironmentDescriptor(environment);
-  appAtomRegistry.set(serverConfigAtom, { environment } as ServerConfig);
+  appAtomRegistry.set(serverConfigAtom, {
+    environment,
+    settings: DEFAULT_SERVER_SETTINGS,
+  } as ServerConfig);
   const sent: SecretRequestAnswerInput[] = [];
   const threads: Pick<NonNullable<EnvironmentApi["threads"]>, "answerSecretRequest"> = {
     answerSecretRequest: async (answer) => {
@@ -83,25 +89,21 @@ function fakeNode(input: { readonly answers: boolean; readonly fail?: unknown })
 
 const mounts: Array<{ unmount: () => Promise<void> | void; host: HTMLElement }> = [];
 
-async function mountCards(activities: ReadonlyArray<OrchestrationThreadActivity>) {
+async function mountRequests(activities: ReadonlyArray<OrchestrationThreadActivity>) {
   const host = document.createElement("div");
   document.body.append(host);
   const screen = await render(
     <AppAtomRegistryProvider>
-      <SecretRequestCards
-        environmentId={ENVIRONMENT}
-        threadId={THREAD}
-        activities={activities}
-        disabledReason={null}
-      />
+      <TestDeck model={{ environmentId: ENVIRONMENT, threadId: THREAD, activities }} />
     </AppAtomRegistryProvider>,
     { container: host },
   );
   mounts.push({ unmount: () => screen.unmount(), host });
+  await askSettles();
   return host;
 }
 
-describe("SecretRequestCards", () => {
+describe("a secret the agent asks for", () => {
   beforeEach(async () => {
     await page.viewport(1000, 700);
   });
@@ -116,11 +118,11 @@ describe("SecretRequestCards", () => {
     appAtomRegistry.set(serverConfigAtom, null);
   });
 
-  it("asks for the key on a private card and sends the value only to the node", async () => {
+  it("takes it in a field of its own and sends the value only to the node", async () => {
     const node = fakeNode({ answers: true });
-    const host = await mountCards([requested]);
+    const host = await mountRequests([requested]);
     await expect.element(page.getByText("Charge test cards in the checkout flow")).toBeVisible();
-    await expect.element(page.getByText(/Saved to/)).toBeVisible();
+    await expect.element(page.getByText(secretRequestPrivacyNote(".env"))).toBeVisible();
     const field = page.getByLabelText("Value for STRIPE_SECRET_KEY");
     // Masked, and kept away from autofill and spell checking.
     await expect.element(field).toHaveAttribute("type", "password");
@@ -148,7 +150,7 @@ describe("SecretRequestCards", () => {
       answers: true,
       fail: new SecretRequestError({ reason: "not-ignored" }),
     });
-    const host = await mountCards([requested]);
+    const host = await mountRequests([requested]);
     await page.getByLabelText("Value for STRIPE_SECRET_KEY").fill(VALUE);
     await page.getByLabelText("Value for STRIPE_SECRET_KEY").click();
     // Enter on the field saves (no <form>: the composer below keeps its own Enter).
@@ -171,7 +173,7 @@ describe("SecretRequestCards", () => {
       answers: true,
       fail: new SecretRequestError({ reason: "unencrypted-connection" }),
     });
-    const host = await mountCards([requested]);
+    const host = await mountRequests([requested]);
     const field = page.getByLabelText("Value for STRIPE_SECRET_KEY");
     await field.fill(VALUE);
     await page.getByRole("button", { name: "Save" }).click();
@@ -201,7 +203,7 @@ describe("SecretRequestCards", () => {
 
   it("stays read-only on a node that cannot answer, and hides answered requests", async () => {
     const node = fakeNode({ answers: false });
-    await mountCards([requested]);
+    await mountRequests([requested]);
     await expect
       .element(page.getByText("Update this node to answer secret requests."))
       .toBeVisible();
@@ -215,7 +217,7 @@ describe("SecretRequestCards", () => {
       summary: "STRIPE_SECRET_KEY saved to .env",
       payload: { requestId: REQUEST, status: "provided" },
     };
-    const host = await mountCards([requested, resolved]);
-    expect(host.querySelector("section")).toBeNull();
+    const host = await mountRequests([requested, resolved]);
+    expect(host.querySelector("[data-ask]")).toBeNull();
   });
 });

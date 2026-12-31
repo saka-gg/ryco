@@ -7,7 +7,7 @@ import {
   type ThreadId,
 } from "@ryco/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, GitBranchIcon } from "lucide-react";
 import {
   useCallback,
   useDeferredValue,
@@ -782,8 +782,10 @@ export function BranchToolbarBranchSelector({
           className={cn("min-w-0 text-muted-foreground/70 hover:text-foreground/80", className)}
           disabled={isBranchListLoading || isBranchActionPending}
         >
+          {/* The row under the composer says what this is with a mark in place of the chevron. */}
+          <GitBranchIcon data-env-mark="" className="hidden shrink-0" />
           <span className="min-w-0 max-w-[240px] truncate">{triggerLabel}</span>
-          <ChevronDownIcon className="shrink-0" />
+          <ChevronDownIcon data-env-chevron="" className="shrink-0" />
         </ComboboxTrigger>
       )}
       <ComboboxPopup

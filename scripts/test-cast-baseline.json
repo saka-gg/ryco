@@ -1,8 +1,8 @@
 {
   "apps/desktop": 137,
   "apps/mobile": 498,
-  "apps/server": 1212,
-  "apps/web": 704,
+  "apps/server": 1210,
+  "apps/web": 701,
   "packages/client-runtime": 544,
   "packages/contracts": 20,
   "packages/shared": 60,

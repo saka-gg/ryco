@@ -5,8 +5,6 @@ import {
 } from "@ryco/client-runtime/state/agentControl";
 import {
   resolveDelegatedTaskStatus,
-  summarizeDelegatedTasks,
-  type DelegatedTasksSummary,
   type DelegatedTaskTone,
   type SidebarThreadSummary,
 } from "@ryco/client-runtime/state/threads";
@@ -51,8 +49,6 @@ export interface DelegationDockChild {
 }
 
 /** The dock's summary line: the shared counts the phone's agents entry reads too. */
-export type DelegationDockSummary = DelegatedTasksSummary;
-
 export interface DelegationDockLogRow {
   readonly proposal: AgentControlProposalView;
   readonly tone: AgentControlStatusTone;
@@ -93,12 +89,6 @@ export function buildDelegationDockChildren(
       failed: task.failed,
     };
   });
-}
-
-export function summarizeDelegationDock(
-  children: ReadonlyArray<DelegationDockChild>,
-): DelegationDockSummary {
-  return summarizeDelegatedTasks(children);
 }
 
 /** The thread's own Agent Control actions, newest first, as one line each. */

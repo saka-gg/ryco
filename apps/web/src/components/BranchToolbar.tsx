@@ -78,7 +78,7 @@ export interface ThreadDevice {
 
 /** The row under the composer; a thread outside git renders just its device. */
 export const COMPOSER_TOOLBAR_ROW_CLASS_NAME =
-  "mx-auto flex w-full max-w-(--chat-composer-max-width) items-center gap-1 px-2.5 pb-3 pt-1 sm:px-3";
+  "composer-env mx-auto flex w-full max-w-(--chat-composer-max-width) items-center gap-1 px-2.5 pb-3 pt-1 sm:px-3";
 
 // The static twins of the toolbar's ghost `xs` controls, so a locked label
 // takes exactly the place of the control it replaces.

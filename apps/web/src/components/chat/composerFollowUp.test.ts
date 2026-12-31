@@ -127,169 +127,68 @@ describe("followUpInvertShortcutLabel", () => {
   });
 });
 
+describe("followUpInvertShortcutLabel", () => {
+  it("names Mod+Enter, or Mod+Shift+Enter under either Mod+Enter option", () => {
+    expect(followUpInvertShortcutLabel("enter", MAC)).toBe("⌘↵");
+    expect(followUpInvertShortcutLabel("enter", WINDOWS)).toBe("Ctrl+Enter");
+    // Under the multiline option too: Mod+Enter sends a multiline prompt as it is.
+    for (const sendShortcut of ["mod-enter", "mod-enter-multiline"] as const) {
+      expect(followUpInvertShortcutLabel(sendShortcut, MAC)).toBe("⇧⌘↵");
+      expect(followUpInvertShortcutLabel(sendShortcut, WINDOWS)).toBe("Ctrl+Shift+Enter");
+    }
+  });
+});
+
 describe("describeRunningFollowUp", () => {
-  const describe_ = (
+  const follow = (
     followUpBehavior: "queue" | "steer",
-    steerUnavailableReason: string | null,
-    platform = MAC,
+    overrides: Partial<Parameters<typeof describeRunningFollowUp>[0]> = {},
   ) =>
     describeRunningFollowUp({
       followUpBehavior,
-      steerUnavailableReason,
+      steerUnavailableReason: null,
       surfaceAllowsSteer: true,
-      platform,
+      ...overrides,
     });
 
-  it("shows the effective action and the alternate shortcut", () => {
-    expect(describe_("steer", null)).toEqual({
-      effective: "steer",
-      placeholder: "Steer this turn · ⌘↵ to queue instead",
-    });
-    expect(describe_("queue", null)).toEqual({
-      effective: "queue",
-      placeholder: "Queue a follow-up · ⌘↵ to steer",
-    });
-    expect(describe_("queue", null, WINDOWS).placeholder).toBe(
-      "Queue a follow-up · Ctrl+Enter to steer",
-    );
+  it("does what the setting says, and the opposite with the other shortcut", () => {
+    expect(follow("steer")).toEqual({ effective: "steer", alternate: "queue" });
+    expect(follow("queue")).toEqual({ effective: "queue", alternate: "steer" });
   });
 
-  it("falls back to queueing when steering is unavailable", () => {
-    expect(describe_("steer", "This provider does not support active-turn steering.")).toEqual({
-      effective: "queue",
-      placeholder: "Queue a follow-up · steering unavailable",
-    });
-    expect(describe_("queue", "Not running.")).toEqual({
-      effective: "queue",
-      placeholder: "Queue a follow-up",
-    });
-  });
-
-  it("shows no hint on the phone tier", () => {
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "steer",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: false,
-        platform: MAC,
-      }),
-    ).toEqual({ effective: "queue", placeholder: null });
+  it("only queues where steering is unavailable, and on the phone tier", () => {
+    for (const followUpBehavior of ["queue", "steer"] as const) {
+      for (const approvalRedirect of ["none", "decline", "steer"] as const) {
+        expect(
+          follow(followUpBehavior, { approvalRedirect, steerUnavailableReason: "Not running." }),
+        ).toEqual({ effective: "queue", alternate: null });
+        expect(follow(followUpBehavior, { approvalRedirect, surfaceAllowsSteer: false })).toEqual({
+          effective: "queue",
+          alternate: null,
+        });
+      }
+    }
   });
 
   it("redirects while approvals wait, whatever the setting, when the redirect applies", () => {
     for (const followUpBehavior of ["queue", "steer"] as const) {
-      expect(
-        describeRunningFollowUp({
-          followUpBehavior,
-          steerUnavailableReason: null,
-          surfaceAllowsSteer: true,
-          approvalRedirect: "decline",
-          platform: MAC,
-        }),
-      ).toEqual({
+      expect(follow(followUpBehavior, { approvalRedirect: "decline" })).toEqual({
         effective: "steer",
-        placeholder: "Send a message to decline and redirect · ⌘↵ to queue instead",
+        alternate: "queue",
         redirectsApproval: true,
       });
     }
     // No redirect (an approval being answered, one of an ended runtime): the setting decides.
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "queue",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        approvalRedirect: "none",
-        platform: MAC,
-      }),
-    ).toEqual({ effective: "queue", placeholder: "Queue a follow-up · ⌘↵ to steer" });
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "steer",
-        steerUnavailableReason: "This provider cannot steer.",
-        surfaceAllowsSteer: true,
-        approvalRedirect: "decline",
-        platform: MAC,
-      }),
-    ).toEqual({ effective: "queue", placeholder: "Queue a follow-up · steering unavailable" });
+    expect(follow("queue", { approvalRedirect: "none" })).toEqual({
+      effective: "queue",
+      alternate: "steer",
+    });
   });
 
   it("steers after an earlier redirect declined without sending", () => {
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "queue",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        approvalRedirect: "steer",
-        platform: MAC,
-      }),
-    ).toEqual({ effective: "steer", placeholder: "Steer this turn · ⌘↵ to queue instead" });
-  });
-
-  it("names Mod+Shift+Enter under either Mod+Enter option", () => {
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "queue",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        sendShortcut: "mod-enter",
-        platform: MAC,
-      }).placeholder,
-    ).toBe("Queue a follow-up · ⇧⌘↵ to steer");
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "steer",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        sendShortcut: "mod-enter",
-        platform: WINDOWS,
-      }).placeholder,
-    ).toBe("Steer this turn · Ctrl+Shift+Enter to queue instead");
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "queue",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        approvalRedirect: "decline",
-        sendShortcut: "mod-enter",
-        platform: MAC,
-      }).placeholder,
-    ).toBe("Send a message to decline and redirect · ⇧⌘↵ to queue instead");
-    // Under the multiline option too: Mod+Enter sends a multiline prompt as it is.
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "queue",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        approvalRedirect: "decline",
-        sendShortcut: "mod-enter-multiline",
-        platform: MAC,
-      }).placeholder,
-    ).toBe("Send a message to decline and redirect · ⇧⌘↵ to queue instead");
-  });
-});
-
-describe("describeRunningFollowUp on a provider that steers by stopping the turn", () => {
-  it("says a steer stops the turn and sends the message next", () => {
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "steer",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        platform: MAC,
-        steerRestarts: true,
-      }),
-    ).toEqual({
+    expect(follow("queue", { approvalRedirect: "steer" })).toEqual({
       effective: "steer",
-      placeholder: "Stop this turn and send this next · ⌘↵ to queue instead",
+      alternate: "queue",
     });
-    expect(
-      describeRunningFollowUp({
-        followUpBehavior: "queue",
-        steerUnavailableReason: null,
-        surfaceAllowsSteer: true,
-        platform: MAC,
-        steerRestarts: true,
-      }).placeholder,
-    ).toBe("Queue a follow-up · ⌘↵ to stop this turn and send");
   });
 });

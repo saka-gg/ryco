@@ -4,14 +4,11 @@ import {
   type ApprovalRequestId,
   type ProviderApprovalDecision,
 } from "@ryco/contracts";
-import { EllipsisIcon } from "lucide-react";
 import { memo } from "react";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { useHostedHubStore } from "../../hostedHub/state";
 import { hostedCapabilityCopy, hostedSwitchTargetLabel } from "../../hostedHub/switchTarget";
 import { Button } from "../ui/button";
-import { TimelineButton } from "./timelineButton";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ComposerPendingApprovalActionsProps {
   /** The environment the approval belongs to; `null` for the routed node. */
@@ -20,21 +17,34 @@ interface ComposerPendingApprovalActionsProps {
   approvalIdentity?: ApprovalResponseIdentity | undefined;
   isResponding: boolean;
   /**
-   * `compact`: Deny and Allow once, with the session-wide grant and Cancel turn in a menu.
    * `inline`: all four as buttons (the frozen phone tier). `card`: Deny and Allow, small, for a
    * request answered outside its thread; the thread itself offers the rest.
    */
-  layout: "compact" | "inline" | "card";
-  /**
-   * The provider allows "Always allow this session" for this request. The frozen inline layout
-   * keeps its four buttons; the node answers a refused session grant as one approval.
-   */
-  acceptForSessionOffered: boolean;
+  layout: "inline" | "card";
   onRespondToApproval: (
     requestId: ApprovalRequestId,
     decision: ProviderApprovalDecision,
     approvalIdentity?: ApprovalResponseIdentity,
   ) => Promise<void>;
+}
+
+/**
+ * Whether an approval can be decided now, and why not. A decision reaches the node at once or not at
+ * all: it is never queued, so it waits disabled while the connection is not ready.
+ */
+export function useApprovalAvailability(environmentId: EnvironmentId | null): {
+  readonly allowed: boolean;
+  readonly unavailableReason: string | null;
+} {
+  const capability = useHostedRpcCapability(
+    ORCHESTRATION_WS_METHODS.dispatchCommand,
+    environmentId,
+  );
+  const label = useHostedHubStore((state) => hostedSwitchTargetLabel(state, environmentId));
+  return {
+    allowed: capability.allowed,
+    unavailableReason: capability.allowed ? null : hostedCapabilityCopy(capability, label),
+  };
 }
 
 export const ComposerPendingApprovalActions = memo(function ComposerPendingApprovalActions({
@@ -43,66 +53,12 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   approvalIdentity,
   isResponding,
   layout,
-  acceptForSessionOffered,
   onRespondToApproval,
 }: ComposerPendingApprovalActionsProps) {
-  // An approval decision reaches the node at once or not at all: it is never
-  // queued, so it waits disabled while the connection is not ready.
-  const capability = useHostedRpcCapability(
-    ORCHESTRATION_WS_METHODS.dispatchCommand,
-    environmentId,
-  );
-  const label = useHostedHubStore((state) => hostedSwitchTargetLabel(state, environmentId));
-  const unavailableReason = capability.allowed ? null : hostedCapabilityCopy(capability, label);
-  const disabled = isResponding || !capability.allowed;
+  const { allowed, unavailableReason } = useApprovalAvailability(environmentId);
+  const disabled = isResponding || !allowed;
   const respond = (decision: ProviderApprovalDecision) =>
     void onRespondToApproval(requestId, decision, approvalIdentity);
-  if (layout === "compact") {
-    return (
-      <>
-        <TimelineButton
-          disabled={disabled}
-          title={unavailableReason ?? undefined}
-          onClick={() => respond("decline")}
-        >
-          Deny
-        </TimelineButton>
-        <TimelineButton
-          primary
-          disabled={disabled}
-          title={unavailableReason ?? undefined}
-          onClick={() => respond("accept")}
-        >
-          Allow once
-        </TimelineButton>
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="More approval actions"
-                disabled={disabled}
-                title={unavailableReason ?? undefined}
-              />
-            }
-          >
-            <EllipsisIcon aria-hidden="true" className="size-4" />
-          </MenuTrigger>
-          <MenuPopup align="end" side="top">
-            {acceptForSessionOffered ? (
-              <MenuItem disabled={disabled} onClick={() => respond("acceptForSession")}>
-                Always allow this session
-              </MenuItem>
-            ) : null}
-            <MenuItem variant="destructive" disabled={disabled} onClick={() => respond("cancel")}>
-              Cancel turn
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      </>
-    );
-  }
 
   const size = layout === "card" ? "xs" : "sm";
   const decline = (

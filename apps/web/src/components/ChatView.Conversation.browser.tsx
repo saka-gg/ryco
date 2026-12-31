@@ -71,6 +71,7 @@ import {
   waitForSendButton,
   wsRequests,
 } from "./ChatView.browser.helpers";
+import { askSettles, openDeckPanel } from "./composerDeck/deckTestQueries";
 
 type SnapshotThread = OrchestrationReadModel["threads"][number];
 
@@ -416,6 +417,7 @@ describe("ChatView Conversation (full app)", () => {
       expect(quotedTexts(queued[0]?.composer.prompt)).toEqual(["assistant filler 21"]);
       await waitForLayout();
       expect(attempts).toBe(1);
+      await openDeckPanel("queue");
       await expect
         .element(page.getByRole("button", { name: /Retry queued message/ }))
         .toBeVisible();
@@ -721,6 +723,7 @@ describe("ChatView Conversation (full app)", () => {
       expect(useComposerDraftStore.getState().getComposerDraft(THREAD_REF)?.prompt).toBe(
         "Keep my next draft",
       );
+      await openDeckPanel("queue");
       await page.getByRole("button", { name: /Retry queued message/ }).click();
       await vi.waitFor(() =>
         expect(useMessageQueueStore.getState().queuesByThreadKey[THREAD_KEY]).toHaveLength(0),
@@ -814,6 +817,7 @@ describe("ChatView Conversation (full app)", () => {
       failWrite = false;
       expect(await owner.flush(true)).toBe(true);
       unsubscribe();
+      await openDeckPanel("queue");
       await page.getByRole("button", { name: /Retry queued message/ }).click();
       await vi.waitFor(() =>
         expect(useMessageQueueStore.getState().queuesByThreadKey[THREAD_KEY]).toHaveLength(0),
@@ -977,6 +981,7 @@ describe("ChatView Conversation (full app)", () => {
           tokenMode: DEFAULT_AGENT_TOKEN_MODE,
         },
       });
+      await openDeckPanel("queue");
       const steer = page.getByRole("button", {
         name: /Steer queued message.*into the active turn/,
       });
@@ -1044,6 +1049,7 @@ describe("ChatView Conversation (full app)", () => {
       ]);
       await expect.element(page.getByText(/Paused after Stop/)).toBeVisible();
       expect(dispatch.turnStarts()).toEqual([]);
+      await openDeckPanel("queue");
       await page.getByRole("button", { name: "Resume queued messages" }).click();
       await vi.waitFor(() => expect(dispatch.turnStarts()).toHaveLength(1));
       await vi.waitFor(() =>
@@ -1118,7 +1124,8 @@ describe("ChatView Conversation (full app)", () => {
       await waitForLayout();
       emitThreadSession(thread, { status: "error", lastError: "Usage limit reached" });
       await expect.element(page.getByText(/Paused after an error/)).toBeVisible();
-      await expect.element(page.getByTitle("Usage limit reached")).toBeVisible();
+      const panel = await openDeckPanel("queue");
+      expect(panel.textContent).toContain("Usage limit reached");
       await waitForLayout();
       expect(dispatch.turnStarts()).toEqual([]);
       expect(useMessageQueueStore.getState().queuesByThreadKey[THREAD_KEY]).toHaveLength(1);
@@ -1757,10 +1764,11 @@ describe("ChatView Conversation (full app)", () => {
 
     try {
       const firstOption = await waitForButtonContainingText("Tight");
+      await askSettles();
       firstOption.click();
 
-      await waitForButtonByText("Previous");
-      await waitForButtonByText("Submit answers");
+      await waitForButtonByText("Back");
+      await waitForButtonContainingText("Conservative");
 
       await mounted.setViewport({
         ...COMPACT_FOOTER_VIEWPORT,
