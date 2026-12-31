@@ -1,6 +1,6 @@
 # Native iPhone app · Agent 2
 
-Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last implementation commit is `577ae6fbdc41`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
+Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No merges. The last code or test commit is `a05c156a0e27`. Run `git rev-parse ios-native/cloud-2` for the tip including this note. Remove this note before merging to main.
 
 ## Work in order
 
@@ -10,12 +10,12 @@ Branch `ios-native/cloud-2` starts at `a1cd49ac13` on `origin/ryco/32f65470`. No
 4. `91df10e65` translates project copies, moves between machines and terminal history. `66aeb9feb` fills in German permission and widget strings. The widget and system dialogs need Apple's string catalogs because they run outside the core. Existing Files, remote, Voice and Share catalogs remain in use.
 5. `668cad18e` starts Projects with access, location and agent instructions. Expo now re-exports these three models from mobile-core. `e10144fff` registers the translated phone models for lint and describes the catalogs in `docs/i18n.md`.
 6. `513a2b6a5` keeps the full mobile Usage catalog out of the web chat bundle by sharing only the five quota labels it needs.
-
 7. `134354848` moved the remaining section and checkout models. `ff71c6842` added workspace usage, archive, restore and deletion review. `439efd908` added Git and project actions. `e6bff2ae4` added machine defaults and account links. Expo imports the moved logic and keeps its existing first-account suggestions. Native preserves explicit unlinks. The shared runtime gained catalogs and optional translated workspace facts. Its web and desktop defaults are unchanged.
-
 8. `fd6aa1ab3` and `3ccb8eade` added repository cloning, tracking, cancellation and resuming an accepted import.
 9. `787af7d97`, `4cdfcf4ae`, `87aaead28` and `4b5ed39f0` added the shared project explorer, issues, workflow runs and Jira work items.
 10. `8df9357cb` added workspace content search. `c635c75fb` and `577ae6fbd` added guarded file editing. The SVG and HTML preview below is design only.
+11. `2a8bffa08` moved the search chips into the catalogs. `6ee205e09` checks the action, checkout, project and live session before applying an archive or restore. The shared workspace action gained an optional callback before apply. Only the native core uses it. `1c33d54ae` stops a cancelled clone or one started on an earlier connection before sending it. `5f359998d` withholds the task link if the owner loses access while waiting.
+12. `a05c156a0` finishes the delayed replacement filename search in the existing browser test. The next test starts with no pending call to its mock. Production search timing is unchanged.
 
 No merge conflicts. No changes to the connection or hosted Hub policy directories. No changes to shared test timing, storage, the web phone layout, or the Expo screen flow. Web and Expo callers that omit a translator keep English. The Expo transfer preflight still resolves to a string or null. Native holds a reader for the same result. The translation registry accepts app and mobile-core source paths only. Shared client-runtime translations are covered by catalog and helper tests.
 
@@ -92,6 +92,33 @@ Keep the existing source reader available. Offer Preview and Source when a bound
 - `bun run --cwd packages/mobile-core test -- src/features/fileEditor src/features/fileSearch src/features/files test/swiftContract.test.ts src/persistence/savedContent.test.ts src/persistence/environmentDevicePurge.test.ts --maxWorkers=2` passed 101 with one skipped. Two new purge checks first retained a draft during an incomplete edit to the cleanup hook. All 21 editor bridge tests then passed, including cache clearing, forgetting a machine, role loss and concurrent typing. The Expo Files suite passed 60 and the translated-files checks passed three.
 - `bun run --cwd packages/mobile-core test -- src/features/thread/model/htmlPreview.test.ts src/features/thread/model/htmlRenderDocument.test.ts --maxWorkers=1` passed 55 existing tests. The sandboxed workspace document is distinct from an interactive page. No WKWebView test ran.
 - After committing the editor, `bun run --cwd packages/mobile-core generate:swift` reported 44 files, zero written and zero removed. `bun run i18n:check` reported German complete. `bun run --cwd packages/mobile-core build` produced a 4,507 KB bundle, 1,389 KB compressed.
+
+### Final review
+
+The first Part B run of `check:changed` reported `ryco(no-untranslated-text)` on the Expo whole-word chip. I stopped that run during typechecking, cataloged both symbols, and reran lint and the German check. The chip labels stay Aa and ab.
+
+Seven new tests reproduced the issues found in review. Four mismatched archive previews each called apply once. A clone went through on a replaced shell and a cancelled clone resolved. A task returned the ID `linked` after loss of ownership. After the fixes, `bun run --cwd packages/mobile-core test -- src/features/projectWorkspaces src/features/projectIssues src/features/projectClone src/features/projectExplorer src/features/projectWorkItems --maxWorkers=2` passed 56 tests. `bun run --cwd packages/client-runtime test -- src/projectSettings/workspaceActions.test.ts` passed three. Both package typechecks passed.
+
+The last `RYCO_WEB_SOURCEMAP=hidden bun run --cwd apps/web build` and `bun run perf:bundle-budget` passed. Boot measured 526.7 of 527.6 KiB gzip, chat 807.4 of 808.5 KiB gzip. All forbidden-module checks passed. The mobile-core build produced 4,508 KB, 1,389 KB compressed. The Swift generator checked 44 files without changes.
+
+### Affected packages
+
+`bun run check:changed --base b26f205944 --tests=affected` covered the 127 files changed since the initial push of `b26f205944`. The earlier language changes were checked separately from the integration base. This run used a clean environment with signing disabled for fixture commits, the Linux child subreaper, a subshell with umask 0027, one package at a time and the worker override set to three. No timeout or budget changed. It returned exit 1. Formatting passed on 11,075 files. Lint reported zero errors and 1,145 warnings. The cast check passed with one package below baseline. All 13 typechecks passed.
+
+- Client runtime passed 6,363 tests. Expo passed 1,798 with nine skipped, including all 47 compiler checks in 143.5 seconds. Scripts passed 560 with four skipped.
+- Mobile core passed 3,830 with one skipped and one failure. In `src/features/files/files.test.ts:155`, the file browser expected one search call and got two. The preceding cancellation test left a debounced replacement pending on the shared mock. `bun run --cwd packages/mobile-core test -- src/features/files/files.test.ts --maxWorkers=1` passed 34 before and 34 after adding the assertion on the second request and clearing it.
+- Desktop passed 1,908, skipped 28 and failed one. The fake driver's mid-action crash test in `src/cuaDriverHost.lifecycle.test.ts:609` reported `Computer request timed out` after 300 ms.
+- Web passed 6,262 with one skipped. Three cases timed out at 5,000 ms and two Markdown streaming cases at 15,000 ms.
+- Server passed 14,763 and skipped 75. The file-mode case passed under the subshell mask.
+
+Each failed desktop and web file ran separately with one worker and the original timeouts. `bun run --cwd apps/desktop test -- src/cuaDriverHost.lifecycle.test.ts --maxWorkers=1` passed 80. The following used `bun run --cwd apps/web test -- <file> --maxWorkers=1`.
+
+- `src/hostedHub/capabilityEnvironment.test.ts` passed 11.
+- `src/hostedHub/nodeRouteRestore.integration.test.ts` timed out at 5,000 ms on the first isolated run. Both tests passed on the second.
+- `src/lib/threadDetailPrewarm.test.ts` passed eight.
+- `src/markdown-blocks.test.tsx` passed 92.
+
+After the test fix, `bun run check:changed --base 5f359998d --tests=affected` exited 0 with the worker override set to two. All 13 typechecks, formatting, lint and cast checks passed. The two affected suites ran in full. Mobile core passed 3,831 with one skipped across 341 test files. Expo passed 1,798 with nine skipped. The seven-package run was not repeated as a whole. All previously failing cases passed on the reruns above.
 
 ## Earlier verification on Linux
 
