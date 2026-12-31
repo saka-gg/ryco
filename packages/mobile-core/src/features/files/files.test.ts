@@ -141,6 +141,12 @@ describe("the file browser", () => {
     expect(signal.aborted).toBe(false);
     await run("search", { ...CHAT, query: "util" });
     expect(signal.aborted).toBe(true);
+
+    // The replacement is debounced. Finish this test's requests before the next host
+    // starts counting calls to the shared search mock.
+    await eventually(() => expect(searchEntries).toHaveBeenCalledTimes(2));
+    expect(searchEntries.mock.calls[1]?.[0]).toMatchObject({ query: "util" });
+    await run("search", { ...CHAT, query: "" });
   });
 
   it.each([
