@@ -789,7 +789,7 @@ export const makeServerSettings = Effect.gen(function* () {
     const backupPath = pathService.join(dir, `${name}.unreadable-${digest}${ext}`);
     return Effect.gen(function* () {
       if (yield* fs.exists(backupPath)) return;
-      yield* writeFileAtomically({ filePath: backupPath, contents: bytes }).pipe(
+      yield* writeFileAtomically({ filePath: backupPath, contents: bytes, mode: 0o600 }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),
       );
@@ -1259,6 +1259,8 @@ export const makeServerSettings = Effect.gen(function* () {
     return writeFileStringAtomically({
       filePath: settingsPath,
       contents: `${JSON.stringify(persisted, null, 2)}\n`,
+      // Provider passwords and API keys are in it.
+      mode: 0o600,
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, pathService),

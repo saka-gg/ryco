@@ -35,6 +35,7 @@ import { makeCodexAdapter } from "../Layers/CodexAdapter.ts";
 import { checkCodexProviderStatus, makePendingCodexProvider } from "../Layers/CodexProvider.ts";
 import { makeCodexStoredThreadReader } from "../Layers/CodexStoredThreadReader.ts";
 import { AgentProcessPriority } from "../agentProcessPriority.ts";
+import { checkCodexApiEndpoint, codexApiBaseUrl } from "../codexApiEndpoint.ts";
 import { ProviderEventLoggers } from "../Layers/ProviderEventLoggers.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import type { ProviderDriver, ProviderInstance } from "../ProviderDriver.ts";
@@ -133,6 +134,15 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
         config,
         environment,
       );
+      if (codexApiBaseUrl(config) === null) {
+        // Never falls back to the login: the user asked for requests to go elsewhere.
+        return yield* new ProviderDriverError({
+          driver: DRIVER_KIND,
+          instanceId,
+          detail:
+            "The API base URL is not usable. Enter an http(s) address without credentials or query, such as http://127.0.0.1:8317/v1.",
+        });
+      }
       const continuationIdentity = codexContinuationIdentity(homeLayout);
       const stampIdentity = withInstanceIdentity({
         driver: DRIVER_KIND,
@@ -231,6 +241,8 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
         codexEnvironment,
         storedThreadReader,
       ).pipe(
+        Effect.flatMap((draft) => checkCodexApiEndpoint(draft, codexEnvironment)),
+        Effect.provideService(HttpClient.HttpClient, httpClient),
         Effect.map(stampIdentity),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );

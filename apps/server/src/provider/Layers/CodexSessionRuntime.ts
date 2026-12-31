@@ -74,6 +74,11 @@ import {
 import { type CodexResumeCursor, CodexResumeCursorSchema } from "../codexResumeCursor.ts";
 import { classifyCodexStderrLine } from "../codexStderr.ts";
 import { type AgentProcessPriorityShape, spawnAgentProcess } from "../agentProcessPriority.ts";
+import {
+  CODEX_API_ENDPOINT_PROVIDER_ID,
+  codexAppServerArgs,
+  hasCodexApiEndpoint,
+} from "../codexApiEndpoint.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
 import { withTokenSavingEnvironment } from "../../tokenReduction.ts";
 
@@ -749,7 +754,26 @@ interface CodexThreadOpenClient {
     method: M,
     payload: CodexRpc.ClientRequestParamsByMethod[M],
   ) => Effect.Effect<CodexRpc.ClientRequestResponsesByMethod[M], CodexErrors.CodexAppServerError>;
+  /** Untyped, for `thread/read` metadata and `thread/fork` with fields newer than the schema. */
+  readonly raw: {
+    readonly request: (
+      method: string,
+      payload?: unknown,
+    ) => Effect.Effect<unknown, CodexErrors.CodexAppServerError>;
+  };
 }
+
+/** The model provider Codex stored for a thread. */
+const CodexThreadModelProvider = Schema.Struct({
+  thread: Schema.Struct({ modelProvider: Schema.String }),
+});
+
+const decodeForkedThread = Schema.decodeUnknownEffect(EffectCodexSchema.V2ThreadForkResponse);
+
+/** Codex refuses a thread of Ryco's API endpoint in a process that does not define that provider. */
+const isApiEndpointThreadError = (error: CodexErrors.CodexAppServerError): boolean =>
+  error._tag === "CodexAppServerRequestError" &&
+  error.message.includes(CODEX_API_ENDPOINT_PROVIDER_ID);
 
 export const openCodexThread = (input: {
   readonly client: CodexThreadOpenClient;
@@ -762,6 +786,8 @@ export const openCodexThread = (input: {
   readonly deviceToolBinding?: DeviceToolBinding | null;
   readonly agentControl?: CodexAgentControlInjection | undefined;
   readonly agentTools?: ProviderSessionAgentTools | undefined;
+  /** The process sends its requests to an API endpoint of its own (`codexApiEndpoint`). */
+  readonly apiEndpoint?: boolean | undefined;
 }): Effect.Effect<CodexThreadOpenResponse, CodexErrors.CodexAppServerError> => {
   const resumeThreadId = input.resumeThreadId;
   const startParams = buildThreadStartParams({
@@ -780,33 +806,93 @@ export const openCodexThread = (input: {
     return input.client.request("thread/start", startParams);
   }
 
-  return input.client
-    .request("thread/resume", {
-      threadId: resumeThreadId,
-      ...startParams,
-      // Ryco owns the transcript. Hydrating it here can exceed the protocol frame limit.
-      excludeTurns: true,
-      initialTurnsPage: { limit: 1, sortDirection: "desc", itemsView: "notLoaded" },
-    })
-    .pipe(
-      // Preserve active-turn recovery using only the latest turn metadata.
-      Effect.map((response) => ({
-        ...response,
-        thread: {
-          ...response.thread,
-          turns: response.initialTurnsPage?.data ?? response.thread.turns,
-        },
-      })),
-      Effect.mapError((error) =>
-        error.message.includes("already has an active writer")
-          ? new CodexErrors.CodexAppServerRequestError({
-              code: -32600,
-              errorMessage:
-                "This Codex thread already has an active writer in another process. Its history can still be recovered. Release the thread in that process before continuing it here.",
-            })
-          : error,
+  // A thread keeps the model provider it was created with: resumed as it is, a thread from before
+  // the endpoint was set would go on using the login, and Codex refuses to change it. A fork takes
+  // the provider of this process and carries the conversation and its turn ids over.
+  const forkToThisProvider = Effect.suspend(() =>
+    input.client.raw
+      .request("thread/fork", {
+        threadId: resumeThreadId,
+        ...startParams,
+        ephemeral: false,
+        excludeTurns: true,
+      })
+      .pipe(
+        Effect.flatMap((response) =>
+          decodeForkedThread(response).pipe(
+            Effect.mapError(
+              (cause) =>
+                new CodexErrors.CodexAppServerProtocolParseError({
+                  detail: "Codex returned an unexpected thread/fork response.",
+                  cause,
+                }),
+            ),
+          ),
+        ),
+        Effect.tap((response) =>
+          Effect.logInfo("moved a Codex thread to this instance's model provider", {
+            threadId: input.threadId,
+            from: resumeThreadId,
+            to: response.thread.id,
+            modelProvider: response.modelProvider,
+          }),
+        ),
       ),
-    );
+  );
+
+  const resume = Effect.suspend(() =>
+    input.client
+      .request("thread/resume", {
+        threadId: resumeThreadId,
+        ...startParams,
+        // Ryco owns the transcript. Hydrating it here can exceed the protocol frame limit.
+        excludeTurns: true,
+        initialTurnsPage: { limit: 1, sortDirection: "desc", itemsView: "notLoaded" },
+      })
+      .pipe(
+        // Preserve active-turn recovery using only the latest turn metadata.
+        Effect.map((response) => ({
+          ...response,
+          thread: {
+            ...response.thread,
+            turns: response.initialTurnsPage?.data ?? response.thread.turns,
+          },
+        })),
+        Effect.mapError((error) =>
+          error.message.includes("already has an active writer")
+            ? new CodexErrors.CodexAppServerRequestError({
+                code: -32600,
+                errorMessage:
+                  "This Codex thread already has an active writer in another process. Its history can still be recovered. Release the thread in that process before continuing it here.",
+              })
+            : error,
+        ),
+      ),
+  );
+
+  if (!input.apiEndpoint) {
+    return resume.pipe(Effect.catchIf(isApiEndpointThreadError, () => forkToThisProvider));
+  }
+  // Whatever the lookup below missed: a turn must never go past the endpoint unnoticed.
+  const resumeOnEndpoint = resume.pipe(
+    Effect.filterOrFail(
+      (response) => response.modelProvider === CODEX_API_ENDPOINT_PROVIDER_ID,
+      (response) =>
+        new CodexErrors.CodexAppServerRequestError({
+          code: -32600,
+          errorMessage: `Codex resumed this thread with its model provider "${response.modelProvider}" instead of this instance's API endpoint, so Ryco stopped it. Try again.`,
+        }),
+    ),
+  );
+  return input.client.raw.request("thread/read", { threadId: resumeThreadId }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(CodexThreadModelProvider)),
+    Effect.map(({ thread }) => thread.modelProvider === CODEX_API_ENDPOINT_PROVIDER_ID),
+    // An unreadable thread fails its resume too, with the error callers recognize.
+    Effect.orElseSucceed(() => true),
+    Effect.flatMap((ownProvider): typeof resumeOnEndpoint | typeof forkToThisProvider =>
+      ownProvider ? resumeOnEndpoint : forkToThisProvider,
+    ),
+  );
 };
 
 interface CodexThreadRevertClient {
@@ -1450,7 +1536,7 @@ export const makeCodexSessionRuntime = (
     const child = yield* spawnAgentProcess(
       spawner,
       options.processPriority,
-      ChildProcess.make(options.binaryPath, ["app-server"], {
+      ChildProcess.make(options.binaryPath, codexAppServerArgs(options.environment), {
         cwd: options.cwd,
         env,
         shell: process.platform === "win32",
@@ -2654,6 +2740,7 @@ export const makeCodexSessionRuntime = (
           requestedModel,
           serviceTier: options.serviceTier,
           resumeThreadId,
+          apiEndpoint: hasCodexApiEndpoint(options.environment),
           deviceToolBinding,
           ...(options.agentControl ? { agentControl: options.agentControl } : {}),
           ...(options.agentTools ? { agentTools: options.agentTools } : {}),

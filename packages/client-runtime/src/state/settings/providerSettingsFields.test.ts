@@ -19,6 +19,8 @@ describe("provider settings fields", () => {
       "binaryPath",
       "homePath",
       "shadowHomePath",
+      "apiBaseUrl",
+      "apiKey",
     ]);
   });
 

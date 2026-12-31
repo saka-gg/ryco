@@ -25,10 +25,14 @@ import { hubKeyAddress } from "./cliProxyHubUrl.ts";
 export const REDACTED_SETTING_SECRET = "__ryco_redacted__";
 
 /** Provider config keys (`providers.<driver>` and `providerInstances.*.config`) holding a secret. */
-export const PROVIDER_SECRET_CONFIG_KEYS: ReadonlyArray<string> = ["serverPassword"];
+export const PROVIDER_SECRET_CONFIG_KEYS: ReadonlyArray<string> = ["serverPassword", "apiKey"];
 
 /** Provider config keys holding a URL whose embedded credentials are secret. */
-export const PROVIDER_URL_CONFIG_KEYS: ReadonlyArray<string> = ["serverUrl", "apiEndpoint"];
+export const PROVIDER_URL_CONFIG_KEYS: ReadonlyArray<string> = [
+  "serverUrl",
+  "apiEndpoint",
+  "apiBaseUrl",
+];
 
 const HIERARCHICAL_URL_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:", "ws:", "wss:"]);
 

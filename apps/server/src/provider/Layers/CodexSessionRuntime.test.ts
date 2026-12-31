@@ -311,10 +311,16 @@ describe("buildTurnSteerParams", () => {
   });
 });
 
+/** Only a thread crossing model providers uses untyped requests. */
+const noRawRequests = {
+  request: (method: string) => Effect.die(new Error(`Unexpected raw request ${method}`)),
+};
+
 describe("openCodexThread", () => {
   it("continues an imported copy with the mapped cwd and its distinct native identity", async () => {
     const copiedId = "22222222-2222-4222-8222-222222222222";
     const client = {
+      raw: noRawRequests,
       request: <M extends "thread/start" | "thread/resume">(
         method: M,
         payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -354,6 +360,7 @@ describe("openCodexThread", () => {
         error: null,
       };
       const client = {
+        raw: noRawRequests,
         request: <M extends "thread/start" | "thread/resume">(
           method: M,
           payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -400,6 +407,7 @@ describe("openCodexThread", () => {
   it("composes device and Agent Control MCP bindings in one thread config", async () => {
     const calls: Array<{ method: "thread/start" | "thread/resume"; payload: unknown }> = [];
     const client = {
+      raw: noRawRequests,
       request: <M extends "thread/start" | "thread/resume">(
         method: M,
         payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -459,6 +467,7 @@ describe("openCodexThread", () => {
   it("passes fast service tier through thread/start", async () => {
     const calls: Array<{ method: "thread/start" | "thread/resume"; payload: unknown }> = [];
     const client = {
+      raw: noRawRequests,
       request: <M extends "thread/start" | "thread/resume">(
         method: M,
         payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -502,6 +511,7 @@ describe("openCodexThread", () => {
     const calls: Array<{ method: "thread/start" | "thread/resume"; payload: unknown }> = [];
     const started = makeThreadOpenResponse("fresh-thread");
     const client = {
+      raw: noRawRequests,
       request: <M extends "thread/start" | "thread/resume">(
         method: M,
         payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -540,6 +550,7 @@ describe("openCodexThread", () => {
 
   it("propagates non-recoverable resume failures", async () => {
     const client = {
+      raw: noRawRequests,
       request: <M extends "thread/start" | "thread/resume">(
         method: M,
         _payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -574,6 +585,133 @@ describe("openCodexThread", () => {
         Schema.is(CodexErrors.CodexAppServerRequestError)(error) &&
         error.errorMessage === "timed out waiting for server",
     );
+  });
+});
+
+/** A Codex process and the model provider it stored for the thread being resumed. */
+function codexWithStoredThread(
+  stored: string,
+  defines: ReadonlyArray<string>,
+  options: { readonly unreadable?: boolean } = {},
+) {
+  const calls: Array<{ readonly method: string; readonly payload: Record<string, unknown> }> = [];
+  const client = {
+    request: <M extends "thread/start" | "thread/resume">(
+      method: M,
+      payload: CodexRpc.ClientRequestParamsByMethod[M],
+    ) => {
+      calls.push({ method, payload: payload as Record<string, unknown> });
+      return defines.includes(stored)
+        ? Effect.succeed({
+            ...makeThreadOpenResponse("stored-thread"),
+            modelProvider: stored,
+          } as CodexRpc.ClientRequestResponsesByMethod[M])
+        : Effect.fail(
+            new CodexErrors.CodexAppServerRequestError({
+              code: -32600,
+              errorMessage: `This chat uses model provider “${stored}”, which is no longer configured.`,
+            }),
+          );
+    },
+    raw: {
+      request: (method: string, payload?: unknown) => {
+        calls.push({ method, payload: payload as Record<string, unknown> });
+        if (options.unreadable) return Effect.succeed({});
+        return Effect.succeed(
+          method === "thread/read"
+            ? { thread: { modelProvider: stored } }
+            : {
+                model: "gpt-5.3-codex",
+                modelProvider: defines[0],
+                cwd: "/tmp/project",
+                approvalPolicy: "never",
+                approvalsReviewer: "user",
+                sandbox: { type: "dangerFullAccess" },
+                thread: {
+                  id: "forked-thread",
+                  sessionId: "forked-thread",
+                  cliVersion: "0.180.0",
+                  createdAt: 1,
+                  updatedAt: 1,
+                  cwd: "/tmp/project",
+                  ephemeral: false,
+                  modelProvider: defines[0],
+                  preview: "",
+                  source: "appServer",
+                  status: { type: "idle" },
+                  turns: [],
+                },
+              },
+        );
+      },
+    },
+  };
+  return { client, calls };
+}
+
+describe("openCodexThread across model providers", () => {
+  const open = (client: ReturnType<typeof codexWithStoredThread>["client"], apiEndpoint: boolean) =>
+    openCodexThread({
+      client,
+      threadId: ThreadId.make("thread-1"),
+      runtimeMode: "full-access",
+      cwd: "/tmp/project",
+      requestedModel: "gpt-5.3-codex",
+      serviceTier: undefined,
+      resumeThreadId: "stored-thread",
+      apiEndpoint,
+    });
+
+  it("resumes the endpoint's own thread", async () => {
+    const { client, calls } = codexWithStoredThread("ryco_api", ["ryco_api", "openai"]);
+    const opened = await Effect.runPromise(open(client, true));
+    assert.equal(opened.thread.id, "stored-thread");
+    assert.deepStrictEqual(
+      calls.map(({ method }) => method),
+      ["thread/read", "thread/resume"],
+    );
+  });
+
+  it("forks a thread of the login instead of resuming it past the endpoint", async () => {
+    const { client, calls } = codexWithStoredThread("openai", ["ryco_api", "openai"]);
+    const opened = await Effect.runPromise(open(client, true));
+    assert.equal(opened.thread.id, "forked-thread");
+    assert.deepStrictEqual(
+      calls.map(({ method }) => method),
+      ["thread/read", "thread/fork"],
+    );
+    assert.partialDeepStrictEqual(calls[1]?.payload, {
+      threadId: "stored-thread",
+      cwd: "/tmp/project",
+      model: "gpt-5.3-codex",
+      sandbox: "danger-full-access",
+      excludeTurns: true,
+    });
+  });
+
+  it("stops a resume that would go past the endpoint when the thread could not be read", async () => {
+    const { client } = codexWithStoredThread("openai", ["ryco_api", "openai"], {
+      unreadable: true,
+    });
+    const error = await Effect.runPromise(Effect.flip(open(client, true)));
+    assert.match(error.message, /instead of this instance's API endpoint/);
+  });
+
+  it("forks a thread of the endpoint for an instance without one", async () => {
+    const { client, calls } = codexWithStoredThread("ryco_api", ["openai"]);
+    const opened = await Effect.runPromise(open(client, false));
+    assert.equal(opened.thread.id, "forked-thread");
+    assert.deepStrictEqual(
+      calls.map(({ method }) => method),
+      ["thread/resume", "thread/fork"],
+    );
+  });
+
+  it("leaves a thread of the user's own removed provider to fail as Codex reports it", async () => {
+    const { client, calls } = codexWithStoredThread("my_gateway", ["openai"]);
+    const error = await Effect.runPromise(Effect.flip(open(client, false)));
+    assert.match(error.message, /my_gateway/);
+    assert.equal(calls.length, 1);
   });
 });
 

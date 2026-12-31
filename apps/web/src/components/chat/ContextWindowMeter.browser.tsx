@@ -3,6 +3,7 @@ import "../../index.css";
 import {
   AuthRpcError,
   EnvironmentId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RuntimeSessionId,
   type CliProxyAccount,
@@ -110,6 +111,7 @@ function account(overrides: Partial<ContextWindowAccount> = {}) {
   return {
     environmentId,
     instanceId,
+    driver: ProviderDriverKind.make("claudeAgent"),
     displayName: "Claude Hub",
     label: "Claude Max Subscription",
     email: "me@example.com",
