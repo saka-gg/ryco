@@ -9,7 +9,7 @@ import { nextRunLabel, toMapAutomation } from "./projectMapModel";
 const MINUTE = 60_000;
 const realNow = () => performance.timeOrigin + performance.now();
 
-/** The map's schedule, read through the dialog's rows as the map does. */
+/** Build the same schedule rows as the project map and the Automations page. */
 function mapAutomation(
   automation: AgentControlAutomation,
   runs: readonly AutomationCentreRun[],
@@ -31,8 +31,8 @@ function mapAutomation(
   return map;
 }
 
-describe("map automations read like the Automations dialog", () => {
-  it("says the schedule and the next run in the dialog's words", () => {
+describe("map automations read like the Automations page", () => {
+  it("shows the schedule and the time until its next run", () => {
     const automation = fixtureAutomation({
       id: "auto-1",
       title: "Triage",

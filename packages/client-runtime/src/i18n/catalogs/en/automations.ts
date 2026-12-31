@@ -1,4 +1,4 @@
-/** Automations: the dialog, its schedule editor, pickers, webhooks and run history. */
+/** Automations: the page, its schedule editor, pickers, webhooks and run history. */
 import { defineMessages } from "../../messages.ts";
 
 export const automationsMessages = defineMessages("automations", {
@@ -174,7 +174,7 @@ export const automationsMessages = defineMessages("automations", {
       "Each run starts on its own with this model, permission and checkout. It pauses after {count} failed runs in a row.",
   },
   "editor.runWithoutAskingOff": "Off: you approve each run before it starts.",
-  "editor.confirmClose": "Unsaved changes. Close again to discard them, or",
+  "editor.confirmClose": "Unsaved changes. Discard to leave, or",
   "editor.confirmEscape": "Unsaved changes. Press Esc again to discard them, or",
   "editor.keepEditing": "keep editing",
   "editor.nothingRuns": "Nothing runs until you approve it.",
@@ -291,6 +291,7 @@ export const automationsMessages = defineMessages("automations", {
   "empty.thisCheckout": "this checkout",
   "empty.newSchedule": "New schedule",
   "empty.unavailable": "Automations are unavailable",
+  "empty.showProjects": "Show available projects",
   "empty.noProjects": "No projects yet",
   "empty.noProjectsBody": "Add a project, then schedule work in it.",
   "undo.discarded": "Draft discarded.",
@@ -329,8 +330,6 @@ export const automationsMessages = defineMessages("automations", {
   "header.timesLocal": "Times are local",
   "header.fullTip": "Pause or cancel one to add another",
   "header.newTip": "New schedule · N",
-  "header.close": "Close",
-  "header.closeTip": "Close · Esc",
   "header.switchProject": "Project: {project}. Switch project",
   "header.saveFirst": "Save or discard the edit first",
   "header.project": "Project",

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 /*
- * Feature stylesheets load with the lazy chunk that renders them (the pull
- * requests and projects pages, the automations dialog, the Crown overview).
+ * Feature stylesheets load with the lazy chunk that renders them (the Pull
+ * requests, Projects and Automations pages and the Crown overview).
  * The pull request rail's swap and stack marks stay here: the sidebar's
  * workspace pull request popover renders them in the shell.
  */

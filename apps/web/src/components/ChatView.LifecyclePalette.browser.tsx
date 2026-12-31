@@ -8,6 +8,8 @@ import { useCommandPaletteStore } from "../commandPaletteStore";
 import { formatShortcutLabel } from "../keybindings";
 import {
   DEFAULT_VIEWPORT,
+  LOCAL_ENVIRONMENT_ID,
+  PROJECT_ID,
   createSnapshotForTargetUser,
   dispatchedCommandTypes,
   mountChatView,
@@ -175,9 +177,11 @@ describe("ChatView command palette lifecycle actions (full app)", () => {
       await expect.element(page.getByTestId("command-palette")).toBeVisible();
       await userEvent.keyboard("{Escape}");
       await expect.element(page.getByTestId("command-palette")).not.toBeInTheDocument();
-      await page.getByTestId("sidebar-automations-button").click();
-      await expect.element(page.getByRole("dialog")).toBeVisible();
-      await userEvent.keyboard("{Escape}");
+      const automations = page.getByTestId("sidebar-automations-link");
+      await expect.element(automations).toHaveAttribute("href", "/automations");
+      await automations.click();
+      await route("/automations");
+      await expect.element(automations).toHaveAttribute("aria-current", "page");
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       for (const dest of ["issues", "pull-requests", "projects"]) {
         await page.getByTestId("sidebar-" + dest + "-link").click();
@@ -197,6 +201,29 @@ describe("ChatView command palette lifecycle actions (full app)", () => {
       await page.getByTestId("sidebar-new-thread-button").click();
       await waitForURL(mounted.router, (p) => p.startsWith("/draft/"), "Open a draft");
       await expect.element(button("Hide sidebar")).toBeVisible();
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("opens the thread's project in Automations from the palette and returns with Back", async () => {
+    const mounted = await mountLifecycleThread();
+    try {
+      await waitForServerConfigToApply();
+      const thread = mounted.router.state.location.pathname;
+      const palette = await searchPalette("automations");
+      await palette.getByText("Open automations", { exact: true }).click();
+      await waitForURL(mounted.router, (path) => path === "/automations", "Open Automations");
+      await expect
+        .element(page.getByRole("heading", { name: "Automations", exact: true }))
+        .toBeVisible();
+      expect(mounted.router.state.location.search).toMatchObject({
+        env: LOCAL_ENVIRONMENT_ID,
+        project: PROJECT_ID,
+      });
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Go back", exact: true }).click();
+      await waitForURL(mounted.router, (path) => path === thread, "Return to the thread");
     } finally {
       await mounted.cleanup();
     }

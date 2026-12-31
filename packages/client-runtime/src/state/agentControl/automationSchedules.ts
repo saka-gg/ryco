@@ -1,5 +1,5 @@
 /**
- * The Automations dialog's model: one checkout's schedules as rows.
+ * The Automations page's model: one checkout's schedules as rows.
  *
  * Built from the automation centre snapshot (automations, runs, the *active*
  * proposals) and the Agent Control queue store's proposals (which keep

@@ -1,5 +1,5 @@
 /**
- * The schedule editor's rules, shared by the web's Automations dialog and the
+ * The schedule editor's rules, shared by the web's Automations page and the
  * phone's schedule editor: a new schedule's model, what the sentence says, how
  * a fix or a new start moves the draft, which field a failed save is about and
  * the prompt counter. Schedule math and words come from the shared model;

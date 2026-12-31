@@ -29,6 +29,7 @@ import { installDesktopPasteAsText } from "../lib/desktopPasteAsText";
 import { installDesktopHistoryNavigation } from "../lib/navigationHistory";
 
 const fullWidthPages = new Set<string>([
+  "/automations",
   "/kanban",
   "/projects",
   "/tasks",

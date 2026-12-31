@@ -1,6 +1,6 @@
 /**
  * How a client sends automation centre commands (save, cancel, retry, read):
- * the request id rule both the web's Automations dialog and the phone's
+ * the request id rule both the web's Automations page and the phone's
  * schedule screens follow.
  *
  * Every action is a new request: the server replays an earlier request id

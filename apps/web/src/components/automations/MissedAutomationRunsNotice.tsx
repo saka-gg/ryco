@@ -16,19 +16,20 @@ import {
   useAgentControlStore,
   type MissedAutomationRun,
 } from "@ryco/client-runtime/state/agentControl";
+import { useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
+import { AUTOMATIONS_ROUTE_PATH } from "../../automationsRoute";
 import { readEnvironmentApi } from "../../environmentApi";
 import { readEnvironmentConnection } from "../../environments/runtime";
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { openAutomationsDialog } from "./automationsDialogStore";
 import { useAutomationProposalSync } from "./data/useAutomationProposalSync";
 import { useAgentControlSyncEnvironmentIds } from "../agent-control/agentControlSyncGate";
 import { useConnectedEnvironmentIds } from "./data/useConnectedEnvironmentIds";
@@ -79,7 +80,7 @@ let noticeWordsLoad: Promise<NoticeWords | null> | null = null;
 
 /**
  * Loads the notice's words, once for every device's notice. They share the
- * Automations dialog's schedule vocabulary, which the shell does not otherwise
+ * Automations page's schedule vocabulary, which the shell does not otherwise
  * need. A failed load is forgotten, so the next call tries again.
  */
 function loadNoticeWords(): Promise<NoticeWords | null> {
@@ -134,6 +135,7 @@ function MissedAutomationRunsNoticeForEnvironment({
 }: {
   readonly environmentId: EnvironmentId;
 }) {
+  const navigate = useNavigate();
   // A run is approved on its own device, so that device's role decides.
   const canDecide = useHostedRpcCapability(
     AGENT_CONTROL_WS_METHODS.acceptProposal,
@@ -188,10 +190,9 @@ function MissedAutomationRunsNoticeForEnvironment({
       toastRef.current = null;
     };
     const openRun = (run: MissedAutomationRun) =>
-      openAutomationsDialog({
-        environmentId,
-        projectId: run.projectId,
-        automationId: run.automationId,
+      void navigate({
+        to: AUTOMATIONS_ROUTE_PATH,
+        search: { env: environmentId, project: run.projectId, automation: run.automationId },
       });
     const review = () => {
       const [first] = runsRef.current;
@@ -234,7 +235,7 @@ function MissedAutomationRunsNoticeForEnvironment({
     });
     if (toastId === null) toastRef.current = toastManager.add(toast);
     else toastManager.update(toastId, toast);
-  }, [canDecide, environmentId, noticeWords, runs]);
+  }, [canDecide, environmentId, navigate, noticeWords, runs]);
 
   // A device that disconnects takes its notice along; it returns, unnoticed, with the device.
   useEffect(

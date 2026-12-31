@@ -330,7 +330,7 @@ const CHAT_DEFERRED_SOURCES: readonly ForbiddenBundleSource[] = [
 ];
 
 /**
- * The Automations dialog and its schedule vocabulary and math. The shell's
+ * The Automations page and its schedule vocabulary and math. The shell's
  * Automations badge counts queue proposals, and the missed-runs notice loads
  * its words with the first notice; a static edge to these puts them back on
  * every launch.
@@ -342,15 +342,15 @@ const AUTOMATION_SCHEDULE_SOURCES: readonly ForbiddenBundleSource[] = [
   },
   {
     pattern: /^packages\/client-runtime\/src\/state\/agentControl\/automationSchedules\.ts$/u,
-    reason: "Automations dialog schedule rows",
+    reason: "Automations page schedule rows",
   },
   {
-    pattern: /^apps\/web\/src\/components\/automations\/dialog\//u,
-    reason: "Automations dialog",
+    pattern: /^apps\/web\/src\/components\/automations\/page\//u,
+    reason: "Automations page",
   },
   {
     pattern: /^packages\/client-runtime\/src\/state\/automations\//u,
-    reason: "Automations dialog model or the missed-runs notice's words",
+    reason: "Automations page model or the missed-runs notice's words",
   },
 ];
 
@@ -642,7 +642,7 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * 529 KiB on 2026-11-09 (boot 527.97 → 528.1 KiB): webhook-triggered
  * automations, whose `webhook` schedule, owner hook RPC and hook view schemas the
  * boot RPC client carries (about 0.13 KiB). The trigger choice, the webhook
- * panel and its snippets load with the Automations dialog.
+ * panel and its snippets load with the Automations page.
  * 525 KiB on 2026-11-10 (boot 530.3 → 521.8 KiB): the toast UI left boot.
  * Five boot modules imported the toast manager from the UI module and carried
  * all of it; they import `ui/toastManager` now, and the capsule renders with

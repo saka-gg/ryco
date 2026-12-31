@@ -121,9 +121,9 @@ A chat row's menu has these items:
 
 ## Scheduling chats
 
-The Automations dialog's "No project" entry holds schedules that need no project: each run starts
-a new chat without a project (in its own folder, named after the schedule), or runs into one chat
-you pick. See [the automation boundary](agent-control-automation-diagnostics.md).
+On the **Automations** page, select **No project** to schedule chats. Each run can start a new
+chat in its own folder named after the schedule, or send the prompt to a chat you choose.
+See [the automation boundary](agent-control-automation-diagnostics.md).
 
 ## Forking a chat
 

@@ -66,7 +66,7 @@ export interface MapAutomation {
   readonly title: string;
   readonly enabled: boolean;
   /**
-   * The Automations dialog's word for the schedule's state ("Paused",
+   * The Automations page's word for the schedule's state ("Paused",
    * "Finished", "Waiting for approval", "Starting"), said when there is no
    * next run; "" for a scheduled one.
    */

@@ -1,5 +1,5 @@
 import "../../../index.css";
-// The feature stylesheet loads with its page or dialog chunk in the app.
+// The feature stylesheet loads with the page chunk in the app.
 import "../styles/automations.css";
 
 import {
@@ -96,7 +96,7 @@ function LapsedProbe(props: { readonly snapshot: SidebarProjectSnapshot }) {
   const queues = useLapsedScheduleProposals(checkouts);
   const [renders, setRenders] = useState(0);
   seenQueues.push(queues);
-  // What the dialog does with them: the shared rows show the lapsed proposal.
+  // The same rows as the Automations page show the lapsed proposal.
   const lapsedTitles = checkouts.flatMap((checkout) => {
     const queue = queues.get(checkout.key);
     if (!checkout.snapshot || !queue) return [];

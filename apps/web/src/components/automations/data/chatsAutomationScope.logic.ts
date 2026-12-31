@@ -1,7 +1,7 @@
 /**
- * The Automations dialog's "No project" entry: one logical "project" whose
+ * The Automations page's "No project" entry: one logical "project" whose
  * checkouts are the devices that take schedules without a project. Its id on
- * each device is the node's "No project" scope, so the dialog reads and saves
+ * each device is the node's "No project" scope, so the page reads and saves
  * its schedules like any project's.
  */
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
@@ -38,7 +38,7 @@ export function chatsAutomationRootOf(config: ServerConfig | null): string | nul
   return config.chats.root ?? "";
 }
 
-/** Whether a dialog entry is the "No project" one. */
+/** Whether the selected project is the "No project" entry. */
 export function isChatsAutomationSnapshot(snapshot: Pick<SidebarProjectSnapshot, "projectKey">) {
   return snapshot.projectKey === CHATS_AUTOMATION_PROJECT_KEY;
 }

@@ -32,8 +32,8 @@ The run creates no thread, so nothing undoes or archives the chat.
 
 **Automations without a project** use the node's "No project" scope in place of a project id
 (`AGENT_CONTROL_CHATS_AUTOMATION_PROJECT_ID`, `ryco:chats`; the decider refuses it as a project's
-id). Nodes that take them say `chatAutomations: true` in their server config; the Automations
-dialog lists them as "No project". Each run of one without a `target` starts a new chat without a
+id). Nodes that take them say `chatAutomations: true` in their server config. The Automations
+page lists them as **No project**. Each run of one without a `target` starts a new chat without a
 project: the executor allocates a folder under the chats root and creates its `chat` project, then
 the run's thread in it (`envMode` must be `local`, with no `baseRef`). With a `target` the run
 queues into one open chat without a project, as a heartbeat does. Creating or changing one needs
@@ -88,7 +88,9 @@ or callback field. Browser/CDP/web-page control remains out of scope.
 
 ## Automation centre
 
-On desktop/web, open **Project settings → Automations** to review schedules and recent runs.
+On desktop and web, open **Automations** from the sidebar or choose **Open automations** in
+the command palette. The page shows schedules and recent runs for the selected project. You can
+also open a project's schedules from its settings or map.
 The editor uses the existing once/fixed-interval schedule language and an explicit provider
 instance, model and supported options. Saving and cancelling create owner-authored immutable
 proposals; the normal approval executor applies them. Every occurrence still needs separate

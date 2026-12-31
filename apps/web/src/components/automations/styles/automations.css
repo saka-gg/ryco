@@ -4,5 +4,5 @@
  * them) stops anything that moves.
  */
 @import "./pickers.css";
-@import "./dialog.css";
-@import "../dialog/editor/editor.css";
+@import "./page.css";
+@import "../page/editor/editor.css";

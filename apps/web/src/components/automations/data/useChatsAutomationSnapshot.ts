@@ -18,7 +18,7 @@ const selectPrimaryLabel = (config: ServerConfig | null): string | null =>
   config?.environment.label ?? null;
 
 /**
- * The Automations dialog's "No project" entry over every connected device
+ * The Automations page's "No project" entry over every connected device
  * that takes schedules without a project, or null when none does.
  */
 export function useChatsAutomationSnapshot(): SidebarProjectSnapshot | null {

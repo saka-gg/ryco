@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as ChatRouteImport } from './routes/_chat'
+import { Route as AutomationsRouteImport } from './routes/automations'
 import { Route as IssuesRouteImport } from './routes/issues'
 import { Route as KanbanRouteImport } from './routes/kanban'
 import { Route as PairRouteImport } from './routes/pair'
@@ -27,6 +28,11 @@ import { Route as NativeAuthorizeHandoffIdRouteImport } from './routes/native.au
 
 const ChatRoute = ChatRouteImport.update({
   id: '/_chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AutomationsRoute = AutomationsRouteImport.update({
+  id: '/automations',
+  path: '/automations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IssuesRoute = IssuesRouteImport.update({
@@ -104,6 +110,7 @@ const NativeAuthorizeHandoffIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
+  '/automations': typeof AutomationsRoute
   '/issues': typeof IssuesRoute
   '/kanban': typeof KanbanRoute
   '/pair': typeof PairRoute
@@ -119,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/native/authorize/$handoffId': typeof NativeAuthorizeHandoffIdRoute
 }
 export interface FileRoutesByTo {
+  '/automations': typeof AutomationsRoute
   '/issues': typeof IssuesRoute
   '/kanban': typeof KanbanRoute
   '/pair': typeof PairRoute
@@ -137,6 +145,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_chat': typeof ChatRouteWithChildren
+  '/automations': typeof AutomationsRoute
   '/issues': typeof IssuesRoute
   '/kanban': typeof KanbanRoute
   '/pair': typeof PairRoute
@@ -156,6 +165,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/automations'
     | '/issues'
     | '/kanban'
     | '/pair'
@@ -171,6 +181,7 @@ export interface FileRouteTypes {
     | '/native/authorize/$handoffId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/automations'
     | '/issues'
     | '/kanban'
     | '/pair'
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_chat'
+    | '/automations'
     | '/issues'
     | '/kanban'
     | '/pair'
@@ -206,6 +218,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
+  AutomationsRoute: typeof AutomationsRoute
   IssuesRoute: typeof IssuesRoute
   KanbanRoute: typeof KanbanRoute
   PairRoute: typeof PairRoute
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof ChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/automations': {
+      id: '/automations'
+      path: '/automations'
+      fullPath: '/automations'
+      preLoaderRoute: typeof AutomationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/issues': {
@@ -346,6 +366,7 @@ const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
+  AutomationsRoute: AutomationsRoute,
   IssuesRoute: IssuesRoute,
   KanbanRoute: KanbanRoute,
   PairRoute: PairRoute,

@@ -105,7 +105,7 @@ interface ScheduleProposalHistoryState {
  * busy schedule's run proposals push an expired schedule change out within
  * hours — while "Proposal expired · Propose again" must stay until the
  * proposal is dismissed or superseded. Fed by the queue sync and, once per
- * connection while a dialog shows the device, by the server's longest recent
+ * connection while the page shows the device, by the server's longest recent
  * list.
  */
 export const useScheduleProposalHistoryStore = create<ScheduleProposalHistoryState>()(() => ({

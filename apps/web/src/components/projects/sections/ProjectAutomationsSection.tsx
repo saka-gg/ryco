@@ -2,7 +2,7 @@ import { AutomationsSummary } from "../../automations/AutomationsSummary";
 import { ProjectSection } from "./ProjectSection";
 import type { ProjectSectionProps } from "./projectSectionTypes";
 
-/** Scheduled agent runs for this checkout, said in one line; the Automations dialog edits them. */
+/** Scheduled agent runs for this checkout, said in one line; the Automations page edits them. */
 export function ProjectAutomationsSection({ member }: ProjectSectionProps) {
   return (
     <ProjectSection

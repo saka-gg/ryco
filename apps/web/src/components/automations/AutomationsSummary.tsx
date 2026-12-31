@@ -1,19 +1,15 @@
-/**
- * A project's schedules said in one line — "3 schedules · 1 waiting for
- * approval" — with "Open automations", which grows the Automations dialog
- * out of the button. Settings surfaces show this instead of an embedded
- * centre: schedules are edited in the dialog, in one place.
- */
+/** A checkout's schedule counts and a shortcut to its Automations page. */
 import { automationsMessages } from "@ryco/client-runtime/i18n/messages/automations";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon } from "lucide-react";
 
 import { useTranslation } from "~/i18n";
 
+import { AUTOMATIONS_ROUTE_PATH } from "../../automationsRoute";
 import { Button } from "../ui/button";
-import { openAutomationsDialog } from "./automationsDialogStore";
 import { checkoutAutomationCounts } from "@ryco/client-runtime/state/automations/projectCounts";
-import { useMinuteNow } from "./dialog/clock";
+import { useMinuteNow } from "./page/clock";
 import type { AutomationsTranslator } from "./scheduleWords";
 import { useAutomationCentre } from "./useAutomationCentre";
 
@@ -35,10 +31,11 @@ export function automationsSummaryLine(
 export function AutomationsSummary(props: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  /** Runs before the dialog opens (a host dialog closing itself first). */
+  /** Lets the host close its settings before navigation. */
   readonly onOpen?: () => void;
 }) {
   const t = useTranslation(automationsMessages);
+  const navigate = useNavigate();
   const centre = useAutomationCentre(props.environmentId, props.projectId);
   const nowMs = useMinuteNow();
   const counts = centre.snapshot
@@ -53,12 +50,11 @@ export function AutomationsSummary(props: {
       <Button
         size="sm"
         variant="outline"
-        onClick={(event) => {
+        onClick={() => {
           props.onOpen?.();
-          openAutomationsDialog({
-            environmentId: props.environmentId,
-            projectId: props.projectId,
-            origin: event.currentTarget,
+          void navigate({
+            to: AUTOMATIONS_ROUTE_PATH,
+            search: { env: props.environmentId, project: props.projectId },
           });
         }}
       >

@@ -242,7 +242,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { useComposerHandleContext } from "../composerHandleContext";
 import { useHostedRpcCapability, type HostedRpcCapability } from "../hostedHub/capabilities";
 import { hostedCapabilityCopy, hostedSwitchTargetLabel } from "../hostedHub/switchTarget";
-import { openAutomationsDialog } from "./automations/automationsDialogStore";
 import { openSessionImportDialog } from "./sessionImport/sessionImportDialogStore";
 import { openWhatsNewDialog } from "./whatsNew/whatsNewDialogStore";
 import { APP_BASE_NAME, APP_VERSION } from "../branding";
@@ -253,6 +252,7 @@ import {
 } from "./chat/continueElsewhereDialogStore";
 import { readEnvironmentServerConfig } from "../hooks/useChatsAvailability";
 import { getPresentationTier } from "../lib/presentationTier";
+import { AUTOMATIONS_ROUTE_PATH } from "../automationsRoute";
 import { buildProjectsPageLocation } from "../projectsRoute";
 import { buildPullRequestsPageLocation } from "../pullRequestsRoute";
 import { useSettingsDialogStore } from "../settingsDialogStore";
@@ -1938,8 +1938,6 @@ function OpenCommandPaletteDialog() {
       });
     }
     // The current project's schedules; elsewhere, the project last shown there.
-    // A desktop dialog: the frozen web phone tier doesn't get it (nor the
-    // sidebar's entry).
     if (presentationTier !== "phone") {
       actionItems.push({
         kind: "action",
@@ -1953,17 +1951,19 @@ function OpenCommandPaletteDialog() {
           "approve run",
           ...(currentProjectTitle ? [currentProjectTitle] : []),
         ],
-        title: "Automations…",
+        title: "Open automations",
         ...unavailableDescription(automationsCapability, routedNodeLabel),
         disabled: !automationsCapability.allowed,
         icon: <CalendarClockIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           setOpen(false);
-          openAutomationsDialog(
-            currentProjectEnvironmentId && currentProjectId && !activeContextIsChat
-              ? { environmentId: currentProjectEnvironmentId, projectId: currentProjectId }
-              : {},
-          );
+          await navigate({
+            to: AUTOMATIONS_ROUTE_PATH,
+            search:
+              currentProjectEnvironmentId && currentProjectId && !activeContextIsChat
+                ? { env: currentProjectEnvironmentId, project: currentProjectId }
+                : {},
+          });
         },
       });
     }

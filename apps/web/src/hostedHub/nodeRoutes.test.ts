@@ -101,6 +101,7 @@ describe("hosted node route segment parsing", () => {
       "/",
       "/?x=1#y",
       "/settings",
+      "/automations?env=env_a&project=project_a",
       "/projects",
       "/tasks",
       "/statistics?environmentIds=env_a",
