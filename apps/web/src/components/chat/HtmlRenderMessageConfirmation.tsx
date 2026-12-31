@@ -5,7 +5,7 @@ import {
 } from "@ryco/client-runtime/state/session";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { useOpenAfterMount } from "../../lib/preloadableLazy";
+import { useOpenAfterMount } from "../../lib/useOpenAfterMount";
 import {
   AlertDialog,
   AlertDialogClose,

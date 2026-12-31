@@ -30,7 +30,6 @@ import {
   deriveThreadActivityViewModel,
   deriveTimelineEntries,
   deriveWorkLogEntries,
-  isLiveContextCompaction,
   findLatestProposedPlan,
   findSidebarProposedPlan,
   hasActionableProposedPlan,
@@ -39,6 +38,7 @@ import {
   deriveActivityPayloadOutput,
   type WorkLogEntry,
 } from "./session-logic.ts";
+import { isLiveContextCompaction, readContextCompactionDetails } from "./contextCompaction.ts";
 import { resolveWorkEntryStatus } from "./liveWorkSteps.ts";
 
 function makeActivity(overrides: {
@@ -2493,7 +2493,7 @@ describe("deriveWorkLogEntries context window handling", () => {
           compaction: { id: "c2", trigger: "auto", tokensAfter: 3, summary: "Goal" },
         }),
         compaction("c3", { state: "failed", compaction: { id: "c3" } }),
-      ]).map((entry) => [entry.state, entry.compaction]),
+      ]).map((entry) => [entry.state, readContextCompactionDetails(entry.compaction)]),
     ).toEqual([
       ["compacting", { ...unknown, tokensBefore: 9 }],
       ["compacted", { ...unknown, trigger: "auto", tokensAfter: 3, summary: "Goal" }],

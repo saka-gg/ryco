@@ -4,6 +4,7 @@
 // Layer: Chat timeline
 // Exports: ContextCompactionRow
 
+import { readContextCompactionDetails } from "@ryco/client-runtime/state/session";
 import type { EnvironmentId } from "@ryco/contracts";
 import { memo, useEffect, useId, useRef, useState } from "react";
 
@@ -38,8 +39,9 @@ export const ContextCompactionRow = memo(function ContextCompactionRow(props: {
   environmentId: EnvironmentId;
 }) {
   const { live, marker } = props.row;
-  const before = marker.compaction?.tokensBefore ?? null;
-  const after = marker.compaction?.tokensAfter ?? null;
+  const details = readContextCompactionDetails(marker.compaction);
+  const before = details?.tokensBefore ?? null;
+  const after = details?.tokensAfter ?? null;
   // Seen while it ran, a compaction that knows both sizes counts down to the new one.
   const [wasLive, setWasLive] = useState(live);
   const [counted, setCounted] = useState(false);
@@ -156,7 +158,7 @@ function CompactedMark(props: {
   const { marker } = props.row;
   const [open, setOpen] = useState(false);
   const panelId = useId();
-  const summary = marker.compaction?.summary ?? null;
+  const summary = readContextCompactionDetails(marker.compaction)?.summary ?? null;
   const emptied = before && after !== null ? Math.min(1, after / before) : 0.17;
   const size =
     before !== null && after !== null
