@@ -136,6 +136,7 @@ import {
   isEarlyDesktopBackendStale,
   readDesktopLaunchRecord,
   resolveDesktopBackendEntry,
+  resolveDesktopDevBackendEntry,
   spawnDesktopBackend,
   stopDesktopBackendChild,
   takeEarlyDesktopBackend,
@@ -2719,7 +2720,9 @@ function resolveAboutCommitHash(): string | null {
 }
 
 function resolveBackendEntry(): string {
-  return resolveDesktopBackendEntry(resolveAppRoot());
+  return isDevelopment
+    ? resolveDesktopDevBackendEntry(resolveAppRoot())
+    : resolveDesktopBackendEntry(resolveAppRoot());
 }
 
 function resolveBackendCwd(): string {

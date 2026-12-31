@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -13,6 +15,8 @@ import {
   isEarlyDesktopBackendStale,
   publishDesktopLaunchRecord,
   readDesktopLaunchRecord,
+  resolveDesktopBackendEntry,
+  resolveDesktopDevBackendEntry,
   spawnDesktopBackend,
   takeEarlyDesktopBackend,
   terminateDesktopBackendChild,
@@ -30,6 +34,25 @@ function makeChild() {
 afterEach(() => {
   vi.useRealTimers();
   delete (globalThis as Record<symbol, unknown>)[Symbol.for("ryco.desktop.launchRecord")];
+});
+
+describe("resolveDesktopDevBackendEntry", () => {
+  const repoRoot = resolve(import.meta.dirname, "../../..");
+  const read = (path: string) => readFileSync(resolve(repoRoot, path), "utf8");
+
+  it("names what dev:desktop builds and waits for, outside the build a background node runs", () => {
+    const entry = resolveDesktopDevBackendEntry(repoRoot);
+    const outDir = relative(resolve(repoRoot, "apps/server"), dirname(entry));
+    const serverScripts = JSON.parse(read("apps/server/package.json")).scripts;
+    const desktopScripts = JSON.parse(read("apps/desktop/package.json")).scripts;
+
+    expect(dirname(entry)).not.toBe(dirname(resolveDesktopBackendEntry(repoRoot)));
+    expect(serverScripts["build:dev"]).toBe(`tsdown --out-dir ${outDir}`);
+    expect(desktopScripts.dev).toContain("bun run --cwd ../server build:dev && ");
+    expect(read("apps/desktop/scripts/dev-electron.mjs")).toContain(
+      `"../server/${outDir}/bin.mjs"`,
+    );
+  });
 });
 
 describe("desktopBackendSpawnArgs", () => {

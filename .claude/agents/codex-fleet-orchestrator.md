@@ -142,8 +142,8 @@ bun --filter ryco-cli run build:bundle          # required after any apps/server
 node apps/server/dist/bin.mjs --help            # smoke
 ```
 
-`dev:desktop` does **not** rebuild `apps/server/dist/bin.mjs` — a server change is not
-verified until the bundle step has run.
+`dev:desktop` builds the server into `apps/server/dist-dev` once, at start — a later server change
+is not in the running app until `bun run --cwd apps/server build:dev` has run.
 
 ### File ownership hot spots
 
