@@ -189,6 +189,32 @@ describe("adding a repository on the chosen machine", () => {
     expect(host.track).not.toHaveBeenCalled();
   });
 
+  it("rechecks the accepted shell if the same client reconnects during setup", async () => {
+    const loaded = Promise.withResolvers<boolean>();
+    const load = vi.spyOn(host.core.copies, "whenLoaded").mockReturnValueOnce(loaded.promise);
+    const first = host.run("start", edit);
+    await eventually(() => expect(load).toHaveBeenCalled());
+    host.setConnected(LAPTOP, true);
+    loaded.resolve(true);
+    expect((await first).error?.code).toBe("failed");
+    expect(host.importStart).not.toHaveBeenCalled();
+    expect(host.track).not.toHaveBeenCalled();
+    expect((await host.run("start", edit)).error).toBeUndefined();
+  });
+
+  it("honors cancellation while loading previous copies", async () => {
+    const loaded = Promise.withResolvers<boolean>();
+    vi.spyOn(host.core.copies, "whenLoaded").mockReturnValueOnce(loaded.promise);
+    const controller = new AbortController();
+    const start = projectCloneFeature(host.core).commands.start!;
+    const pending = start(edit, { signal: controller.signal });
+    controller.abort();
+    loaded.resolve(true);
+    await expect(pending).rejects.toMatchObject({ code: "failed" });
+    expect(host.importStart).not.toHaveBeenCalled();
+    expect(host.track).not.toHaveBeenCalled();
+  });
+
   it("does not start a second import while the first tap waits for the machine", async () => {
     const accepted = Promise.withResolvers<void>();
     host.importStart.mockImplementationOnce(

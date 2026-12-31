@@ -4,6 +4,7 @@ import {
   readEnvironmentServerConfig,
   subscribeEnvironmentServerConfigs,
 } from "@ryco/client-runtime/rpc";
+import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import {
   ProjectImportId,
@@ -178,7 +179,7 @@ export function projectCloneFeature(core: PhoneCore): Feature {
   return implementFeature(projectCloneContract, {
     topics: { form },
     commands: {
-      start: async ({ environmentId, remoteUrl, parent, destination }) => {
+      start: async ({ environmentId, remoteUrl, parent, destination }, { signal }) => {
         const first = target(environmentId);
         const { machine, id } = first;
         if (first.unavailable) throw failure("failed", first.unavailable);
@@ -194,11 +195,17 @@ export function projectCloneFeature(core: PhoneCore): Feature {
         if (!input || input.destinationPath !== destination)
           throw failure("failed", text()("changed"));
 
+        const check = captureReviewedSendReadiness(id, () => apis.readConnection(id));
         starting.write(new Set(starting.read()).add(id));
         try {
           await core.copies.whenLoaded();
           const { api, unavailable } = target(environmentId);
-          if (!api?.projects.importStart || api !== first.api || unavailable)
+          try {
+            check();
+          } catch {
+            throw failure("failed", unavailable ?? text()("offline", { machine }));
+          }
+          if (signal.aborted || !api?.projects.importStart || api !== first.api || unavailable)
             throw failure("failed", unavailable ?? text()("offline", { machine }));
           try {
             await api.projects.importStart(input);
