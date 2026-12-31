@@ -16,7 +16,8 @@
  */
 import type { CodexSettings } from "@ryco/contracts";
 import { normalizeHubBaseUrl } from "@ryco/shared/cliProxyHubUrl";
-import { Duration, Effect, Option } from "effect";
+import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
+import { Duration, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import type { ServerProviderDraft } from "./providerSnapshot.ts";
@@ -27,8 +28,14 @@ export const CODEX_API_ENDPOINT_PROVIDER_ID = "ryco_api";
 // Not `RYCO_*`: lightweight text generation strips those (`sideQuestionEnvironment`).
 const ENDPOINT_URL_VARIABLE = "CODEX_API_ENDPOINT_URL";
 const ENDPOINT_KEY_VARIABLE = "CODEX_API_ENDPOINT_KEY";
+const ENDPOINT_CATALOG_VARIABLE = "CODEX_API_ENDPOINT_CATALOG_URL";
 
 const ENDPOINT_CHECK_TIMEOUT = Duration.seconds(5);
+/** A session start waits for this lookup, so it gives up sooner than the check. */
+const CATALOG_LOOKUP_TIMEOUT = Duration.seconds(3);
+const CATALOG_LOOKUP_TTL = Duration.minutes(1);
+/** Any Codex version: a hub answers in Codex's own format when the parameter is there. */
+const CATALOG_CLIENT_VERSION = "0.180.0";
 
 /**
  * What an argument may hold on every platform: Windows starts Codex through a shell, where `&`,
@@ -65,6 +72,7 @@ export function withCodexApiEndpoint(
   const {
     [ENDPOINT_URL_VARIABLE]: _inheritedUrl,
     [ENDPOINT_KEY_VARIABLE]: _inheritedKey,
+    [ENDPOINT_CATALOG_VARIABLE]: _inheritedCatalog,
     ...next
   } = environment;
   const baseUrl = codexApiBaseUrl(settings);
@@ -89,11 +97,13 @@ export function codexApiEndpointArgs(environment: NodeJS.ProcessEnv | undefined)
   const baseUrl = environment?.[ENDPOINT_URL_VARIABLE];
   if (!baseUrl) return [];
   const provider = `model_providers.${CODEX_API_ENDPOINT_PROVIDER_ID}`;
+  const catalogUrl = environment[ENDPOINT_CATALOG_VARIABLE];
   return [
     `model_provider=${CODEX_API_ENDPOINT_PROVIDER_ID}`,
     `${provider}.name=${CODEX_API_ENDPOINT_PROVIDER_ID}`,
     `${provider}.base_url=${baseUrl}`,
     `${provider}.wire_api=responses`,
+    ...(catalogUrl ? [`${provider}.model_catalog_url=${catalogUrl}`] : []),
     ...(environment[ENDPOINT_KEY_VARIABLE]
       ? [
           `${provider}.env_key=${ENDPOINT_KEY_VARIABLE}`,
@@ -110,6 +120,82 @@ export const codexAppServerArgs = (environment: NodeJS.ProcessEnv | undefined): 
   "app-server",
   ...codexApiEndpointArgs(environment),
 ];
+
+/** What makes a models answer Codex's catalog rather than OpenAI's `{ data: [...] }` list. */
+const CodexModelCatalog = Schema.fromJsonString(
+  Schema.Struct({
+    models: Schema.NonEmptyArray(
+      Schema.Struct({
+        slug: Schema.String,
+        supported_reasoning_levels: Schema.Array(Schema.Unknown),
+      }),
+    ),
+  }),
+);
+
+/** Codex takes a catalog from `https://`, or from this machine; any other URL leaves it none. */
+const canServeCatalog = (baseUrl: string): boolean => {
+  const { protocol, hostname } = new URL(baseUrl);
+  return protocol === "https:" || isLoopbackHostname(hostname);
+};
+
+export interface CodexApiEndpointCatalog {
+  /** The environment a Codex process starts with, read just before each start. */
+  readonly environment: Effect.Effect<NodeJS.ProcessEnv>;
+  /**
+   * Stops using the catalog for as long as the instance lives, when it was in use: Codex could not
+   * read it and offers no models. Answers whether it was.
+   */
+  readonly reject: Effect.Effect<boolean>;
+}
+
+/**
+ * The model catalog of the instance's endpoint. Codex looks for one itself only since 0.174 and only
+ * over `https://`; without it, it offers its built-in models, which lack what a hub adds, such as
+ * the Ultrafast speed. Named explicitly, it replaces the built-in models even when it cannot be
+ * read, so it is named only after the endpoint has answered with one.
+ */
+export const makeCodexApiEndpointCatalog = Effect.fn("makeCodexApiEndpointCatalog")(function* (
+  environment: NodeJS.ProcessEnv,
+): Effect.fn.Return<CodexApiEndpointCatalog, never, HttpClient.HttpClient> {
+  const baseUrl = environment[ENDPOINT_URL_VARIABLE];
+  if (!baseUrl || !canServeCatalog(baseUrl)) {
+    return { environment: Effect.succeed(environment), reject: Effect.succeed(false) };
+  }
+  const client = yield* HttpClient.HttpClient;
+  const key = environment[ENDPOINT_KEY_VARIABLE];
+  const catalogUrl = `${baseUrl}/models`;
+  const request = HttpClientRequest.get(catalogUrl).pipe(
+    HttpClientRequest.setUrlParam("client_version", CATALOG_CLIENT_VERSION),
+  );
+  let rejected = false;
+  const lookup = yield* client
+    .execute(key ? HttpClientRequest.bearerToken(request, key) : request)
+    .pipe(
+      Effect.flatMap((response) => (response.status === 200 ? response.text : Effect.succeed(""))),
+      Effect.flatMap(Schema.decodeEffect(CodexModelCatalog)),
+      Effect.scoped,
+      Effect.timeout(CATALOG_LOOKUP_TIMEOUT),
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+      Effect.cachedWithTTL(CATALOG_LOOKUP_TTL),
+    );
+  const usable = Effect.suspend(() => (rejected ? Effect.succeed(false) : lookup));
+  return {
+    environment: usable.pipe(
+      Effect.map((found) =>
+        found ? { ...environment, [ENDPOINT_CATALOG_VARIABLE]: catalogUrl } : environment,
+      ),
+    ),
+    reject: usable.pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          rejected = true;
+        }),
+      ),
+    ),
+  };
+});
 
 /**
  * A ready snapshot, checked against the endpoint. Codex itself reports such an instance ready

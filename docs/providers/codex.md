@@ -213,8 +213,10 @@ to the endpoint.
 - An address without a path gets `/v1`. The address cannot hold credentials or a query.
 - When Ryco checks the provider it asks the endpoint for its models. A rejected key shows as an
   error on the provider card, an endpoint that does not answer as a warning.
-- The model list comes from the endpoint over `https://` and from Codex itself over `http://`.
-  Add a model that is missing as a custom model.
+- The models and their speeds, such as Ultrafast, come from the endpoint when it serves a Codex
+  model catalog, as CLIProxyAPI does. Codex accepts one over `https://`, or over `http://` from the
+  node's own machine. Otherwise it offers its built-in models; add one that is missing as a custom
+  model.
 - The key is stored in plain text in the node's `settings.json`, which only the node's user can
   read. Clients only see that a key is saved. A saved key never follows the provider to another
   address: press **Clear** under the key before you change or remove the address, then enter the

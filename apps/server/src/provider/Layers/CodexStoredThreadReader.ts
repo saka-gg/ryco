@@ -37,6 +37,8 @@ export interface CodexStoredThreadReaderOptions {
   readonly binaryPath: string;
   readonly homePath?: string;
   readonly environment?: NodeJS.ProcessEnv;
+  /** Replaces `environment` where it can change: read just before each start. */
+  readonly resolveEnvironment?: Effect.Effect<NodeJS.ProcessEnv>;
   /** Working directory of the shared process. */
   readonly cwd: string;
   /** How long an unused process stays up. */
@@ -142,13 +144,16 @@ export const makeCodexStoredThreadReader = Effect.fnUntraced(function* (
       // Read before the spawn: a binary replaced in between is then seen as changed next time,
       // never mistaken for the one this process runs.
       const binaryIdentity = options.binaryIdentity ? yield* options.binaryIdentity : undefined;
+      const environment = options.resolveEnvironment
+        ? yield* options.resolveEnvironment
+        : options.environment;
       const holder: { reader?: LiveReader } = {};
       const context = yield* CodexClient.layerCommand({
         command: options.binaryPath,
-        args: codexAppServerArgs(options.environment),
+        args: codexAppServerArgs(environment),
         cwd: options.cwd,
         env: {
-          ...(options.environment ?? process.env),
+          ...(environment ?? process.env),
           ...(options.homePath ? { CODEX_HOME: expandHomePath(options.homePath) } : {}),
         } as Record<string, string>,
         requestTimeoutMs: options.requestTimeoutMs ?? 20_000,

@@ -35,7 +35,12 @@ import { makeCodexAdapter } from "../Layers/CodexAdapter.ts";
 import { checkCodexProviderStatus, makePendingCodexProvider } from "../Layers/CodexProvider.ts";
 import { makeCodexStoredThreadReader } from "../Layers/CodexStoredThreadReader.ts";
 import { AgentProcessPriority } from "../agentProcessPriority.ts";
-import { checkCodexApiEndpoint, codexApiBaseUrl } from "../codexApiEndpoint.ts";
+import {
+  checkCodexApiEndpoint,
+  codexApiBaseUrl,
+  codexApiEndpointArgs,
+  makeCodexApiEndpointCatalog,
+} from "../codexApiEndpoint.ts";
 import { ProviderEventLoggers } from "../Layers/ProviderEventLoggers.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import type { ProviderDriver, ProviderInstance } from "../ProviderDriver.ts";
@@ -169,6 +174,7 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       } satisfies CodexSettings;
       // Sessions, history reads, probes and text generation all start Codex with this.
       const codexEnvironment = codexProcessEnvironment(homeLayout, processEnv);
+      const endpointCatalog = yield* makeCodexApiEndpointCatalog(codexEnvironment);
       const maintenanceCapabilities = yield* makeLazyProviderMaintenanceCapabilities(
         makeCodexMaintenanceResolver(
           homeLayout.effectiveHomePath === undefined ? undefined : homeLayout.sharedHomePath,
@@ -208,8 +214,14 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
         binaryPath: effectiveConfig.binaryPath,
         cwd: process.cwd(),
         ...(effectiveConfig.homePath ? { homePath: effectiveConfig.homePath } : {}),
-        environment: codexEnvironment,
-        binaryIdentity: probeFingerprint,
+        resolveEnvironment: endpointCatalog.environment,
+        // A process also stands for the model catalog it started with.
+        binaryIdentity: Effect.zipWith(
+          probeFingerprint,
+          endpointCatalog.environment,
+          (fingerprint, environment) =>
+            [fingerprint, ...codexApiEndpointArgs(environment)].join(" "),
+        ),
       });
 
       // `makeCodexAdapter` and `makeCodexTextGeneration` have `never` error
@@ -221,6 +233,7 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       const adapter = yield* makeCodexAdapter(effectiveConfig, {
         instanceId,
         environment: codexEnvironment,
+        resolveEnvironment: endpointCatalog.environment,
         storedThreadReader,
         processPriority,
         promptSuggestionsEnabled: readPromptSuggestionsSetting(serverSettings),
@@ -229,18 +242,28 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       });
       const textGeneration = yield* makeCodexTextGeneration(effectiveConfig, codexEnvironment, {
         processPriority,
+        resolveEnvironment: endpointCatalog.environment,
       });
 
       // Build a managed snapshot whose settings never change — mutations come
       // in as instance rebuilds from the registry rather than in-place
       // updates. Pre-provide `ChildProcessSpawner` so the check fits
       // `makeManagedServerProvider.checkProvider`'s `R = never`.
-      const checkProvider = checkCodexProviderStatus(
+      const checkStatus = checkCodexProviderStatus(
         effectiveConfig,
         undefined,
         codexEnvironment,
         storedThreadReader,
-      ).pipe(
+      );
+      const checkProvider = checkStatus.pipe(
+        // A catalog this Codex cannot read leaves it without models: check again without it.
+        Effect.flatMap((draft) =>
+          draft.status === "ready" && draft.models.every((model) => model.isCustom)
+            ? Effect.flatMap(endpointCatalog.reject, (wasUsed) =>
+                wasUsed ? checkStatus : Effect.succeed(draft),
+              )
+            : Effect.succeed(draft),
+        ),
         Effect.flatMap((draft) => checkCodexApiEndpoint(draft, codexEnvironment)),
         Effect.provideService(HttpClient.HttpClient, httpClient),
         Effect.map(stampIdentity),
