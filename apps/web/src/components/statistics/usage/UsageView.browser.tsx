@@ -401,7 +401,7 @@ describe("usage provider history", () => {
     await expect.element(page.getByText("1 / 2", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect.element(page.getByText("2 / 2", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Cursor", exact: true }).click();
+    await page.getByRole("button", { name: "Grok Build", exact: true }).click();
     await expect
       .element(page.getByText("Cursor exported events and billed cost"))
       .not.toBeInTheDocument();
