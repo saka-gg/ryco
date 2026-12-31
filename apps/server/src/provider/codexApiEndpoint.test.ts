@@ -9,6 +9,7 @@ import {
   codexApiEndpointArgs,
   codexAppServerArgs,
   hasCodexApiEndpoint,
+  makeCodexApiEndpointCatalog,
   withCodexApiEndpoint,
 } from "./codexApiEndpoint.ts";
 import type { ServerProviderDraft } from "./providerSnapshot.ts";
@@ -156,6 +157,81 @@ describe("checkCodexApiEndpoint", () => {
       const result = yield* check(200, { snapshot: failed });
       assert.strictEqual(result.snapshot, failed);
       assert.lengthOf(result.requests, 0);
+    }),
+  );
+});
+
+describe("makeCodexApiEndpointCatalog", () => {
+  const catalog = JSON.stringify({
+    models: [{ slug: "gpt-6.2-sol", supported_reasoning_levels: [] }],
+  });
+  const openAiList = JSON.stringify({ object: "list", data: [{ id: "gpt-6.2-sol" }] });
+  const make = (
+    body: string,
+    options: { readonly status?: number; readonly url?: string } = {},
+  ) => {
+    const requests: Array<{ url: string; authorization: string | undefined }> = [];
+    const client = HttpClient.make((request, url) => {
+      requests.push({ url: url.toString(), authorization: request.headers.authorization });
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, new Response(body, { status: options.status ?? 200 })),
+      );
+    });
+    return makeCodexApiEndpointCatalog(
+      withCodexApiEndpoint({}, { ...hub, apiBaseUrl: options.url ?? hub.apiBaseUrl }),
+    ).pipe(
+      Effect.provideService(HttpClient.HttpClient, client),
+      Effect.map((made) => ({ ...made, requests })),
+    );
+  };
+  const catalogArgs = (environment: NodeJS.ProcessEnv) =>
+    codexApiEndpointArgs(environment).filter((arg) => arg.includes("model_catalog_url"));
+
+  it.effect("names the catalog an endpoint serves, looking it up once", () =>
+    Effect.gen(function* () {
+      const { environment, requests } = yield* make(catalog);
+      assert.lengthOf(requests, 0);
+      yield* environment;
+      assert.deepStrictEqual(catalogArgs(yield* environment), [
+        "model_providers.ryco_api.model_catalog_url=http://127.0.0.1:8317/v1/models",
+      ]);
+      assert.deepStrictEqual(requests, [
+        {
+          url: "http://127.0.0.1:8317/v1/models?client_version=0.180.0",
+          authorization: "Bearer sk-hub-key",
+        },
+      ]);
+    }),
+  );
+
+  it.effect.each([
+    ["an OpenAI list", openAiList, 200],
+    ["an empty catalog", '{"models":[]}', 200],
+    ["a page that is not JSON", "<html>", 200],
+    ["a refusal", catalog, 401],
+  ] as const)("leaves Codex its own models for %s", ([, body, status]) =>
+    Effect.gen(function* () {
+      const { environment, reject } = yield* make(body, { status });
+      assert.deepStrictEqual(catalogArgs(yield* environment), []);
+      assert.isFalse(yield* reject);
+    }),
+  );
+
+  it.effect("asks no endpoint whose catalog Codex would refuse", () =>
+    Effect.gen(function* () {
+      const { environment, requests } = yield* make(catalog, { url: "http://192.168.1.20:8317" });
+      assert.deepStrictEqual(catalogArgs(yield* environment), []);
+      assert.lengthOf(requests, 0);
+    }),
+  );
+
+  it.effect("drops a catalog Codex could not read, once", () =>
+    Effect.gen(function* () {
+      const { environment, reject } = yield* make(catalog, { url: "https://hub.example.test" });
+      assert.lengthOf(catalogArgs(yield* environment), 1);
+      assert.isTrue(yield* reject);
+      assert.deepStrictEqual(catalogArgs(yield* environment), []);
+      assert.isFalse(yield* reject);
     }),
   );
 });
