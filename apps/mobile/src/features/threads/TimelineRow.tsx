@@ -76,7 +76,7 @@ export function TimelineRow(props: {
       <View className="my-3 flex-row items-center gap-2 px-6">
         <View className="h-px flex-1 bg-border" />
         <Text className="text-2xs uppercase tracking-wide text-foreground-muted">
-          Context compacted
+          {entry.marker.label}
         </Text>
         <View className="h-px flex-1 bg-border" />
       </View>

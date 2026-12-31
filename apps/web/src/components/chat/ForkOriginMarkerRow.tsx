@@ -25,6 +25,12 @@ import { memo, useMemo } from "react";
 import { usePrimaryEnvironmentId } from "../../environments/primary/context";
 import { selectThreadAvailabilityByRef, useStore, type AppState } from "../../store";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { cn } from "~/lib/utils";
+import {
+  TIMELINE_MARK_CLASS_NAME,
+  TIMELINE_MARK_STRONG_CLASS_NAME,
+  TimelineMarkIcon,
+} from "./TimelineMark";
 
 export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
   readonly marker: ForkOriginTimelineEntry;
@@ -79,17 +85,18 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
     <div
       role="group"
       aria-label={forkOriginHeadline(marker)}
-      className="flex w-full min-w-0 max-w-full flex-col gap-1 overflow-hidden py-2"
+      className="flex w-full min-w-0 max-w-full flex-col gap-1 overflow-hidden"
       data-fork-origin-id={marker.activityId}
       data-fork-origin-provider-context={marker.providerContext}
       data-fork-origin-checkout={marker.checkout.kind}
       data-fork-origin-source={source}
     >
-      <div className="flex w-full min-w-0 items-center gap-2 sm:gap-3">
-        <span className="h-px min-w-2 flex-1 bg-border/60" aria-hidden />
-        <span className="inline-flex min-w-0 max-w-[calc(100%_-_2.5rem)] items-center gap-1.5 text-[11px] leading-4 text-muted-foreground/75">
-          <GitForkIcon className="size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 shrink truncate font-medium">
+      <div className={TIMELINE_MARK_CLASS_NAME}>
+        <TimelineMarkIcon>
+          <GitForkIcon />
+        </TimelineMarkIcon>
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 shrink truncate">
             {forkOriginLead(marker)}
             {forkOriginIsMove(marker) ? ":" : ""}
           </span>
@@ -108,12 +115,11 @@ export const ForkOriginMarkerRow = memo(function ForkOriginMarkerRow(props: {
               {title}
             </button>
           ) : (
-            <span className="min-w-0 truncate font-medium">{title}</span>
+            <span className={cn("min-w-0 truncate", TIMELINE_MARK_STRONG_CLASS_NAME)}>{title}</span>
           )}
         </span>
-        <span className="h-px min-w-2 flex-1 bg-border/60" aria-hidden />
       </div>
-      <div className="mx-auto flex max-w-xl flex-col gap-0.5 px-2 text-center text-[11px] leading-4 text-muted-foreground/60">
+      <div className="ml-6 flex max-w-xl flex-col gap-0.5 text-xs leading-[18px] text-muted-foreground/85">
         {details.map((line) => (
           <p key={line}>{line}</p>
         ))}

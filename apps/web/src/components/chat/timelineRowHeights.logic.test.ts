@@ -85,11 +85,8 @@ function chapter(overrides: Partial<Row<"chapter">> = {}): Row<"chapter"> {
     },
     entries: [workEntry(), workEntry({ id: "entry-2" })],
     status: "done",
-    expanded: false,
     stepsExpanded: false,
-    isLastInTurn: false,
-    startedAt: AT,
-    endedAt: AT,
+    turnSettled: false,
     ...overrides,
   };
 }
@@ -109,8 +106,11 @@ function everyKind(): Record<MessagesTimelineRow["kind"], MessagesTimelineRow> {
       foldId: "fold",
       status: "settled",
       durationStart: AT,
-      label: "Worked for 3s",
+      label: "Worked 3s",
       expanded: false,
+      entries: [],
+      diffSummary: undefined,
+      results: { agents: 0, images: 0, pages: 0 },
     },
     "work-toggle": {
       kind: "work-toggle",
@@ -140,7 +140,32 @@ function everyKind(): Record<MessagesTimelineRow["kind"], MessagesTimelineRow> {
       kind: "context-compaction",
       id: "compaction",
       createdAt: AT,
-      marker: { id: "c", activityId: "a", createdAt: AT, label: "Context compacted", turnId: null },
+      live: false,
+      marker: {
+        id: "c",
+        activityId: "a",
+        createdAt: AT,
+        label: "Context compacted",
+        turnId: null,
+        state: "compacted",
+        compaction: null,
+      },
+    },
+    attachments: {
+      kind: "attachments",
+      id: "attachments",
+      createdAt: AT,
+      turnId: TURN,
+      sources: [],
+      pendingImages: 1,
+    },
+    "pending-question": { kind: "pending-question", id: "pending-question", createdAt: AT },
+    "usage-limit": { kind: "usage-limit", id: "usage-limit", createdAt: null },
+    "usage-limit-resumed": {
+      kind: "usage-limit-resumed",
+      id: "usage-limit-resumed",
+      createdAt: AT,
+      resetAt: AT,
     },
     "context-handoff": {
       kind: "context-handoff",
@@ -363,19 +388,53 @@ describe("estimateTimelineRowHeight", () => {
     );
   });
 
+  it("sizes published images by their tiles", () => {
+    const images = (pendingImages: number) =>
+      estimateTimelineRowHeight(
+        { ...(everyKind().attachments as Row<"attachments">), pendingImages },
+        LAYOUT,
+      );
+    const width = LAYOUT.rowWidthPx - 8;
+    // The room above and below them, and 16:10 tiles in rows of up to three.
+    const row = (columns: number) => ((width - (columns - 1) * 8) / columns) * (10 / 16);
+    expect(images(2)).toBe(Math.round(10 + 18 + row(2)));
+    expect(images(3)).toBe(Math.round(10 + 18 + row(3)));
+    expect(images(4)).toBe(Math.round(10 + 18 + 2 * row(3) + 8));
+  });
+
+  it("makes room for a steered message's note", () => {
+    const sent = message("user", "Keep it short.") as Row<"message">;
+    expect(
+      estimateTimelineRowHeight({ ...sent, steer: { state: "waiting" } }, LAYOUT) -
+        estimateTimelineRowHeight(sent, LAYOUT),
+    ).toBe(24 + 16 - 18);
+  });
+
+  it("lays a batch of agents out as a step, not as a work log", () => {
+    const spawn = workEntry({ agentSpawn: { workflowId: null, agentTaskIds: ["a", "b"] } });
+    const live = work([spawn]);
+    expect(estimateTimelineRowHeight(live, LAYOUT)).toBe(
+      estimateTimelineRowHeight({ ...live, foldTurnId: TURN } as MessagesTimelineRow, LAYOUT),
+    );
+  });
+
   it("sizes a page row from its measured frame height", () => {
     const row = everyKind()["html-render"];
     const frame = htmlRenderFrameHeight(htmlRender, LAYOUT.rowWidthPx - 8);
-    // `pb-2` under the frame.
-    expect(estimateTimelineRowHeight(row, LAYOUT)).toBe(Math.round(frame + 8));
+    // The room every block of the turn leaves under itself.
+    expect(estimateTimelineRowHeight(row, LAYOUT)).toBe(Math.round(frame + 18));
   });
 
-  it("sizes a folded chapter as one line and an open one by its content", () => {
-    const folded = estimateTimelineRowHeight(chapter(), LAYOUT);
-    expect(folded).toBeLessThan(40);
-    expect(estimateTimelineRowHeight(chapter({ expanded: true }), LAYOUT)).toBeGreaterThan(
-      folded + 2 * 30,
-    );
+  it("sizes a chapter by its paragraph, its step lines and the steps it lists", () => {
+    const height = (overrides: Partial<Row<"chapter">>) =>
+      estimateTimelineRowHeight(chapter(overrides), LAYOUT);
+    const textOnly = height({ entries: [] });
+    const folded = height({});
+    // Two finished calls are one line.
+    expect(folded).toBeGreaterThan(textOnly);
+    expect(folded).toBeLessThan(textOnly + 40);
+    expect(height({ stepsExpanded: true })).toBeGreaterThan(folded + 40);
+    expect(height({ message: null })).toBeLessThan(folded);
   });
 });
 
@@ -398,7 +457,7 @@ describe("timelineRowHeightSignature", () => {
       ),
     ).not.toBe(base);
     const folded = chapter();
-    expect(timelineRowHeightSignature({ ...folded, expanded: true })).not.toBe(
+    expect(timelineRowHeightSignature({ ...folded, stepsExpanded: true })).not.toBe(
       timelineRowHeightSignature(folded),
     );
     expect(timelineRowHeightSignature({ ...folded, status: "active" })).not.toBe(

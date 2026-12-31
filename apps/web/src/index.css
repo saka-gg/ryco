@@ -1705,9 +1705,21 @@ label:has(> select#reasoning-effort) select {
    after the blocks already shown are styled, so opening a thread, even mid-reply, never
    replays it. Opacity only, so the layout does not move. The duration follows the motion
    scale, which reduced motion (the OS setting or the app's) collapses to 0s. */
-.chat-markdown[data-streaming] > *,
-.chat-markdown[data-streaming] li {
+.chat-markdown[data-streaming="blocks"] > *,
+.chat-markdown[data-streaming="blocks"] li {
   transition: opacity calc(var(--app-motion-duration-stack, 260ms) * 600 / 260) ease-out;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* A transcript message reveals word by word (useSmoothStreamedText): each word fades in over
+   WORD_FADE_MS as it lands, and what is not made of words (code, chips, tables) as one piece.
+   Armed like the rule above, so text already on screen never fades again. */
+.chat-markdown[data-streaming="words"] :is(.md-word, a, :not(pre) > code, img),
+.chat-markdown[data-streaming="words"] > :not(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+  transition: opacity calc(var(--app-motion-duration-stack, 260ms) * 420 / 260) ease-out;
 
   @starting-style {
     opacity: 0;
@@ -2290,7 +2302,7 @@ label:has(> select#reasoning-effort) select {
 }
 /* A steered message joining its turn (SteeredMessageFrame): the bubble settles in, once. The
    duration follows the stack token so reduced motion collapses it; keep it under
-   STEER_ENTER_MS. */
+   ENTRANCE_MS. */
 .steer-enter .steer-message {
   animation: steer-message-enter var(--app-motion-duration-stack, 260ms)
     cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -2324,6 +2336,16 @@ label:has(> select#reasoning-effort) select {
   to {
     transform: rotate(360deg);
   }
+}
+/* The agent took over: the mark leaves, and the header lines up with every other turn's. */
+.worktree-setup-mark {
+  transition:
+    width var(--app-motion-duration-stack, 260ms) cubic-bezier(0.22, 1, 0.36, 1),
+    margin var(--app-motion-duration-stack, 260ms) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.worktree-setup-mark[data-gone="true"] {
+  width: 0;
+  margin-right: calc(var(--spacing) * -2);
 }
 .worktree-setup-mark > * {
   transition:
@@ -2363,9 +2385,249 @@ label:has(> select#reasoning-effort) select {
   }
 }
 
-/* A mark that lands with a small overshoot (PromoteChatDialog). The transcript's chapters
-   (WorkChapterRow) have no motion of their own: a running turn must not draw frames while
-   nothing changes. */
+/* The transcript (MessagesTimeline). Sizes, curves and durations are the approved
+   prototype's; durations are written against the stack token, so reduced motion collapses
+   them. */
+.timeline-text,
+.timeline-text > .chat-markdown,
+.timeline-prose > .chat-markdown {
+  font-size: 0.90625rem;
+  line-height: 1.62;
+}
+.timeline-prose > .chat-markdown {
+  color: color-mix(in srgb, var(--foreground) 88%, transparent);
+}
+
+@keyframes timeline-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* A message just sent. */
+.timeline-send {
+  animation: timeline-rise calc(var(--app-motion-duration-stack, 260ms) * 320 / 260)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* The results of a turn that just finished: chips one after the other, files, actions. */
+.timeline-rise {
+  animation: timeline-rise calc(var(--app-motion-duration-stack, 260ms) * 420 / 260)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--app-motion-duration-stack, 260ms) * var(--rise-delay, 0) * 45 / 260);
+}
+
+/* What takes the place of something just said (a steered message's note). */
+@keyframes timeline-swap {
+  from {
+    opacity: 0;
+  }
+}
+.timeline-swap {
+  animation: timeline-swap calc(var(--app-motion-duration-stack, 260ms) * 300 / 260) ease-out both;
+}
+
+/* The images an agent published (TimelineImages): an empty place while one is made, then the
+   image coming into focus in it. */
+.timeline-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  transition:
+    box-shadow calc(var(--app-motion-duration-stack, 260ms) * 200 / 260),
+    opacity calc(var(--app-motion-duration-stack, 260ms) * 300 / 260);
+}
+.timeline-image > img {
+  transition:
+    filter calc(var(--app-motion-duration-stack, 260ms) * 1100 / 260) cubic-bezier(0.22, 1, 0.36, 1),
+    opacity calc(var(--app-motion-duration-stack, 260ms) * 700 / 260) ease-out,
+    transform calc(var(--app-motion-duration-stack, 260ms) * 1100 / 260)
+      cubic-bezier(0.22, 1, 0.36, 1);
+}
+.timeline-image:not([data-image-focus="done"]) > img {
+  filter: blur(22px) saturate(0.6);
+  opacity: 0;
+  transform: scale(1.12);
+}
+.timeline-image[data-image-focus="half"] > img {
+  opacity: 0.55;
+}
+.timeline-image:not([data-image-focus="done"])::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+      100deg,
+      transparent 35%,
+      color-mix(in srgb, var(--foreground) 9%, transparent) 50%,
+      transparent 65%
+    )
+    100% 0 / 250% 100%;
+  content: "";
+  pointer-events: none;
+  animation: timeline-image-sweep 1.8s steps(36, end) infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+@keyframes timeline-image-sweep {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -20% 0;
+  }
+}
+:root[data-ryco-motion-paused] .timeline-image::after {
+  animation-play-state: paused;
+}
+button.timeline-image:hover {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--foreground) 26%, transparent);
+}
+.timeline-image[data-image-choice="picked"],
+button.timeline-image[data-image-choice="picked"]:hover {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px var(--foreground);
+}
+.timeline-image[data-image-choice="passed"]:not(:hover) {
+  opacity: 0.42;
+}
+.timeline-image-tick {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--foreground);
+  color: var(--background);
+  transform: scale(0);
+  transition: transform calc(var(--app-motion-duration-stack, 260ms) * 320 / 260)
+    cubic-bezier(0.34, 1.45, 0.55, 1);
+}
+.timeline-image-tick > svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+[data-image-choice="picked"] > .timeline-image-tick {
+  transform: none;
+}
+
+/* A turn's work folding under its header, or opening again (turnFoldMotion.ts). Every chapter
+   is a list item of its own, so each one closes for itself. */
+@keyframes turn-work-fold {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.turn-work[data-fold-motion] {
+  display: grid;
+  animation: turn-work-fold calc(var(--app-motion-duration-stack, 260ms) * 340 / 260)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.turn-work[data-fold-motion="opening"] {
+  animation-name: turn-work-unfold;
+}
+@keyframes turn-work-unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+.turn-work[data-fold-motion] > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The steps of an opened group hang off one branch line, which ends at the last of them. */
+.step-branches > * {
+  --branch-x: calc(8px - 0.5px - 1.25rem);
+  position: relative;
+}
+.step-branches > *::before,
+.step-branches > *::after {
+  position: absolute;
+  left: var(--branch-x);
+  content: "";
+  pointer-events: none;
+}
+.step-branches > *::after {
+  top: -14px;
+  bottom: 0;
+  border-left: 1px solid var(--border);
+}
+.step-branches > :first-child::after {
+  top: -10px;
+}
+.step-branches > :last-child::after {
+  bottom: calc(100% - 4px);
+}
+.step-branches > *::before {
+  top: 4px;
+  width: 9px;
+  height: 8px;
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-bottom-left-radius: 8px;
+}
+
+/* What the turn does right now (WorkChapterRow). The transcript's one looping animation: a
+   band that passes over that line in 40 steps every 2s, so a waiting turn draws 20 frames a
+   second of one line of text, and none under reduced motion. */
+.timeline-shimmer {
+  --shimmer-spread: calc(3ch + 40px);
+  --shimmer-band: linear-gradient(
+    110deg,
+    #000 calc(50% - var(--shimmer-spread)),
+    rgb(0 0 0 / 0.2) 50%,
+    #000 calc(50% + var(--shimmer-spread))
+  );
+  mask: var(--shimmer-band) 100% 0 / calc(200% + var(--shimmer-spread) * 2) 100% no-repeat;
+  animation: timeline-shimmer 2s steps(40, end) infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+@keyframes timeline-shimmer {
+  from {
+    mask-position: 100% 0;
+  }
+  to {
+    mask-position: 0 0;
+  }
+}
+:root[data-ryco-motion-paused] .timeline-shimmer {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-send,
+  .timeline-rise,
+  .timeline-swap,
+  .timeline-image::after,
+  .turn-work[data-fold-motion] {
+    animation: none;
+  }
+  .timeline-image,
+  .timeline-image > img,
+  .timeline-image-tick {
+    transition: none;
+  }
+  .timeline-shimmer {
+    mask: none;
+    animation: none;
+  }
+}
+
+/* A mark that lands with a small overshoot (PromoteChatDialog). */
 @keyframes mark-pop {
   0% {
     opacity: 0;

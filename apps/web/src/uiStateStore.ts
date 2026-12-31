@@ -515,8 +515,8 @@ function sanitizePersistedThreadChangedFilesExpanded(
 
     const nextTurns: Record<string, boolean> = {};
     for (const [turnId, expanded] of Object.entries(turns)) {
-      if (turnId && typeof expanded === "boolean" && expanded === false) {
-        nextTurns[turnId] = false;
+      if (turnId && typeof expanded === "boolean") {
+        nextTurns[turnId] = expanded;
       }
     }
 
@@ -593,12 +593,9 @@ export function persistState(state: UiState): void {
     });
     const pinnedThreadKeys = pinnedThreadKeyList(state.pinnedThreadKeys);
     const threadChangedFilesExpandedById = Object.fromEntries(
-      Object.entries(state.threadChangedFilesExpandedById).flatMap(([threadId, turns]) => {
-        const nextTurns = Object.fromEntries(
-          Object.entries(turns).filter(([, expanded]) => expanded === false),
-        );
-        return Object.keys(nextTurns).length > 0 ? [[threadId, nextTurns]] : [];
-      }),
+      Object.entries(state.threadChangedFilesExpandedById).filter(
+        ([, turns]) => Object.keys(turns).length > 0,
+      ),
     );
     window.localStorage.setItem(
       PERSISTED_STATE_KEY,
@@ -1119,51 +1116,20 @@ export function clearThreadUi(state: UiState, threadId: string): UiState {
   };
 }
 
+/** Stores what the user chose for a turn's changed files; without a choice the line decides. */
 export function setThreadChangedFilesExpanded(
   state: UiState,
   threadId: string,
   turnId: string,
   expanded: boolean,
 ): UiState {
-  const currentThreadState = state.threadChangedFilesExpandedById[threadId] ?? {};
-  const currentExpanded = currentThreadState[turnId] ?? true;
-  if (currentExpanded === expanded) {
-    return state;
-  }
-
-  if (expanded) {
-    if (!(turnId in currentThreadState)) {
-      return state;
-    }
-
-    const nextThreadState = { ...currentThreadState };
-    delete nextThreadState[turnId];
-    if (Object.keys(nextThreadState).length === 0) {
-      const nextState = { ...state.threadChangedFilesExpandedById };
-      delete nextState[threadId];
-      return {
-        ...state,
-        threadChangedFilesExpandedById: nextState,
-      };
-    }
-
-    return {
-      ...state,
-      threadChangedFilesExpandedById: {
-        ...state.threadChangedFilesExpandedById,
-        [threadId]: nextThreadState,
-      },
-    };
-  }
-
+  const turns = state.threadChangedFilesExpandedById[threadId];
+  if (turns?.[turnId] === expanded) return state;
   return {
     ...state,
     threadChangedFilesExpandedById: {
       ...state.threadChangedFilesExpandedById,
-      [threadId]: {
-        ...currentThreadState,
-        [turnId]: false,
-      },
+      [threadId]: { ...turns, [turnId]: expanded },
     },
   };
 }

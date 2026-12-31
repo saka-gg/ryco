@@ -11,14 +11,15 @@ import { AgentSpawnRow } from "./AgentSpawnRow";
 
 function Harness(props: {
   model: AgentPanelModel;
+  agentTaskIds?: ReadonlyArray<string>;
   onOpenAgents: () => void;
   onOpenAgent: (agentId: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState<boolean | undefined>(undefined);
   return (
     <div className="w-[640px]">
       <AgentSpawnRow
-        spawn={{ workflowId: null, agentTaskIds: ["a", "b"] }}
+        spawn={{ workflowId: null, agentTaskIds: props.agentTaskIds ?? ["a", "b"] }}
         model={props.model}
         expanded={expanded}
         onExpandedChange={setExpanded}
@@ -28,10 +29,6 @@ function Harness(props: {
     </div>
   );
 }
-
-/** The marker's one line, without its monograms. */
-const markerText = () =>
-  document.querySelector("[data-agent-spawn-row] button .truncate")?.textContent;
 
 describe("AgentSpawnRow", () => {
   let mounted: Awaited<ReturnType<typeof render>> | null = null;
@@ -56,14 +53,14 @@ describe("AgentSpawnRow", () => {
 
     mounted = await render(<Harness model={model} onOpenAgents={vi.fn()} onOpenAgent={vi.fn()} />);
 
-    const row = page.getByRole("button", { name: /2 subagents finished/ });
+    const row = page.getByRole("button", { name: "2 agents finished, 1 failed" });
     await expect.element(row).toBeVisible();
-    expect(markerText()).toBe(
-      "2 subagents finished · fix:window-capture, fix:paste-recall · 1 failed · 1.3M tok",
-    );
+    expect(row.element().getAttribute("title")).toBe("1.3M tokens");
+    // Nobody works: the agents stay behind the line until it is opened.
+    await expect.element(row).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows the latest action, expands in place and opens one agent", async () => {
+  it("lists what each agent is at while they work, opens one, and closes once they are through", async () => {
     const onOpenAgents = vi.fn();
     const onOpenAgent = vi.fn();
     const model = deriveAgentPanelModel({
@@ -86,23 +83,50 @@ describe("AgentSpawnRow", () => {
       <Harness model={model} onOpenAgents={onOpenAgents} onOpenAgent={onOpenAgent} />,
     );
 
-    const row = page.getByRole("button", { name: /Kicked off 2 subagents/ });
+    const row = page.getByRole("button", { name: /2 agents (at work|finished)/ });
     await expect.element(row).toBeVisible();
-    // One line: what started and how many still work; who acted last is the tooltip.
-    expect(markerText()).toBe("Kicked off 2 subagents · 2 working");
-    expect(row.element().getAttribute("title")).toBe(
-      "Trace Ryco worktree flow · Reading ComposerPrimaryActions.tsx",
-    );
+    expect(row.element().textContent).toContain("2 agents at work");
     expect(row.element().getBoundingClientRect().height).toBeLessThanOrEqual(32);
-    expect(document.querySelectorAll("[data-agent-row]")).toHaveLength(0);
-
-    await row.click();
     await expect.element(row).toHaveAttribute("aria-expanded", "true");
-    expect(document.querySelectorAll("[data-agent-row]")).toHaveLength(2);
+    const lines = [...document.querySelectorAll<HTMLElement>("[data-agent-row]")];
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => line.textContent).join()).toContain("Running Show repo HEAD");
 
     await page.getByRole("button", { name: /Open Trace t3code worktree flow/ }).click();
     expect(onOpenAgent).toHaveBeenCalledWith("a");
-    await page.getByRole("button", { name: "Open the Agents panel" }).click();
+    // Every agent is listed: nothing more to look for in the panel.
+    expect(document.body.textContent).not.toContain("Agents panel");
+
+    await mounted.rerender(
+      <Harness
+        model={deriveAgentPanelModel({
+          agents: ["a", "b"].map((id) =>
+            makeRuntimeAgent(id, { title: `Agent ${id}`, status: "completed" }),
+          ),
+        })}
+        onOpenAgents={onOpenAgents}
+        onOpenAgent={onOpenAgent}
+      />,
+    );
+    // It stays open for a moment, so the last one is seen to finish.
+    await expect.element(row).toMatchTextContent("2 agents finished");
+    await expect.element(row).toHaveAttribute("aria-expanded", "true");
+    await expect.element(row).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("points to the Agents panel for the agents it does not list", async () => {
+    const onOpenAgents = vi.fn();
+    mounted = await render(
+      <Harness
+        agentTaskIds={["a", "b", "c", "d"]}
+        model={deriveAgentPanelModel({
+          agents: ["a", "b"].map((id) => makeRuntimeAgent(id, { title: `Agent ${id}` })),
+        })}
+        onOpenAgents={onOpenAgents}
+        onOpenAgent={vi.fn()}
+      />,
+    );
+    await page.getByRole("button", { name: "2 more in the Agents panel" }).click();
     expect(onOpenAgents).toHaveBeenCalledOnce();
   });
 });

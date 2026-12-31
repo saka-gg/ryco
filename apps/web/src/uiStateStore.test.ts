@@ -455,10 +455,10 @@ describe("uiStateStore pure functions", () => {
       },
       threadChangedFilesExpandedById: {
         [thread1]: {
-          "turn-1": false,
+          "turn-1": true,
         },
         [thread2]: {
-          "turn-2": false,
+          "turn-2": true,
         },
       },
       threadTurnFoldExpandedById: {
@@ -481,7 +481,7 @@ describe("uiStateStore pure functions", () => {
     });
     expect(next.threadChangedFilesExpandedById).toEqual({
       [thread1]: {
-        "turn-1": false,
+        "turn-1": true,
       },
     });
     expect(next.threadTurnFoldExpandedById).toEqual({
@@ -781,7 +781,7 @@ describe("uiStateStore pure functions", () => {
       makeUiState({
         pinnedThreadKeys: { "local:previous": true, "remote:removed": true },
         threadLastVisitedAtById: { "local:previous": "2026-09-10T00:00:00.000Z" },
-        threadChangedFilesExpandedById: { "local:previous": { turn: false } },
+        threadChangedFilesExpandedById: { "local:previous": { turn: true } },
       }),
       "My projects",
       ["local:/work"],
@@ -844,7 +844,7 @@ describe("uiStateStore pure functions", () => {
       },
       threadChangedFilesExpandedById: {
         [thread1]: {
-          "turn-1": false,
+          "turn-1": true,
         },
       },
       threadTurnFoldExpandedById: {
@@ -864,32 +864,17 @@ describe("uiStateStore pure functions", () => {
     expect(next.threadWorkGroupExpandedById).toEqual({});
   });
 
-  it("setThreadChangedFilesExpanded stores collapsed turns per thread", () => {
+  it("setThreadChangedFilesExpanded stores each choice, and nothing twice", () => {
     const thread1 = ThreadId.make("thread-1");
-    const initialState = makeUiState();
 
-    const next = setThreadChangedFilesExpanded(initialState, thread1, "turn-1", false);
+    const opened = setThreadChangedFilesExpanded(makeUiState(), thread1, "turn-1", true);
+    expect(opened.threadChangedFilesExpandedById).toEqual({ [thread1]: { "turn-1": true } });
+    expect(setThreadChangedFilesExpanded(opened, thread1, "turn-1", true)).toBe(opened);
 
-    expect(next.threadChangedFilesExpandedById).toEqual({
-      [thread1]: {
-        "turn-1": false,
-      },
+    const closed = setThreadChangedFilesExpanded(opened, thread1, "turn-2", false);
+    expect(closed.threadChangedFilesExpandedById).toEqual({
+      [thread1]: { "turn-1": true, "turn-2": false },
     });
-  });
-
-  it("setThreadChangedFilesExpanded removes thread overrides when expanded again", () => {
-    const thread1 = ThreadId.make("thread-1");
-    const initialState = makeUiState({
-      threadChangedFilesExpandedById: {
-        [thread1]: {
-          "turn-1": false,
-        },
-      },
-    });
-
-    const next = setThreadChangedFilesExpanded(initialState, thread1, "turn-1", true);
-
-    expect(next.threadChangedFilesExpandedById).toEqual({});
   });
 
   it("setThreadWorkEntryExpanded stores per-entry expand state under the thread key", () => {

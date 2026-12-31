@@ -2,6 +2,7 @@ import { CompletionReturnRepository } from "../../persistence/Layers/AgentContro
 import { callbackRepositories, pendingCallbackInvalidation } from "../approvalResponses.ts";
 import { derivePendingProviderCallbackRequests } from "@ryco/shared/threadActivity";
 import { ServerConfig } from "../../config.ts";
+import { generatedImageAttachment, generatedImageMessageId } from "../../generatedImage.ts";
 import { mcpAppMessageId, mcpAppSnapshotAttachment } from "../../mcpApps/McpAppSnapshot.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import {
@@ -238,34 +239,39 @@ const make = Effect.gen(function* () {
     return thread === undefined || thread.deletedAt !== null ? undefined : thread;
   });
 
-  const deliverMcpApp = Effect.fn("ProviderRuntimeIngestion.deliverMcpApp")(function* (input: {
-    readonly event: Extract<ProviderRuntimeEvent, { readonly type: "item.completed" }>;
-    readonly threadId: ThreadId;
-    readonly createdAt: string;
-  }) {
-    const reference = input.event.payload.mcpApp;
-    if (reference === undefined) return;
-    const attachment = mcpAppSnapshotAttachment(input.threadId, reference);
-    if (attachment === undefined) {
-      yield* Effect.logWarning("Ignored an MCP app snapshot of another thread.", {
-        threadId: input.threadId,
+  /** Shows an attachment an adapter stored for a finished item as an assistant message, once. */
+  const deliverItemAttachment = Effect.fn("ProviderRuntimeIngestion.deliverItemAttachment")(
+    function* (input: {
+      readonly event: Extract<ProviderRuntimeEvent, { readonly type: "item.completed" }>;
+      readonly threadId: ThreadId;
+      readonly createdAt: string;
+      readonly kind: "mcp-app" | "generated-image";
+      readonly messageId: MessageId;
+      /** Undefined when the item named another thread's attachment. */
+      readonly attachment: ChatAttachment | undefined;
+    }) {
+      const { event, threadId, kind, messageId, attachment } = input;
+      if (attachment === undefined) {
+        yield* Effect.logWarning("Ignored an item's attachment of another thread.", {
+          threadId,
+          kind,
+        });
+        return;
+      }
+      if ((yield* loadThreadMessage(threadId, messageId)) !== undefined) return;
+      const turnId = toTurnId(event.turnId);
+      yield* orchestrationEngine.dispatch({
+        type: "thread.message.assistant.complete",
+        commandId: providerCommandId(event, kind, String(messageId)),
+        threadId,
+        messageId,
+        text: " ",
+        attachments: [attachment],
+        ...(turnId ? { turnId } : {}),
+        createdAt: input.createdAt,
       });
-      return;
-    }
-    const messageId = mcpAppMessageId(reference.app.toolCallId);
-    if ((yield* loadThreadMessage(input.threadId, messageId)) !== undefined) return;
-    const turnId = toTurnId(input.event.turnId);
-    yield* orchestrationEngine.dispatch({
-      type: "thread.message.assistant.complete",
-      commandId: providerCommandId(input.event, "mcp-app", String(messageId)),
-      threadId: input.threadId,
-      messageId,
-      text: " ",
-      attachments: [attachment],
-      ...(turnId ? { turnId } : {}),
-      createdAt: input.createdAt,
-    });
-  });
+    },
+  );
 
   // Narrow projection reads for the event path. Message ends, approvals and turn boundaries need
   // one message, one plan, one turn's assistant state or the request lifecycle rows, never the
@@ -2247,7 +2253,31 @@ const make = Effect.gen(function* () {
         event.payload.mcpApp !== undefined &&
         !isSubagentProviderThread
       ) {
-        yield* deliverMcpApp({ event, threadId: thread.id, createdAt: now });
+        yield* deliverItemAttachment({
+          event,
+          threadId: thread.id,
+          createdAt: now,
+          kind: "mcp-app",
+          messageId: mcpAppMessageId(event.payload.mcpApp.app.toolCallId),
+          attachment: mcpAppSnapshotAttachment(thread.id, event.payload.mcpApp),
+        });
+      }
+
+      // An image the provider generated: the same, one message per item.
+      if (
+        event.type === "item.completed" &&
+        event.payload.generatedImage !== undefined &&
+        event.itemId !== undefined &&
+        !isSubagentProviderThread
+      ) {
+        yield* deliverItemAttachment({
+          event,
+          threadId: thread.id,
+          createdAt: now,
+          kind: "generated-image",
+          messageId: generatedImageMessageId(event.itemId),
+          attachment: generatedImageAttachment(thread.id, event.payload.generatedImage),
+        });
       }
 
       if (event.type === "subagent.completed") {

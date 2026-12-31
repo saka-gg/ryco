@@ -34,7 +34,6 @@ import { startSelectionChat } from "../lib/selectionChat";
 import { registerIdleMemoryTrim } from "../lib/idleMemoryTrim";
 import { appendDelegationReply } from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { DelegationReplyHandler } from "./chat/InterThreadMessageRow";
-import { TranscriptSelectionActions } from "./chat/TranscriptSelectionActions";
 import {
   appendQuoteCitation,
   appendSelectionQuote,
@@ -352,7 +351,6 @@ import { LazyEmptyChatBackground } from "./chat/lazyEmptyChatBackground";
 import { NewThreadHero } from "./chat/NewThreadHero";
 import { ThreadHistorySkeleton } from "./chat/ThreadHistorySkeleton";
 import { NewThreadWorkLocation } from "./chat/NewThreadWorkLocation";
-import { ThreadMessageSearchBar } from "./chat/ThreadMessageSearchBar";
 import {
   buildThreadMessageSearchOccurrences,
   clampThreadMessageSearchIndex,
@@ -394,7 +392,17 @@ import { usePromptLinkCheckoutBannerItem } from "./chat/promptLinkCheckoutBanner
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { useSnoozeBannerItem } from "./chat/snoozeBanner";
 import { useGuestShareSurface } from "./chat/guestShare/useGuestShareSurface";
-import { useUsageLimitBannerItem } from "./chat/usageLimitBanner";
+import { usageLimitBannerItem, useUsageLimitPause } from "./chat/usageLimitBanner";
+import {
+  isPendingQuestionResponding,
+  type PendingQuestionControls,
+} from "./chat/usePendingQuestion";
+import type { HtmlRenderOpenRequest, HtmlRenderTarget } from "./chat/HtmlRenderDialog";
+import {
+  createPageCitation,
+  serializeQuoteCitation,
+  type QuoteCitation,
+} from "@ryco/shared/quoteCitations";
 import { useNewThreadUsageFallbackBannerItem } from "./chat/newThreadUsageFallback";
 import {
   CONTINUE_AFTER_FAILURE_PROMPT,
@@ -422,8 +430,12 @@ import {
   LazyComputerBetaPreview,
   LazyContextHandoffInspectionPanel,
   LazyExpandedImageDialog,
+  LazyDraftDeviceProjectDialog,
+  LazyPageViewer,
   LazyPullRequestThreadDialog,
   LazySideChatPanel,
+  LazyThreadMessageSearchBar,
+  LazyTranscriptSelectionActions,
 } from "./chat/chatViewLazySurfaces";
 import { WorkspaceMiniPlayerHost } from "../deviceWorkspace/WorkspaceMiniPlayerHost";
 import { notifySurfaceLoadFailure } from "./ui/surfaceLoadFailure";
@@ -582,7 +594,6 @@ import {
   hostedComposerExecutionTargets,
   type ChatExecutionCandidate,
 } from "./chat/ExecutionTarget.logic";
-import { DraftDeviceProjectDialog } from "./chat/DraftDeviceProjectDialog";
 import { RightPanelSheet } from "./RightPanelSheet";
 import { Button } from "./ui/button";
 import {
@@ -852,6 +863,9 @@ export default function ChatView(props: ChatViewProps) {
   const composerRef = useComposerHandleContext() ?? localComposerRef;
   const readComposer = useCallback(() => composerRef.current, [composerRef]);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
+  // A page an agent published, shown over the chat.
+  const [openPage, setOpenPage] = useState<HtmlRenderOpenRequest | null>(null);
+  const closePage = useCallback(() => setOpenPage(null), []);
   const [optimisticUserMessages, setOptimisticUserMessages] = useState<ChatMessage[]>([]);
   const [threadMessageSearchQuery, setThreadMessageSearchQuery] = useState("");
   const [threadMessageSearchFocusRequestId, setThreadMessageSearchFocusRequestId] = useState(0);
@@ -2494,6 +2508,29 @@ export default function ChatView(props: ChatViewProps) {
     promptRef,
     onRespondToUserInput,
   });
+  const pendingQuestion = useMemo<PendingQuestionControls | null>(
+    () =>
+      activePendingUserInput === null || presentationTier === "phone"
+        ? null
+        : {
+            prompt: activePendingUserInput,
+            isResponding:
+              activePendingIsResponding || isPendingQuestionResponding(activePendingUserInput, []),
+            answers: activePendingDraftAnswers,
+            questionIndex: activePendingQuestionIndex,
+            onToggleOption: onSelectActivePendingUserInputOption,
+            onAdvance: onAdvanceActivePendingUserInput,
+          },
+    [
+      activePendingDraftAnswers,
+      activePendingIsResponding,
+      activePendingQuestionIndex,
+      activePendingUserInput,
+      onAdvanceActivePendingUserInput,
+      onSelectActivePendingUserInputOption,
+      presentationTier,
+    ],
+  );
   const activeProposedPlan = useMemo(() => {
     if (!latestTurnSettled) {
       return null;
@@ -3097,14 +3134,19 @@ export default function ChatView(props: ChatViewProps) {
       queueView.rows.length,
     ],
   );
-  const usageLimitBannerItem = useUsageLimitBannerItem({
-    // The web phone tier is frozen: no new banners there.
+  const usageLimitPause = useUsageLimitPause({
+    // The web phone tier is frozen: nothing new there.
     thread: isServerThread && presentationTier !== "phone" ? (activeThread ?? null) : null,
     environmentId: activeThread?.environmentId ?? null,
     serverConfig,
     dispatchAllowed: dispatchCapability.allowed,
     snoozeEligibility: usageLimitSnoozeEligibility,
   });
+  // The timeline says why the thread stopped; with warnings off, one line in the composer does.
+  const quietUsageLimitBannerItem = useMemo(
+    () => (usageLimitPause?.quiet ? usageLimitBannerItem(usageLimitPause) : null),
+    [usageLimitPause],
+  );
   const newThreadUsageFallbackBannerItem = useNewThreadUsageFallbackBannerItem({
     // The web phone tier is frozen: no new banners there.
     draftId: presentationTier !== "phone" ? draftId : null,
@@ -3127,7 +3169,7 @@ export default function ChatView(props: ChatViewProps) {
   const composerBannerStackItems = useMemo<ComposerBannerStackItem[]>(() => {
     const baseItems = [
       ...(guestShareBannerItem ? [guestShareBannerItem] : []),
-      ...(usageLimitBannerItem ? [usageLimitBannerItem] : []),
+      ...(quietUsageLimitBannerItem ? [quietUsageLimitBannerItem] : []),
       ...(newThreadUsageFallbackBannerItem ? [newThreadUsageFallbackBannerItem] : []),
       ...composerBannerItems,
       ...(snoozeBannerItem ? [snoozeBannerItem] : []),
@@ -3160,7 +3202,7 @@ export default function ChatView(props: ChatViewProps) {
     guestShareBannerItem,
     newThreadUsageFallbackBannerItem,
     snoozeBannerItem,
-    usageLimitBannerItem,
+    quietUsageLimitBannerItem,
     visibleProviderStatusNotice,
   ]);
 
@@ -4378,6 +4420,7 @@ export default function ChatView(props: ChatViewProps) {
     });
     // A send's local dispatch is kept per thread: back on it, it still shows busy.
     setExpandedImage(null);
+    setOpenPage(null);
   }, [draftId, threadId]);
 
   const closeExpandedImage = useCallback(() => {
@@ -6987,6 +7030,30 @@ export default function ChatView(props: ChatViewProps) {
       settings,
     ],
   );
+  const quoteInComposer = (citation: QuoteCitation) => {
+    const prompt = readComposer()?.getSendContext().prompt ?? promptRef.current;
+    const nextPrompt = prompt.includes(serializeQuoteCitation(citation))
+      ? prompt
+      : appendQuoteCitation(prompt, citation);
+    promptRef.current = nextPrompt;
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    readComposer()?.resetCursorState({
+      prompt: nextPrompt,
+      cursor: nextPrompt.length,
+      detectTrigger: false,
+    });
+    scheduleComposerFocus();
+  };
+  const askForPageChange = (target: HtmlRenderTarget) => {
+    if (!activeThreadRef || !target.messageId) return;
+    quoteInComposer(
+      createPageCitation({
+        source: activeThreadRef,
+        messageId: target.messageId,
+        title: target.htmlRender.title,
+      }),
+    );
+  };
   const onExpandTimelineImage = useCallback((preview: ExpandedImagePreview) => {
     setExpandedImage(preview);
   }, []);
@@ -7376,6 +7443,48 @@ export default function ChatView(props: ChatViewProps) {
       },
     },
   );
+  const pageViewerReady = useLazyComponentReady(LazyPageViewer, openPage !== null, {
+    onLoadError: (error) => {
+      const page = openPage;
+      closePage();
+      notifySurfaceLoadFailure(
+        "page",
+        error,
+        () => {
+          if (page) setOpenPage(page);
+        },
+        activeThreadRef,
+      );
+    },
+  });
+  const selectionActionsReady = useLazyComponentReady(
+    LazyTranscriptSelectionActions,
+    !isPhoneTier && activeThreadRef !== null,
+    {
+      onLoadError: (error, retry) => notifySurfaceLoadFailure("text selection menu", error, retry),
+    },
+  );
+  usePreloadWhenIdle(LazyThreadMessageSearchBar, true);
+  const searchBarReady = useLazyComponentReady(
+    LazyThreadMessageSearchBar,
+    threadMessageSearchOpen,
+    {
+      onLoadError: (error) => {
+        closeThreadMessageSearch();
+        notifySurfaceLoadFailure(
+          "chat search",
+          error,
+          () => setThreadMessageSearchOpen(true),
+          activeThreadRef,
+        );
+      },
+    },
+  );
+  const draftDeviceDialogReady = useLazyComponentReady(
+    LazyDraftDeviceProjectDialog,
+    hostedDraftTarget.pending !== null,
+    { onLoadError: (error, retry) => notifySurfaceLoadFailure("device's projects", error, retry) },
+  );
   // An agent's secret requests: a private card per request, loaded only for threads that asked,
   // and off the frozen phone tier (apps/mobile owns the native card).
   const showSecretRequests =
@@ -7652,8 +7761,8 @@ export default function ChatView(props: ChatViewProps) {
       data-mutation-ready={String(dispatchCapability.allowed)}
       className="app-content-surface relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
-      {!isPhoneTier && activeThreadRef ? (
-        <TranscriptSelectionActions
+      {!isPhoneTier && activeThreadRef && selectionActionsReady ? (
+        <LazyTranscriptSelectionActions
           key={`selection-actions:${activeThreadKey}`}
           containerRef={chatShellRef}
           source={activeThreadRef}
@@ -7667,20 +7776,7 @@ export default function ChatView(props: ChatViewProps) {
             !isChatContext
           }
           canUseWorktree={isGitRepo && !!activeThreadBranch}
-          onCurrent={(citation) => {
-            const nextPrompt = appendQuoteCitation(
-              readComposer()?.getSendContext().prompt ?? promptRef.current,
-              citation,
-            );
-            promptRef.current = nextPrompt;
-            setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-            readComposer()?.resetCursorState({
-              prompt: nextPrompt,
-              cursor: nextPrompt.length,
-              detectTrigger: false,
-            });
-            scheduleComposerFocus();
-          }}
+          onCurrent={quoteInComposer}
           onSide={(citation) => {
             if (!isServerThread || !sideChatCapability.allowed) return;
             const key = scopedThreadKey(activeThreadRef);
@@ -7963,6 +8059,18 @@ export default function ChatView(props: ChatViewProps) {
                   onOpenHtmlRender={
                     presentationTier !== "phone" && isServerThread ? onOpenHtmlRender : undefined
                   }
+                  onOpenPage={isPhoneTier ? undefined : setOpenPage}
+                  pendingQuestion={pendingQuestion}
+                  turnWait={
+                    isPhoneTier
+                      ? null
+                      : activePendingApproval
+                        ? "approval"
+                        : pendingQuestion
+                          ? "question"
+                          : null
+                  }
+                  usageLimitPause={usageLimitPause?.quiet ? null : usageLimitPause}
                   markdownCwd={gitCwd ?? undefined}
                   resolvedTheme={resolvedTheme}
                   timestampFormat={timestampFormat}
@@ -7990,15 +8098,14 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onReplyToDelegation: replyToDelegation }
                     : {})}
                   {...(offerThreadFork ? { onForkFromMessage } : {})}
-                  providerDriverKind={selectedProvider}
                 />
               </HeldSendTimelineContext>
             ) : (
               <div aria-hidden className="flex min-h-0 flex-1" />
             )}
 
-            {threadMessageSearchOpen ? (
-              <ThreadMessageSearchBar
+            {threadMessageSearchOpen && searchBarReady ? (
+              <LazyThreadMessageSearchBar
                 query={threadMessageSearchQuery}
                 focusRequestId={threadMessageSearchFocusRequestId}
                 matchCount={threadMessageSearchMatchCount}
@@ -8455,6 +8562,23 @@ export default function ChatView(props: ChatViewProps) {
               contained
             />
           ) : null}
+          {!isPhoneTier && openPage && pageViewerReady && activeThread ? (
+            <LazyPageViewer
+              key={openPage.target.attachment.id}
+              request={openPage}
+              messages={activeThread.messages}
+              onClose={closePage}
+              onAskForChange={activePendingUserInput ? undefined : askForPageChange}
+              onOpenBeside={
+                isServerThread
+                  ? (target) => {
+                      if (target.messageId)
+                        onOpenHtmlRender(target.messageId, target.attachment.id);
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
           <CheckpointRevertChoiceDialog
             request={revertChoice.request}
             onSettle={settleRevertChoice}
@@ -8542,8 +8666,8 @@ export default function ChatView(props: ChatViewProps) {
       </div>
       {/* end horizontal flex container */}
 
-      {hostedDraftTarget.pending ? (
-        <DraftDeviceProjectDialog
+      {hostedDraftTarget.pending && draftDeviceDialogReady ? (
+        <LazyDraftDeviceProjectDialog
           key={hostedDraftTarget.pending.environmentId}
           {...hostedDraftTarget.pending}
           onCancel={hostedDraftTarget.cancel}

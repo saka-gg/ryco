@@ -43,6 +43,12 @@ import {
 
 export const CONTEXT_COMPACTION_ACTIVITY_KIND = "context-compaction";
 
+/**
+ * A compaction that runs or ended without one. A kind of its own: clients that know only
+ * `context-compaction` say "Context compacted" for every row of it.
+ */
+export const UNFINISHED_COMPACTION_ACTIVITY_KIND = "context-compaction.unfinished";
+
 /** The message a client sends to ask the thread's provider to compact its own context. */
 export const NATIVE_COMPACTION_COMMAND = "/compact";
 
@@ -70,7 +76,10 @@ const decodeContextHandoffActivityPayload = Schema.decodeUnknownSync(ContextHand
 export function isContextCompactionActivity(
   activity: Pick<OrchestrationThreadActivity, "kind">,
 ): boolean {
-  return hasActivityKind(activity, CONTEXT_COMPACTION_ACTIVITY_KIND);
+  return (
+    hasActivityKind(activity, CONTEXT_COMPACTION_ACTIVITY_KIND) ||
+    hasActivityKind(activity, UNFINISHED_COMPACTION_ACTIVITY_KIND)
+  );
 }
 
 export function isTerminalContextHandoffActivity(

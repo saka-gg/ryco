@@ -153,6 +153,8 @@ export function TranscriptSelectionActions(props: Props) {
     document.addEventListener("pointerup", capture);
     document.addEventListener("pointerdown", pointerDown);
     document.addEventListener("keydown", keyDown);
+    // This loads after the transcript: text may have been selected by then.
+    capture();
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("keydown", shortcut, true);

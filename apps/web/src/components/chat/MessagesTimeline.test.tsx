@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   TurnId,
 } from "@ryco/contracts";
-import { createRef } from "react";
+import { createRef, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { LegendListRef } from "@legendapp/list/react";
@@ -66,11 +66,14 @@ vi.mock("./StreamedMessageMarkdown", async () => {
       text,
     StreamedMessageMarkdown: ({
       routeThreadKey: _routeThreadKey,
-      streamingMessageId: _streamingMessageId,
+      message: _message,
+      revealLedger: _revealLedger,
       ...props
-    }: { routeThreadKey: string; streamingMessageId: unknown } & Parameters<
+    }: { routeThreadKey: string; message: unknown; revealLedger: unknown } & Parameters<
       typeof ChatMarkdown
     >[0]) => <ChatMarkdown {...props} />,
+    AfterReveal: (props: { children: (justRevealed: boolean) => ReactNode }) =>
+      props.children(false),
   };
 });
 
@@ -309,13 +312,23 @@ describe("MessagesTimeline", () => {
               createdAt: "2026-03-17T19:12:28.000Z",
               label: "Context compacted",
               turnId: null,
+              state: "compacted",
+              compaction: {
+                trigger: "auto",
+                tokensBefore: 184_000,
+                tokensAfter: 31_000,
+                durationMs: 4_000,
+                keptMessages: null,
+                summary: null,
+              },
             },
           },
         ]}
       />,
     );
 
-    expect(markup).toContain("Context compacted");
+    expect(markup).toContain("Chat compacted");
+    expect(markup).toContain("184k to 31k tokens");
     expect(markup).not.toContain("Work log");
   });
 
@@ -381,7 +394,6 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain("to Claude Work Fable 5. Completed");
     expect(markup).toContain("A Very Long Local Model Label That Must Truncate Responsively");
     expect(markup).toContain(">LP<");
-    expect(markup).toContain("lucide-arrow-left-right");
     expect(markup).toContain("lucide-arrow-right");
     expect(markup).not.toContain("Work log");
     expect(markup).not.toContain("data-message-id");
@@ -829,13 +841,15 @@ describe("MessagesTimeline", () => {
       );
       const reply = markup.slice(markup.indexOf('data-message-id="reply"'));
       expect(reply).toContain("Revenue doubled.");
-      const cards = reply.match(/<button[^>]*data-html-render-card=""[^>]*>[\s\S]*?<\/button>/g)!;
+      const cards = reply.match(
+        /<button[^>]*data-html-render-card="page"[^>]*>[\s\S]*?<\/button>/g,
+      )!;
       expect(cards).toHaveLength(2);
       expect(cards[0]).toContain('aria-label="Open Chart"');
-      // Explicit size (no layout shift), decorative, decoded off the main thread.
+      // Decorative, in a box of a fixed size, decoded off the main thread.
       expect(cards[0]).toMatch(
         new RegExp(
-          `<img src="${light.replace(/[+/]/g, "\\$&")}" alt="" width="72" height="45" loading="lazy" decoding="async"`,
+          `<img src="${light.replace(/[+/]/g, "\\$&")}" alt="" loading="lazy" decoding="async"`,
         ),
       );
       expect(cards[0]).not.toContain(dark);

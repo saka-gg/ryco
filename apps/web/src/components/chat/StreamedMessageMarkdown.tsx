@@ -1,10 +1,18 @@
 import { parseScopedThreadKey } from "@ryco/client-runtime/scoped";
 import type { MessageId } from "@ryco/contracts";
-import type { ComponentProps } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import { useStore } from "../../store";
 import { selectThreadMessageText } from "../../storeSelectors";
+import type { ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
+import type { StreamRevealLedger } from "./streamReveal";
 
 /**
  * The text a transcript row shows for a message that may be streaming. The chat
@@ -31,22 +39,49 @@ export function useStreamedMessageText(
 /**
  * `ChatMarkdown` for a transcript message: the one part of the chat that
  * follows streamed text. It renders `ChatMarkdown` where the row did, so the
- * streaming smoothing and the deferred markdown parse stay with the message.
+ * reveal and the deferred markdown parse stay with the message.
  */
 export function StreamedMessageMarkdown({
   routeThreadKey,
-  streamingMessageId,
+  message,
+  isStreaming,
+  revealLedger,
   text,
   ...markdownProps
-}: ComponentProps<typeof ChatMarkdown> & {
+}: Omit<ComponentProps<typeof ChatMarkdown>, "reveal" | "isStreaming"> & {
   readonly routeThreadKey: string;
-  /** The message's id while it streams, else null (the store selector then reads nothing). */
-  readonly streamingMessageId: MessageId | null;
+  readonly message: Pick<ChatMessage, "id" | "createdAt" | "streaming">;
+  /** Renders the text as still growing; the row may know it before the message says so. */
+  readonly isStreaming: boolean;
+  readonly revealLedger: StreamRevealLedger;
 }) {
+  const { id, createdAt } = message;
+  const reveal = useMemo(() => revealLedger.revealOf(id, createdAt), [createdAt, id, revealLedger]);
   return (
-    <ChatMarkdown
-      {...markdownProps}
-      text={useStreamedMessageText(routeThreadKey, streamingMessageId, text)}
-    />
+    <div className="timeline-prose">
+      <ChatMarkdown
+        {...markdownProps}
+        isStreaming={isStreaming}
+        reveal={reveal}
+        text={useStreamedMessageText(routeThreadKey, message.streaming ? id : null, text)}
+      />
+    </div>
   );
+}
+
+/** What follows a message's text, once the text is there to be followed (at once if `immediate`). */
+export function AfterReveal(props: {
+  readonly messageId: MessageId;
+  readonly revealLedger: StreamRevealLedger;
+  readonly immediate?: boolean;
+  readonly children: (justRevealed: boolean) => ReactNode;
+}) {
+  const { messageId, revealLedger, immediate = false } = props;
+  const revealing = useSyncExternalStore(
+    revealLedger.subscribe,
+    () => !immediate && revealLedger.isRevealing(messageId),
+  );
+  const [waited, setWaited] = useState(revealing);
+  if (revealing && !waited) setWaited(true);
+  return revealing ? null : props.children(waited);
 }

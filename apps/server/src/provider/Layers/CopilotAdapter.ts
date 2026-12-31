@@ -316,6 +316,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             },
             {
               ...(currentTurnId ? { turnId: currentTurnId } : {}),
+              ...(typeof request.toolCallId === "string" ? { itemId: request.toolCallId } : {}),
               requestId,
             },
           ).pipe(Effect.flatMap((event) => emit([event]))),

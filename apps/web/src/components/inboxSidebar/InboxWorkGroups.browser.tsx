@@ -327,7 +327,7 @@ describe("Inbox work groups across machines", () => {
   it("drops the second click of a double click", async () => {
     const mounted = await render(<Inbox onOpenThread={onOpenThread} />);
     try {
-      await card("Migrate staging").getByRole("button", { name: "Decline" }).dblClick();
+      await card("Migrate staging").getByRole("button", { name: "Deny" }).dblClick();
       await vi.waitFor(() => expect(dispatchCommand).toHaveBeenCalled());
       expect(dispatchCommand).toHaveBeenCalledOnce();
       expect(dispatchCommand.mock.calls[0]![0]).toMatchObject({ decision: "decline" });

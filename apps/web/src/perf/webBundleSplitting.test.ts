@@ -347,7 +347,7 @@ describe("web bundle splitting boundaries", () => {
       "routes/__root.tsx",
       "components/AppSidebarLayout.tsx",
       "components/shell/phone/PhoneSettingsSurface.tsx",
-      "components/chat/AttachmentDocumentPreview.tsx",
+      "components/chat/AttachmentDocumentDialog.tsx",
     ]);
     const srcRoot = new URL("../", import.meta.url);
     const entries = await readdir(srcRoot, { recursive: true });

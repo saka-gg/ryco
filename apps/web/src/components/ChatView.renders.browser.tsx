@@ -351,7 +351,7 @@ describe("ChatView render cost while a reply streams", () => {
     const snapshot = createStreamingSnapshot({ withToolStep: true });
     const mounted = await mountChatView({ viewport: DEFAULT_VIEWPORT, snapshot });
     try {
-      await expect.element(page.getByText("bun run typecheck").first()).toBeInTheDocument();
+      await expect.element(page.getByText("Ran bun run typecheck")).toBeInTheDocument();
       await waitForQuiescence();
       const baseline = readRenderCounts();
 
@@ -375,33 +375,31 @@ describe("ChatView render cost while a reply streams", () => {
     }
   });
 
-  it("keeps a folded chapter's title live while its paragraph still streams", async () => {
+  it("keeps an earlier paragraph live while it still streams", async () => {
     const snapshot = createStreamingSnapshot({ withToolStep: true });
     const mounted = await mountChatView({ viewport: DEFAULT_VIEWPORT, snapshot });
     const nextParagraphId = "msg-assistant-next-paragraph" as MessageId;
-    const foldedTitle = () =>
+    const earlierParagraph = () =>
       document.querySelector(
-        `section[data-message-id="${STREAM_MESSAGE_ID}"][data-chapter-open="false"]`,
+        `section[data-message-id="${STREAM_MESSAGE_ID}"][data-chapter-status="done"]`,
       )?.textContent ?? "";
     try {
-      await expect.element(page.getByText("bun run typecheck").first()).toBeInTheDocument();
+      await expect.element(page.getByText("Ran bun run typecheck")).toBeInTheDocument();
       await waitForQuiescence();
 
       applyReplyDelta(0, "Planning the change");
       await nextFrame();
-      // A newer paragraph opens the next chapter, which folds this one.
+      // A newer paragraph opens the next chapter, which ends this one.
       applyReplyDelta(1, "Next paragraph.", true, nextParagraphId);
-      // A working turn tucks its finished chapters behind "N earlier steps".
-      await page.getByRole("button", { name: /earlier steps?$/u }).click();
-      await vi.waitFor(() => expect(foldedTitle()).toContain("Planning the change"));
-      // The folded paragraph streams on. Its first delta names it the turn's
+      await vi.waitFor(() => expect(earlierParagraph()).toContain("Planning the change"));
+      // The earlier paragraph streams on. Its first delta names it the turn's
       // reply again (structure); the next one changes only text, so the chat
-      // view holds and only the title's own read can follow it.
+      // view holds and only the paragraph's own read can follow it.
       applyReplyDelta(2, " carefully");
-      await vi.waitFor(() => expect(foldedTitle()).toContain("Planning the change carefully"));
+      await vi.waitFor(() => expect(earlierParagraph()).toContain("Planning the change carefully"));
       applyReplyDelta(3, " and slowly");
       await vi.waitFor(() =>
-        expect(foldedTitle()).toContain("Planning the change carefully and slowly"),
+        expect(earlierParagraph()).toContain("Planning the change carefully and slowly"),
       );
     } finally {
       await mounted.cleanup();

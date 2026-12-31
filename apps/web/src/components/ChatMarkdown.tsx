@@ -81,7 +81,8 @@ import {
 import { orderItemsByPreferredIds } from "./Sidebar.logic";
 import { getProjectOrderKey } from "../logicalProject";
 import { useUiStateStore } from "../uiStateStore";
-import { useSmoothStreamedText } from "../hooks/useSmoothStreamedText";
+import { useSmoothStreamedText, type TextReveal } from "../hooks/useSmoothStreamedText";
+import { WordFadeContext } from "./chat/wordFadeContext";
 import {
   isPlainLinkClick,
   resolveMarkdownChangeRequestCheckout,
@@ -113,6 +114,8 @@ interface ChatMarkdownProps {
    * arrive after the message is on screen fade in.
    */
   smoothStreaming?: boolean;
+  /** Reveals a transcript message word by word, also past the end of its stream. */
+  reveal?: TextReveal | undefined;
   skills?: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
   searchHighlight?: Omit<SkillInlineTextSearchHighlight, "cursor" | "keyPrefix"> | undefined;
   /**
@@ -773,14 +776,16 @@ function areMarkdownFileLinkPropsEqual(
   );
 }
 
-function ChatMarkdown(props: ChatMarkdownProps) {
-  const isStreaming = Boolean(props.isStreaming);
+function ChatMarkdown({ reveal, ...props }: ChatMarkdownProps) {
   // Reveal streamed text at a steady, adaptive cadence so tokens appear fluidly
   // instead of in the bursts that land in the store. Governs cadence only.
-  const smoothedText = useSmoothStreamedText(
+  const { text: smoothedText, revealing } = useSmoothStreamedText(
     props.text,
-    isStreaming && props.smoothStreaming !== false,
+    Boolean(props.isStreaming) && props.smoothStreaming !== false,
+    reveal,
   );
+  // A revealed message renders as streaming until its last words have faded in.
+  const isStreaming = Boolean(props.isStreaming) || revealing;
   // Bounding the markdown re-parse is the deferred value's job, not a fixed
   // timer's: React coalesces adaptively, so a cheap parse updates every frame
   // (which is what makes the smoothing above visible) while an expensive one
@@ -789,7 +794,16 @@ function ChatMarkdown(props: ChatMarkdownProps) {
   const deferredText = useDeferredValue(smoothedText);
   const displayText = isStreaming ? deferredText : smoothedText;
 
-  return <RenderedChatMarkdown {...props} text={displayText} />;
+  return (
+    <WordFadeContext value={revealing}>
+      <RenderedChatMarkdown
+        {...props}
+        text={displayText}
+        isStreaming={isStreaming}
+        fadeWords={revealing}
+      />
+    </WordFadeContext>
+  );
 }
 
 const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
@@ -802,25 +816,26 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
   searchHighlight,
   allowTerminalInsertion = false,
   documentFolder,
-}: ChatMarkdownProps) {
+  fadeWords,
+}: Omit<ChatMarkdownProps, "reveal"> & { readonly fadeWords: boolean }) {
   usePerfMark("ChatMarkdown");
   const rootRef = useRef<HTMLDivElement>(null);
-  const fadeArrivingBlocks = isStreaming && !smoothStreaming;
-  // Arms the fade of arriving blocks (index.css) only once the blocks already on screen
+  const fades = fadeWords ? "words" : isStreaming && !smoothStreaming ? "blocks" : null;
+  // Arms the fade of arriving blocks or words (index.css) only once those already on screen
   // have their styles, so mounting or remounting a streaming message never fades it in.
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    if (!fadeArrivingBlocks) {
+    if (fades === null) {
       root.removeAttribute("data-streaming");
       return;
     }
-    if (root.hasAttribute("data-streaming")) return;
+    if (root.getAttribute("data-streaming") === fades) return;
     // Reading a computed style styles the current blocks first; @starting-style then
     // applies only to blocks inserted later.
     if (root.lastElementChild) void getComputedStyle(root.lastElementChild).opacity;
-    root.setAttribute("data-streaming", "");
-  }, [fadeArrivingBlocks]);
+    root.setAttribute("data-streaming", fades);
+  }, [fades]);
   const completedText = isStreaming ? "" : text;
   const { resolvedTheme } = useTheme();
   const diffThemeName = resolveDiffThemeName(resolvedTheme);

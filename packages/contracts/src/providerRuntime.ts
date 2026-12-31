@@ -73,7 +73,10 @@ const RuntimeThreadState = Schema.Literals([
   "idle",
   "archived",
   "closed",
+  /** A context compaction: started, done, or ended without one. */
+  "compacting",
   "compacted",
+  "compaction-failed",
   "error",
 ]);
 export type RuntimeThreadState = typeof RuntimeThreadState.Type;
@@ -326,8 +329,30 @@ const ThreadStartedPayload = Schema.Struct({
 });
 export type ThreadStartedPayload = typeof ThreadStartedPayload.Type;
 
+/**
+ * One context compaction as its provider reports it. Every field but `id` is absent until the
+ * provider names it: events that carry the same `id` describe the same compaction, and each one
+ * repeats everything known so far.
+ */
+export const RuntimeContextCompaction = Schema.Struct({
+  /** Stable for one compaction and unique within its thread. */
+  id: TrimmedNonEmptyStringSchema,
+  trigger: Schema.optional(Schema.Literals(["manual", "auto"])),
+  /** Tokens in the context before and after. */
+  tokensBefore: Schema.optional(NonNegativeInt),
+  tokensAfter: Schema.optional(NonNegativeInt),
+  durationMs: Schema.optional(NonNegativeInt),
+  /** Recent messages kept word for word next to the summary. */
+  keptMessages: Schema.optional(NonNegativeInt),
+  /** The summary that replaced the older messages, bounded by the adapter. */
+  summary: Schema.optional(TrimmedNonEmptyStringSchema),
+});
+export type RuntimeContextCompaction = typeof RuntimeContextCompaction.Type;
+
 const ThreadStateChangedPayload = Schema.Struct({
   state: RuntimeThreadState,
+  /** With the states "compacting", "compacted" and "compaction-failed". */
+  compaction: Schema.optional(RuntimeContextCompaction),
   detail: Schema.optional(Schema.Unknown),
 });
 export type ThreadStateChangedPayload = typeof ThreadStateChangedPayload.Type;
@@ -468,6 +493,26 @@ const TurnDiffUpdatedPayload = Schema.Struct({
 });
 export type TurnDiffUpdatedPayload = typeof TurnDiffUpdatedPayload.Type;
 
+/**
+ * An image a provider generated, stored by its adapter as a thread attachment. Ingestion checks
+ * the id belongs to the event's thread and shows it on an assistant message of its own.
+ */
+export const GeneratedImageReference = Schema.Struct({
+  attachmentId: TrimmedNonEmptyStringSchema.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[a-z0-9_-]+$/i),
+  ),
+  name: TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(255)),
+  mimeType: TrimmedNonEmptyStringSchema.check(
+    Schema.isMaxLength(100),
+    Schema.isPattern(/^image\//i),
+  ),
+  sizeBytes: NonNegativeInt,
+  width: Schema.optional(PositiveInt),
+  height: Schema.optional(PositiveInt),
+});
+export type GeneratedImageReference = typeof GeneratedImageReference.Type;
+
 export const ItemLifecyclePayload = Schema.Struct({
   itemType: CanonicalItemType,
   status: Schema.optional(RuntimeItemStatus),
@@ -491,6 +536,8 @@ export const ItemLifecyclePayload = Schema.Struct({
    * it (see `./mcpApp.ts`). Set only by adapters, never from tool output.
    */
   mcpApp: Schema.optional(McpAppSnapshotReference),
+  /** On an image generation's `item.completed`: the image its adapter stored for it. */
+  generatedImage: Schema.optional(GeneratedImageReference),
 });
 export type ItemLifecyclePayload = typeof ItemLifecyclePayload.Type;
 

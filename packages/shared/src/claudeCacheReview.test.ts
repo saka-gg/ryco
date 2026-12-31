@@ -156,5 +156,12 @@ describe("assessClaudeCacheResume", () => {
         { ...subject.activities[0]!, kind: "context-compaction" },
       ]),
     ).toBeUndefined();
+    // One that is still running, or failed, left the context as it was.
+    expect(
+      latestClaudeCacheObservation([
+        ...subject.activities,
+        { ...subject.activities[0]!, kind: "context-compaction.unfinished" },
+      ]),
+    ).toBeDefined();
   });
 });

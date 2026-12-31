@@ -20,7 +20,11 @@ import {
   setClientSettingsHydrated,
 } from "../../hooks/clientSettingsStore";
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
-import { useUsageLimitBannerItem, type UsageLimitBannerThread } from "./usageLimitBanner";
+import {
+  usageLimitBannerItem,
+  useUsageLimitPause,
+  type UsageLimitBannerThread,
+} from "./usageLimitBanner";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-usage-limit");
 const CLAUDE = ProviderInstanceId.make("claudeAgent");
@@ -58,14 +62,15 @@ function limitedThread(
 }
 
 function Banner(props: { readonly thread: UsageLimitBannerThread }) {
-  const item = useUsageLimitBannerItem({
+  const pause = useUsageLimitPause({
     thread: props.thread,
     environmentId: ENVIRONMENT_ID,
     serverConfig: SERVER_CONFIG,
     dispatchAllowed: true,
     snoozeEligibility: SNOOZE_ELIGIBILITY,
   });
-  if (!item) return <div data-testid="usage-limit-none" />;
+  if (!pause) return <div data-testid="usage-limit-none" />;
+  const item = usageLimitBannerItem(pause);
   return (
     <div data-testid="usage-limit-banner">
       <p>{item.title}</p>
@@ -83,7 +88,7 @@ function snoozeButton(): HTMLButtonElement {
   return button;
 }
 
-describe("useUsageLimitBannerItem", () => {
+describe("useUsageLimitPause", () => {
   // Settings another file saved in this origin's storage must not replace the ones a test sets.
   beforeEach(() => setClientSettingsHydrated(true));
 

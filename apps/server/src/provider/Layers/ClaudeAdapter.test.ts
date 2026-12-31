@@ -10172,6 +10172,139 @@ describe("ClaudeAdapterLive context meter across compaction", () => {
     );
   });
 
+  it.effect("reports a compaction with the PostCompact summary, whichever comes first", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      yield* startGaugeSession(adapter, "compaction-summary");
+      yield* completeFirstTurn(adapter, harness.query, log);
+      const compact = yield* adapter.sendTurn({
+        threadId: THREAD_ID,
+        input: "/compact",
+        attachments: [],
+      });
+      const hook = harness.getLastCreateQueryInput()?.options.hooks?.PostCompact?.[0]?.hooks[0];
+      assert.isDefined(hook);
+      const summarize = (compact_summary: string, extra: Record<string, unknown> = {}) =>
+        Effect.promise(() =>
+          hook!(
+            {
+              hook_event_name: "PostCompact",
+              trigger: "manual",
+              compact_summary,
+              ...extra,
+            } as never,
+            undefined,
+            { signal: new AbortController().signal },
+          ),
+        );
+      const compactionOf = (event: ProviderRuntimeEvent) =>
+        event.type === "thread.state.changed" ? event.payload.compaction : undefined;
+      const boundary = compactBoundaryFrame({
+        trigger: "manual",
+        pre_tokens: 168_012,
+        post_tokens: 42_000,
+        duration_ms: 900,
+      });
+
+      // The order Claude Code uses: the hook runs before the boundary.
+      harness.query.emit(systemStatusFrame("compacting"));
+      const started = yield* log.waitFor((event) => compactionOf(event) !== undefined);
+      assert.equal(started.type === "thread.state.changed" && started.payload.state, "compacting");
+      // A subagent's own compaction says nothing about this conversation.
+      assert.deepEqual(yield* summarize("Not mine", { agent_id: "agent-1" }), {});
+      assert.deepEqual(yield* summarize("<analysis>x</analysis><summary>First</summary>"), {});
+      yield* log.drain;
+      harness.query.emit(systemStatusFrame(null, { compact_result: "success" }));
+      harness.query.emit(boundary);
+      const first = yield* log.waitFor((event) => compactionOf(event)?.trigger !== undefined);
+      assert.equal(first.turnId, compact.turnId);
+      assert.deepEqual(compactionOf(first), {
+        id: compactionOf(started)!.id,
+        trigger: "manual",
+        tokensBefore: 168_012,
+        tokensAfter: 42_000,
+        durationMs: 900,
+        summary: "First",
+      });
+
+      // The other order: the boundary is read before the hook's summary.
+      harness.query.emit(systemStatusFrame("compacting"));
+      harness.query.emit(boundary);
+      const second = yield* log.waitFor(
+        (event) =>
+          compactionOf(event)?.trigger !== undefined &&
+          compactionOf(event)?.id !== compactionOf(first)?.id,
+      );
+      assert.isUndefined(compactionOf(second)?.summary);
+      assert.deepEqual(yield* summarize("Second"), {});
+      const completed = yield* log.waitFor((event) => compactionOf(event)?.summary === "Second");
+      assert.equal(compactionOf(completed)?.id, compactionOf(second)?.id);
+      assert.equal(completed.createdAt, second.createdAt);
+      assert.equal(completed.turnId, second.turnId);
+      assert.notEqual(completed.eventId, second.eventId);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("ends a compaction that failed or whose turn ended without a boundary", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      yield* startGaugeSession(adapter, "compaction-failed");
+      const first = yield* completeFirstTurn(adapter, harness.query, log);
+      const isFailed = (event: ProviderRuntimeEvent) =>
+        event.type === "thread.state.changed" && event.payload.state === "compaction-failed";
+      const compact = yield* adapter.sendTurn({
+        threadId: THREAD_ID,
+        input: "/compact",
+        attachments: [],
+      });
+      harness.query.emit(systemStatusFrame("compacting"));
+      harness.query.emit(
+        systemStatusFrame(null, { compact_result: "failed", compact_error: "Too long" }),
+      );
+      const failed = yield* log.waitFor(isFailed);
+      assert.deepEqual(failed.type === "thread.state.changed" && failed.payload.detail, {
+        error: "Too long",
+      });
+
+      harness.query.emit(systemStatusFrame("compacting"));
+      harness.query.emit(
+        resultFrame({
+          user_message_uuids: [compact.turnId],
+          usage: { input_tokens: 3, output_tokens: 4 },
+          contextWindow: 200_000,
+        }),
+      );
+      yield* log.waitFor(
+        (event) => event.type === "turn.completed" && event.turnId !== first.turnId,
+      );
+      const states = log.events.flatMap((event) =>
+        event.type === "thread.state.changed"
+          ? [event.payload.state]
+          : event.type === "turn.completed"
+            ? [event.type]
+            : [],
+      );
+      assert.deepEqual(states, [
+        "turn.completed",
+        "compacting",
+        "compaction-failed",
+        "compacting",
+        "compaction-failed",
+        "turn.completed",
+      ]);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("publishes no gauge after a boundary that has no post_tokens", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {

@@ -293,7 +293,7 @@ describe("ChatView prompt recall", () => {
     });
     try {
       await waitForTranscriptText(NEWEST_PROMPT);
-      await waitForTranscriptText("Approve once");
+      await waitForTranscriptText("Allow once");
       expect(await pressArrow("ArrowUp")).toBe(false);
       await waitForLayout();
       await waitForComposerText("");

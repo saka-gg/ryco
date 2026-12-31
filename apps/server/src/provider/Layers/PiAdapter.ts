@@ -24,6 +24,7 @@ import {
   type ProviderSendTurnInput,
   type ProviderSession,
   type ProviderSteerTurnInput,
+  RuntimeItemId,
   RuntimeRequestId,
   type RuntimeSessionId,
   type ThreadId,
@@ -454,7 +455,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
             });
             return;
           case "approval": {
-            const { toolName, input } = ui.approval;
+            const { toolName, toolCallId, input } = ui.approval;
             if (ctx.sessionApprovedTools.has(toolName)) {
               yield* Effect.ignore(ctx.rpc.send(piApprovalResponse(ui.id, true)));
               return;
@@ -469,6 +470,7 @@ export function makePiAdapter(options: PiAdapterOptions) {
               threadId: ctx.threadId,
               ...(turnId !== undefined ? { turnId } : {}),
               requestId: RuntimeRequestId.make(requestId),
+              ...(toolCallId ? { itemId: RuntimeItemId.make(toolCallId) } : {}),
               payload: {
                 requestType,
                 detail: approvalDetail(toolName, input).slice(0, 2_000),

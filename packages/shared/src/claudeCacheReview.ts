@@ -3,7 +3,7 @@
  * mobile) and the server's restart continuation, so every surface applies the same
  * cost guard before resuming a large Claude conversation.
  *
- * Pure: contracts plus `effect/Schema`.
+ * Pure: contracts, `effect/Schema` and the activity payload readers.
  *
  * @module claudeCacheReview
  */
@@ -14,6 +14,8 @@ import type {
   OrchestrationThreadActivity,
 } from "@ryco/contracts";
 import { ClaudeCacheObservation } from "@ryco/contracts/claude-cache";
+
+import { isCompactedContextActivity } from "./threadActivityPayloads.ts";
 
 export interface ClaudeCacheReview {
   readonly observation: ClaudeCacheObservation;
@@ -48,7 +50,7 @@ export function latestClaudeCacheObservation(
 ): ClaudeCacheObservation | undefined {
   for (let i = activities.length - 1; i >= 0; i--) {
     const activity = activities[i]!;
-    if (activity.kind === "context-compaction") return undefined;
+    if (isCompactedContextActivity(activity)) return undefined;
     if (activity.kind !== "context-window.updated") continue;
     const payload = activity.payload as Record<string, unknown> | null;
     const decoded = decodeObservation(payload?.claudeCache);

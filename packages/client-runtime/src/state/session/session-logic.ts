@@ -21,6 +21,7 @@ import {
   isApprovalActivity,
   isUserInputActivity,
   readApprovalActivityPayload,
+  readContextCompactionActivityPayload,
   readTaskRowOwnership,
   readToolActivityPayload,
   readTurnPlanActivityPayload,
@@ -195,6 +196,17 @@ export interface WorkLogEntry {
    * own steps (chapters) leave these out.
    */
   approvalLifecycle?: true;
+  /** The request an approval lifecycle row is about, and on its resolution what was decided. */
+  approval?: {
+    readonly requestId: string;
+    readonly decision?: string;
+    /** On the request: the tool call it is about. */
+    readonly toolCallId?: string;
+  };
+  /** The provider's id of the tool call this row is about. */
+  toolCallId?: string;
+  /** The usage limit's reset the thread waited for before it went on by itself. */
+  resumedAfterLimitAt?: string;
   /**
    * Present on agent-spawn CTA rows: one per workflow run or per-turn batch
    * of direct spawns. The row renders as a call-to-action ("Kicked off N
@@ -214,12 +226,25 @@ export interface ContextCompactionTimelineEntry {
   createdAt: string;
   label: string;
   turnId: TurnId | null;
+  /**
+   * The compaction's last reported state. "compacting" is live only while its turn runs: a session
+   * that died in the middle leaves it behind.
+   */
+  state: "compacting" | "compacted" | "failed";
+  /** What the provider reported about it, each part null when it did not; null when it said nothing. */
+  compaction: {
+    readonly trigger: "manual" | "auto" | null;
+    readonly tokensBefore: number | null;
+    readonly tokensAfter: number | null;
+    readonly durationMs: number | null;
+    readonly keptMessages: number | null;
+    readonly summary: string | null;
+  } | null;
 }
 
 interface DerivedWorkLogEntry extends WorkLogEntry {
   activityKind: OrchestrationThreadActivity["kind"];
   collapseKey?: string;
-  toolCallId?: string;
   isWorkflowCoordinator?: boolean;
   /** Shell/monitor/plan tasks: ordinary work-log rows, never spawn CTAs. */
   isBackgroundTask?: boolean;
@@ -1141,6 +1166,10 @@ function toDerivedWorkLogEntry(
       entry.startedAt = startedAt;
     }
   }
+  // An image that could not be made leaves no exit code, only its status.
+  if (itemType === "image_view" && payload?.status === "failed") {
+    entry.tone = "error";
+  }
   entry.lastActivityAt = activity.createdAt;
   if (fullOutput) {
     entry.output = fullOutput;
@@ -1160,6 +1189,16 @@ function toDerivedWorkLogEntry(
   }
   if (activity.kind.startsWith("approval.")) {
     entry.approvalLifecycle = true;
+    if (typeof payload?.requestId === "string") {
+      entry.approval = {
+        requestId: payload.requestId,
+        ...(typeof payload.decision === "string" ? { decision: payload.decision } : {}),
+        ...(typeof payload.toolCallId === "string" ? { toolCallId: payload.toolCallId } : {}),
+      };
+    }
+  }
+  if (activity.kind === "usage-limit.resumed" && typeof payload?.resetAt === "string") {
+    entry.resumedAfterLimitAt = payload.resetAt;
   }
   if (isTaskActivity && typeof payload?.taskId === "string" && payload.taskId.length > 0) {
     entry.taskId = payload.taskId;
@@ -2179,15 +2218,52 @@ export function deriveContextHandoffTimelineEntries(
   });
 }
 
+/**
+ * Whether a compaction runs now: it said so, and its turn still works. A session that died in the
+ * middle never says how it ended.
+ */
+export function isLiveContextCompaction(
+  marker: Pick<ContextCompactionTimelineEntry, "state" | "turnId">,
+  runningTurnId: string | null,
+): boolean {
+  return (
+    marker.state === "compacting" &&
+    runningTurnId !== null &&
+    (marker.turnId === null || marker.turnId === runningTurnId)
+  );
+}
+
 function toContextCompactionTimelineEntry(
   activity: OrchestrationThreadActivity,
 ): ContextCompactionTimelineEntry {
+  const payload = readContextCompactionActivityPayload(activity);
   return {
     id: `context-compaction:${activity.id}`,
     activityId: activity.id,
     createdAt: activity.createdAt,
     label: activity.summary,
     turnId: activity.turnId,
+    state:
+      payload?.state === "compacting" || payload?.state === "failed" ? payload.state : "compacted",
+    compaction: toContextCompactionDetails(payload?.compaction),
+  };
+}
+
+/** Checks each field: a preview or a newer node's row may carry anything inside `compaction`. */
+function toContextCompactionDetails(
+  compaction: Readonly<Record<string, unknown>> | undefined,
+): ContextCompactionTimelineEntry["compaction"] {
+  if (compaction === undefined) return null;
+  const amount = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  const { trigger, summary } = compaction;
+  return {
+    trigger: trigger === "manual" || trigger === "auto" ? trigger : null,
+    tokensBefore: amount(compaction.tokensBefore),
+    tokensAfter: amount(compaction.tokensAfter),
+    durationMs: amount(compaction.durationMs),
+    keptMessages: amount(compaction.keptMessages),
+    summary: typeof summary === "string" && summary.length > 0 ? summary : null,
   };
 }
 

@@ -245,7 +245,7 @@ describe("InterThreadMessageRow", () => {
       const mounted = await renderMessage({ viewing, id: sentBy(sender), text: "Hold merges." });
       try {
         expect(row().dataset.interThreadRelation).toBe("unlinked");
-        await expect.element(page.getByText(/sent a message/)).toBeVisible();
+        await expect.element(page.getByRole("group", { name: /sent a message$/ })).toBeVisible();
         await expect.element(page.getByText("not linked to this chat")).toBeVisible();
       } finally {
         await mounted.unmount();

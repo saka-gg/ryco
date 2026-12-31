@@ -364,7 +364,7 @@ describe("ChatView while its node's connection is being established (full app)",
       const approve = await waitForElement(
         () =>
           Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-            (button) => button.textContent?.trim() === "Approve once",
+            (button) => button.textContent?.trim() === "Allow once",
           ) ?? null,
         "Unable to find the approve button.",
       );

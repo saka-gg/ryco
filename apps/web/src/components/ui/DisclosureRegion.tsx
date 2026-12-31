@@ -17,8 +17,10 @@ export function DisclosureRegion(props: {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
+  /** The content only unfolds: it does not also drift and fade on its own. */
+  still?: boolean;
 }) {
-  const { open, children, className, contentClassName } = props;
+  const { open, children, className, contentClassName, still = false } = props;
 
   return (
     <div
@@ -27,7 +29,11 @@ export function DisclosureRegion(props: {
       inert={!open}
     >
       <div className={DISCLOSURE_INNER_CLASS}>
-        <div className={disclosureContentClassName(open, contentClassName)}>{children}</div>
+        <div
+          className={still ? contentClassName : disclosureContentClassName(open, contentClassName)}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

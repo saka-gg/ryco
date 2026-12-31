@@ -4,11 +4,13 @@
  */
 import {
   ApprovalRequestId,
+  EventId,
   isToolLifecycleItemType,
   type ThreadTokenUsageSnapshot,
   type OrchestrationThreadActivity,
   type ProviderRuntimeEvent,
   type RuntimeTaskUsage,
+  type RuntimeThreadState,
   type TaskAgentLinkage,
 } from "@ryco/contracts";
 import {
@@ -24,7 +26,12 @@ import {
   toolProgressActivityId,
 } from "@ryco/shared/latestStateActivities";
 import { classifyTaskAgentKind } from "@ryco/shared/taskClassification";
+import {
+  CONTEXT_COMPACTION_ACTIVITY_KIND,
+  UNFINISHED_COMPACTION_ACTIVITY_KIND,
+} from "@ryco/shared/threadActivity";
 import type {
+  ContextCompactionActivityPayload,
   ContextWindowActivityPayload,
   ApprovalActivityPayload,
   RuntimeErrorActivityPayload,
@@ -168,6 +175,24 @@ export function taskLinkageActivityFields(payload: TaskLinkageSource): TaskActiv
   return fields as TaskActivityPayload;
 }
 
+/** What a thread state says about a context compaction; undefined when it says nothing. */
+function contextCompactionOutcome(
+  state: RuntimeThreadState,
+):
+  | { readonly state: ContextCompactionActivityPayload["state"]; readonly summary: string }
+  | undefined {
+  switch (state) {
+    case "compacting":
+      return { state: "compacting", summary: "Compacting context" };
+    case "compacted":
+      return { state: "compacted", summary: "Context compacted" };
+    case "compaction-failed":
+      return { state: "failed", summary: "Context not compacted" };
+    default:
+      return undefined;
+  }
+}
+
 export function runtimeEventToActivities(
   event: ProviderRuntimeEvent,
   taskTitle?: string,
@@ -202,6 +227,7 @@ export function runtimeEventToActivities(
         return [];
       }
       const requestKind = requestKindFromCanonicalRequestType(event.payload.requestType);
+      const toolCallId = event.providerRefs?.providerItemId ?? event.itemId;
       return [
         {
           id: event.eventId,
@@ -225,6 +251,7 @@ export function runtimeEventToActivities(
             ...(event.payload.reason
               ? { reason: truncateDetail(event.payload.reason, 1_000) }
               : {}),
+            ...(toolCallId ? { toolCallId } : {}),
             ...(event.payload.acceptForSessionOffered === false
               ? { acceptForSessionOffered: false }
               : {}),
@@ -672,21 +699,31 @@ export function runtimeEventToActivities(
     }
 
     case "thread.state.changed": {
-      if (event.payload.state !== "compacted") {
+      const { compaction, detail } = event.payload;
+      const outcome = contextCompactionOutcome(event.payload.state);
+      if (outcome === undefined) {
         return [];
       }
 
       return [
         {
-          id: event.eventId,
+          // One activity per compaction: its start, its end and any later detail replace it.
+          id:
+            compaction === undefined
+              ? event.eventId
+              : EventId.make(`context-compaction:${event.threadId}:${compaction.id}`),
           createdAt: event.createdAt,
           tone: "info",
-          kind: "context-compaction",
-          summary: "Context compacted",
+          kind:
+            outcome.state === "compacted"
+              ? CONTEXT_COMPACTION_ACTIVITY_KIND
+              : UNFINISHED_COMPACTION_ACTIVITY_KIND,
+          summary: outcome.summary,
           payload: {
-            state: event.payload.state,
-            ...(event.payload.detail !== undefined ? { detail: event.payload.detail } : {}),
-          },
+            state: outcome.state,
+            ...(compaction !== undefined ? { compaction } : {}),
+            ...(detail !== undefined ? { detail } : {}),
+          } satisfies ContextCompactionActivityPayload,
           turnId: toTurnId(event.turnId) ?? null,
         },
       ];

@@ -471,7 +471,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
       await waitForLayout();
       expect(harness.declines()).toEqual([]);
       expect(harness.steers()).toEqual([]);
-      await expect.element(page.getByRole("button", { name: "Approve once" })).toBeEnabled();
+      await expect.element(page.getByRole("button", { name: "Allow once" })).toBeEnabled();
     } finally {
       await harness.cleanup();
     }

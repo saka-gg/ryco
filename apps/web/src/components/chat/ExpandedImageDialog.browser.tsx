@@ -93,18 +93,16 @@ it("fits large screenshots between resizable sidebars and preserves their propor
       expect(rect.left).toBeGreaterThanOrEqual(available.left + 16);
       expect(rect.right).toBeLessThanOrEqual(available.right - 16);
       expect(rect.top).toBeGreaterThanOrEqual(available.top + 24);
-      expect(rect.bottom).toBeLessThanOrEqual(available.bottom - 24);
+      expect(rect.bottom).toBeLessThanOrEqual(available.bottom - 16);
       const style = getComputedStyle(image);
       const imageWidth =
         rect.width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
       const imageHeight =
         rect.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth);
       expect(imageWidth / imageHeight).toBeCloseTo(images[index]!.width / images[index]!.height, 2);
-      const caption = page
-        .getByText(`${images[index]!.name}${gallery ? ` (${index + 1}/2)` : ""}`, { exact: true })
-        .element()
-        .getBoundingClientRect();
-      expect(caption.bottom).toBeLessThanOrEqual(available.bottom);
+      const caption = page.getByText(images[index]!.name, { exact: true }).element();
+      expect(caption.getBoundingClientRect().bottom).toBeLessThan(rect.top);
+      expect(caption.nextElementSibling?.textContent === `${index + 1} of 2`).toBe(gallery);
     });
     expect(dialog.left).toBe(available.left);
     expect(dialog.right).toBe(available.right);

@@ -203,8 +203,8 @@ describe("ApprovalCard", () => {
         onRespondToApproval={respond}
       />,
     );
-    await expect.element(page.getByRole("button", { name: "Decline" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Approve once" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Deny" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
     expect(page.getByRole("button", { name: "Cancel turn" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Always allow this session" }).elements()).toHaveLength(
       0,
@@ -294,7 +294,7 @@ describe("ApprovalCard", () => {
 
     expect(countActionSets()).toBe(1);
     expect(document.querySelector('[data-slot="sheet-popup"]'), "no sheet on desktop").toBeNull();
-    await expect.element(page.getByRole("button", { name: "Approve once" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
     expect(page.getByRole("button", { name: "Show full detail" }).elements()).toHaveLength(0);
   });
 });

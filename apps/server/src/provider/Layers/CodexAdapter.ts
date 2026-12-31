@@ -98,6 +98,12 @@ import {
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import { requireRuntimeSessionId, stampRuntimeEvent } from "../runtimeSession.ts";
 import type { ProviderThreadHistory } from "../Services/ProviderAdapter.ts";
+import { makeCodexCompactionTracker } from "./codexCompaction.ts";
+import {
+  storeCodexGeneratedImage,
+  withGeneratedImage,
+  withoutGeneratedImageBytes,
+} from "./codexGeneratedImage.ts";
 import { makeCodexUsageLimitTracker } from "./codexUsageLimits.ts";
 import {
   PROVIDER,
@@ -465,15 +471,25 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           );
         // Per-session: the rate-limit snapshot and limited turns belong to this runtime.
         const usageLimits = makeCodexUsageLimitTracker();
-        const eventFiber = yield* Stream.runForEach(runtime.events, (event) =>
+        // `/compact` turns leave `compactionTurnIds` once they end; the tracker asks before that.
+        const compactions = makeCodexCompactionTracker((turnId) => compactionTurnIds.has(turnId));
+        const eventFiber = yield* Stream.runForEach(runtime.events, (received) =>
           Effect.gen(function* () {
+            const generatedImage = yield* storeCodexGeneratedImage(
+              received,
+              serverConfig.attachmentsDir,
+            );
+            const event = withoutGeneratedImageBytes(received);
             yield* writeNativeEvent(event);
-            const runtimeEvents = usageLimits
+            const runtimeEvents = compactions
               .annotate(
-                event,
-                mapToRuntimeEvents(event, event.threadId),
-                yield* Clock.currentTimeMillis,
+                usageLimits.annotate(
+                  event,
+                  mapToRuntimeEvents(event, event.threadId),
+                  yield* Clock.currentTimeMillis,
+                ),
               )
+              .map((runtimeEvent) => withGeneratedImage(runtimeEvent, event, generatedImage))
               .map((runtimeEvent) =>
                 stampRuntimeEvent(runtimeEvent, {
                   providerInstanceId: boundInstanceId,

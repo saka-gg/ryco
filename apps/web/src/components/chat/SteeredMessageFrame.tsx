@@ -1,44 +1,59 @@
 // FILE: SteeredMessageFrame.tsx
 // Purpose: Lays a user message out in its timeline row. A steered message sits in the turn it
-//          joined, and a line says the agent is picking it up until the turn shows its next
-//          output.
+//          joined, over a note of when the agent has it.
 // Layer: Chat timeline
-// Exports: UserMessageFrame, EnteringSteerIdsCtx, useEnteringSteerIds
+// Exports: UserMessageFrame, SteeredMessageNote, EnteringUserMessageIdsCtx,
+//          useEnteringUserMessageIds
 
-import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { CheckIcon, CornerDownRightIcon, XIcon } from "lucide-react";
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
-import type { MessagesTimelineRow, SteeredMessageJoin } from "./MessagesTimeline.logic";
+import {
+  formatTurnDuration,
+  type MessagesTimelineRow,
+  type SteeredMessageJoin,
+} from "./MessagesTimeline.logic";
 
-/** Keep in sync with the `steer-enter` animations in index.css. */
-const STEER_ENTER_MS = 700;
+/** Longer than the entrances in index.css (`steer-enter`, `timeline-send`). */
+const ENTRANCE_MS = 700;
 
-const NO_ENTERING_STEERS: ReadonlySet<string> = new Set();
+const NONE_ENTERING: ReadonlySet<string> = new Set();
 
-/** Steered messages that arrived while the timeline was open and still play their entrance. */
-export const EnteringSteerIdsCtx = createContext<ReadonlySet<string>>(NO_ENTERING_STEERS);
+/** User messages that arrived while the timeline was open and still play their entrance. */
+export const EnteringUserMessageIdsCtx = createContext<ReadonlySet<string>>(NONE_ENTERING);
 
 /**
- * The steered messages that just joined a working turn. A message the timeline opened with
- * never enters: only one that arrives while its turn works does, once, for the length of the
- * entrance (the list remounts a row scrolled away and back, which must not replay it).
+ * The user messages that were just sent, or just joined a working turn. A message the timeline
+ * opened with never enters, nor does loaded history: only one that arrives after everything
+ * shown so far does, once, for the length of the entrance (the list remounts a row scrolled
+ * away and back, which must not replay it).
  */
-export function useEnteringSteerIds(rows: ReadonlyArray<MessagesTimelineRow>): ReadonlySet<string> {
-  const seenRef = useRef<Set<string> | null>(null);
+export function useEnteringUserMessageIds(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  live: boolean,
+): ReadonlySet<string> {
+  const seenRef = useRef(new Set<string>());
+  const armedRef = useRef(false);
   const timeoutsRef = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const [entering, setEntering] = useState<ReadonlySet<string>>(NO_ENTERING_STEERS);
+  const [entering, setEntering] = useState<ReadonlySet<string>>(NONE_ENTERING);
 
-  useEffect(() => {
-    const firstRows = seenRef.current === null;
-    const seen = seenRef.current ?? new Set<string>();
-    seenRef.current = seen;
+  // Before the new row paints, so it is never seen in place and then sent off to rise in.
+  useLayoutEffect(() => {
+    const seen = seenRef.current;
     const arrived: string[] = [];
-    for (const row of rows) {
-      if (row.kind !== "message" || row.steer === undefined || seen.has(row.id)) continue;
+    let isNewest = true;
+    for (const row of rows.toReversed()) {
+      if (row.kind !== "message") continue;
+      if (seen.has(row.id)) {
+        isNewest = false;
+        continue;
+      }
       seen.add(row.id);
-      if (!firstRows && row.steer.pickingUp) arrived.push(row.id);
+      if (row.message.role !== "user" || !armedRef.current) continue;
+      if (row.steer ? row.steer.state === "waiting" : isNewest) arrived.push(row.id);
     }
+    if (live) armedRef.current = true;
     if (arrived.length === 0) return;
     setEntering((current) => new Set([...current, ...arrived]));
     // Each entrance ends on its own clock, whatever rows arrive meanwhile.
@@ -48,11 +63,11 @@ export function useEnteringSteerIds(rows: ReadonlyArray<MessagesTimelineRow>): R
       setEntering((current) => {
         const next = new Set(current);
         for (const id of arrived) next.delete(id);
-        return next.size === 0 ? NO_ENTERING_STEERS : next;
+        return next.size === 0 ? NONE_ENTERING : next;
       });
-    }, STEER_ENTER_MS);
+    }, ENTRANCE_MS);
     timeouts.add(timeout);
-  }, [rows]);
+  }, [live, rows]);
 
   useEffect(() => {
     const timeouts = timeoutsRef.current;
@@ -65,7 +80,7 @@ export function useEnteringSteerIds(rows: ReadonlyArray<MessagesTimelineRow>): R
   return entering;
 }
 
-/** Lays a user message out in its row: at the right, a steered one (`join`) with its pickup. */
+/** Lays a user message out in its row: at the right, a steered one (`join`) over its note. */
 export function UserMessageFrame(props: {
   join: SteeredMessageJoin | undefined;
   entering: boolean;
@@ -74,24 +89,38 @@ export function UserMessageFrame(props: {
   const { join, entering } = props;
   if (join === undefined) return <div className="flex justify-end">{props.children}</div>;
   return (
-    <div
-      className={cn(entering && "steer-enter")}
-      data-steered-message="true"
-      data-steer-picking-up={join.pickingUp ? "true" : "false"}
-    >
+    <div className={cn(entering && "steer-enter")} data-steered-message={join.state}>
       <div className="flex justify-end">{props.children}</div>
-      <DisclosureRegion open={join.pickingUp}>
-        <SteeredMessagePickup />
-      </DisclosureRegion>
     </div>
   );
 }
 
-/** The wait between a steer and the turn's next output: nothing else says the agent has it. */
-function SteeredMessagePickup() {
+/** Under a steered message: when the agent reads it, and then when it did. */
+export function SteeredMessageNote(props: { readonly join: SteeredMessageJoin }) {
+  const { join } = props;
+  // The note a message was first shown with stands still; the next one takes its place.
+  const [first] = useState(join.state);
+  const Icon =
+    join.state === "waiting" ? CornerDownRightIcon : join.state === "joined" ? CheckIcon : XIcon;
   return (
-    <div className="flex h-7 items-center text-[13px] text-muted-foreground/70" role="status">
-      Picking this up at the next step
-    </div>
+    <p
+      role={join.state === "waiting" ? "status" : undefined}
+      className="text-muted-foreground/85 text-xs leading-[18px]"
+      data-steer-note={join.state}
+    >
+      <span
+        key={join.state}
+        className={cn("flex items-center gap-[5px]", first !== join.state && "timeline-swap")}
+      >
+        <Icon aria-hidden className="size-3 shrink-0" />
+        {join.state === "waiting"
+          ? "Joins at the next step"
+          : join.state === "stopped"
+            ? "Stopped before it joined"
+            : join.afterMs === null
+              ? "Joined"
+              : `Joined at ${formatTurnDuration(join.afterMs)}`}
+      </span>
+    </p>
   );
 }

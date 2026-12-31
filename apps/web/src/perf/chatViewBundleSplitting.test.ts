@@ -41,6 +41,10 @@ describe("chat route first-frame graph", () => {
       // and the raw-HTML markdown stack (parse5), about 330 KiB raw.
       "./worktrees/LinkedWorktreeItemDialog",
       "./chat/ExpandedImageDialog",
+      "./chat/PageViewer",
+      "./chat/TranscriptSelectionActions",
+      "./chat/ThreadMessageSearchBar",
+      "./chat/DraftDeviceProjectDialog",
       "./agent-control/AgentControlApprovals",
       "./delegation/DelegationDock",
       "./shell/phone/PhoneWorkSurface",
@@ -54,6 +58,10 @@ describe("chat route first-frame graph", () => {
     expect(lazySurfaces).toContain('import("./ComputerBetaPreview")');
     expect(lazySurfaces).toContain('import("../PullRequestThreadDialog")');
     expect(lazySurfaces).toContain('import("./ExpandedImageDialog")');
+    expect(lazySurfaces).toContain('import("./PageViewer")');
+    expect(lazySurfaces).toContain('import("./TranscriptSelectionActions")');
+    expect(lazySurfaces).toContain('import("./ThreadMessageSearchBar")');
+    expect(lazySurfaces).toContain('import("./DraftDeviceProjectDialog")');
     expect(lazySurfaces).toContain('import("../agent-control/AgentControlApprovals")');
     // The composer mounts the delegation dock through the same lazy registry.
     const composer = await readSource("../components/chat/ChatComposer.tsx");
@@ -86,6 +94,7 @@ describe("chat route first-frame graph", () => {
       "shell/phone/PhoneThreadAppBar",
       "shell/phone/PhoneThreadDock",
       "shell/phone/PhoneWorkSurface",
+      "chat/ComposerPendingUserInputPanel",
       "chat/PhoneSessionPolicySheet",
       "chat/PhoneModelSheet",
       "chat/MessageActionsSheet",

@@ -1,6 +1,5 @@
 import { memo } from "react";
 import {
-  ArrowLeftRightIcon,
   ArrowRightIcon,
   CircleAlertIcon,
   CircleHelpIcon,
@@ -33,6 +32,11 @@ import {
   ContextHandoffEndpointLabel,
   contextHandoffEndpointAccessibleLabel,
 } from "./ContextHandoffEndpointLabel";
+import {
+  TIMELINE_MARK_CLASS_NAME,
+  TIMELINE_MARK_STRONG_CLASS_NAME,
+  TimelineMarkIcon,
+} from "./TimelineMark";
 import { cn } from "~/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -134,36 +138,37 @@ export function describeContextHandoffMarker(
 
 function ModelTransition({
   marker,
-  emphasized,
+  settled,
 }: {
   readonly marker: ContextHandoffTimelineEntry;
-  readonly emphasized: boolean;
+  /** It went through: the two models say it all. */
+  readonly settled: boolean;
 }) {
   const usageLimit = isUsageLimitHandoff(marker);
   return (
     <>
-      {usageLimit ? (
-        <GaugeIcon className="size-3.5 shrink-0" />
-      ) : (
-        <ArrowLeftRightIcon className="size-3.5 shrink-0" />
+      <TimelineMarkIcon>
+        {usageLimit && !settled ? <GaugeIcon /> : <ArrowRightIcon />}
+      </TimelineMarkIcon>
+      {settled ? null : (
+        <span className="shrink-0 font-medium">
+          {usageLimit ? USAGE_LIMIT_HANDOFF_COPY.label : "Context handoff"}
+        </span>
       )}
-      <span className="shrink-0 font-medium">
-        {usageLimit ? USAGE_LIMIT_HANDOFF_COPY.label : "Context handoff"}
-      </span>
-      <span className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
+      <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-1">
         {marker.sources.map((source, index) => (
           <span
             key={`${source.providerInstanceId}:${source.modelSlug}`}
-            className="inline-flex min-w-0 items-center gap-1.5"
+            className="inline-flex min-w-0 items-center"
           >
-            {index > 0 ? <span className="text-muted-foreground/45">,</span> : null}
             <ContextHandoffEndpointLabel endpoint={source} className="max-w-40 sm:max-w-56" />
+            {index < marker.sources.length - 1 ? "," : null}
           </span>
         ))}
-      </span>
-      <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground/55" />
-      <span className={cn("font-medium", emphasized && "text-foreground/85")}>
-        <ContextHandoffEndpointLabel endpoint={marker.target} className="max-w-40 sm:max-w-56" />
+        <span className="shrink-0">to</span>
+        <span className={settled ? TIMELINE_MARK_STRONG_CLASS_NAME : "font-medium"}>
+          <ContextHandoffEndpointLabel endpoint={marker.target} className="max-w-40 sm:max-w-56" />
+        </span>
       </span>
     </>
   );
@@ -201,68 +206,53 @@ function MarkerContents({
 }) {
   const resumeFallback = resumeFallbackHandoffCopy(marker);
   const fork = isForkHandoff(marker);
+  const settled = !failed && !uncertain;
   return (
-    <>
-      <span
-        className={cn(
-          "h-px min-w-2 flex-1",
-          failed ? "bg-destructive/35" : uncertain ? "bg-warning/40" : "bg-border/60",
-        )}
-        aria-hidden
-      />
-      <span
-        className={cn(
-          "flex min-w-0 max-w-[calc(100%_-_2.5rem)] flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-[11px] leading-4",
-          failed
-            ? "text-destructive"
-            : uncertain
-              ? "text-warning-foreground"
-              : "text-muted-foreground/75",
-        )}
-        aria-hidden
-      >
-        {fork ? (
-          <>
-            <GitForkIcon className="size-3.5 shrink-0" />
-            <span className="min-w-0 font-medium" data-context-handoff-headline>
-              {forkHeadline(marker)}
-            </span>
-          </>
-        ) : resumeFallback ? (
-          <>
-            <ResumeFallbackHandoffIcon marker={marker} className="size-3.5 shrink-0" />
-            <span className="min-w-0 font-medium" data-context-handoff-headline>
-              {resumeFallbackHandoffHeadline(resumeFallback, marker.status)}
-            </span>
-          </>
-        ) : (
-          <ModelTransition marker={marker} emphasized={!failed && !uncertain} />
-        )}
-        {failed ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium">
-            <CircleAlertIcon className="size-3" />
-            Failed
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" aria-hidden>
+      {fork ? (
+        <>
+          <TimelineMarkIcon>
+            <GitForkIcon />
+          </TimelineMarkIcon>
+          <span
+            className={cn("min-w-0", settled && TIMELINE_MARK_STRONG_CLASS_NAME)}
+            data-context-handoff-headline
+          >
+            {forkHeadline(marker)}
           </span>
-        ) : uncertain ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium">
-            <CircleHelpIcon className="size-3" />
-            Delivery uncertain
+        </>
+      ) : resumeFallback ? (
+        <>
+          <TimelineMarkIcon>
+            <ResumeFallbackHandoffIcon marker={marker} className="size-3.5" />
+          </TimelineMarkIcon>
+          <span
+            className={cn("min-w-0", settled && TIMELINE_MARK_STRONG_CLASS_NAME)}
+            data-context-handoff-headline
+          >
+            {resumeFallbackHandoffHeadline(resumeFallback, marker.status)}
           </span>
-        ) : null}
-        {presentation.retryHint ? (
-          <span className="min-w-0 text-muted-foreground" data-context-handoff-retry-hint>
-            {presentation.retryHint}
-          </span>
-        ) : null}
-      </span>
-      <span
-        className={cn(
-          "h-px min-w-2 flex-1",
-          failed ? "bg-destructive/35" : uncertain ? "bg-warning/40" : "bg-border/60",
-        )}
-        aria-hidden
-      />
-    </>
+        </>
+      ) : (
+        <ModelTransition marker={marker} settled={settled} />
+      )}
+      {failed ? (
+        <span className="inline-flex shrink-0 items-center gap-1 font-medium">
+          <CircleAlertIcon className="size-3.5" />
+          Failed
+        </span>
+      ) : uncertain ? (
+        <span className="inline-flex shrink-0 items-center gap-1 font-medium">
+          <CircleHelpIcon className="size-3.5" />
+          Delivery uncertain
+        </span>
+      ) : null}
+      {presentation.retryHint ? (
+        <span className="min-w-0 text-muted-foreground" data-context-handoff-retry-hint>
+          {presentation.retryHint}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -278,6 +268,11 @@ export const ContextHandoffMarkerRow = memo(function ContextHandoffMarkerRow({
   const failed = marker.status === "failed";
   const uncertain = marker.status === "delivery-uncertain";
   const reason = marker.reason ?? "model-change";
+  const className = cn(
+    TIMELINE_MARK_CLASS_NAME,
+    failed && "text-destructive after:bg-destructive/35",
+    uncertain && "text-warning-foreground after:bg-warning/40",
+  );
 
   if (!onInspect) {
     return (
@@ -285,7 +280,7 @@ export const ContextHandoffMarkerRow = memo(function ContextHandoffMarkerRow({
         role="status"
         aria-label={accessibleLabel}
         title={accessibleLabel}
-        className="flex w-full min-w-0 max-w-full items-center gap-2 overflow-hidden py-2 sm:gap-3"
+        className={className}
         data-context-handoff-id={marker.handoffId}
         data-context-handoff-status={marker.status}
         data-context-handoff-reason={reason}
@@ -306,7 +301,11 @@ export const ContextHandoffMarkerRow = memo(function ContextHandoffMarkerRow({
       type="button"
       aria-label={accessibleLabel}
       onClick={(event) => onInspect(marker, event.currentTarget)}
-      className="group flex w-full min-w-0 max-w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md py-2 outline-none transition-colors hover:bg-foreground/3 focus-visible:ring-1 focus-visible:ring-ring/60 sm:gap-3"
+      className={cn(
+        className,
+        "cursor-pointer rounded-sm outline-none transition-colors duration-200 focus-visible:ring-1 focus-visible:ring-ring/60",
+        !failed && !uncertain && "hover:text-foreground",
+      )}
       data-context-handoff-id={marker.handoffId}
       data-context-handoff-status={marker.status}
       data-context-handoff-reason={reason}

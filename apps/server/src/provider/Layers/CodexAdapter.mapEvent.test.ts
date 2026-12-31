@@ -2,6 +2,7 @@ import {
   ApprovalRequestId,
   EventId,
   ProviderDriverKind,
+  ProviderItemId,
   ThreadId,
   type ProviderEvent,
 } from "@ryco/contracts";
@@ -55,5 +56,66 @@ describe("mapToRuntimeEvents", () => {
       threadId,
     );
     expect(event?.type).toBe("runtime.error");
+  });
+
+  it("maps a contextCompaction item to one compaction, not to a tool", () => {
+    const item = (method: string) =>
+      mapToRuntimeEvents(
+        notification(method, {
+          payload: {
+            [method === "item/started" ? "startedAtMs" : "completedAtMs"]: 1_778_000_000_000,
+            threadId: "thread-1",
+            turnId: "turn-1",
+            item: { type: "contextCompaction", id: "compact-1" },
+          },
+        }),
+        threadId,
+      );
+    expect(item("item/started")).toMatchObject([
+      {
+        type: "thread.state.changed",
+        payload: { state: "compacting", compaction: { id: "compact-1" } },
+      },
+    ]);
+    expect(item("item/completed")).toMatchObject([
+      {
+        type: "thread.state.changed",
+        payload: { state: "compacted", compaction: { id: "compact-1" } },
+      },
+    ]);
+  });
+
+  it("maps an image generation by its prompt, without the image's bytes", () => {
+    const bytes = "QUJD".repeat(1_000);
+    const [event] = mapToRuntimeEvents(
+      notification("item/completed", {
+        itemId: ProviderItemId.make("ig_1"),
+        payload: {
+          completedAtMs: 1_778_000_000_000,
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "imageGeneration",
+            id: "ig_1",
+            status: "completed",
+            revisedPrompt: "A red fox in the snow",
+            result: bytes,
+          },
+        },
+      }),
+      threadId,
+    );
+    expect(event).toMatchObject({
+      type: "item.completed",
+      itemId: "ig_1",
+      payload: {
+        itemType: "image_view",
+        status: "completed",
+        title: "Image generation",
+        detail: "A red fox in the snow",
+      },
+    });
+    const { raw: _raw, ...rest } = event!;
+    expect(JSON.stringify(rest)).not.toContain(bytes);
   });
 });
