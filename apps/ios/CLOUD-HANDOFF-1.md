@@ -1,6 +1,6 @@
 # Native iPhone merge train
 
-Branch `ryco/32f65470` started at `a1cd49ac13`. The last code revision is `73a29223b6`.
+Branch `ryco/32f65470` started at `a1cd49ac13`. The last code and test revision is `33d12508d3`.
 This report follows it. Remove this file before merging into main.
 
 Git confirmed all six remote tips. The Linux checkout has Bun 1.4.3 and no Xcode, so no Swift
@@ -40,7 +40,6 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 - The Hub machine verification case in `test/hubPlane.test.ts` reported
   `expected 'stale' to be 'ready'` after a socket open error under load. It passed alone
   with `bun run --cwd packages/mobile-core test -- test/hubPlane.test.ts -t "verifies a machine by its fingerprint and safety number"`.
-
 - On Linux, PID 1 leaves exited grandchildren as zombies. The scripts test for stopping
   a process group reported `expected true to be false` for the grandchild. The rerun uses
   a child subreaper to collect orphaned processes. No change to lifecycle code or its test.
@@ -99,7 +98,7 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
 
 ### Thread controls
 
-- Retained the shared sharing filters for parents, delegated chats and saved names.
+- Retained the shared privacy filters for parents, delegated chats and saved names.
   The header keeps project tools and Keep alongside side chat, goals and watches.
   Kept the options argument for the shared test host and the separate scratch Codex
   fixture alongside the worker hook.
@@ -124,6 +123,78 @@ Each step also runs `bun install --frozen-lockfile`, `bun run check` and
   eligibility check, blocks sending with disabled agents, imports Pi conversations with Pi,
   and localizes the New Task notices, link question and MCP errors. A queued task for an
   offline machine still cannot check the current agent state.
+
+### Main and final checks
+
+- Merged `origin/main` at `c64a34f0e` with two parents in `c2efc65a0`. Git followed
+  the move of the Expo New Task test into `features/newTask/model/newTaskModel.test.ts`
+  in mobile-core. Verified its default model matches main. Refreshed Open in
+  `docs/ios-native.md`. The three restricted connection and hosted Hub paths have no diff
+  against the start of this train.
+- Frozen install, `bun run check` (13/13) and bridge generation (33 files, zero writes)
+  passed again. `RYCO_WEB_SOURCEMAP=hidden bun run build --filter=@ryco/web --filter=@ryco/mobile-core`
+  built both targets. `bun run perf:bundle-budget` passed again, with 527.2/527.6 KiB gzip
+  for boot and 807.9/808.5 KiB gzip for chat.
+- The first `bun run check:changed --tests=affected` reported 39,967 passes, 118 skips
+  and six failures. Five streaming Markdown cases timed out at 15,000 or 5,000 ms alongside
+  server tests. `bun run --cwd apps/web test -- src/markdown-blocks.test.tsx` passed all
+  92 without changing the timeouts.
+- The other failure, `src/mcp/nativeConfig/guardedJsonDocument.test.ts`, expected mode
+  0640 and got 0600 (`expected 384 to be 416`). A restrictive umask removes group read
+  when the server creates the replacement file. The same test on **unmodified main**
+  and this branch failed under 0077 and passed all three cases under 0027. Reproduce
+  with `(umask 0077 && bun run --cwd apps/server test -- src/mcp/nativeConfig/guardedJsonDocument.test.ts)`.
+  Left server permissions unchanged. Track the restrictive-umask case separately.
+- Chromium exposed an incomplete fixture in `MessagesTimeline.browser.tsx`. Fork origin
+  now reads the sidebar index and threw `Cannot read properties of undefined (reading 'source-thread')`.
+  The leaked state then left the quote on thread 2 instead of thread 1. In `35d9e3b39`,
+  both missing-source cases use the store's complete empty environment and always restore
+  the prior state. Removed two unsafe casts and lowered the web baseline by two. All 58
+  cases passed with `bun run --cwd apps/web test:browser -- src/components/chat/MessagesTimeline.browser.tsx src/components/chat/sharingModeNames.browser.tsx`.
+- With the timeline fix in place, `bun run check:changed` ran all 11 affected packages
+  again with `TURBO_CONCURRENCY=1` and 0027 inside the test process only. The server
+  passed 14,765 with 75 skipped. The aggregate still exited 1 with 39,970 passes,
+  118 skips and three Markdown timeouts (seeds 11, 17 and the 30 KB case).
+- The full `bun run --cwd apps/web test:browser` on the first main merge reported
+  3,404 passes, two skips and five failures. Two were the timeline cases above.
+  The workspace click timed out after 28,901 ms. Reading position reported
+  `expected 3 to be less than or equal to 1`. Both passed on rerun without edits.
+  Usage waited 28,373 ms for a button named Cursor and failed again in a four-file run.
+  The shared label for that provider key on main is Grok Build. `33d12508d` reads
+  the label from the provider table, keeping the pagination and filtering assertions.
+  The final rerun on the Automations merge with this change passed all 100 tests
+  in `MessagesTimeline`, `ChatView.Workspace`, `ChatView.ReadingPosition` and
+  `UsageView`. The whole browser suite was not repeated.
+
+### Web Automations page
+
+Main advanced during validation. Merged `c389ad7d1` in `f571d7067`. Kept its new page,
+inline editor, schedule controls and translation paths. Both webhook helper files had
+moved in different directions. Verified the duplicate files were identical, then kept
+the shared code and tests in client-runtime. No further Expo or iOS code changed.
+
+- Tested the exact merge tree in an isolated checkout. The four package scripts passed
+  3,915 core, 6,374 runtime, 1,733 Expo and 560 scripts tests with 1, 0, 9 and 4 skips
+  respectively. On the first attempt Expo's `reactCompilerCoverage.test.ts` setup
+  exceeded 240,000 ms and skipped 40 tests. The full Expo rerun passed.
+- `bun install --frozen-lockfile`, `bun run check` (13/13), bridge generation
+  (no rewrites), web and mobile-core builds and the budget check passed. At
+  **527.5/527.6 KiB** boot and **808.0/808.5 KiB** chat, review even small additions.
+  No budget was increased.
+- The eight changed Chromium files and `ChatView.Workspace.browser.tsx` passed 135/135
+  via `bun run --cwd apps/web test:browser`.
+- Concurrent web unit tests reported eight failures and two unhandled errors. Markdown,
+  timeline and saved environment cases timed out. Route selection returned Hub instead
+  of LAN, a saved environment spy recorded one extra call, and the runner reported
+  `current.suspend is not a function` twice.
+  The full serial rerun `bun run --cwd apps/web test -- --no-file-parallelism`
+  passed 6,259 with one skip and no unhandled errors. No timeouts were lengthened.
+- On the integration branch, `bun run check:changed --base=35d9e3b39` passed for
+  the remaining changes, including 13 typechecks, the full web suite (6,259 passed,
+  one skipped), related tests in six packages and their disk-based checks. Rebuilt
+  the web and core bundles and checked the budgets again. Generation still wrote
+  zero files. The earlier whole-branch command with the three timeouts was not
+  repeated a third time.
 
 ## Unbuilt Swift
 
@@ -274,9 +345,12 @@ apps/ios/UITests/WorkGroupsTests.swift
 ## Mac verification
 
 Use Xcode 27, XcodeGen, the pinned Bun and a Bash shell at the repository root.
-The E2E runner borrows its simulator through `apps/ios/scripts/simulator.ts`.
+The UI test runner borrows its simulator through `apps/ios/scripts/simulator.ts`.
+Repeat the affected flows in German, in both appearances and at the largest text size.
+Use a scratch account for device checks and keep identifying screenshots out of Git.
 
 ```bash
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
 bun install --frozen-lockfile
 bash apps/ios/scripts/generate.sh
 bash apps/ios/scripts/test-runtime.sh
