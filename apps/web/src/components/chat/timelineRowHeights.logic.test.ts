@@ -87,7 +87,6 @@ function chapter(overrides: Partial<Row<"chapter">> = {}): Row<"chapter"> {
     status: "done",
     expanded: false,
     stepsExpanded: false,
-    isFirstInTurn: true,
     isLastInTurn: false,
     startedAt: AT,
     endedAt: AT,

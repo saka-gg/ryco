@@ -2288,66 +2288,21 @@ label:has(> select#reasoning-effort) select {
     filter: blur(2px);
   }
 }
-/* A steered message joining its turn (SteeredMessageFrame): the bubble settles in, the line
-   from it to the turn's rail draws, and the join node lands on the rail. Durations follow the
-   stack token so reduced motion collapses them; keep their sum under STEER_ENTER_MS. */
+/* A steered message joining its turn (SteeredMessageFrame): the bubble settles in, once. The
+   duration follows the stack token so reduced motion collapses it; keep it under
+   STEER_ENTER_MS. */
 .steer-enter .steer-message {
-  animation: steer-message-enter calc(var(--app-motion-duration-stack, 260ms) * 380 / 260)
+  animation: steer-message-enter var(--app-motion-duration-stack, 260ms)
     cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes steer-message-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
-    filter: blur(2px);
+    transform: translateY(6px);
   }
-}
-.steer-enter .steer-connector {
-  transform-origin: right center;
-  animation: steer-connector-draw calc(var(--app-motion-duration-stack, 260ms) * 360 / 260)
-    cubic-bezier(0.22, 1, 0.36, 1) calc(var(--app-motion-duration-stack, 260ms) * 140 / 260) both;
-}
-@keyframes steer-connector-draw {
-  from {
-    opacity: 0;
-    transform: scaleX(0);
-  }
-}
-.steer-enter .steer-node {
-  animation: steer-node-land calc(var(--app-motion-duration-stack, 260ms) * 280 / 260)
-    cubic-bezier(0.34, 1.45, 0.55, 1) calc(var(--app-motion-duration-stack, 260ms) * 400 / 260) both;
-}
-@keyframes steer-node-land {
-  from {
-    opacity: 0;
-    transform: scale(0.2);
-  }
-}
-/* The wait line follows the node: it has nothing to say before the message has joined. */
-.steer-enter .steer-pickup {
-  animation: steer-pickup-enter calc(var(--app-motion-duration-stack, 260ms) * 240 / 260) ease
-    calc(var(--app-motion-duration-stack, 260ms) * 440 / 260) both;
-}
-@keyframes steer-pickup-enter {
-  from {
-    opacity: 0;
-  }
-}
-.steer-pickup-dot {
-  animation: steer-pickup-pulse 1.4s ease-in-out infinite;
-}
-@keyframes steer-pickup-pulse {
-  50% {
-    opacity: 0.35;
-    transform: scale(0.7);
-  }
-}
-:root[data-ryco-motion-paused] .steer-pickup-dot {
-  animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
-  .steer-enter :is(.steer-message, .steer-connector, .steer-node, .steer-pickup),
-  .steer-pickup-dot {
+  .steer-enter .steer-message {
     animation: none;
   }
 }
@@ -2408,59 +2363,10 @@ label:has(> select#reasoning-effort) select {
   }
 }
 
-/* Transcript chapters (WorkChapterRow): steps grow in, scroll out of the live
-   ticker, settle with a drawn check; the live node breathes and its rail
-   carries a travelling highlight. Every loop is transform/opacity only, so the
-   compositor runs it without repainting text.
-
-   Step enter and leave are mirror images on one curve and duration: while a
-   step scrolls out of the live ticker and the next grows in, their heights
-   always sum to one row, so the chapter (and the list measuring it) never
-   wobbles. Opacity eases to/from whatever the row's age fade is. */
-@keyframes chapter-step-enter {
-  from {
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    grid-template-rows: 1fr;
-    transform: none;
-  }
-}
-
-@keyframes chapter-step-leave {
-  from {
-    grid-template-rows: 1fr;
-  }
-  to {
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
-@keyframes chapter-roll-in {
-  from {
-    opacity: 0;
-    transform: translateY(70%);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes chapter-glyph-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes chapter-glyph-pop {
+/* A mark that lands with a small overshoot (PromoteChatDialog). The transcript's chapters
+   (WorkChapterRow) have no motion of their own: a running turn must not draw frames while
+   nothing changes. */
+@keyframes mark-pop {
   0% {
     opacity: 0;
     transform: scale(0.5);
@@ -2474,129 +2380,9 @@ label:has(> select#reasoning-effort) select {
   }
 }
 
-@keyframes chapter-node-halo {
-  0% {
-    opacity: 0.5;
-    transform: scale(0.6);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.7);
-  }
-}
-
-@keyframes chapter-rail-flow {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(50%);
-  }
-}
-
-@keyframes chapter-think-breathe {
-  50% {
-    opacity: 0.6;
-    transform: scale(0.72) rotate(45deg);
-  }
-}
-
-@keyframes turn-fold-mark-spin {
+@keyframes inbox-glyph-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-.chapter-step-enter,
-.chapter-step-leave {
-  display: grid;
-  grid-template-rows: 1fr;
-}
-
-/* The grid track clips vertically only, so a row's hover wash (which bleeds
-   past the text column) is never cut off at the sides. */
-:is(.chapter-step-enter, .chapter-step-leave) > .chapter-step-body {
-  min-height: 0;
-  overflow-y: clip;
-}
-
-.chapter-step-enter {
-  animation: chapter-step-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-/* Keep in sync with STEP_LEAVE_MS in WorkChapterRow.tsx. */
-.chapter-step-leave {
-  animation: chapter-step-leave 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.chapter-verb,
-.chapter-count {
-  display: inline-block;
-  animation: chapter-roll-in 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-.chapter-glyph-draw {
-  stroke-dasharray: 1;
-  animation: chapter-glyph-draw 380ms cubic-bezier(0.22, 1, 0.36, 1) 60ms backwards;
-}
-
-.chapter-glyph-pop {
-  animation: chapter-glyph-pop 360ms cubic-bezier(0.3, 1.36, 0.44, 1);
-}
-
-.chapter-node-live::after {
-  position: absolute;
-  inset: -4px;
-  border: 1px solid var(--color-foreground);
-  border-radius: 9999px;
-  content: "";
-  opacity: 0;
-  animation: chapter-node-halo 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.chapter-rail-flow {
-  top: -100%;
-  height: 200%;
-  background: linear-gradient(
-    to bottom,
-    transparent calc(50% - 28px),
-    color-mix(in oklab, var(--color-foreground) 55%, transparent) 50%,
-    transparent calc(50% + 28px)
-  );
-  animation: chapter-rail-flow 1.8s linear infinite;
-}
-
-.chapter-think-breathe {
-  transform-origin: center;
-  animation: chapter-think-breathe 1.4s ease-in-out infinite;
-}
-
-.turn-fold-mark {
-  animation: turn-fold-mark-spin 6s linear infinite;
-}
-
-:root[data-ryco-motion-paused] :is(.chapter-rail-flow, .chapter-think-breathe, .turn-fold-mark),
-:root[data-ryco-motion-paused] .chapter-node-live::after {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /* Without the collapse a leaving step would just sit there; drop it. */
-  .chapter-step-leave {
-    display: none;
-  }
-
-  .chapter-step-enter,
-  .chapter-step-leave,
-  .chapter-verb,
-  .chapter-count,
-  .chapter-glyph-draw,
-  .chapter-glyph-pop,
-  .chapter-node-live::after,
-  .chapter-rail-flow,
-  .chapter-think-breathe,
-  .turn-fold-mark {
-    animation: none;
   }
 }
 
@@ -2604,12 +2390,12 @@ label:has(> select#reasoning-effort) select {
    through. Enter motion (glyph morph, line roll, row moves) runs through WAAPI
    in useInboxListMotion. Transform/opacity only. */
 .inbox-glyph-spin {
-  animation: turn-fold-mark-spin 0.9s linear infinite;
+  animation: inbox-glyph-spin 0.9s linear infinite;
   animation-play-state: var(--app-motion-activity-play-state, running);
 }
 
 .inbox-glyph-spin-slow {
-  animation: turn-fold-mark-spin 3s linear infinite;
+  animation: inbox-glyph-spin 3s linear infinite;
   animation-play-state: var(--app-motion-activity-play-state, running);
 }
 

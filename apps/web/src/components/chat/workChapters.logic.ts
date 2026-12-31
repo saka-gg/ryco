@@ -3,9 +3,9 @@
 //          every commentary paragraph the agent writes opens a chapter, and the
 //          tool calls and reasoning that follow it are that chapter's steps.
 //          Finished chapters fold to one line (title, per-kind tallies,
-//          duration); the live chapter shows its paragraph and a short ticker.
+//          duration); the live chapter shows its paragraph and what runs now.
 // Layer: Web chat presentation helpers
-// Exports: step classification/labels, tallies, ticker windowing, titles, and
+// Exports: step classification/labels, tallies, the current steps, titles, and
 //          the shared work-entry label helpers the row renderers use. The
 //          step status and reasoning readers are shared from client-runtime
 //          (`liveWorkSteps`), which the phone's live activity reads too.
@@ -26,8 +26,8 @@ import {
 } from "@ryco/client-runtime/state/session";
 import { rycoToolWorkEntryPresentation } from "./workEntryActivity";
 
-/** Rows the live chapter keeps on screen; older steps scroll out the top. */
-export const CHAPTER_TICKER_WINDOW = 3;
+/** Lines of a command's output shown under it while it is the current step. */
+const STEP_OUTPUT_TAIL_LINES = 2;
 
 export type ChapterStepKind =
   | "think"
@@ -538,15 +538,31 @@ export function chapterFallbackTitle(
   return total >= 1000 ? `Thought for ${formatDuration(total)}` : "Thought";
 }
 
-/** Splits a live chapter's steps into the ticker window and the scrolled-out count. */
-export function selectTickerEntries<T>(
-  entries: ReadonlyArray<T>,
-  window = CHAPTER_TICKER_WINDOW,
-): { readonly hiddenCount: number; readonly visible: ReadonlyArray<T> } {
-  if (entries.length <= window) {
-    return { hiddenCount: 0, visible: entries };
-  }
-  return { hiddenCount: entries.length - window, visible: entries.slice(-window) };
+/**
+ * What a live chapter keeps in view: every step still running, else its newest one. The rest is
+ * counted behind one toggle, so the chapter holds still while steps come and go.
+ */
+export function selectCurrentSteps(entries: ReadonlyArray<WorkLogEntry>): {
+  readonly hiddenCount: number;
+  readonly visible: ReadonlyArray<WorkLogEntry>;
+} {
+  const running = entries.filter(
+    (entry) => !isWorkNoticeEntry(entry) && resolveWorkEntryStatus(entry) === "running",
+  );
+  const visible = running.length > 0 ? running : entries.slice(-1);
+  return { hiddenCount: entries.length - visible.length, visible };
+}
+
+/**
+ * The last lines a command printed, for the current step. Null when there is nothing to show: no
+ * output yet, or only the head of a long one (a preview), whose end would be made up.
+ */
+export function stepOutputTail(
+  entry: Pick<WorkLogEntry, "output" | "outputPreviewActivityId">,
+): string | null {
+  if (!entry.output || entry.outputPreviewActivityId !== undefined) return null;
+  const lines = entry.output.split(/\r\n|\r|\n/u).filter((line) => line.trim().length > 0);
+  return lines.length > 0 ? lines.slice(-STEP_OUTPUT_TAIL_LINES).join("\n") : null;
 }
 
 export function formatChapterDuration(startIso: string, endIso: string | null): string | null {

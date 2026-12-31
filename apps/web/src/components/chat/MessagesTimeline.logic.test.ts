@@ -744,7 +744,6 @@ describe("deriveMessagesTimelineRows", () => {
         id: "chapter:assistant-1",
         status: "active",
         endedAt: null,
-        isFirstInTurn: true,
         isLastInTurn: true,
       }),
     );
@@ -1403,7 +1402,6 @@ describe("chapter rows", () => {
     expect(first).toMatchObject({
       status: "done",
       expanded: false,
-      isFirstInTurn: true,
       isLastInTurn: false,
       startedAt: "2026-01-01T00:00:02Z",
       // A finished chapter runs until the next one starts…
@@ -1495,7 +1493,7 @@ describe("chapter rows", () => {
       ]);
       // Two paragraphs and their three steps.
       expect(rows[2]).toMatchObject({ earlierSteps: true, hiddenCount: 5, expanded: false });
-      expect(chapters(rows)[0]).toMatchObject({ status: "active", isFirstInTurn: true });
+      expect(chapters(rows)[0]).toMatchObject({ status: "active" });
     });
 
     it("lists them again under the toggle once opened, or when a search hit is inside", () => {
@@ -1513,7 +1511,6 @@ describe("chapter rows", () => {
         "chapter:c3",
       ];
       expect(opened.map((row) => row.id)).toEqual(ids);
-      expect(chapters(opened).map((row) => row.isFirstInTurn)).toEqual([true, false, false]);
 
       const revealed = deriveMessagesTimelineRows({
         ...running,
@@ -1620,7 +1617,7 @@ describe("chapter rows", () => {
       });
 
       expect(rows.map((row) => row.kind)).toEqual(["message", "turn-fold", "chapter", "message"]);
-      expect(steerOf(rows)).toEqual({ railAbove: true, railBelow: true, pickingUp: true });
+      expect(steerOf(rows)).toEqual({ pickingUp: true });
       // The step it interrupted is still the turn's live one.
       expect(chapters(rows)[0]).toMatchObject({ status: "active" });
     });
@@ -1642,10 +1639,10 @@ describe("chapter rows", () => {
         "message",
         "chapter",
       ]);
-      expect(steerOf(rows)).toEqual({ railAbove: true, railBelow: true, pickingUp: false });
+      expect(steerOf(rows)).toEqual({ pickingUp: false });
     });
 
-    it("starts the rail where the earlier steps were folded away above it", () => {
+    it("keeps a steered message in view under the folded earlier steps", () => {
       const rows = deriveMessagesTimelineRows({
         ...running,
         timelineEntries: [
@@ -1663,7 +1660,7 @@ describe("chapter rows", () => {
         "steer-entry",
         "chapter:c3",
       ]);
-      expect(steerOf(rows)).toEqual({ railAbove: false, railBelow: true, pickingUp: false });
+      expect(steerOf(rows)).toEqual({ pickingUp: false });
     });
 
     it("is picked up by nobody once the turn has ended", () => {

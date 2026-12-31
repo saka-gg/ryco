@@ -957,7 +957,7 @@ function riseIn(index: number): CSSProperties {
 
 function popIn(index: number): CSSProperties {
   return {
-    animation: `chapter-glyph-pop var(--app-motion-duration-stack) var(--app-motion-spring-snappy) ${staggerDelay(index)} backwards`,
+    animation: `mark-pop var(--app-motion-duration-stack) var(--app-motion-spring-snappy) ${staggerDelay(index)} backwards`,
   };
 }
 
