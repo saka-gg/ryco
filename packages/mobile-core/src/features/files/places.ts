@@ -78,6 +78,18 @@ export function createPlaces(core: PhoneCore) {
 
   return {
     read,
+    /** Offline is distinct from a known refusal. A draft can stay visible while reconnecting. */
+    deniesRead(scope: FilesScopeParams) {
+      const place = read(scope);
+      const machine = workspace
+        .read()
+        .environments.find((row) => row.environmentId === scope.environmentId);
+      return (
+        !place ||
+        place.refusal !== null ||
+        (machine?.role !== undefined && !nodeRoleAllows(machine.role, WS_METHODS.projectsReadFile))
+      );
+    },
     /** File tools must not use a cached path or an old connection. Each method also has
      * its own permission, independent of the ability to display a saved file. */
     live(scope: FilesScopeParams, method: string, write = false) {

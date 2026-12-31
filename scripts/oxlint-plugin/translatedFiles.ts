@@ -7,6 +7,7 @@
  */
 export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/files/ThreadFileSearchRouteScreen.tsx",
+  "apps/mobile/src/features/files/fileEditModel.ts",
   "apps/mobile/src/features/projectExplorer/issuesModel.ts",
   "apps/mobile/src/features/projectExplorer/projectExplorerModel.ts",
   "apps/mobile/src/features/projectExplorer/workItemsModel.ts",
@@ -362,6 +363,11 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "packages/mobile-core/src/features/devices/model/deviceViewerModel.ts",
   "packages/mobile-core/src/features/devices/sheet.ts",
   "packages/mobile-core/src/features/devices/viewer.ts",
+  "packages/mobile-core/src/features/fileEditor/contract.ts",
+  "packages/mobile-core/src/features/fileEditor/feature.ts",
+  "packages/mobile-core/src/features/fileEditor/model.ts",
+  "packages/mobile-core/src/features/fileEditor/session.ts",
+  "packages/mobile-core/src/features/fileEditor/watch.ts",
   "packages/mobile-core/src/features/fileSearch/contract.ts",
   "packages/mobile-core/src/features/fileSearch/feature.ts",
   "packages/mobile-core/src/features/fileSearch/model.ts",

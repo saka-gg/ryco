@@ -99,7 +99,7 @@ export function createSavedContent(deps: {
     /** Only what the machine can send again: no draft, no queued message, no credential. */
     clearEnvironment: async (environmentId: EnvironmentId): Promise<void> => {
       await db.removeEnvironment(environmentId);
-      await purgeEnvironmentDeviceData(environmentId);
+      await purgeEnvironmentDeviceData(environmentId, "clear-cache");
       clearProjectIconCache(environmentId);
       evictCachedEnvironmentState(environmentId);
     },

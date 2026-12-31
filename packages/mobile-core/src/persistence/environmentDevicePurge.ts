@@ -7,7 +7,11 @@ import type { EnvironmentId } from "@ryco/contracts";
  * keep (pull request review drafts, for example); the snapshot purge runs
  * every registered purge with it, so all of it follows one rule.
  */
-export type EnvironmentDevicePurge = (environmentId: EnvironmentId) => void | Promise<void>;
+type PurgeReason = "clear-cache" | "forget";
+export type EnvironmentDevicePurge = (
+  environmentId: EnvironmentId,
+  reason: PurgeReason,
+) => void | Promise<void>;
 
 const purges = new Set<EnvironmentDevicePurge>();
 
@@ -19,11 +23,14 @@ export function registerEnvironmentDevicePurge(purge: EnvironmentDevicePurge): (
 }
 
 /** Runs every registered purge; one that fails does not stop the others. */
-export async function purgeEnvironmentDeviceData(environmentId: EnvironmentId): Promise<void> {
+export async function purgeEnvironmentDeviceData(
+  environmentId: EnvironmentId,
+  reason: PurgeReason = "forget",
+): Promise<void> {
   await Promise.all(
     Array.from(purges, (purge) =>
       Promise.resolve()
-        .then(() => purge(environmentId))
+        .then(() => purge(environmentId, reason))
         .catch((error: unknown) => {
           console.warn("[device-data] could not purge environment data", error);
         }),

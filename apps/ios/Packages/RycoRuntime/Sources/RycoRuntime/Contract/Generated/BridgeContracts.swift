@@ -23,6 +23,7 @@ public enum BridgeContracts {
     "notes": NotesContract.fingerprint,
     "notifications": NotificationsContract.fingerprint,
     "projects": ProjectsContract.fingerprint,
+    "fileEditor": FileEditorContract.fingerprint,
     "fileSearch": FileSearchContract.fingerprint,
     "projectWorkItems": ProjectWorkItemsContract.fingerprint,
     "projectWorkflows": ProjectWorkflowsContract.fingerprint,
