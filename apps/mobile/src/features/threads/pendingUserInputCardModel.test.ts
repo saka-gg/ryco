@@ -34,15 +34,13 @@ describe("native question card", () => {
       canSubmit: false,
       canDismiss: false,
     });
+    // An unconfirmed answer is never sent again, but its question can still be dismissed.
     expect(
-      pendingUserInputCardView({
-        userInput: { nonBlocking: true, responseState: "uncertain" },
-        route: "message",
-        answers,
-        disabled: false,
-        submitting: false,
-      }).canSubmit,
-    ).toBe(false);
+      view("message", { userInput: { nonBlocking: true, responseState: "uncertain" } }),
+    ).toMatchObject({ editable: false, canSubmit: false, canDismiss: true });
+    expect(
+      view("message", { userInput: { nonBlocking: true, responseState: "submitting" } }),
+    ).toMatchObject({ canSubmit: false, canDismiss: false });
     expect(view("message", { answers: null }).canSubmit).toBe(false);
   });
 

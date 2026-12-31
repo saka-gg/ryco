@@ -37,8 +37,11 @@ function requireCallbackClaim(input: {
   identity: ApprovalResponseIdentity | undefined;
   row: Option.Option<ProjectionPendingApproval>;
   session: OrchestrationSession | null | undefined;
-  /** An optional question's dismissal: settled by the node alone, it needs no live session. */
-  sessionIndependent?: boolean;
+  /**
+   * An optional question's dismissal: the node settles it alone and sends the agent nothing. It
+   * needs no live session, and it may close a question whose answer was never confirmed.
+   */
+  dismissal?: boolean;
 }) {
   const { command, session } = input;
   const row = Option.getOrUndefined(input.row);
@@ -61,7 +64,7 @@ function requireCallbackClaim(input: {
     );
   }
   if (
-    input.sessionIndependent !== true &&
+    input.dismissal !== true &&
     (!session ||
       !session.runtimeSessionId ||
       session.status === "stopped" ||
@@ -71,7 +74,11 @@ function requireCallbackClaim(input: {
       "Approval belongs to an inactive provider session. Restart the turn to continue.",
     );
   }
-  if (row.responseState !== undefined && row.responseState !== "retryable") {
+  if (
+    row.responseState !== undefined &&
+    row.responseState !== "retryable" &&
+    !(input.dismissal === true && row.responseState === "uncertain")
+  ) {
     return reject(
       "Approval response already submitted. Await authoritative settlement; its outcome must not be replayed.",
     );
@@ -99,6 +106,8 @@ export function requireApprovalSource(
     row: Option.Option<ProjectionPendingApproval>;
     session: OrchestrationSession | null | undefined;
     seenRequest: boolean;
+    /** The row is an optional question, which outlives the session that asked it. */
+    optional?: boolean;
   },
   requestKind: "approval" | "user-input" = "approval",
 ) {
@@ -147,7 +156,17 @@ export function requireApprovalSource(
   }
   // A late, qualified settlement can finish a callback after its session stopped;
   // it cannot cross into a newer runtime or invent an absent callback identity.
-  const expectedRuntime = session?.runtimeSessionId ?? previous?.approvalIdentity?.runtimeSessionId;
+  // An optional question stays open across sessions, so the attempt that claimed it (a dismissal,
+  // or an answer that was delivered) settles it whichever session runs now.
+  const settlesOptionalClaim =
+    input.optional === true &&
+    activity.kind === "user-input.resolved" &&
+    previous !== undefined &&
+    typeof payload?.responseAttemptId === "string" &&
+    matchesApprovalAttempt(previous, identity, payload.responseAttemptId);
+  const expectedRuntime =
+    (settlesOptionalClaim ? undefined : session?.runtimeSessionId) ??
+    previous?.approvalIdentity?.runtimeSessionId;
   if (!expectedRuntime || payload?.runtimeSessionId !== expectedRuntime) {
     return reject(
       "Stale approval runtime identity. The callback cannot be rebound to the current session.",
@@ -216,8 +235,7 @@ export function requireUserInputClaim(input: {
     ...input,
     row: Option.map(input.row, questionAsCallback),
     identity: input.command.userInputIdentity,
-    // Dismissing an optional question sends the agent nothing: it needs no live session.
-    sessionIndependent:
+    dismissal:
       Option.getOrUndefined(input.row)?.nonBlocking === true &&
       Object.keys(input.command.answers).length === 0,
   });

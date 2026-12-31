@@ -26,7 +26,7 @@ import {
   stripDisplayedPlanMarkdown,
 } from "../../proposedPlan";
 import { readHtmlRenderAttachment } from "./htmlRender.logic";
-import { CHAPTER_TICKER_WINDOW } from "./workChapters.logic";
+import { selectCurrentSteps } from "./workChapters.logic";
 import { MAX_VISIBLE_CHANGED_FILES, type MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 /** What a row's height depends on besides its content. */
@@ -156,14 +156,11 @@ const MULTI_FILE_EDIT_EXTRA_PX = 2;
 /** Turn fold `pt-1 pb-1`; working row `pt-1 pb-2` around two 30px lines. */
 const TURN_FOLD_PADDING_REM = 0.5;
 const WORKING_PADDING_REM = 0.75;
-/** Chapter: section `pb-3` / `pb-0.5`, rail indent 26px, body `pb-0.5`, tally row 26px. */
+/** Chapter: section `pb-3` / `pb-0.5`, body `pb-0.5`, steps toggle 30px (as a step row). */
 const CHAPTER_LAST_PADDING_REM = 0.75;
 const CHAPTER_PADDING_REM = 0.125;
-const CHAPTER_INDENT_PX = 26;
 const CHAPTER_BODY_PADDING_REM = 0.125 + 0.25;
 const CHAPTER_MESSAGE_INLINE_REM = 0.25;
-const CHAPTER_TALLY_ROW_PX = 26;
-const CHAPTER_EARLIER_TOGGLE_REM = 1.5;
 /** Plan card: border, `sm:p-5`, header row, `mt-4`, collapsed `max-h-104`, button row. */
 const PLAN_CARD_PADDING_REM = 2.5;
 const PLAN_CARD_PADDING_PHONE_REM = 2;
@@ -791,22 +788,20 @@ function estimateChapterRow(
   const padding = (row.isLastInTurn ? CHAPTER_LAST_PADDING_REM : CHAPTER_PADDING_REM) * remPx;
   const live = row.status === "active";
   if (!live && !row.expanded) return padding + rowPx;
-  const showAll = !live || row.stepsExpanded;
-  const steps = showAll ? row.entries.length : Math.min(row.entries.length, CHAPTER_TICKER_WINDOW);
-  const hiddenSteps = row.entries.length - Math.min(row.entries.length, CHAPTER_TICKER_WINDOW);
+  const current = selectCurrentSteps(row.entries);
+  const steps = !live || row.stepsExpanded ? row.entries.length : current.visible.length;
+  const toggle = !live || current.hiddenCount > 0;
   return (
     padding +
     CHAPTER_BODY_PADDING_REM * remPx +
     (row.message
       ? estimateMarkdownHeight(
           row.message.text,
-          layout.rowWidthPx - CHAPTER_INDENT_PX - CHAPTER_MESSAGE_INLINE_REM * remPx,
+          layout.rowWidthPx - CHAPTER_MESSAGE_INLINE_REM * remPx,
           remPx,
         )
       : 0) +
-    (live && hiddenSteps > 0 ? CHAPTER_EARLIER_TOGGLE_REM * remPx : 0) +
-    steps * rowPx +
-    Math.max(CHAPTER_TALLY_ROW_PX, 12 * BODY_LINE_HEIGHT)
+    (steps + (toggle ? 1 : 0)) * rowPx
   );
 }
 

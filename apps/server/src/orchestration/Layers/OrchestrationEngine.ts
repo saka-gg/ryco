@@ -495,19 +495,15 @@ const makeOrchestrationEngine = Effect.fnUntraced(function* (
             readUserInputActivityPayload(command.activity) ??
             readApprovalActivityPayload(command.activity)
           )?.requestId;
-          const row =
+          const key =
             requestId !== undefined
-              ? isQuestion
-                ? yield* questions
-                    .getByRequestId({
-                      threadId: command.threadId,
-                      requestId: ApprovalRequestId.make(requestId),
-                    })
-                    .pipe(Effect.map(Option.map(questionAsCallback)))
-                : yield* approvals.getByRequestId({
-                    threadId: command.threadId,
-                    requestId: ApprovalRequestId.make(requestId),
-                  })
+              ? { threadId: command.threadId, requestId: ApprovalRequestId.make(requestId) }
+              : null;
+          const question = isQuestion && key ? yield* questions.getByRequestId(key) : Option.none();
+          const row = isQuestion
+            ? Option.map(question, questionAsCallback)
+            : key
+              ? yield* approvals.getByRequestId(key)
               : Option.none();
           const seen = command.activity.kind.endsWith(".requested")
             ? yield* sql`SELECT activity_id FROM projection_thread_activities WHERE activity_id = ${command.activity.id} AND thread_id = ${command.threadId} LIMIT 1`.pipe(
@@ -519,6 +515,7 @@ const makeOrchestrationEngine = Effect.fnUntraced(function* (
               command,
               row,
               seenRequest: seen.length > 0,
+              optional: Option.getOrUndefined(question)?.nonBlocking === true,
               session: findThreadInArray(commandReadModel.threads, command.threadId)?.session,
             },
             isQuestion ? "user-input" : "approval",

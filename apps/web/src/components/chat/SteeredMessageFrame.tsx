@@ -1,8 +1,7 @@
 // FILE: SteeredMessageFrame.tsx
-// Purpose: Lays a user message out in its timeline row. A steered message is tied into the
-//          turn it joined: the turn's rail runs through the row, a node marks where the
-//          message came in, and a line says the agent is picking it up until the turn shows
-//          its next output.
+// Purpose: Lays a user message out in its timeline row. A steered message sits in the turn it
+//          joined, and a line says the agent is picking it up until the turn shows its next
+//          output.
 // Layer: Chat timeline
 // Exports: UserMessageFrame, EnteringSteerIdsCtx, useEnteringSteerIds
 
@@ -14,9 +13,6 @@ import type { MessagesTimelineRow, SteeredMessageJoin } from "./MessagesTimeline
 
 /** Keep in sync with the `steer-enter` animations in index.css. */
 const STEER_ENTER_MS = 700;
-
-/** Where the join node sits: level with the bubble's first line. */
-const JOIN_NODE_CENTER_PX = 19;
 
 const NO_ENTERING_STEERS: ReadonlySet<string> = new Set();
 
@@ -69,10 +65,7 @@ export function useEnteringSteerIds(rows: ReadonlyArray<MessagesTimelineRow>): R
   return entering;
 }
 
-/**
- * Lays a user message out in its row: at the right, and for a steered one (`join`) on the rail
- * of the turn it joined.
- */
+/** Lays a user message out in its row: at the right, a steered one (`join`) with its pickup. */
 export function UserMessageFrame(props: {
   join: SteeredMessageJoin | undefined;
   entering: boolean;
@@ -82,20 +75,11 @@ export function UserMessageFrame(props: {
   if (join === undefined) return <div className="flex justify-end">{props.children}</div>;
   return (
     <div
-      className={cn("relative", entering && "steer-enter")}
+      className={cn(entering && "steer-enter")}
       data-steered-message="true"
       data-steer-picking-up={join.pickingUp ? "true" : "false"}
     >
-      <SteerRail join={join} />
-      <div className="flex items-start justify-end">
-        {/* Runs from the rail to the bubble: the message comes into the turn here. */}
-        <span
-          aria-hidden
-          className="steer-connector ml-[15px] mr-2 h-px min-w-6 flex-1 bg-linear-to-r from-muted-foreground/35 to-muted-foreground/8"
-          style={{ marginTop: JOIN_NODE_CENTER_PX }}
-        />
-        {props.children}
-      </div>
+      <div className="flex justify-end">{props.children}</div>
       <DisclosureRegion open={join.pickingUp}>
         <SteeredMessagePickup />
       </DisclosureRegion>
@@ -103,43 +87,11 @@ export function UserMessageFrame(props: {
   );
 }
 
-function SteerRail(props: { join: SteeredMessageJoin }) {
-  const { railAbove, railBelow } = props.join;
-  return (
-    <>
-      {railAbove || railBelow ? (
-        <span
-          aria-hidden
-          // Reaches through the row's bottom padding to the step below.
-          className="pointer-events-none absolute left-[7px] w-px bg-muted-foreground/22"
-          style={{
-            top: railAbove ? 0 : JOIN_NODE_CENTER_PX,
-            bottom: railBelow ? "-1rem" : `calc(100% - ${JOIN_NODE_CENTER_PX}px)`,
-          }}
-        />
-      ) : null}
-      <span
-        aria-hidden
-        data-steer-node="true"
-        className="steer-node pointer-events-none absolute left-[3.5px] size-2 rounded-full bg-background shadow-[inset_0_0_0_1.5px_color-mix(in_oklab,var(--color-muted-foreground)_70%,transparent)]"
-        style={{ top: JOIN_NODE_CENTER_PX - 4 }}
-      />
-    </>
-  );
-}
-
 /** The wait between a steer and the turn's next output: nothing else says the agent has it. */
 function SteeredMessagePickup() {
   return (
-    <div
-      className="steer-pickup relative flex h-7 items-center pl-[26px] text-[13px] text-muted-foreground/70"
-      role="status"
-    >
-      <span
-        aria-hidden
-        className="steer-pickup-dot absolute left-[5px] size-[5px] rounded-full bg-muted-foreground/70"
-      />
-      <span className="shimmer thinking-status-shimmer">Picking this up at the next step</span>
+    <div className="flex h-7 items-center text-[13px] text-muted-foreground/70" role="status">
+      Picking this up at the next step
     </div>
   );
 }

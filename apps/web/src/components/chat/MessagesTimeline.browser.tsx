@@ -645,7 +645,7 @@ describe("MessagesTimeline", () => {
     }
   });
 
-  it("duty-cycles only the pending Thinking label and removes it when work settles", async () => {
+  it("shows a still Thinking label until work settles", async () => {
     const props = buildProps();
     const screen = await render(<MessagesTimeline {...props} isWorking timelineEntries={[]} />);
 
@@ -653,22 +653,18 @@ describe("MessagesTimeline", () => {
       const thinking = page.getByText("Thinking", { exact: true });
       await expect.element(thinking).toBeVisible();
 
-      const thinkingElement = thinking.element();
-      expect(thinkingElement.classList.contains("shimmer")).toBe(true);
-      expect(thinkingElement.classList.contains("thinking-status-shimmer")).toBe(true);
-      expect(getComputedStyle(thinkingElement).animationName).toBe("thinking-status-shimmer");
-      expect(getComputedStyle(thinkingElement).animationDuration).toBe("6s");
+      // Nothing loops while the agent thinks: only the header's seconds change.
+      await expect.poll(() => document.getAnimations()).toEqual([]);
 
       await screen.rerender(<MessagesTimeline {...props} isWorking={false} timelineEntries={[]} />);
 
       await expect.element(thinking).not.toBeInTheDocument();
-      expect(document.querySelector(".thinking-status-shimmer")).toBeNull();
     } finally {
       await screen.unmount();
     }
   });
 
-  it("disables the status pulse, ping, and pending Thinking shimmer under reduced motion", async () => {
+  it("disables the status pulse and ping under reduced motion", async () => {
     await cdpSession().send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-motion", value: "reduce" }],
     });
@@ -1181,7 +1177,7 @@ describe("MessagesTimeline", () => {
     }
   });
 
-  it("keeps live ticker steps mounted through updates, settling, and scrolling out", async () => {
+  it("keeps only the current step in view, mounted and still, with its output under it", async () => {
     const turnId = TurnId.make("turn-ticker");
     // Real activities through the real projection: every lifecycle event of a
     // tool call carries its own activity id, which is what used to re-key the
@@ -1242,45 +1238,47 @@ describe("MessagesTimeline", () => {
     ];
 
     try {
-      await expect.poll(() => steps().length).toBe(3);
-      const [oldest, middle, newest] = steps();
+      await expect.poll(() => steps().length).toBe(1);
+      await expect.element(page.getByRole("button", { name: "2 steps done" })).toBeVisible();
 
       const started = [
         ...settled,
-        command("d-start", "tool.updated", "call-d", 8, "rg -n four src"),
+        command("d-start", "tool.updated", "call-d", 8, "bun run build"),
       ];
       await screen.rerender(<MessagesTimeline {...props} timelineEntries={timelineFor(started)} />);
-      // The oldest step scrolls out in place; nothing that stays remounts.
-      expect(steps()).toHaveLength(4);
-      expect(steps().slice(0, 3)).toEqual([oldest, middle, newest]);
-      expect(oldest?.dataset.chapterStepLeaving).toBe("true");
-      const running = steps()[3]!;
+      // The new step takes the finished one's place: the chapter keeps its height.
+      const toggle = page.getByRole("button", { name: "3 steps done" });
+      await expect.element(toggle).toBeVisible();
+      expect(steps()).toHaveLength(1);
+      const running = steps()[0]!;
       expect(running.dataset.chapterStepStatus).toBe("running");
+      await expect.poll(() => document.getAnimations()).toEqual([]);
 
-      // Output streams in, then the call settles: still the same row, and no
-      // ghost of it appears in the leaving slot.
-      const streamed = [
-        ...started,
-        command("d-update", "tool.updated", "call-d", 9, "rg -n four src"),
-      ];
+      // Output streams in, then the call settles: still the same row.
+      const output = (id: string, kind: string, second: number, text: string) => {
+        const update = command(id, kind, "call-d", second, "bun run build");
+        return {
+          ...update,
+          payload: { ...(update.payload as object), data: { rawOutput: { stdout: text } } },
+        } as OrchestrationThreadActivity;
+      };
+      const streamed = [...started, output("d-update", "tool.updated", 9, "one\ntwo\nthree")];
       await screen.rerender(
         <MessagesTimeline {...props} timelineEntries={timelineFor(streamed)} />,
       );
-      const done = [
-        ...streamed,
-        command("d-done", "tool.completed", "call-d", 10, "rg -n four src"),
-      ];
+      const tail = () => running.querySelector<HTMLElement>("[data-chapter-step-output]");
+      await expect.poll(() => tail()?.innerText).toBe("two\nthree");
+      const done = [...streamed, output("d-done", "tool.completed", 10, "one\ntwo\nthree\nfour")];
       await screen.rerender(<MessagesTimeline {...props} timelineEntries={timelineFor(done)} />);
-      expect(steps()[3]).toBe(running);
+      expect(steps()).toEqual([running]);
       expect(running.dataset.chapterStepStatus).toBe("completed");
-      expect(steps().filter((step) => step.dataset.chapterStepLeaving === "true")).toEqual([
-        oldest,
-      ]);
+      await expect.poll(() => tail()?.innerText).toBe("three\nfour");
 
-      // Once its collapse has played, the scrolled-out step unmounts.
-      await expect.poll(() => oldest?.isConnected, { timeout: 2_000 }).toBe(false);
-      expect(steps()).toEqual([middle, newest, running]);
-      await expect.element(page.getByRole("button", { name: "1 earlier step" })).toBeVisible();
+      // The finished ones are one press away; only the current one shows output.
+      await toggle.click();
+      await expect.poll(() => steps().length).toBe(4);
+      expect(steps()[3]).toBe(running);
+      expect(document.querySelectorAll("[data-chapter-step-output]")).toHaveLength(1);
     } finally {
       await screen.unmount();
     }
@@ -1929,6 +1927,7 @@ describe("MessagesTimeline", () => {
       await expect
         .element(page.getByText("I am checking the current implementation."))
         .toBeVisible();
+      // What runs now, with the rest counted.
       await expect.element(page.getByText("Latest command", { exact: true })).toBeVisible();
       const liveChapter = document.querySelector<HTMLElement>("[data-chapter-status='active']");
       expect(liveChapter?.dataset.chapterOpen).toBe("true");

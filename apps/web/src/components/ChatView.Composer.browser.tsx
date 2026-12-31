@@ -72,6 +72,7 @@ import {
   createPromptStashEntry,
   createSnapshotForTargetUser,
   createSnapshotWithPendingUserInput,
+  createSnapshotWithOptionalQuestions,
   createSnapshotWithPlanFollowUpPrompt,
   createSourceControlContext,
   createTerminalContext,
@@ -1793,6 +1794,38 @@ describe("ChatView Composer (full app)", () => {
         },
         { timeout: 8_000, interval: 16 },
       );
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("keeps a pile of optional questions to one line over the composer and dismisses them all", async () => {
+    const mounted = await mountChatView({
+      viewport: DEFAULT_VIEWPORT,
+      snapshot: createSnapshotWithOptionalQuestions(9),
+      resolveRpc: (body) =>
+        body._tag === ORCHESTRATION_WS_METHODS.dispatchCommand
+          ? { sequence: fixture.snapshot.snapshotSequence + 1 }
+          : undefined,
+    });
+
+    try {
+      const panel = page.getByTestId("optional-question-panel");
+      await expect.element(panel).toBeVisible();
+      expect(panel.element().getBoundingClientRect().height).toBeLessThan(48);
+      await page.getByRole("button", { name: "Dismiss all" }).click();
+      await vi.waitFor(() => {
+        const dismissals = wsRequests.filter(
+          (request) =>
+            request._tag === ORCHESTRATION_WS_METHODS.dispatchCommand &&
+            request.type === "thread.user-input.respond",
+        );
+        expect(dismissals).toHaveLength(9);
+        expect(dismissals[0]).toMatchObject({
+          answers: {},
+          userInputIdentity: { runtimeSessionId: "runtime-earlier" },
+        });
+      });
     } finally {
       await mounted.cleanup();
     }

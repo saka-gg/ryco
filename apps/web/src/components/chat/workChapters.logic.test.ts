@@ -8,7 +8,8 @@ import {
   deriveChapterStepDisplay,
   deriveChapterTallies,
   formatChapterDuration,
-  selectTickerEntries,
+  selectCurrentSteps,
+  stepOutputTail,
 } from "./workChapters.logic";
 
 function entry(overrides: Partial<WorkLogEntry> = {}): WorkLogEntry {
@@ -206,9 +207,22 @@ describe("chapter summaries", () => {
     );
   });
 
-  it("keeps the newest steps in the ticker window", () => {
-    expect(selectTickerEntries([1, 2], 3)).toEqual({ hiddenCount: 0, visible: [1, 2] });
-    expect(selectTickerEntries([1, 2, 3, 4, 5], 3)).toEqual({ hiddenCount: 2, visible: [3, 4, 5] });
+  it("keeps what runs now in view, else the newest step", () => {
+    const step = (id: string, state: { completed: boolean }) =>
+      entry({ id, itemType: "command_execution", ...state });
+    const [a, b, c] = [step("a", done), step("b", running), step("c", done)];
+    expect(selectCurrentSteps([])).toEqual({ hiddenCount: 0, visible: [] });
+    expect(selectCurrentSteps([a, c])).toEqual({ hiddenCount: 1, visible: [c] });
+    expect(selectCurrentSteps([a, b, c])).toEqual({ hiddenCount: 2, visible: [b] });
+    const second = step("d", running);
+    expect(selectCurrentSteps([b, c, second])).toEqual({ hiddenCount: 1, visible: [b, second] });
+  });
+
+  it("shows the end of a command's output, never the end of a cut one", () => {
+    expect(stepOutputTail({})).toBeNull();
+    expect(stepOutputTail({ output: "\n  \n" })).toBeNull();
+    expect(stepOutputTail({ output: "one\r\ntwo\n\n  three\n" })).toBe("two\n  three");
+    expect(stepOutputTail({ output: "head…", outputPreviewActivityId: "activity" })).toBeNull();
   });
 
   it("formats chapter durations", () => {

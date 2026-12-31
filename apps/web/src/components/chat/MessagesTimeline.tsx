@@ -2067,33 +2067,14 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
 
 // The settled turn's disclosure and its live twin share one label tone and
 // size, so a turn folding shut is a status change rather than a change of
-// shape. While the turn runs, the provider's mark turns slowly beside it.
+// shape. While the turn runs, the provider's mark sits beside it.
 const TURN_FOLD_LABEL_CLASS_NAME = "text-[13px] text-muted-foreground/70 tabular-nums";
 
 function TurnFoldMark({ running }: { running: boolean }) {
   const { providerDriverKind } = use(TimelineStableCtx);
   if (!running) return null;
   const Mark = providerDriverKind ? PROVIDER_ICON_BY_PROVIDER[providerDriverKind] : undefined;
-  return Mark ? (
-    // The wrappers spin, not the icons: an SVG cannot rotate on the compositor (`ui/spinner`).
-    <span aria-hidden className="turn-fold-mark flex size-3.5 shrink-0">
-      <Mark className="size-3.5" />
-    </span>
-  ) : (
-    <span aria-hidden className="flex size-3.5 shrink-0 animate-spin text-muted-foreground/60">
-      <svg
-        viewBox="0 0 16 16"
-        className="size-3.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      >
-        <circle cx="8" cy="8" r="6" opacity=".25" />
-        <path d="M8 2a6 6 0 0 1 6 6" />
-      </svg>
-    </span>
-  );
+  return Mark ? <Mark aria-hidden className="size-3.5 shrink-0" /> : null;
 }
 
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
@@ -2116,19 +2097,19 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
         <span className="min-w-0 truncate">
           {running ? (
             <>
-              <span className="shimmer thinking-status-shimmer">Working</span>
+              Working
               {row.durationStart ? (
-                <span className="ml-1.5 text-muted-foreground/50">
+                <>
+                  {" for "}
                   <WorkingTimer createdAt={row.durationStart} />
-                </span>
+                </>
               ) : null}
             </>
           ) : (
             (row.label ?? "Worked")
           )}
         </span>
-        <span className="flex-1" />
-        <DisclosureChevron open={row.expanded} className="text-muted-foreground/55" />
+        <DisclosureChevron open={row.expanded} className="size-3 text-muted-foreground/55" />
       </button>
     </div>
   );
@@ -2136,8 +2117,8 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
 
 /**
  * The live twin of a settled turn's "Worked for …" disclosure before anything
- * has streamed: the same header counting up, with a pulsing chapter node and a
- * "Thinking" line so an agent that has not emitted yet reads as busy.
+ * has streamed: the same header counting up, over a "Thinking" line so an agent
+ * that has not emitted yet reads as busy.
  */
 function PendingWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
   const worktreeSetup = use(WorktreeSetupTimelineCtx);
@@ -2147,21 +2128,16 @@ function PendingWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       <div className={cn(TURN_FOLD_LABEL_CLASS_NAME, "flex h-[30px] items-center gap-2")}>
         <TurnFoldMark running />
         <span>
-          <span className="shimmer thinking-status-shimmer">Working</span>
+          Working
           {row.createdAt ? (
-            <span className="ml-1.5 text-muted-foreground/50">
+            <>
+              {" for "}
               <WorkingTimer createdAt={row.createdAt} />
-            </span>
+            </>
           ) : null}
         </span>
       </div>
-      <div className="relative flex h-[30px] items-center pl-[26px] text-[13px] text-muted-foreground/70">
-        <span
-          aria-hidden
-          className="chapter-node-live absolute top-[10px] left-[2.5px] size-2.5 rounded-full bg-background shadow-[inset_0_0_0_1.5px_var(--color-foreground)]"
-        />
-        <span className="shimmer thinking-status-shimmer">Thinking</span>
-      </div>
+      <div className="flex h-[30px] items-center text-[13px] font-medium">Thinking</div>
     </div>
   );
 }
@@ -2342,10 +2318,7 @@ function WorktreeLaunchWorkingRow({
           </span>
         </span>
         <span aria-live="polite" className="min-w-0">
-          <RollingText
-            text={label}
-            {...(failed ? {} : { itemClassName: "shimmer thinking-status-shimmer" })}
-          />
+          <RollingText text={label} />
           {!failed && row.createdAt ? (
             <span className="ml-1.5 text-muted-foreground/50">
               <WorkingTimer createdAt={row.createdAt} />
@@ -2378,22 +2351,9 @@ function WorktreeLaunchWorkingRow({
           </Button>
         </div>
       ) : (
-        <div className="relative flex h-[30px] items-center pl-[26px] text-[13px] text-muted-foreground/70">
+        <div className="flex h-[30px] items-center text-[13px] font-medium">
           {showsSetup ? null : (
-            <span key="thinking" className="contents">
-              <span
-                aria-hidden
-                className="chapter-node-live absolute top-[10px] left-[2.5px] size-2.5 rounded-full bg-background shadow-[inset_0_0_0_1.5px_var(--color-foreground)]"
-              />
-              <span
-                className={cn(
-                  "shimmer thinking-status-shimmer",
-                  hadSetup && "worktree-setup-enter",
-                )}
-              >
-                Thinking
-              </span>
-            </span>
+            <span className={cn(hadSetup && "worktree-setup-enter")}>Thinking</span>
           )}
         </div>
       )}
@@ -2572,15 +2532,15 @@ function WorkGroupToggleTimelineRow({
   const { routeThreadKey } = use(TimelineStableCtx);
   const setExpanded = useUiStateStore((store) => store.setThreadWorkGroupExpanded);
   if (row.earlierSteps) {
-    // Sits on the chapter column, styled like a live chapter's own
-    // "N earlier steps" toggle, which it continues one level up.
+    // Styled like a live chapter's own "N steps done" toggle, which it
+    // continues one level up.
     return (
       <button
         type="button"
         aria-expanded={row.expanded}
         onClick={() => setExpanded(routeThreadKey, row.groupId, !row.expanded)}
         data-earlier-steps-toggle="true"
-        className="ml-[26px] flex h-6 cursor-pointer items-center gap-1.5 rounded-sm text-[12px] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
+        className="flex h-6 cursor-pointer items-center gap-1.5 rounded-sm text-[13px] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
       >
         {row.expanded
           ? "Hide earlier steps"

@@ -168,7 +168,11 @@ export function useChatSessionActions(input: {
     [activeThreadId, environmentId, setThreadError, submitApprovalDecision],
   );
 
-  const respondToUserInput = useCallback(
+  /**
+   * Submits an answer to a question and rejects when the node refuses it. An optional question's
+   * card uses it directly: it keeps the draft and says so itself.
+   */
+  const submitUserInputAnswer = useCallback(
     async (
       requestId: ApprovalRequestId,
       answers: Record<string, unknown>,
@@ -176,7 +180,7 @@ export function useChatSessionActions(input: {
     ) => {
       const api = readEnvironmentApi(environmentId);
       if (!api || !activeThreadId) {
-        return;
+        throw new Error("This environment is not connected.");
       }
 
       setRespondingUserInputRequestIds((existing) =>
@@ -190,13 +194,29 @@ export function useChatSessionActions(input: {
           answers,
           userInputIdentity,
         });
-      } catch (err: unknown) {
-        setThreadError(activeThreadId, errorMessage(err, "Failed to submit user input."));
       } finally {
         setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
       }
     },
-    [activeThreadId, environmentId, setThreadError],
+    [activeThreadId, environmentId],
+  );
+
+  const respondToUserInput = useCallback(
+    async (
+      requestId: ApprovalRequestId,
+      answers: Record<string, unknown>,
+      userInputIdentity?: ApprovalResponseIdentity,
+    ) => {
+      if (!readEnvironmentApi(environmentId) || !activeThreadId) {
+        return;
+      }
+      try {
+        await submitUserInputAnswer(requestId, answers, userInputIdentity);
+      } catch (err: unknown) {
+        setThreadError(activeThreadId, errorMessage(err, "Failed to submit user input."));
+      }
+    },
+    [activeThreadId, environmentId, setThreadError, submitUserInputAnswer],
   );
 
   const revertToTurnCount = useCallback(
@@ -262,6 +282,7 @@ export function useChatSessionActions(input: {
     respondToApproval,
     submitApprovalDecision,
     respondToUserInput,
+    submitUserInputAnswer,
     revertToTurnCount,
     respondingRequestIds,
     respondingUserInputRequestIds,

@@ -47,28 +47,73 @@ export function resolveOptionalAnswerRoute(input: {
   return "wait";
 }
 
-/** What an optional question card says, by route; web and native show the same words. */
+/** What an optional question says about itself, by route; web and native show the same words. */
 export function optionalQuestionCardCopy(route: OptionalAnswerRoute): {
   readonly title: string;
+  /** What became of the turn that asked, on its own. */
+  readonly status: string;
   readonly hint: string;
 } {
   switch (route) {
     case "steer":
       return {
         title: "Optional question · agent continues working",
-        hint: "Answer while this turn is running. This is not an approval request.",
+        status: "Agent continues working",
+        hint: "Your answer reaches the agent during this turn.",
       };
     case "message":
       return {
         title: "Optional question · turn ended",
-        hint: "Your answer is sent as a new message and starts the next turn. This is not an approval request.",
+        status: "Turn ended",
+        hint: "Your answer is sent as a new message and starts the next turn.",
       };
     case "wait":
       return {
         title: "Optional question · turn ended",
+        status: "Turn ended",
         hint: "You can answer once the current turn ends.",
       };
   }
+}
+
+/**
+ * Whether the node still takes an answer: not while one is on its way, nor when one may already
+ * have reached the agent.
+ */
+export function canAnswerOptionalQuestion(
+  userInput: Pick<PendingUserInput, "responseState">,
+): boolean {
+  return userInput.responseState === undefined || userInput.responseState === "retryable";
+}
+
+/**
+ * Whether the question can be dismissed. A dismissal sends the agent nothing, so it only waits
+ * for an answer that is on its way: an unconfirmed one does not hold the card open.
+ */
+export function canDismissOptionalQuestion(
+  userInput: Pick<PendingUserInput, "responseState">,
+): boolean {
+  return userInput.responseState !== "submitting";
+}
+
+/** What `dismissOptionalQuestions` did: the questions the node took, and how many it refused. */
+export interface OptionalQuestionDismissal {
+  readonly dismissed: ReadonlyArray<PendingUserInput>;
+  readonly refused: number;
+}
+
+/**
+ * Dismisses every one of `userInputs` that can be (`canDismissOptionalQuestion`). One the node
+ * refuses does not keep the others open; never rejects.
+ */
+export async function dismissOptionalQuestions(
+  userInputs: ReadonlyArray<PendingUserInput>,
+  dismiss: (userInput: PendingUserInput) => Promise<void>,
+): Promise<OptionalQuestionDismissal> {
+  const targets = userInputs.filter(canDismissOptionalQuestion);
+  const results = await Promise.allSettled(targets.map(async (target) => dismiss(target)));
+  const dismissed = targets.filter((_, index) => results[index]?.status === "fulfilled");
+  return { dismissed, refused: targets.length - dismissed.length };
 }
 
 /** Whether a card may take attachments: only a message carries them (a steer cannot). */

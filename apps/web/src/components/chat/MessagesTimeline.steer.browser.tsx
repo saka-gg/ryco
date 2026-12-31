@@ -203,7 +203,6 @@ describe("a steer in the running turn", () => {
       await expect.poll(() => steeredRow()?.classList.contains("steer-enter")).toBe(true);
       expect(steeredRow()?.textContent).toContain("Cap the backoff at 30 seconds");
       expect(steeredRow()?.textContent).toContain("Picking this up at the next step");
-      expect(steeredRow()?.querySelector("[data-steer-node]")).not.toBeNull();
       await shot(`${theme}-2-steer-entering`);
       // The entrance ends on its own, so a row scrolled away and back does not replay it.
       await expect

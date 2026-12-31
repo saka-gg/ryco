@@ -851,7 +851,6 @@ describe("useTimelineRowHeightHints", () => {
       status: "done",
       expanded,
       stepsExpanded: false,
-      isFirstInTurn: true,
       isLastInTurn: false,
       startedAt: AT,
       endedAt: AT,

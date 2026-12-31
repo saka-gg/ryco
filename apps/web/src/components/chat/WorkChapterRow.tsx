@@ -1,21 +1,24 @@
 // FILE: WorkChapterRow.tsx
 // Purpose: Renders one transcript chapter — a commentary paragraph and the
 //          steps (tool calls, reasoning) that followed it. The live chapter
-//          shows its paragraph, a three-row step ticker and running tallies;
-//          finished chapters fold to a single line on a shared rail.
+//          shows its paragraph and what runs now, with the finished steps
+//          behind one toggle; finished chapters fold to a single line.
+//          Nothing here loops: a running step reads by its weight and its
+//          ticking seconds, so a long turn costs no frames while it waits.
 // Layer: Web chat timeline row
-// Exports: WorkChapterRow, StepStatusGlyph
+// Exports: WorkChapterRow
 // Depends on: workChapters.logic (labels/tallies), the timeline's own entry
 //             detail panel (passed in to avoid a circular import).
 
 import {
   BotIcon,
-  ChevronUpIcon,
   CircleAlertIcon,
+  DotIcon,
   FileTextIcon,
   GlobeIcon,
   PencilIcon,
   SearchIcon,
+  SparkleIcon,
   TerminalIcon,
   WrenchIcon,
   type LucideIcon,
@@ -27,6 +30,7 @@ import { isReasoningWorkEntry, reasoningEntryText, type WorkLogEntry } from "../
 import { cn } from "~/lib/utils";
 import { useUiStateStore } from "~/uiStateStore";
 import { visibleSecondTicker } from "../../lib/perf/ticker";
+import { DisclosureChevron } from "../ui/DisclosureChevron";
 import { DisclosureRegion } from "../ui/DisclosureRegion";
 import { DISCLOSURE_CLEANUP_BUFFER_MS, DISCLOSURE_TRANSITION_MS } from "../../lib/disclosureMotion";
 import ChatMarkdown from "../ChatMarkdown";
@@ -39,15 +43,16 @@ import {
 } from "./MessagesTimeline.logic";
 import {
   CHAPTER_TALLY_KINDS,
-  CHAPTER_TICKER_WINDOW,
   chapterFallbackTitle,
   chapterTitleFromMessage,
   deriveChapterStepDisplay,
   deriveChapterTallies,
   describeTally,
   formatChapterDuration,
-  selectTickerEntries,
+  selectCurrentSteps,
+  stepOutputTail,
   type ChapterStepDisplay,
+  type ChapterStepKind,
   type ChapterTallies,
   type ChapterTallyKind,
 } from "./workChapters.logic";
@@ -68,12 +73,6 @@ export interface WorkChapterRowProps {
   renderEntryPanel: (entry: WorkLogEntry, panelId: string) => ReactNode;
 }
 
-/** Rail geometry: node sits on a 1px line 7px from the row's left edge. */
-const NODE_CENTER_OPEN_PX = 12;
-const NODE_CENTER_FOLDED_PX = 15;
-/** Matches `.chapter-step-leave` in index.css. */
-const STEP_LEAVE_MS = 380;
-
 const TALLY_ICON: Record<ChapterTallyKind, LucideIcon> = {
   read: FileTextIcon,
   search: SearchIcon,
@@ -83,6 +82,11 @@ const TALLY_ICON: Record<ChapterTallyKind, LucideIcon> = {
   agent: BotIcon,
   tool: WrenchIcon,
 };
+const STEP_ICON: Record<ChapterStepKind, LucideIcon> = {
+  ...TALLY_ICON,
+  think: SparkleIcon,
+  note: DotIcon,
+};
 
 export const WorkChapterRow = memo(function WorkChapterRow(props: WorkChapterRowProps) {
   const { row, routeThreadKey } = props;
@@ -90,7 +94,6 @@ export const WorkChapterRow = memo(function WorkChapterRow(props: WorkChapterRow
   const live = row.status === "active";
   const open = live || row.expanded;
   const tallies = useMemo(() => deriveChapterTallies(row.entries), [row.entries]);
-  const nodeCenter = open && row.message ? NODE_CENTER_OPEN_PX : NODE_CENTER_FOLDED_PX;
   const duration = live ? null : formatChapterDuration(row.startedAt, row.endedAt);
 
   const toggle = (next: boolean) => setExpanded(routeThreadKey, chapterExpansionKey(row.id), next);
@@ -101,19 +104,11 @@ export const WorkChapterRow = memo(function WorkChapterRow(props: WorkChapterRow
 
   return (
     <section
-      className={cn("relative pl-[26px]", row.isLastInTurn ? "pb-3" : "pb-0.5")}
+      className={row.isLastInTurn ? "pb-3" : "pb-0.5"}
       data-chapter-status={row.status}
       data-chapter-open={open ? "true" : "false"}
       data-message-id={row.message?.id}
     >
-      <ChapterRail
-        isFirst={row.isFirstInTurn}
-        isLast={row.isLastInTurn}
-        live={live}
-        failed={tallies.failed > 0}
-        nodeCenter={nodeCenter}
-      />
-
       <DisclosureRegion open={!open}>
         {foldedMounted ? (
           <button
@@ -194,22 +189,12 @@ function ChapterBody(
     onShowAllSteps: () => void;
   },
 ) {
-  const { row, live, tallies } = props;
-  const showAll = !live || row.stepsExpanded;
-  const ticker = selectTickerEntries(row.entries);
-  const visible = showAll ? row.entries : ticker.visible;
-  const leavingIds = useLeavingStepIds(row.entries, visible, live && !showAll);
-  const visibleIds = new Set(visible.map((entry) => entry.id));
-  // Leaving steps are the oldest on screen, so chapter order is render order.
-  // Both kinds share one keyed list: a step that scrolls out keeps its DOM
-  // node and only swaps its motion class, instead of remounting (which
-  // replayed every enter animation inside it).
-  const steps =
-    leavingIds.size === 0
-      ? visible
-      : row.entries.filter((entry) => visibleIds.has(entry.id) || leavingIds.has(entry.id));
-  const showEarlierToggle = live && ticker.hiddenCount > 0;
-  const earlierToggleMounted = useMountedWhile(showEarlierToggle);
+  const { row, live } = props;
+  const current = selectCurrentSteps(row.entries);
+  const steps = !live || row.stepsExpanded ? row.entries : current.visible;
+  // A failure folded away with the finished steps still says so on their line.
+  const hiddenFailures = props.tallies.failed - deriveChapterTallies(current.visible).failed;
+  const currentIds = new Set(live ? current.visible.map((entry) => entry.id) : []);
 
   return (
     <div className="pb-0.5">
@@ -229,75 +214,73 @@ function ChapterBody(
         </div>
       ) : null}
 
-      {/* Grows in with the shared disclosure motion: popping in at full height
-          while the first step scrolls out read as the steps jumping down. */}
-      <DisclosureRegion open={showEarlierToggle}>
-        {earlierToggleMounted ? (
-          <button
-            type="button"
-            onClick={props.onShowAllSteps}
-            className="flex h-6 cursor-pointer items-center gap-1.5 text-[12px] text-muted-foreground/55 transition-colors hover:text-muted-foreground"
-          >
-            <ChevronUpIcon
-              aria-hidden
-              className={cn("size-3 transition-transform", row.stepsExpanded && "rotate-180")}
-            />
-            {row.stepsExpanded
-              ? "Show recent steps"
-              : `${ticker.hiddenCount} earlier ${ticker.hiddenCount === 1 ? "step" : "steps"}`}
-          </button>
-        ) : null}
-      </DisclosureRegion>
+      {props.onFold ? (
+        <StepsToggle
+          open
+          label={row.entries.length > 0 ? countSteps(row.entries.length) : "Show less"}
+          ariaLabel="Fold chapter"
+          detail={props.duration}
+          onToggle={props.onFold}
+        />
+      ) : current.hiddenCount > 0 ? (
+        <StepsToggle
+          open={row.stepsExpanded}
+          label={`${countSteps(current.hiddenCount)} done`}
+          failed={hiddenFailures}
+          onToggle={props.onShowAllSteps}
+        />
+      ) : null}
 
       {steps.length > 0 ? (
         <div className="flex flex-col">
-          {steps.map((entry) => {
-            const leaving = leavingIds.has(entry.id);
-            // Only the three-row ticker fades by age; `visible` is that window.
-            const age = leaving
-              ? 3
-              : live && !showAll
-                ? visible.length - 1 - visible.indexOf(entry)
-                : 0;
-            return (
-              <ChapterStepRow
-                key={entry.id}
-                entry={entry}
-                workspaceRoot={props.workspaceRoot}
-                routeThreadKey={props.routeThreadKey}
-                markdownCwd={props.markdownCwd}
-                environmentId={props.environmentId}
-                motion={leaving ? "leave" : live ? "enter" : "none"}
-                age={age}
-                renderEntryPanel={props.renderEntryPanel}
-              />
-            );
-          })}
+          {steps.map((entry) => (
+            <ChapterStepRow
+              key={entry.id}
+              entry={entry}
+              workspaceRoot={props.workspaceRoot}
+              routeThreadKey={props.routeThreadKey}
+              markdownCwd={props.markdownCwd}
+              environmentId={props.environmentId}
+              current={currentIds.has(entry.id)}
+              renderEntryPanel={props.renderEntryPanel}
+            />
+          ))}
         </div>
       ) : null}
-
-      <div
-        className={cn(
-          "flex min-h-[26px] items-center gap-3",
-          props.onFold && "-mx-2 cursor-pointer rounded-lg px-2 hover:bg-accent/40",
-        )}
-        onClick={props.onFold}
-        role={props.onFold ? "button" : undefined}
-        tabIndex={props.onFold ? 0 : undefined}
-        aria-label={props.onFold ? "Fold chapter" : undefined}
-        onKeyDown={(event) => {
-          if (props.onFold && (event.key === "Enter" || event.key === " ")) {
-            event.preventDefault();
-            props.onFold();
-          }
-        }}
-      >
-        <ChapterTallyChips tallies={tallies} />
-        <span className="ml-auto w-12 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground/55">
-          {live ? <LiveElapsed startedAt={row.startedAt} /> : props.duration}
-        </span>
-      </div>
     </div>
+  );
+}
+
+const countSteps = (count: number) => `${count} ${count === 1 ? "step" : "steps"}`;
+
+/** The line over a chapter's steps: how many there are, and the way to open or fold them. */
+function StepsToggle(props: {
+  open: boolean;
+  label: string;
+  ariaLabel?: string;
+  failed?: number;
+  detail?: string | null;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={props.open}
+      aria-label={props.ariaLabel}
+      onClick={props.onToggle}
+      className="-mx-2 flex h-[30px] w-[calc(100%+1rem)] cursor-pointer items-center gap-1.5 rounded-lg px-2 text-left text-[13px] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+    >
+      {props.label}
+      {props.failed ? (
+        <span className="text-destructive-foreground/90">{`· ${props.failed} failed`}</span>
+      ) : null}
+      <DisclosureChevron open={props.open} className="size-3" />
+      {props.detail ? (
+        <span className="ml-auto text-[12px] tabular-nums text-muted-foreground/55">
+          {props.detail}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -330,130 +313,6 @@ function useMountedWhile(open: boolean): boolean {
   return open || lingering;
 }
 
-const NO_LEAVING_STEPS: ReadonlySet<string> = new Set();
-
-/**
- * Ids of steps that just scrolled out of the live ticker. They stay mounted
- * for one collapse animation while the new step grows in below, so the window
- * keeps a constant height instead of jumping by a row.
- *
- * Only steps still in the chapter (now behind "N earlier steps") leave this
- * way; a step that vanished from the chapter altogether was replaced or
- * removed, and animating it out would show a ghost row. A step already
- * leaving keeps leaving when the window shifts again, so a burst of steps
- * never cuts a collapse short.
- */
-function useLeavingStepIds(
-  entries: ReadonlyArray<WorkLogEntry>,
-  visible: ReadonlyArray<WorkLogEntry>,
-  enabled: boolean,
-): ReadonlySet<string> {
-  const visibleKey = visible.map((entry) => entry.id).join("\u0000");
-  // "Previous props in state": when the window shifts, the steps that fell
-  // out of it are recorded here; a per-step timer drops each one.
-  const [tracked, setTracked] = useState<{
-    key: string;
-    visibleIds: ReadonlyArray<string>;
-    leavingIds: ReadonlyArray<string>;
-  }>(() => ({ key: visibleKey, visibleIds: visible.map((entry) => entry.id), leavingIds: [] }));
-  if (tracked.key !== visibleKey) {
-    const nextVisibleIds = visible.map((entry) => entry.id);
-    const stillVisible = new Set(nextVisibleIds);
-    const inChapter = new Set(entries.map((entry) => entry.id));
-    const leaves = (id: string) => !stillVisible.has(id) && inChapter.has(id);
-    const leavingIds = enabled
-      ? [
-          ...tracked.leavingIds.filter(leaves),
-          ...tracked.visibleIds.filter((id) => leaves(id) && !tracked.leavingIds.includes(id)),
-        ].slice(-CHAPTER_TICKER_WINDOW)
-      : [];
-    setTracked({ key: visibleKey, visibleIds: nextVisibleIds, leavingIds });
-  }
-
-  const timersRef = useRef(new Map<string, number>());
-  useEffect(() => {
-    const timers = timersRef.current;
-    for (const [id, timeout] of timers) {
-      if (!tracked.leavingIds.includes(id)) {
-        window.clearTimeout(timeout);
-        timers.delete(id);
-      }
-    }
-    for (const id of tracked.leavingIds) {
-      if (timers.has(id)) continue;
-      timers.set(
-        id,
-        window.setTimeout(() => {
-          timers.delete(id);
-          setTracked((current) =>
-            current.leavingIds.includes(id)
-              ? { ...current, leavingIds: current.leavingIds.filter((other) => other !== id) }
-              : current,
-          );
-        }, STEP_LEAVE_MS + 40),
-      );
-    }
-  }, [tracked.leavingIds]);
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      for (const timeout of timers.values()) window.clearTimeout(timeout);
-      timers.clear();
-    };
-  }, []);
-
-  return useMemo(
-    () =>
-      enabled && tracked.leavingIds.length > 0 ? new Set(tracked.leavingIds) : NO_LEAVING_STEPS,
-    [enabled, tracked.leavingIds],
-  );
-}
-
-function ChapterRail(props: {
-  isFirst: boolean;
-  isLast: boolean;
-  live: boolean;
-  failed: boolean;
-  nodeCenter: number;
-}) {
-  const { isFirst, isLast, live, nodeCenter } = props;
-  // The rail starts at the turn's first node and stops at its last one; the
-  // live chapter's segment carries a slow travelling highlight instead.
-  const top = isFirst ? nodeCenter : 0;
-  const bottom = isLast && !live ? `calc(100% - ${nodeCenter}px)` : "0px";
-  return (
-    <>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute left-[7px] w-px bg-muted-foreground/22 transition-[top] duration-300"
-        style={{ top, bottom }}
-      />
-      {live ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute left-[7px] w-px overflow-hidden"
-          style={{ top: nodeCenter, bottom: 0 }}
-        >
-          <span className="chapter-rail-flow absolute inset-x-0" />
-        </span>
-      ) : null}
-      <span
-        aria-hidden
-        data-chapter-node={live ? "live" : "done"}
-        className={cn(
-          "pointer-events-none absolute left-[2.5px] size-2.5 rounded-full transition-[top,background-color,box-shadow,transform] duration-300",
-          live
-            ? "chapter-node-live bg-background shadow-[inset_0_0_0_1.5px_var(--color-foreground)]"
-            : props.failed
-              ? "scale-75 bg-muted-foreground/45"
-              : "scale-75 bg-muted-foreground/45",
-        )}
-        style={{ top: nodeCenter - 5 }}
-      />
-    </>
-  );
-}
-
 const ChapterTallyChips = memo(function ChapterTallyChips(props: { tallies: ChapterTallies }) {
   const { tallies } = props;
   const kinds = CHAPTER_TALLY_KINDS.filter((kind) => tallies.counts[kind] > 0);
@@ -468,29 +327,25 @@ const ChapterTallyChips = memo(function ChapterTallyChips(props: { tallies: Chap
         return (
           <span
             key={kind}
-            className="chapter-chip inline-flex items-center gap-1"
+            className="inline-flex items-center gap-1"
             title={describeTally(kind, count)}
           >
             <Icon aria-hidden className="size-3 opacity-85" />
-            <span key={count} className="chapter-count">
-              {count}
-            </span>
+            {count}
           </span>
         );
       })}
       {tallies.failed > 0 ? (
         <span
-          className="chapter-chip inline-flex items-center gap-1 text-destructive-foreground/90"
+          className="inline-flex items-center gap-1 text-destructive-foreground/90"
           title={`${tallies.failed} failed`}
         >
           <CircleAlertIcon aria-hidden className="size-3" />
-          <span key={tallies.failed} className="chapter-count">
-            {tallies.failed}
-          </span>
+          {tallies.failed}
         </span>
       ) : null}
       {tallies.hasDiff ? (
-        <span className="chapter-chip inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-1">
           <span className="text-success">+{tallies.additions}</span>
           {tallies.deletions > 0 ? (
             <span className="text-destructive">−{tallies.deletions}</span>
@@ -511,10 +366,8 @@ const ChapterStepRow = memo(function ChapterStepRow(props: {
   routeThreadKey: string;
   markdownCwd: string | undefined;
   environmentId: EnvironmentId;
-  /** Live ticker rows grow in and, once scrolled out, collapse away. */
-  motion: "enter" | "leave" | "none";
-  /** 0 = newest; older ticker rows fade back. */
-  age: number;
+  /** What the live chapter keeps in view: a command here also shows the end of its output. */
+  current: boolean;
   renderEntryPanel: (entry: WorkLogEntry, panelId: string) => ReactNode;
 }) {
   const { entry, routeThreadKey } = props;
@@ -529,68 +382,65 @@ const ChapterStepRow = memo(function ChapterStepRow(props: {
 
   const toggle = () => setExpanded(routeThreadKey, entry.id, !isOpen);
   const reasoning = isReasoningWorkEntry(entry);
-  const leaving = props.motion === "leave";
+  const outputTail =
+    props.current && display.kind === "run" && !isOpen ? stepOutputTail(entry) : null;
 
   return (
-    <div
-      className={cn(
-        "transition-opacity duration-500",
-        props.motion === "enter" && "chapter-step-enter",
-        leaving && "chapter-step-leave",
-        props.age === 1 && "opacity-80",
-        props.age === 2 && "opacity-55",
-        props.age >= 3 && "opacity-35",
-      )}
-      data-chapter-step-kind={display.kind}
-      data-chapter-step-status={display.status}
-      data-chapter-step-leaving={leaving ? "true" : undefined}
-      aria-hidden={leaving ? true : undefined}
-      inert={leaving}
-    >
-      {/* Single grid track: the enter/leave motion animates its height. */}
-      <div className="chapter-step-body">
-        <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={isOpen}
-          aria-controls={panelId}
-          onClick={toggle}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              toggle();
-            }
-          }}
-          className="group/step -mx-2 flex min-h-[30px] w-[calc(100%+1rem)] cursor-pointer items-center gap-2.5 rounded-lg px-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 hover:bg-accent/50"
-          title={
-            entry.rawCommand ??
-            entry.command ??
-            (entry.changedFiles && entry.changedFiles.length > 0
-              ? entry.changedFiles.join("\n")
-              : undefined)
+    <div data-chapter-step-kind={display.kind} data-chapter-step-status={display.status}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={isOpen}
+        aria-controls={panelId}
+        onClick={toggle}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            toggle();
           }
-        >
-          <StepStatusGlyph kind={display.kind} status={display.status} />
-          <StepLabel display={display} />
-          <StepMeta display={display} />
-        </div>
-        <DisclosureRegion open={isOpen} contentClassName="min-w-0 pl-[26px]">
-          {keepPanelMounted ? (
-            reasoning ? (
-              <div id={panelId} className="pt-1 pb-2 text-[13px] text-muted-foreground/80">
-                <ChatMarkdown
-                  text={reasoningEntryText(entry) || "_No reasoning text was shared._"}
-                  cwd={props.markdownCwd}
-                  environmentId={props.environmentId}
-                  isStreaming={!entry.completed}
-                />
-              </div>
-            ) : (
-              props.renderEntryPanel(entry, panelId)
-            )
-          ) : null}
-        </DisclosureRegion>
+        }}
+        className="group/step -mx-2 flex min-h-[30px] w-[calc(100%+1rem)] cursor-pointer items-center gap-2.5 rounded-lg px-2 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 hover:bg-accent/50"
+        title={
+          entry.rawCommand ??
+          entry.command ??
+          (entry.changedFiles && entry.changedFiles.length > 0
+            ? entry.changedFiles.join("\n")
+            : undefined)
+        }
+      >
+        <StepIcon kind={display.kind} status={display.status} />
+        <StepLabel display={display} />
+        <StepMeta display={display} />
       </div>
+      <DisclosureRegion open={isOpen} contentClassName="min-w-0 pl-[26px]">
+        {keepPanelMounted ? (
+          reasoning ? (
+            <div id={panelId} className="pt-1 pb-2 text-[13px] text-muted-foreground/80">
+              <ChatMarkdown
+                text={reasoningEntryText(entry) || "_No reasoning text was shared._"}
+                cwd={props.markdownCwd}
+                environmentId={props.environmentId}
+                isStreaming={!entry.completed}
+              />
+            </div>
+          ) : (
+            props.renderEntryPanel(entry, panelId)
+          )
+        ) : null}
+      </DisclosureRegion>
+      {outputTail !== null ? (
+        <pre
+          data-chapter-step-output="true"
+          className="mt-0.5 mb-1.5 ml-[26px] overflow-hidden rounded-lg bg-muted/40 px-3 py-2 font-mono text-[12px] leading-5 text-muted-foreground"
+        >
+          {outputTail.split("\n").map((line, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- a window over the output's end
+            <span key={index} className="block truncate">
+              {line}
+            </span>
+          ))}
+        </pre>
+      ) : null}
     </div>
   );
 });
@@ -600,9 +450,13 @@ function StepLabel(props: { display: ChapterStepDisplay }) {
   const running = display.status === "running";
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap">
-      {/* Keyed by verb so the tense change ("Reading" → "Read") replays the roll-in. */}
-      <span key={display.verb} className="chapter-verb shrink-0 text-muted-foreground/80">
-        <span className={cn(running && "shimmer thinking-status-shimmer")}>{display.verb}</span>
+      <span
+        className={cn(
+          "shrink-0",
+          running ? "font-medium text-foreground" : "text-muted-foreground/80",
+        )}
+      >
+        {display.verb}
       </span>
       {display.target ? (
         <span
@@ -611,8 +465,13 @@ function StepLabel(props: { display: ChapterStepDisplay }) {
             display.kind === "think"
               ? "text-[12px] text-muted-foreground/50"
               : display.targetIsCode
-                ? "font-mono text-[12px] text-foreground/82"
-                : "text-foreground/82",
+                ? cn(
+                    "font-mono text-[12px]",
+                    running ? "text-foreground/85" : "text-muted-foreground",
+                  )
+                : running
+                  ? "text-foreground/85"
+                  : "text-muted-foreground",
           )}
         >
           {display.target}
@@ -628,7 +487,7 @@ function StepMeta(props: { display: ChapterStepDisplay }) {
   return (
     <span
       className={cn(
-        "chapter-meta shrink-0 pl-3 text-[12px] tabular-nums text-muted-foreground/55",
+        "shrink-0 pl-3 text-[12px] tabular-nums text-muted-foreground/55",
         meta.type === "text" && meta.failed && "text-destructive-foreground/90",
       )}
     >
@@ -648,108 +507,28 @@ function StepMeta(props: { display: ChapterStepDisplay }) {
   );
 }
 
-/**
- * Spinner while running; a check or cross that draws itself when the step
- * settles while on screen (and appears static when it mounted settled).
- */
-export const StepStatusGlyph = memo(function StepStatusGlyph(props: {
-  kind: ChapterStepDisplay["kind"];
-  status: ChapterStepDisplay["status"];
-}) {
+/** What kind of step it is; white while it runs, an alert once it failed. */
+function StepIcon(props: Pick<ChapterStepDisplay, "kind" | "status">) {
   const { kind, status } = props;
-  // Only a step seen running here animates when it settles; one that mounts
-  // already settled appears static.
-  const [sawRunning, setSawRunning] = useState(status === "running");
-  if (status === "running" && !sawRunning) {
-    setSawRunning(true);
-  }
-  const animateSettle = sawRunning && status !== "running";
-
-  if (kind === "note") {
-    return (
-      <span
-        aria-hidden
-        className={cn(
-          "flex size-4 shrink-0 items-center justify-center",
-          status === "failed" ? "text-destructive-foreground" : "text-muted-foreground/45",
-        )}
-      >
-        <svg viewBox="0 0 16 16" className="size-4" fill="currentColor">
-          <circle cx="8" cy="8" r="2" />
-        </svg>
-      </span>
-    );
-  }
-  if (kind === "think") {
-    return (
-      <span
-        aria-hidden
-        className={cn(
-          "flex size-4 shrink-0 items-center justify-center text-violet-500 dark:text-violet-300",
-          status !== "running" && "opacity-70",
-        )}
-      >
-        <svg
-          viewBox="0 0 16 16"
-          className={cn("size-4", status === "running" && "chapter-think-breathe")}
-          fill="currentColor"
-        >
-          <path d="M8 1.8c.4 3.4 2 5 5.4 5.4v.2c-3.4.4-5 2-5.4 5.4h-.2c-.4-3.4-2-5-5.4-5.4v-.2c3.4-.4 5-2 5.4-5.4Z" />
-        </svg>
-      </span>
-    );
-  }
-  if (status === "running") {
-    return (
-      <span
-        aria-label="Running"
-        className="flex size-4 shrink-0 items-center justify-center text-muted-foreground/60"
-      >
-        {/* The wrapper spins, not the icon: an SVG cannot rotate on the compositor. */}
-        <span className="flex size-4 animate-spin">
-          <svg
-            viewBox="0 0 16 16"
-            className="size-4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          >
-            <circle cx="8" cy="8" r="6" opacity=".25" />
-            <path d="M8 2a6 6 0 0 1 6 6" />
-          </svg>
-        </span>
-      </span>
-    );
-  }
   const failed = status === "failed";
+  const Icon = failed ? CircleAlertIcon : STEP_ICON[kind];
   return (
     <span
-      aria-label={failed ? "Failed" : "Completed"}
+      role="img"
+      aria-label={failed ? "Failed" : status === "running" ? "Running" : "Completed"}
       className={cn(
         "flex size-4 shrink-0 items-center justify-center",
-        failed ? "text-destructive-foreground" : "text-success",
-        animateSettle && "chapter-glyph-pop",
+        failed
+          ? "text-destructive-foreground"
+          : status === "running"
+            ? "text-foreground"
+            : "text-muted-foreground/70",
       )}
     >
-      <svg
-        viewBox="0 0 16 16"
-        className="size-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path
-          className={animateSettle ? "chapter-glyph-draw" : undefined}
-          pathLength={1}
-          d={failed ? "M4.5 4.5l7 7M11.5 4.5l-7 7" : "M3.2 8.6 6.4 11.6 12.8 4.6"}
-        />
-      </svg>
+      <Icon aria-hidden className="size-3.5" />
     </span>
   );
-});
+}
 
 /** Self-ticking elapsed label; writes its own text node once a second. */
 function LiveElapsed({ startedAt }: { startedAt: string }) {
