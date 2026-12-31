@@ -4,7 +4,12 @@
  * fingerprint) unless the node names a blocker. Every surface tells the outcome
  * its own way.
  */
-import type { EnvironmentApi, WorkspaceLifecycleResult, WorktreeId } from "@ryco/contracts";
+import type {
+  EnvironmentApi,
+  WorkspaceLifecyclePreview,
+  WorkspaceLifecycleResult,
+  WorktreeId,
+} from "@ryco/contracts";
 
 import type { WorkspaceActionId, WorkspaceReviewAction } from "../state/lifecycle/index.ts";
 
@@ -21,12 +26,14 @@ export type DirectWorkspaceActionOutcome =
 export async function runDirectWorkspaceAction(
   lifecycle: Pick<WorkspaceLifecycleApi, "previewWorkspace" | "applyWorkspace">,
   target: { readonly worktreeId: WorktreeId; readonly action: WorkspaceDirectAction },
+  checkBeforeApply?: (preview: WorkspaceLifecyclePreview) => void,
 ): Promise<DirectWorkspaceActionOutcome> {
   const preview = await lifecycle.previewWorkspace({
     worktreeId: target.worktreeId,
     action: target.action,
   });
   if (preview.blockers.length > 0) return { kind: "blocked", blockers: preview.blockers };
+  checkBeforeApply?.(preview);
   const result = await lifecycle.applyWorkspace({
     ...preview.request,
     expectedFingerprint: preview.fingerprint,

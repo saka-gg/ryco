@@ -157,9 +157,20 @@ export function projectWorkspacesFeature(core: PhoneCore): Feature {
       error = null;
       notify();
       try {
-        await changeWorkspace(lifecycle, { worktreeId: row.worktreeId, action }, () => {
+        await changeWorkspace(lifecycle, { worktreeId: row.worktreeId, action }, (result) => {
           check();
-          if (!listeners.size || access().lifecycle !== lifecycle)
+          if (
+            !listeners.size ||
+            access().lifecycle !== lifecycle ||
+            result.workspace.main ||
+            result.workspace.projectId !== projectId ||
+            result.workspace.worktreeId !== row.worktreeId ||
+            result.request.worktreeId !== row.worktreeId ||
+            result.request.action !== action ||
+            result.request.discard ||
+            result.request.deleteBranch ||
+            result.request.deleteConversations
+          )
             throw new Error(translator()("review.changed"));
         });
       } catch (reason) {

@@ -18,18 +18,9 @@ import type { WorkspaceLifecyclePreview, WorktreeId } from "@ryco/contracts";
 export async function changeWorkspace(
   lifecycle: WorkspaceLifecycleApi,
   target: { readonly worktreeId: WorktreeId; readonly action: WorkspaceDirectAction },
-  check?: () => void,
+  check?: (preview: WorkspaceLifecyclePreview) => void,
 ): Promise<void> {
-  const outcome = await runDirectWorkspaceAction(
-    {
-      previewWorkspace: lifecycle.previewWorkspace,
-      applyWorkspace: (request) => {
-        check?.();
-        return lifecycle.applyWorkspace(request);
-      },
-    },
-    target,
-  );
+  const outcome = await runDirectWorkspaceAction(lifecycle, target, check);
   if (outcome.kind === "blocked") throw new Error(outcome.blockers.join("\n"));
   if (outcome.result.outcome !== "completed") throw new Error(outcome.result.message);
 }

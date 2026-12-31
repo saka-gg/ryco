@@ -30,6 +30,22 @@ describe("runDirectWorkspaceAction", () => {
     });
   });
 
+  it("can recheck the selected workspace and session immediately before applying", async () => {
+    const reviewed = preview([]);
+    const lifecycle = {
+      previewWorkspace: vi.fn(async () => reviewed),
+      applyWorkspace: vi.fn(),
+    };
+    const check = vi.fn(() => {
+      throw new Error("Session changed");
+    });
+    await expect(
+      runDirectWorkspaceAction(lifecycle, { worktreeId, action: "archive" }, check),
+    ).rejects.toThrow("Session changed");
+    expect(check).toHaveBeenCalledExactlyOnceWith(reviewed);
+    expect(lifecycle.applyWorkspace).not.toHaveBeenCalled();
+  });
+
   it("changes nothing when the node names a blocker", async () => {
     const lifecycle = {
       previewWorkspace: vi.fn(async () => preview(["A turn is running."])),

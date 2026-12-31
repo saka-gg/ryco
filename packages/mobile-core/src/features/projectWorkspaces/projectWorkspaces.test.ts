@@ -150,6 +150,24 @@ describe("project workspaces", () => {
     });
   });
 
+  it.each([
+    { request: { action: "remove-checkout", discard: true } },
+    { request: { worktreeId: "another" } },
+    { workspace: { projectId: "another" } },
+    { workspace: { worktreeId: "another" } },
+  ])("rejects a different workspace or action in an archive preview %j", async (changes) => {
+    const page = await open();
+    previewWorkspace.mockImplementationOnce(async (request: WorkspaceLifecycleRequest) => ({
+      ...preview(request),
+      request: { ...request, ...changes.request },
+      workspace: { ...row, ...changes.workspace },
+    }));
+    await host.run("archive", target);
+    expect(previewWorkspace).toHaveBeenCalledOnce();
+    expect(applyWorkspace).not.toHaveBeenCalled();
+    await eventually(() => expect(page.read().state.error).toBeTruthy());
+  });
+
   it("respects blockers and cannot apply after the connection changes", async () => {
     const page = await open();
     previewWorkspace.mockResolvedValueOnce({ blockers: ["Still running."] });
