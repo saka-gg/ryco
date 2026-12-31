@@ -117,7 +117,7 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
         />
         <View className="flex-row items-center gap-2">
           <OptionChip
-            label="Aa"
+            label={t("caseSymbol")}
             accessibilityLabel={view.matchCase}
             on={snapshot?.options.caseSensitive === true}
             onPress={() =>
@@ -125,7 +125,7 @@ export function ThreadFileSearchRouteScreen(props: ThreadFileSearchRouteProps) {
             }
           />
           <OptionChip
-            label="ab"
+            label={t("wordSymbol")}
             accessibilityLabel={view.wholeWord}
             on={snapshot?.options.wholeWord === true}
             onPress={() => search?.setOptions({ wholeWord: snapshot?.options.wholeWord !== true })}

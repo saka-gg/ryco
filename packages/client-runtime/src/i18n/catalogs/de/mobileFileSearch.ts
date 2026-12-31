@@ -4,6 +4,8 @@ import type { mobileFileSearchMessages } from "../en/mobileFileSearch.ts";
 
 export default {
   title: "In Dateien suchen",
+  caseSymbol: "Aa",
+  wordSymbol: "ab",
   matchCase: "Groß- und Kleinschreibung beachten",
   wholeWord: "Ganzes Wort",
   clear: "Suche löschen",

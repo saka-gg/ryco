@@ -2,6 +2,8 @@ import { defineMessages } from "../../messages.ts";
 
 export const mobileFileSearchMessages = defineMessages("mobileFileSearch", {
   title: "Find in files",
+  caseSymbol: "Aa",
+  wordSymbol: "ab",
   matchCase: "Match case",
   wholeWord: "Whole word",
   clear: "Clear search",
