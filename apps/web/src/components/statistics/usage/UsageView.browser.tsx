@@ -6,7 +6,11 @@ import {
   type UsageCostBreakdown,
   type UsageImportedMetric,
 } from "@ryco/contracts";
-import type { MergedUsageBucket, MergedUsageSummary } from "@ryco/client-runtime/usage";
+import {
+  USAGE_PROVIDER_LABELS,
+  type MergedUsageBucket,
+  type MergedUsageSummary,
+} from "@ryco/client-runtime/usage";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
@@ -401,7 +405,7 @@ describe("usage provider history", () => {
     await expect.element(page.getByText("1 / 2", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect.element(page.getByText("2 / 2", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Cursor", exact: true }).click();
+    await page.getByRole("button", { name: USAGE_PROVIDER_LABELS.cursor, exact: true }).click();
     await expect
       .element(page.getByText("Cursor exported events and billed cost"))
       .not.toBeInTheDocument();
