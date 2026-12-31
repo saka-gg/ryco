@@ -97,10 +97,16 @@ export function explorerResource(core: PhoneCore, family: Family) {
       (machine.connectionState !== "connected" && machine.connectionState !== "read-only")
     )
       return { target: null, why: "offline" } as const;
-    const allows = (method: string) =>
-      (machine.role === undefined || nodeRoleAllows(machine.role, method)) &&
-      ctx.allows(environmentId, method) &&
-      (method !== WS_METHODS.serverCreateLocalTask || isLiveTaskOwner(machine));
+    // A task can finish after the owner's access changes on the same connection.
+    const allows = (method: string) => {
+      const current = ctx.machineOf(ctx.workspace.read(), environmentId);
+      return (
+        !!current &&
+        (current.role === undefined || nodeRoleAllows(current.role, method)) &&
+        ctx.allows(environmentId, method) &&
+        (method !== WS_METHODS.serverCreateLocalTask || isLiveTaskOwner(current))
+      );
+    };
     const watch =
       family !== "actions" &&
       allows(WS_METHODS.issuesSubscribeChanges) &&

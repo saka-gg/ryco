@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { startMachinesHost, STUDIO } from "../../../test/support/chatsHost.ts";
 import { eventually, settle } from "../../../test/support/eventually.ts";
+import { localTask } from "../../../test/support/fakeTaskNode.ts";
 import { projectIssuesContract } from "./contract.ts";
 import { projectIssuesFeature } from "./feature.ts";
 
@@ -214,6 +215,22 @@ describe("repository issues", () => {
     expect((await host.run("addTask", { ...edit, number: "7" })).error?.code).toBe("failed");
     expect((await host.run("addTask", { ...edit, number: "3" })).value).toEqual({ taskId: null });
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("only opens a newly linked task while this session remains its owner", async () => {
+    const page = host.open("detail", detail);
+    await eventually(() => expect(page.read().state.task).toBe("Add to Tasks"));
+    const writer = host.core.tasks.runtime.mobileLocalTaskWriter(STUDIO);
+    const task = localTask("linked", { projectId: project.projectId });
+    const create = vi.spyOn(writer, "create").mockResolvedValueOnce(task);
+    const edit = { ...project, revision: page.read().state.revision, number: "3" };
+    expect((await host.run("addTask", edit)).value).toEqual({ taskId: task.taskId });
+    create.mockImplementationOnce(async () => {
+      host.core.registry.catalog.runtimeStore.getState().patch(STUDIO, { role: "client" });
+      return task;
+    });
+    expect((await host.run("addTask", edit)).value).toEqual({ taskId: null });
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it("rejects invalid numbers, mismatched detail replies and non-web links", async () => {

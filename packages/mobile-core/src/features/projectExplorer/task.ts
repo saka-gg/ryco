@@ -45,5 +45,12 @@ export async function addIssueTask(
   const task = await core.tasks.runtime
     .mobileLocalTaskWriter(environmentId)
     .create(issueTaskInput(core.tasks.actions.newLocalTaskId(), projectId, resolved));
-  return { taskId: task?.projectId === projectId && match(target, detail) ? task.taskId : null };
+  return {
+    taskId:
+      task?.projectId === projectId &&
+      target.allows(WS_METHODS.serverCreateLocalTask) &&
+      match(target, detail)
+        ? task.taskId
+        : null,
+  };
 }
