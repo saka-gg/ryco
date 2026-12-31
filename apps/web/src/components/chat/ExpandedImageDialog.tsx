@@ -6,8 +6,13 @@ import { hasNoShortcutModifiers } from "../../keybindings";
 import { useGrowingView } from "../../lib/growFrom";
 import { attachmentDownloadUrl } from "./AttachmentVideo";
 import { Button } from "../ui/button";
+import {
+  VIEWER_ICON_BUTTON_CLASS_NAME,
+  VIEWER_ICON_CLASS_NAME,
+  VIEWER_TEXT_BUTTON_CLASS_NAME,
+} from "./viewerBar";
 import { ZoomableImage } from "./ZoomableImage";
-import type { ExpandedImagePreview } from "./ExpandedImagePreview";
+import { withoutImageExtension, type ExpandedImagePreview } from "./ExpandedImagePreview";
 
 interface ExpandedImageDialogProps {
   preview: ExpandedImagePreview;
@@ -117,7 +122,9 @@ function ExpandedImageView(props: {
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-4 text-[13px]">
-        <span className="min-w-0 truncate">{item.name}</span>
+        <span className="min-w-0 truncate" title={item.name}>
+          {withoutImageExtension(item.name)}
+        </span>
         {preview.images.length > 1 ? (
           <span className="shrink-0 text-muted-foreground tabular-nums">
             {preview.index + 1} of {preview.images.length}
@@ -130,19 +137,21 @@ function ExpandedImageView(props: {
                 type="button"
                 size="icon-sm"
                 variant="ghost"
+                className={VIEWER_ICON_BUTTON_CLASS_NAME}
                 aria-label="Previous image"
                 onClick={() => onNavigate(-1)}
               >
-                <ChevronLeftIcon />
+                <ChevronLeftIcon className={VIEWER_ICON_CLASS_NAME} />
               </Button>
               <Button
                 type="button"
                 size="icon-sm"
                 variant="ghost"
+                className={VIEWER_ICON_BUTTON_CLASS_NAME}
                 aria-label="Next image"
                 onClick={() => onNavigate(1)}
               >
-                <ChevronRightIcon />
+                <ChevronRightIcon className={VIEWER_ICON_CLASS_NAME} />
               </Button>
             </>
           ) : null}
@@ -151,6 +160,7 @@ function ExpandedImageView(props: {
               type="button"
               size="sm"
               variant="ghost"
+              className={VIEWER_TEXT_BUTTON_CLASS_NAME}
               onClick={() => {
                 onClose();
                 choose();
@@ -162,22 +172,24 @@ function ExpandedImageView(props: {
           <Button
             size="icon-sm"
             variant="ghost"
+            className={VIEWER_ICON_BUTTON_CLASS_NAME}
             aria-label={`Download ${item.name}`}
             render={
               // oxlint-disable-next-line jsx-a11y/anchor-has-content -- Button supplies the content
               <a href={attachmentDownloadUrl(item.src, item.name)} download={item.name} />
             }
           >
-            <DownloadIcon />
+            <DownloadIcon className={VIEWER_ICON_CLASS_NAME} />
           </Button>
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
+            className={VIEWER_ICON_BUTTON_CLASS_NAME}
             onClick={onClose}
             aria-label="Close image preview"
           >
-            <XIcon />
+            <XIcon className={VIEWER_ICON_CLASS_NAME} />
           </Button>
         </div>
       </div>
@@ -185,6 +197,7 @@ function ExpandedImageView(props: {
         <div className="grid size-full place-items-center overflow-hidden [container-type:size]">
           <ZoomableImage
             image={item}
+            boxClassName="rounded-[14px]"
             className="max-h-[100cqh] max-w-[100cqw] rounded-[14px] border-0 shadow-none"
           />
         </div>

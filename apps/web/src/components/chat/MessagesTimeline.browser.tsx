@@ -897,6 +897,57 @@ describe("MessagesTimeline", () => {
     }
   });
 
+  it("puts sent images over the bubble, and keeps them in it on the phone tier", async () => {
+    const entry = (id: string, text: string) => ({
+      id,
+      kind: "message" as const,
+      createdAt: "2026-04-13T12:00:00.000Z",
+      message: {
+        id: MessageId.make(id),
+        role: "user" as const,
+        text,
+        createdAt: "2026-04-13T12:00:00.000Z",
+        streaming: false,
+        attachments: [
+          {
+            type: "image" as const,
+            id: `${id}-image`,
+            name: `${id}.png`,
+            mimeType: "image/gif",
+            sizeBytes: 10,
+            previewUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+          },
+        ],
+      },
+    });
+    const bubbles = () => document.querySelectorAll("[data-user-message-bubble]");
+    for (const tier of ["desktop", "phone"] as const) {
+      useTierOverrideStore.setState({ override: tier });
+      const stopTier = syncDocumentPresentationTier();
+      const screen = await render(
+        <MessagesTimeline
+          {...buildProps()}
+          timelineEntries={[entry("worded", "Like this one"), entry("wordless", "")]}
+        />,
+      );
+      try {
+        await expect
+          .element(page.getByRole("button", { name: "Preview worded.png" }))
+          .toBeVisible();
+        // An image alone needs no bubble.
+        expect(bubbles()).toHaveLength(tier === "desktop" ? 1 : 2);
+        expect(bubbles()[0]!.querySelector("img") === null).toBe(tier === "desktop");
+        expect(document.querySelectorAll("[data-sent-images]")).toHaveLength(
+          tier === "desktop" ? 2 : 0,
+        );
+      } finally {
+        await screen.unmount();
+        stopTier();
+        useTierOverrideStore.setState({ override: null });
+      }
+    }
+  });
+
   it("snaps to the bottom when timeline rows appear after an initially empty render", async () => {
     const requestAnimationFrameSpy = vi
       .spyOn(window, "requestAnimationFrame")
@@ -2023,6 +2074,99 @@ describe("MessagesTimeline", () => {
       await expect.element(list).toHaveAttribute("data-maintain-scroll-at-end", "true");
     } finally {
       await screen.unmount();
+    }
+  });
+
+  it("folds a compaction away with its turn without leaving its room behind", async () => {
+    useTierOverrideStore.setState({ override: "desktop" });
+    const stopTier = syncDocumentPresentationTier();
+    const turnId = TurnId.make("turn-compacted");
+    const at = (seconds: number) => `2026-04-13T12:00:${String(seconds).padStart(2, "0")}.000Z`;
+    const screen = await render(
+      <MessagesTimeline
+        {...buildProps()}
+        latestTurn={{ turnId, state: "completed", startedAt: at(0), completedAt: at(40) }}
+        timelineEntries={[
+          {
+            id: "work-entry",
+            kind: "work" as const,
+            createdAt: at(6),
+            entry: {
+              id: "work",
+              createdAt: at(6),
+              label: "First command",
+              detail: "rg -n Working",
+              tone: "tool" as const,
+              turnId,
+            },
+          },
+          {
+            id: "compaction-entry",
+            kind: "context-compaction" as const,
+            createdAt: at(10),
+            marker: {
+              id: "compaction",
+              activityId: "compaction",
+              createdAt: at(10),
+              label: "Chat compacted",
+              turnId,
+              state: "compacted" as const,
+              compaction: {
+                trigger: "auto" as const,
+                tokensBefore: 184_000,
+                tokensAfter: 31_000,
+                durationMs: null,
+                keptMessages: null,
+                summary: null,
+              },
+            },
+          },
+          {
+            id: "final-entry",
+            kind: "message" as const,
+            createdAt: at(39),
+            message: {
+              id: MessageId.make("message-final"),
+              role: "assistant" as const,
+              text: "The redesign is complete.",
+              turnId,
+              createdAt: at(39),
+              completedAt: at(40),
+              streaming: false,
+            },
+          },
+        ]}
+      />,
+    );
+    const compaction = () =>
+      document.querySelector<HTMLElement>("[data-timeline-row-kind='context-compaction']");
+
+    try {
+      const fold = page.getByRole("button", { name: /^Worked 40s/ });
+      await fold.click();
+      await expect.element(page.getByText("Chat compacted")).toBeVisible();
+      await expect.poll(() => document.querySelector("[data-fold-motion]")).toBeNull();
+      const open = compaction()!.offsetHeight;
+      expect(open).toBeGreaterThan(14);
+
+      // The closing motion at its last moment: whatever still stands there would jump away.
+      let left: number | undefined;
+      const observer = new MutationObserver(() => {
+        const row = compaction();
+        const closing = row?.querySelector("[data-fold-motion='closing']");
+        if (!row || !closing || left !== undefined) return;
+        for (const animation of closing.getAnimations()) animation.finish();
+        left = row.offsetHeight;
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+      await fold.click();
+      await expect.poll(compaction).toBeNull();
+      observer.disconnect();
+      expect(left).toBe(0);
+    } finally {
+      await screen.unmount();
+      stopTier();
+      useTierOverrideStore.setState({ override: null });
     }
   });
 

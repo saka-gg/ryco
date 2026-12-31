@@ -67,9 +67,11 @@ function ChangedFiles(props: ChangedFilesLineProps & { turnSummary: TurnDiffSumm
   return (
     <div
       className={cn(
-        "chat-final-diff-section @container mt-[14px] text-[13px]",
+        "@container mt-[14px] text-[13px]",
+        isPhoneTier && "chat-final-diff-section",
         props.entering && "timeline-rise",
       )}
+      data-changed-files={turnId}
     >
       <div className="flex h-9 items-center gap-2 border-t border-border">
         <button

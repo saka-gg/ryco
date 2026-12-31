@@ -37,6 +37,8 @@ export function imageZoomKeyAction(
 export function ZoomableImage(props: {
   readonly image: ExpandedImageItem;
   readonly className?: string;
+  /** The box the image is zoomed in. */
+  readonly boxClassName?: string;
   /** Keys reach the viewer through the dialog: it forwards them here while it owns the keyboard. */
   readonly keyTarget?: "window" | "none";
 }) {
@@ -149,6 +151,7 @@ export function ZoomableImage(props: {
         data-image-zoom={zoom.scale}
         className={cn(
           "relative overflow-hidden rounded-lg touch-none",
+          props.boxClassName,
           zoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in",
         )}
         onPointerDown={onPointerDown}

@@ -349,6 +349,7 @@ import { NewThreadContextBar } from "./chat/NewThreadContextBar";
 import { TemporaryChatSlot } from "./temporaryChat/TemporaryChatSlots";
 import { LazyEmptyChatBackground } from "./chat/lazyEmptyChatBackground";
 import { NewThreadHero } from "./chat/NewThreadHero";
+import { ScrollToEndButton } from "./chat/ScrollToEndButton";
 import { ThreadHistorySkeleton } from "./chat/ThreadHistorySkeleton";
 import { NewThreadWorkLocation } from "./chat/NewThreadWorkLocation";
 import {
@@ -8129,8 +8130,10 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {/* scroll to bottom pill — shown when user has scrolled away from the bottom */}
-            {showScrollToBottom && (
+            {/* back to the end — shown when the user has scrolled away from the bottom */}
+            {!isPhoneTier ? (
+              <ScrollToEndButton shown={showScrollToBottom} onPress={() => scrollToEnd(true)} />
+            ) : showScrollToBottom ? (
               <div className="pointer-events-none absolute bottom-[calc(var(--chat-composer-clearance,0px)+0.25rem)] left-1/2 z-30 flex -translate-x-1/2 justify-center py-1.5">
                 <button
                   type="button"
@@ -8141,7 +8144,7 @@ export default function ChatView(props: ChatViewProps) {
                   Scroll to bottom
                 </button>
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* Empty thread: the hero sits between the (now empty) messages

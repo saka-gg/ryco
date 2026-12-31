@@ -32,7 +32,7 @@ export function UsageLimitRow() {
   if (pause === null) return null;
   return (
     <div className="px-1 pb-[14px]" data-usage-limit={pause.phase}>
-      <div className="timeline-send text-sm leading-relaxed">
+      <div className="timeline-send timeline-text">
         <p role="status" className="text-foreground/88">
           {pause.phase === "reset"
             ? `${pause.provider}’s limit has reset.`

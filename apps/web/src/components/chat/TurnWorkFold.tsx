@@ -18,7 +18,8 @@ export function TurnWorkFold(props: {
   if (mountedClosing && props.motion === "closing") return null;
   return (
     <div className="turn-work" data-fold-motion={props.motion ?? undefined}>
-      {props.children}
+      {/* A box never closes past its own padding: rows bring theirs one level further in. */}
+      <div>{props.children}</div>
     </div>
   );
 }

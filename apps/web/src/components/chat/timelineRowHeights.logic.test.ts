@@ -402,6 +402,33 @@ describe("estimateTimelineRowHeight", () => {
     expect(images(4)).toBe(Math.round(10 + 18 + 2 * row(3) + 8));
   });
 
+  it("sizes the images a person sent as tiles over the bubble", () => {
+    const height = (text: string, images: number, layout = LAYOUT) => {
+      const row = message("user", text);
+      const attachments = Array.from({ length: images }, (_, index) => ({
+        type: "image" as const,
+        id: `image-${index}`,
+        name: "screenshot.png",
+        mimeType: "image/png",
+        sizeBytes: 10,
+        width: 1600,
+        height: 1000,
+        previewUrl: "/attachments/image",
+      }));
+      return estimateTimelineRowHeight(
+        { ...row, message: { ...row.message, attachments } },
+        layout,
+      );
+    };
+    expect(height("Like this", 1) - height("Like this", 0)).toBe(84 + 6);
+    // Without words there is no bubble under them.
+    expect(height("", 1)).toBe(84 + 18);
+    // The phone tier keeps them large, in the bubble.
+    expect(height("Like this", 1, { ...LAYOUT, tier: "phone" })).toBeGreaterThan(
+      height("Like this", 1),
+    );
+  });
+
   it("makes room for a steered message's note", () => {
     const sent = message("user", "Keep it short.") as Row<"message">;
     expect(

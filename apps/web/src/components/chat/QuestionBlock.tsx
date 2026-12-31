@@ -21,7 +21,7 @@ export function QuestionText(props: {
   const { position } = props;
   return (
     <p
-      className="max-w-[72ch] whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground/88"
+      className="max-w-[72ch] whitespace-pre-wrap wrap-anywhere text-[0.90625rem] leading-[1.62] text-foreground/88 phone:text-sm phone:leading-relaxed"
       title={props.title}
     >
       {props.children}
@@ -35,7 +35,7 @@ export function QuestionText(props: {
 }
 
 const PILL_CLASS_NAME =
-  "inline-flex min-h-8 max-w-full shrink-0 items-center gap-[7px] rounded-2xl px-[13px] py-1 text-left text-[13px] leading-[18px] ring-1 ring-inset ring-foreground/18 [transition:background-color_.2s,opacity_.25s,color_.2s]";
+  "inline-flex min-h-8 max-w-full shrink-0 items-center gap-[7px] rounded-2xl px-[13px] py-1 text-left text-[13px] leading-[18px] text-foreground/88 phone:text-foreground ring-1 ring-inset ring-foreground/18 [transition:background-color_.2s,opacity_.25s,color_.2s]";
 
 export function QuestionPill(props: {
   readonly children: ReactNode;

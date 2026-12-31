@@ -119,6 +119,14 @@ const USER_BUBBLE_PADDING_BLOCK_PX = 18;
 const USER_ACTIONS_PX = 18;
 /** A steered message's note, and what its row leaves below. */
 const STEER_NOTE_PX = 24;
+/** What a finished turn, or a compaction between two, leaves above the next turn. */
+const TURN_GAP_PX = 26;
+/** The images a person sent, over the bubble (`SentImages`): their size, gap and `mb-1.5`. */
+const SENT_IMAGE_WIDTH_PX = 132;
+const SENT_IMAGE_HEIGHT_PX = 84;
+const SENT_IMAGE_NARROW_WIDTH_PX = 104;
+const SENT_IMAGE_NARROW_HEIGHT_PX = 66;
+const SENT_IMAGE_GAP_REM = 0.375;
 /** "About <page>" over a bubble: an 18px line and `mb-1.5`. */
 const ABOUT_PAGE_LINE_PX = 18;
 const ABOUT_PAGE_GAP_REM = 0.375;
@@ -211,8 +219,10 @@ const EXCHANGE_PILL_GAP_REM = 0.375;
 /** A pill's own `px-[13px]`, with what its tick and the gap to the next one take. */
 const EXCHANGE_PILL_EXTRA_PX = 26 + 8;
 const EXCHANGE_PILL_FONT_PX = 13;
-/** The provider's limit: two lines, `mt-2`, 28px buttons, 14px, the "Paused" line. */
-const USAGE_LIMIT_REM = 0.875 * 1.625 + 1.25 + 0.5 + 1.75 + STEP_LINE_PADDED_REM;
+/** The provider's limit: two lines, `mt-2`, the buttons, 14px, the "Paused" line. */
+const USAGE_LIMIT_REM =
+  MESSAGE_TYPE.fontRem * MESSAGE_TYPE.lineHeight + 1.25 + 0.5 + STEP_LINE_PADDED_REM;
+const USAGE_LIMIT_BUTTONS_PX = 34;
 
 // ---------------------------------------------------------------------------
 // Markdown
@@ -741,6 +751,20 @@ function estimatePublishedHeight(
   return height;
 }
 
+function estimateSentImagesHeight(
+  count: number,
+  widthPx: number,
+  rowWidthPx: number,
+  remPx: number,
+): number {
+  if (count === 0) return 0;
+  const narrow = rowWidthPx <= IMAGE_TILES_NARROW_PX;
+  const gapPx = SENT_IMAGE_GAP_REM * remPx;
+  const tilePx = narrow ? SENT_IMAGE_NARROW_WIDTH_PX : SENT_IMAGE_WIDTH_PX;
+  const rows = Math.ceil(count / Math.max(1, Math.floor((widthPx + gapPx) / (tilePx + gapPx))));
+  return rows * (narrow ? SENT_IMAGE_NARROW_HEIGHT_PX : SENT_IMAGE_HEIGHT_PX) + (rows - 1) * gapPx;
+}
+
 function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number {
   const { remPx, tier } = layout;
   const text = row.message.text;
@@ -783,9 +807,19 @@ function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number
   if (referenceChips > 0) {
     content += CHIP_ROW_REM * remPx + (hasBody ? CHIP_ROW_GAP_REM * remPx : 0);
   }
-  content += estimateAttachmentsHeight(row.message.attachments ?? [], "user", textWidth, remPx);
+  const attachments = row.message.attachments ?? [];
+  // The phone tier keeps its images in the bubble.
+  const sentImages = tier === "phone" ? 0 : attachments.filter(isChatImageAttachment).length;
+  const bubbleAttachments =
+    sentImages === 0
+      ? attachments
+      : attachments.filter((attachment) => !isChatImageAttachment(attachment));
+  content += estimateAttachmentsHeight(bubbleAttachments, "user", textWidth, remPx);
+  const hasBubble = sentImages === 0 || content > 0;
   return (
-    USER_BUBBLE_PADDING_BLOCK_PX +
+    estimateSentImagesHeight(sentImages, bubbleWidth, layout.rowWidthPx, remPx) +
+    (sentImages > 0 && hasBubble ? SENT_IMAGE_GAP_REM * remPx : 0) +
+    (hasBubble ? USER_BUBBLE_PADDING_BLOCK_PX : 0) +
     content +
     (row.steer ? STEER_NOTE_PX + ROW_PAD_REM * remPx : USER_ACTIONS_PX) +
     page.about.length * (ABOUT_PAGE_LINE_PX + ABOUT_PAGE_GAP_REM * remPx)
@@ -817,7 +851,11 @@ function estimateAssistantMessage(row: MessageRow, layout: TimelineRowLayout): n
     (settled ? estimateChangedFilesHeight(row.assistantTurnDiffSummary, layout) : 0) +
     REPLY_META_GAP_REM * remPx +
     REPLY_META_PX +
-    (row.showAssistantCopyButton ? ROW_PAD_REM : ROW_PAD_COMPACT_REM) * remPx
+    (!row.showAssistantCopyButton
+      ? ROW_PAD_COMPACT_REM * remPx
+      : tier === "phone"
+        ? ROW_PAD_REM * remPx
+        : TURN_GAP_PX)
   );
 }
 
@@ -952,11 +990,12 @@ function estimateHtmlRenderRow(
 ): number {
   const { remPx } = layout;
   const width = layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx;
+  const endsTurn = row.forkFrom !== undefined && layout.tier !== "phone";
   return (
-    BLOCK_ROW_GAP_PX +
+    (endsTurn ? TURN_GAP_PX : BLOCK_ROW_GAP_PX) +
     htmlRenderFrameHeight(row.htmlRender, width) +
     estimateChangedFilesHeight(row.assistantTurnDiffSummary, layout) +
-    (row.forkFrom !== undefined && layout.tier !== "phone" ? PAGE_FORK_ROW_REM * remPx : 0)
+    (endsTurn ? PAGE_FORK_ROW_REM * remPx : 0)
   );
 }
 
@@ -966,7 +1005,8 @@ function estimateUserInputExchangeRow(
 ): number {
   const { remPx } = layout;
   const { exchange } = row;
-  const fontPx = CARD_TYPE.fontRem * remPx;
+  const type = layout.tier === "phone" ? CARD_TYPE : MESSAGE_TYPE;
+  const fontPx = type.fontRem * remPx;
   const width = layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx;
   let height =
     BLOCK_ROW_GAP_PX + Math.max(0, exchange.questions.length - 1) * EXCHANGE_GAP_REM * remPx;
@@ -979,7 +1019,7 @@ function estimateUserInputExchangeRow(
         fontPx * SANS_GLYPH_EM,
       ) *
       fontPx *
-      CARD_TYPE.lineHeight;
+      type.lineHeight;
     const { custom } = readExchangeAnswer(question);
     const pills = custom === null ? question.options : [...question.options, custom];
     if (pills.length === 0 && (question.answer !== null || exchange.cancelled)) continue;
@@ -1059,14 +1099,18 @@ export function estimateTimelineRowHeight(
       // Not known from the row: one question over one row of pills.
       height =
         BLOCK_ROW_GAP_PX +
-        (CARD_TYPE.fontRem * CARD_TYPE.lineHeight + EXCHANGE_OPTIONS_GAP_REM + EXCHANGE_PILL_REM) *
+        (MESSAGE_TYPE.fontRem * MESSAGE_TYPE.lineHeight +
+          EXCHANGE_OPTIONS_GAP_REM +
+          EXCHANGE_PILL_REM) *
           remPx;
       break;
     case "usage-limit":
-      height = USAGE_LIMIT_REM * remPx + 2 * STEP_GAP_PX;
+      height = USAGE_LIMIT_REM * remPx + USAGE_LIMIT_BUTTONS_PX + 2 * STEP_GAP_PX;
       break;
     case "context-compaction":
-      height = (row.live ? STEP_LINE_PADDED_REM : MARK_LINE_REM) * remPx + STEP_GAP_PX;
+      height =
+        (row.live ? STEP_LINE_PADDED_REM : MARK_LINE_REM) * remPx +
+        (layout.tier === "phone" || row.live || row.foldTurnId ? STEP_GAP_PX : TURN_GAP_PX);
       break;
     case "context-handoff":
     case "integration-action":

@@ -1743,8 +1743,8 @@ async function waitForWsRequestsToSettle(): Promise<void> {
 
 function findScrollToBottomButton(): HTMLButtonElement | null {
   return (
-    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
-      button.textContent?.includes("Scroll to bottom"),
+    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.includes("Scroll to bottom") && !button.inert,
     ) ?? null
   );
 }

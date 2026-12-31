@@ -33,6 +33,8 @@ const ringOffset = (filled: number) => RING_LENGTH * (1 - filled);
 
 export const ContextCompactionRow = memo(function ContextCompactionRow(props: {
   row: CompactionRow;
+  /** It stands as far from the next turn as two turns do from each other. */
+  betweenTurns?: boolean;
   /** When it happened, in the reader's own time format. */
   timestamp: string;
   markdownCwd: string | undefined;
@@ -58,7 +60,8 @@ export const ContextCompactionRow = memo(function ContextCompactionRow(props: {
 
   return (
     <div
-      className="px-1 pb-[14px]"
+      // Inside the row, so a compaction folds away with its turn, room and all.
+      className={cn("px-1", props.betweenTurns ? "pb-[26px]" : "pb-[14px]")}
       data-context-compaction={live ? "compacting" : marker.state}
       title={props.timestamp}
     >

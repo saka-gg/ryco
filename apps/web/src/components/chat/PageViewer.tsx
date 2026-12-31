@@ -22,6 +22,11 @@ import { HtmlRenderFullView } from "./HtmlRenderFullView";
 import { useHtmlRenderMessageSend } from "./htmlRenderMessages";
 import { usePaneEffect } from "./PaneFocus";
 import { useHtmlRenderSource } from "./useHtmlRenderSource";
+import {
+  VIEWER_ICON_BUTTON_CLASS_NAME,
+  VIEWER_ICON_CLASS_NAME,
+  VIEWER_TEXT_BUTTON_CLASS_NAME,
+} from "./viewerBar";
 
 export interface PageViewerProps {
   readonly request: HtmlRenderOpenRequest;
@@ -125,6 +130,7 @@ export function PageViewer(props: PageViewerProps) {
             <Button
               size="sm"
               variant="ghost"
+              className={VIEWER_TEXT_BUTTON_CLASS_NAME}
               onClick={() => {
                 close();
                 onAskForChange(shown);
@@ -140,6 +146,7 @@ export function PageViewer(props: PageViewerProps) {
                   <Button
                     size="icon-sm"
                     variant="ghost"
+                    className={VIEWER_ICON_BUTTON_CLASS_NAME}
                     aria-label="Open beside the chat"
                     onClick={() => {
                       props.onClose();
@@ -148,13 +155,19 @@ export function PageViewer(props: PageViewerProps) {
                   />
                 }
               >
-                <PanelRightIcon />
+                <PanelRightIcon className={VIEWER_ICON_CLASS_NAME} />
               </TooltipTrigger>
               <TooltipPopup side="bottom">Open beside the chat</TooltipPopup>
             </Tooltip>
           ) : null}
-          <Button size="icon-sm" variant="ghost" aria-label="Close page" onClick={close}>
-            <XIcon />
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className={VIEWER_ICON_BUTTON_CLASS_NAME}
+            aria-label="Close page"
+            onClick={close}
+          >
+            <XIcon className={VIEWER_ICON_CLASS_NAME} />
           </Button>
         </div>
       </div>

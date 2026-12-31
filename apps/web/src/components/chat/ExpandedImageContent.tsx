@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from "react";
+import { cn } from "~/lib/utils";
 import type { ExpandedImageItem } from "./ExpandedImagePreview";
 
 /** Image presentation for expanded message attachments. */
@@ -26,7 +27,10 @@ export function ExpandedImageContent({
         : {})}
       onError={() => setFailedSource(image.src)}
       style={style}
-      className={`h-auto w-auto select-none rounded-lg border border-border/70 bg-background object-contain shadow-2xl ${className}`}
+      className={cn(
+        "h-auto w-auto select-none rounded-lg border border-border/70 bg-background object-contain shadow-2xl",
+        className,
+      )}
       draggable={false}
     />
   );

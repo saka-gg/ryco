@@ -100,7 +100,7 @@ it("fits large screenshots between resizable sidebars and preserves their propor
       const imageHeight =
         rect.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth);
       expect(imageWidth / imageHeight).toBeCloseTo(images[index]!.width / images[index]!.height, 2);
-      const caption = page.getByText(images[index]!.name, { exact: true }).element();
+      const caption = page.getByText(`screenshot-${index}`, { exact: true }).element();
       expect(caption.getBoundingClientRect().bottom).toBeLessThan(rect.top);
       expect(caption.nextElementSibling?.textContent === `${index + 1} of 2`).toBe(gallery);
     });

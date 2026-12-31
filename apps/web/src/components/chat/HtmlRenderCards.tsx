@@ -76,6 +76,7 @@ function PageCard(props: {
   readonly target: HtmlRenderTarget;
   readonly version: number;
   readonly appearance: ThemeAppearance;
+  readonly entering: boolean;
   readonly onOpen: (target: HtmlRenderTarget, origin: () => HTMLElement | null) => void;
 }) {
   const { target, version } = props;
@@ -88,7 +89,10 @@ function PageCard(props: {
       type="button"
       aria-label={version > 1 ? `Open ${title}, version ${version}` : `Open ${title}`}
       data-html-render-card="page"
-      className="group/page-card timeline-rise block w-[340px] max-w-full overflow-hidden rounded-[14px] text-left ring-1 ring-foreground/13 outline-none transition-shadow duration-200 hover:ring-foreground/34 focus-visible:ring-2 focus-visible:ring-ring/70"
+      className={cn(
+        "group/page-card block w-[340px] max-w-full overflow-hidden rounded-[14px] text-left ring-1 ring-foreground/13 outline-none transition-shadow duration-200 hover:ring-foreground/34 focus-visible:ring-2 focus-visible:ring-ring/70",
+        props.entering && "timeline-rise",
+      )}
       onClick={() => props.onOpen(target, () => cardRef.current)}
     >
       <span className="grid h-[204px] place-items-center overflow-hidden bg-background">
@@ -128,6 +132,8 @@ export const HtmlRenderCards = memo(function HtmlRenderCards(props: {
   readonly appearance: ThemeAppearance;
   /** Each page at reading size, instead of a line with a thumbnail. */
   readonly large?: boolean;
+  /** The turn finished just now: its pages rise in. */
+  readonly entering?: boolean;
   /**
    * The pages are on the thread's own agent's messages (a turn's pages), so
    * each may send the reader's answers unless it was handed over
@@ -160,6 +166,7 @@ export const HtmlRenderCards = memo(function HtmlRenderCards(props: {
             key={key}
             target={target}
             version={render.version}
+            entering={props.entering === true}
             appearance={props.appearance}
             onOpen={(opened, origin) => openFromCard({ target: opened, origin })}
           />

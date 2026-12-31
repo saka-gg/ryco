@@ -53,6 +53,8 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useInboxClock } from "../inboxSidebar/useInboxListMotion";
 import { deriveProjectMonogram, monogramColorFor } from "../projectMonogram";
 import { IntegrationMark } from "./IntegrationMark";
+import type { SteeredMessageJoin } from "./MessagesTimeline.logic";
+import { SteeredMessageNote } from "./SteeredMessageFrame";
 import { TIMELINE_MONOGRAM_CLASS_NAME } from "./TimelineMark";
 
 const RELATION_ICON: Record<InterThreadRelation, LucideIcon> = {
@@ -295,6 +297,8 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
   readonly onReplyToDelegation?: DelegationReplyHandler | undefined;
   /** It arrived just now: it rises in like a message the person sends. */
   readonly entering?: boolean;
+  /** It joined a turn that was running. */
+  readonly steer?: SteeredMessageJoin | undefined;
 }) {
   const { message, inter, environmentId, threadId } = props;
   const sections = inter.kind === "delegation-result" ? inter.sections : [];
@@ -460,6 +464,7 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
           </div>
         ) : null}
       </div>
+      {props.steer ? <SteeredMessageNote join={props.steer} /> : null}
     </div>
   );
 });

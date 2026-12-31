@@ -2304,14 +2304,8 @@ label:has(> select#reasoning-effort) select {
    duration follows the stack token so reduced motion collapses it; keep it under
    ENTRANCE_MS. */
 .steer-enter .steer-message {
-  animation: steer-message-enter var(--app-motion-duration-stack, 260ms)
+  animation: timeline-rise calc(var(--app-motion-duration-stack, 260ms) * 320 / 260)
     cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes steer-message-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .steer-enter .steer-message {

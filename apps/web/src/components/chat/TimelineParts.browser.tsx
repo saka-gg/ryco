@@ -13,7 +13,7 @@ import { ApprovalCardSlot } from "./ApprovalCard";
 import { ContextCompactionRow } from "./ContextCompactionRow";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import { PendingQuestionRow } from "./QuestionBlock";
-import { ImageChoiceCtx, TimelineImages, type ImageChoice } from "./TimelineImages";
+import { ImageChoiceCtx, SentImages, TimelineImages, type ImageChoice } from "./TimelineImages";
 import { UsageLimitPauseCtx, UsageLimitRow } from "./UsageLimitRow";
 import type { UsageLimitPause } from "./usageLimitBanner";
 import { useSelectOption } from "./usePendingQuestion";
@@ -61,8 +61,9 @@ describe("ContextCompactionRow", () => {
       },
     },
   });
-  const view = (value: Row) => (
+  const view = (value: Row, betweenTurns = false) => (
     <ContextCompactionRow
+      betweenTurns={betweenTurns}
       row={value}
       timestamp="10:00"
       markdownCwd={undefined}
@@ -87,6 +88,15 @@ describe("ContextCompactionRow", () => {
     mounted = await render(view(row("compacted")));
     await expect.element(page.getByText("184k to 31k tokens")).toBeVisible();
     expect(document.querySelector("[data-context-compaction] button")).toBeNull();
+  });
+
+  it("keeps its room inside itself, so it folds away with its turn", async () => {
+    const room = () =>
+      getComputedStyle(document.querySelector("[data-context-compaction]")!).paddingBottom;
+    mounted = await render(view(row("compacted")));
+    expect(room()).toBe("14px");
+    await mounted.rerender(view(row("compacted"), true));
+    expect(room()).toBe("26px");
   });
 });
 
@@ -248,8 +258,31 @@ describe("TimelineImages", () => {
     onImageExpand.mock.calls[0]![0].choose("paper.png")();
     expect(onPick).toHaveBeenCalledWith("Paper");
 
+    // The tick is there before the pick, so it can spring in.
+    const tick = tiles()[1]!.querySelector<HTMLElement>(".timeline-image-tick")!;
+    expect(getComputedStyle(tick).transform).toBe("matrix(0, 0, 0, 0, 0, 0)");
     await mounted.rerender(view({ names, choice: { labelByKey, picked: "Paper", onPick: null } }));
     expect(tiles().map((tile) => tile.dataset.imageChoice)).toEqual(["passed", "picked"]);
+    expect(tiles()[1]!.querySelector(".timeline-image-tick")).toBe(tick);
+  });
+
+  it("shows sent images as small tiles that open from where they are", async () => {
+    const onImageExpand = vi.fn();
+    mounted = await render(
+      <SentImages
+        messageId={MessageId.make("sent")}
+        images={[image("old.png"), image("new.png")]}
+        environmentId={ENVIRONMENT}
+        threadId={undefined}
+        onImageExpand={onImageExpand}
+      />,
+    );
+    const tile = page.getByRole("button", { name: "Preview new.png" }).element() as HTMLElement;
+    const { width, height } = tile.getBoundingClientRect();
+    expect([width, height]).toEqual(window.innerWidth <= 480 ? [104, 66] : [132, 84]);
+    tile.click();
+    await vi.waitFor(() => expect(onImageExpand).toHaveBeenCalledOnce());
+    expect(onImageExpand.mock.calls[0]![0]).toMatchObject({ index: 1, from: tile });
   });
 });
 

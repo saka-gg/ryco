@@ -2,7 +2,7 @@
 // Purpose: The images an agent published, as tiles: up as empty places while they are being made,
 //          each coming into focus when it arrives, and the one the reader picked marked.
 // Layer: Chat timeline
-// Exports: TimelineImages, TimelineAttachments, ImageChoiceCtx, imageChoiceKey
+// Exports: TimelineImages, SentImages, TimelineAttachments, ImageChoiceCtx, imageChoiceKey
 
 import type { MessageId } from "@ryco/contracts";
 import { CheckIcon } from "lucide-react";
@@ -10,7 +10,11 @@ import { createContext, memo, use, useEffect, useState, type CSSProperties } fro
 
 import { cn } from "~/lib/utils";
 import { isChatImageAttachment, type ChatAttachment, type ChatImageAttachment } from "../../types";
-import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
+import {
+  buildExpandedImagePreview,
+  withoutImageExtension,
+  type ExpandedImagePreview,
+} from "./ExpandedImagePreview";
 import { LoadableAttachment, MessageAttachments, previewSource } from "./MessageAttachments";
 import type { TimelineAttachmentSource } from "./MessagesTimeline.logic";
 import type { AttachmentContext } from "./useAttachmentSource";
@@ -28,8 +32,7 @@ export const ImageChoiceCtx = createContext<ReadonlyArray<ImageChoice>>([]);
 
 /** What an image's file name and the option that names it have in common. */
 export function imageChoiceKey(name: string): string {
-  return name
-    .replace(/\.[a-z0-9]{2,5}$/i, "")
+  return withoutImageExtension(name)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
@@ -133,11 +136,49 @@ export const TimelineImages = memo(function TimelineImages(
             image={image}
             images={images}
             layout={count === 1 ? "single" : count === 2 ? "pair" : "grid"}
-            state={picked === null ? "open" : label === picked ? "picked" : "passed"}
+            state={
+              choice === undefined
+                ? "plain"
+                : picked === null
+                  ? "open"
+                  : label === picked
+                    ? "picked"
+                    : "passed"
+            }
             onExpand={expand}
           />
         );
       })}
+    </div>
+  );
+});
+
+/** The images a person sent, as small tiles over the words they go with. */
+export const SentImages = memo(function SentImages(
+  props: Context & {
+    readonly messageId: MessageId;
+    readonly images: ReadonlyArray<ChatImageAttachment>;
+  },
+) {
+  const { messageId, images, ...context } = props;
+  const published = images.map((attachment) => ({ messageId, attachment }));
+  return (
+    <div className="flex max-w-full flex-wrap justify-end gap-1.5" data-sent-images={images.length}>
+      {published.map((image, index) => (
+        <div
+          key={image.attachment.id ?? index}
+          className="h-[84px] w-[132px] shrink-0 max-[480px]:h-[66px] max-[480px]:w-[104px]"
+        >
+          <ImageTile
+            context={context}
+            image={image}
+            images={published}
+            layout="sent"
+            state="plain"
+            onExpand={(preview, from) => context.onImageExpand({ ...preview, from })}
+          />
+        </div>
+      ))}
     </div>
   );
 });
@@ -159,8 +200,9 @@ function ImageTile(props: {
   readonly context: Context;
   readonly image: PublishedImage | undefined;
   readonly images: ReadonlyArray<PublishedImage>;
-  readonly layout: "single" | "pair" | "grid";
-  readonly state: "open" | "picked" | "passed";
+  readonly layout: "single" | "pair" | "grid" | "sent";
+  /** Whether it can be picked, was, or another one was. */
+  readonly state: "plain" | "open" | "picked" | "passed";
   readonly onExpand: (preview: ExpandedImagePreview, from: HTMLElement) => void;
 }) {
   const { context, image, images, layout, state } = props;
@@ -172,20 +214,26 @@ function ImageTile(props: {
     const timeout = window.setTimeout(() => setFocus("done"), HALF_SEEN_MS);
     return () => window.clearTimeout(timeout);
   }, [focus]);
-  const tileClassName = "timeline-image rounded-[12px] max-[480px]:rounded-[9px]";
+  const tileClassName =
+    layout === "sent"
+      ? "relative block size-full overflow-hidden rounded-[12px] bg-foreground/6 ring-1 ring-border"
+      : cn(
+          "timeline-image rounded-[12px] max-[480px]:rounded-[9px]",
+          layout !== "single" && "aspect-[16/10]",
+        );
   const style = layout === "single" ? singleImageStyle(image?.attachment) : undefined;
   if (image === undefined) {
     return (
       <div
         role="img"
         aria-label="An image is being made"
-        className={cn(tileClassName, layout !== "single" && "aspect-[16/10]")}
+        className={tileClassName}
         data-image-focus="none"
         style={style}
       />
     );
   }
-  const previewSize = layout === "grid" ? 512 : 1024;
+  const previewSize = layout === "grid" || layout === "sent" ? 512 : 1024;
   return (
     <LoadableAttachment
       environmentId={context.environmentId}
@@ -199,11 +247,7 @@ function ImageTile(props: {
           disabled={loading}
           onClick={load}
           aria-label={`${failed ? "Could not load" : "Load"} ${image.attachment.name}`}
-          className={cn(
-            tileClassName,
-            "text-xs text-muted-foreground",
-            layout !== "single" && "aspect-[16/10]",
-          )}
+          className={cn(tileClassName, "text-xs text-muted-foreground")}
           data-image-focus={failed ? "done" : "none"}
           style={style}
         >
@@ -220,10 +264,9 @@ function ImageTile(props: {
             className={cn(
               tileClassName,
               "cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring/70",
-              layout !== "single" && "aspect-[16/10]",
             )}
             data-image-focus={focus}
-            data-image-choice={state === "open" ? undefined : state}
+            data-image-choice={state === "plain" ? undefined : state}
             style={style}
             onClick={async (event) => {
               const from = event.currentTarget;
@@ -250,7 +293,8 @@ function ImageTile(props: {
               onError={() => setFocus("done")}
               className="absolute inset-0 size-full object-cover"
             />
-            {state === "open" ? null : (
+            {state === "plain" ? null : (
+              // There before the pick, so the tick springs in.
               <span aria-hidden className="timeline-image-tick">
                 <CheckIcon />
               </span>

@@ -269,7 +269,7 @@ export function ApprovalCardSlot(
   if (shown === null) return null;
   return (
     <DisclosureRegion open={open && present} still>
-      <div className="border-b border-border/65">
+      <div className="border-b border-border">
         <ApprovalCard {...rest} approval={shown} />
       </div>
     </DisclosureRegion>

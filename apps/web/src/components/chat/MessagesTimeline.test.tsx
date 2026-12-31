@@ -996,7 +996,7 @@ describe("MessagesTimeline", () => {
     expect(markup).not.toContain("Preview unavailable");
   });
 
-  it("pre-sizes image slots for attachments with dimensions and leaves unknown-size images unchanged", async () => {
+  it("gives sent images one tile size, whether or not their own size is known", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const markup = renderToStaticMarkup(
       <MessagesTimeline
@@ -1040,18 +1040,17 @@ describe("MessagesTimeline", () => {
 
     const imageTags = markup.match(/<img\b[^>]*>/g) ?? [];
     expect(imageTags).toHaveLength(2);
-    expect(imageTags[0]).toContain('src="http://localhost:0/attachments/image-1?preview=1024"');
-    expect(imageTags[0]).toContain('width="640"');
-    expect(imageTags[0]).toContain('height="480"');
-    expect(imageTags[1]).toContain('src="http://localhost:0/attachments/image-2?preview=1024"');
-    expect(imageTags[1]).not.toContain("width=");
+    expect(imageTags[0]).toContain('src="http://localhost:0/attachments/image-1?preview=512"');
+    expect(imageTags[1]).toContain('src="http://localhost:0/attachments/image-2?preview=512"');
+    for (const tag of imageTags) expect(tag).toContain("size-full object-cover");
+    expect(markup.match(/h-\[84px\] w-\[132px\]/g)).toHaveLength(2);
     expect(markup).toContain('aria-label="Preview chart.png"');
     expect(markup).toContain('aria-label="Preview unknown-size.png"');
   });
 
   it("shows a message's many images as tiles that read the smaller preview", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
-    const { COMPACT_IMAGE_TILES_MIN_IMAGES } = await import("./MessageAttachments");
+    const imageCount = 6;
     const markup = renderToStaticMarkup(
       <MessagesTimeline
         {...buildProps()}
@@ -1066,7 +1065,7 @@ describe("MessagesTimeline", () => {
               text: "Screenshots",
               createdAt: "2026-07-24T12:00:00.000Z",
               streaming: false,
-              attachments: Array.from({ length: COMPACT_IMAGE_TILES_MIN_IMAGES }, (_, index) => ({
+              attachments: Array.from({ length: imageCount }, (_, index) => ({
                 type: "image" as const,
                 id: `shot-${index}`,
                 name: `shot-${index}.png`,
@@ -1083,12 +1082,12 @@ describe("MessagesTimeline", () => {
     );
 
     const imageTags = markup.match(/<img\b[^>]*>/g) ?? [];
-    expect(imageTags).toHaveLength(COMPACT_IMAGE_TILES_MIN_IMAGES);
+    expect(imageTags).toHaveLength(imageCount);
     for (const [index, tag] of imageTags.entries()) {
       expect(tag).toContain(`src="http://localhost:0/attachments/shot-${index}?preview=512"`);
       expect(tag).toContain("object-cover");
     }
-    expect(markup).toContain('data-compact-images="true"');
+    expect(markup).toContain(`data-sent-images="${imageCount}"`);
   });
 
   it("renders received video file attachments inline with a download affordance and keeps other files as rows", async () => {

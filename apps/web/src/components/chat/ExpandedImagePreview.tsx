@@ -15,6 +15,11 @@ export interface ExpandedImagePreview {
   choose?: (name: string) => (() => void) | null;
 }
 
+/** An image's file name as a title. */
+export function withoutImageExtension(name: string): string {
+  return name.replace(/\.[a-z0-9]{2,5}$/i, "");
+}
+
 export function buildExpandedImagePreview(
   images: ReadonlyArray<{
     id: string;

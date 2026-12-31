@@ -19,6 +19,7 @@ import { render } from "vitest-browser-react";
 
 import { syncServerShellSnapshot, useStore } from "../../store";
 import { InterThreadMessageRow, type DelegationReplyHandler } from "./InterThreadMessageRow";
+import type { SteeredMessageJoin } from "./MessagesTimeline.logic";
 
 const ENV = EnvironmentId.make("inter-thread-env");
 const PROJECT_ID = ProjectId.make("inter-thread-project");
@@ -139,6 +140,7 @@ async function renderMessage(input: {
   readonly onReply?: DelegationReplyHandler;
   readonly id: string;
   readonly text: string;
+  readonly steer?: SteeredMessageJoin;
 }) {
   const message = { id: input.id, text: input.text, createdAt: new Date().toISOString() };
   const inter = interThreadMessageOf({ ...message, role: "user" });
@@ -151,6 +153,7 @@ async function renderMessage(input: {
         environmentId={ENV}
         threadId={input.viewing}
         onReplyToDelegation={input.onReply}
+        steer={input.steer}
       />
     </div>,
   );
@@ -433,6 +436,25 @@ describe("InterThreadMessageRow", () => {
       expect(row.element().textContent).not.toContain("Another agent");
       expect(row.element().querySelector("a")).toBeNull();
       expect(row.element().querySelector("svg")).not.toBeNull();
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("says when an app's message joins the turn that runs", async () => {
+    seed();
+    const screen = await renderMessage({
+      viewing: COORDINATOR,
+      id: integrationMessageId({
+        operationSlug: "op-1",
+        integration: { via: "app", name: "ChatGPT", brand: "chatgpt" },
+        step: "send-message",
+      }),
+      text: "Mention the installer.",
+      steer: { state: "waiting" },
+    });
+    try {
+      await expect.element(page.getByText("Joins at the next step")).toBeVisible();
     } finally {
       await screen.unmount();
     }

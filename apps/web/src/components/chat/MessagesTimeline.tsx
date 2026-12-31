@@ -35,7 +35,7 @@ import {
 import { emptyAgentPanelModel, type AgentPanelModel } from "../../threadWorkspaceViewModel";
 import { AgentSpawnRow } from "./AgentSpawnRow";
 import { summarizeAgentSpawn } from "./agentSpawnRow.logic";
-import { type TurnDiffSummary } from "../../types";
+import { isChatImageAttachment, type TurnDiffSummary } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { TerminalSnippetActions } from "./TerminalSnippetActions";
 import {
@@ -148,6 +148,7 @@ import type { UsageLimitPause } from "./usageLimitBanner";
 import {
   ImageChoiceCtx,
   imageChoiceKey,
+  SentImages,
   TimelineAttachments,
   type ImageChoice,
 } from "./TimelineImages";
@@ -1662,19 +1663,17 @@ function timelineRowSpacing(
     case "work":
       return isStepWorkRow(row, options.isPhoneTier) ? null : "pb-0.5";
     case "html-render":
-      return "pb-[18px]";
+      // A turn that ended on its page: the next one starts under it.
+      return row.forkFrom && !options.isPhoneTier ? "pb-[26px]" : "pb-[18px]";
     case "work-toggle":
       return "pb-2";
     case "message":
-      return row.message.role === "user" && !options.interThread
-        ? row.steer
-          ? "pb-4"
-          : null
-        : options.interThread
-          ? "pb-[18px]"
-          : row.message.role === "assistant" && !row.showAssistantCopyButton
-            ? "pb-2"
-            : "pb-4";
+      if (row.steer) return "pb-4";
+      if (options.interThread) return "pb-[18px]";
+      if (row.message.role === "user") return null;
+      if (row.message.role === "assistant" && !row.showAssistantCopyButton) return "pb-2";
+      // The next turn starts under this.
+      return options.isPhoneTier ? "pb-4" : "pb-[26px]";
     default:
       return "pb-4";
   }
@@ -1830,6 +1829,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           }
         >
           <ContextCompactionRow
+            betweenTurns={!isPhoneTier && !row.live && row.foldTurnId === undefined}
             row={row}
             timestamp={formatTimestamp(row.createdAt, ctx.timestampFormat)}
             markdownCwd={ctx.markdownCwd}
@@ -1887,6 +1887,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
           onReplyToDelegation={ctx.onReplyToDelegation}
           entering={enteringUserMessageIds.has(row.id)}
+          steer={row.steer}
         />
       ) : null}
 
@@ -1929,7 +1930,13 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
         interThread === null &&
         (!agentFold || agentFoldOpen) &&
         (() => {
-          const userImages = row.message.attachments ?? [];
+          const attachments = row.message.attachments ?? [];
+          // The frozen phone tier keeps its images in the bubble.
+          const sentImages = isPhoneTier ? [] : attachments.filter(isChatImageAttachment);
+          const bubbleAttachments =
+            sentImages.length === 0
+              ? attachments
+              : attachments.filter((attachment) => !isChatImageAttachment(attachment));
           const textPreview = messageTextPreviewProps(
             row,
             ctx.activeThreadEnvironmentId,
@@ -1949,6 +1956,13 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           const browserElements = displayedUserMessage.browserElements;
           const hasUserMessageBody =
             text.trim().length > 0 || terminalContexts.length > 0 || quotes.length > 0;
+          const hasBubble =
+            sentImages.length === 0 ||
+            hasUserMessageBody ||
+            bubbleAttachments.length > 0 ||
+            fileReferences.length > 0 ||
+            browserElements.length > 0 ||
+            textPreview !== null;
           const canRevertAgentWork = typeof row.revertTurnCount === "number";
           const startedBy = startingIntegrationOf(row.message);
           const steerJoin = row.steer;
@@ -1961,6 +1975,20 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                 )}
               >
                 {startedBy ? <StartedByIntegration integration={startedBy} /> : null}
+                {sentImages.length > 0 ? (
+                  <div
+                    className={cn(hasBubble && "mb-1.5")}
+                    {...(hasBubble ? {} : messageLongPress)}
+                  >
+                    <SentImages
+                      images={sentImages}
+                      messageId={row.message.id}
+                      onImageExpand={ctx.onImageExpand}
+                      environmentId={ctx.activeThreadEnvironmentId}
+                      threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+                    />
+                  </div>
+                ) : null}
                 {about.map((title) => (
                   <p
                     key={title}
@@ -1971,64 +1999,66 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                     <span className="min-w-0 truncate">About {title}</span>
                   </p>
                 ))}
-                <div
-                  data-user-message-bubble="true"
-                  className="relative rounded-[20px] bg-foreground/7 px-[15px] py-[9px]"
-                  {...messageLongPress}
-                >
-                  <MessageAttachments
-                    attachments={userImages}
-                    variant="user"
-                    onImageExpand={ctx.onImageExpand}
-                    environmentId={ctx.activeThreadEnvironmentId}
-                    threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
-                    messageId={row.message.id}
-                  />
-                  {fileReferences.length > 0 || browserElements.length > 0 ? (
-                    <div
-                      className={cn("flex flex-wrap gap-1", hasUserMessageBody && "mb-1")}
-                      data-user-message-file-references="true"
-                    >
-                      {browserElements.map((element) => (
-                        <BrowserElementChip
-                          key={browserElementReferenceKey(element)}
-                          element={element}
-                        />
-                      ))}
-                      {fileReferences.map((reference) => (
-                        <FileReferenceChip
-                          key={fileReferenceKey(reference)}
-                          reference={reference}
-                          theme={ctx.resolvedTheme}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  {hasUserMessageBody && (
-                    <QuoteCitationContext
-                      value={
-                        isPhoneTier
-                          ? null
-                          : {
-                              quotes,
-                              currentThreadKey: ctx.routeThreadKey,
-                            }
-                      }
-                    >
-                      <UserMessageQuotes text={text} quotes={quotes}>
-                        <UserMessageBody
-                          cwd={ctx.markdownCwd}
-                          environmentId={ctx.activeThreadEnvironmentId}
-                          text={text}
-                          terminalContexts={terminalContexts}
-                          skills={ctx.skills}
-                          searchHighlight={messageSearchHighlight}
-                        />
-                      </UserMessageQuotes>
-                    </QuoteCitationContext>
-                  )}
-                  {textPreview ? <MessageTextPreviewSlot {...textPreview} /> : null}
-                </div>
+                {hasBubble ? (
+                  <div
+                    data-user-message-bubble="true"
+                    className="relative rounded-[20px] bg-foreground/7 px-[15px] py-[9px]"
+                    {...messageLongPress}
+                  >
+                    <MessageAttachments
+                      attachments={bubbleAttachments}
+                      variant="user"
+                      onImageExpand={ctx.onImageExpand}
+                      environmentId={ctx.activeThreadEnvironmentId}
+                      threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+                      messageId={row.message.id}
+                    />
+                    {fileReferences.length > 0 || browserElements.length > 0 ? (
+                      <div
+                        className={cn("flex flex-wrap gap-1", hasUserMessageBody && "mb-1")}
+                        data-user-message-file-references="true"
+                      >
+                        {browserElements.map((element) => (
+                          <BrowserElementChip
+                            key={browserElementReferenceKey(element)}
+                            element={element}
+                          />
+                        ))}
+                        {fileReferences.map((reference) => (
+                          <FileReferenceChip
+                            key={fileReferenceKey(reference)}
+                            reference={reference}
+                            theme={ctx.resolvedTheme}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                    {hasUserMessageBody && (
+                      <QuoteCitationContext
+                        value={
+                          isPhoneTier
+                            ? null
+                            : {
+                                quotes,
+                                currentThreadKey: ctx.routeThreadKey,
+                              }
+                        }
+                      >
+                        <UserMessageQuotes text={text} quotes={quotes}>
+                          <UserMessageBody
+                            cwd={ctx.markdownCwd}
+                            environmentId={ctx.activeThreadEnvironmentId}
+                            text={text}
+                            terminalContexts={terminalContexts}
+                            skills={ctx.skills}
+                            searchHighlight={messageSearchHighlight}
+                          />
+                        </UserMessageQuotes>
+                      </QuoteCitationContext>
+                    )}
+                    {textPreview ? <MessageTextPreviewSlot {...textPreview} /> : null}
+                  </div>
+                ) : null}
                 <div
                   className={cn(
                     "flex items-end justify-end gap-2",
@@ -2177,6 +2207,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                             threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
                             renders={row.turnHtmlRenders}
                             large={!isPhoneTier}
+                            entering={entering}
                             appearance={ctx.resolvedTheme}
                             // A turn's pages are on this thread's agent's messages.
                             onAgentMessages
