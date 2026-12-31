@@ -150,9 +150,9 @@ export interface CodexApiEndpointCatalog {
 }
 
 /**
- * The model catalog of the instance's endpoint. Codex looks for one itself only since 0.174 and only
- * over `https://`; without it, it offers its built-in models, which lack what a hub adds, such as
- * the Ultrafast speed. Named explicitly, it replaces the built-in models even when it cannot be
+ * The model catalog of the instance's endpoint. Codex looks for one itself only since 0.174, only
+ * over `https://` and only up to 1 MiB, which a hub with several providers exceeds; without it, it
+ * offers its built-in models, which lack what a hub adds, such as the Ultrafast speed. Named explicitly, it replaces the built-in models even when it cannot be
  * read, so it is named only after the endpoint has answered with one.
  */
 export const makeCodexApiEndpointCatalog = Effect.fn("makeCodexApiEndpointCatalog")(function* (
