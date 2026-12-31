@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { join } from "node:path";
 
 import { desktopDir, resolveElectronPath } from "./electron-launcher.mjs";
@@ -19,11 +19,12 @@ if (!Number.isInteger(port) || port <= 0) {
 const requiredFiles = [
   "dist-electron/main.cjs",
   "dist-electron/preload.cjs",
-  "../server/dist/bin.mjs",
+  // The server of this checkout, built by the dev script (resolveDesktopDevBackendEntry).
+  "../server/dist-dev/bin.mjs",
 ];
 const watchedDirectories = [
   { directory: "dist-electron", files: new Set(["main.cjs", "preload.cjs"]) },
-  { directory: "../server/dist", files: new Set(["bin.mjs"]) },
+  { directory: "../server/dist-dev", files: new Set(["bin.mjs"]) },
 ];
 const forcedShutdownTimeoutMs = 1_500;
 const restartDebounceMs = 120;
@@ -218,6 +219,10 @@ function startWatchers() {
       { persistent: true },
       (_eventType, filename) => {
         if (typeof filename !== "string" || !files.has(filename)) {
+          return;
+        }
+        // A build removes the old file first: restart once the new one is there.
+        if (!existsSync(join(desktopDir, directory, filename))) {
           return;
         }
 
