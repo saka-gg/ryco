@@ -11,8 +11,7 @@ import { ExpandIcon } from "lucide-react";
 import { type PendingApproval } from "../../session-logic";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { Button } from "../ui/button";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../ui/Disclosure";
 import {
   MobileSheet,
   MobileSheetDescription,

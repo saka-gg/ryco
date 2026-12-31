@@ -45,6 +45,9 @@ describe("chat route first-frame graph", () => {
       "./chat/TranscriptSelectionActions",
       "./chat/ThreadMessageSearchBar",
       "./chat/DraftDeviceProjectDialog",
+      "./chat/CheckpointRevertChoiceDialog",
+      "./chat/HtmlRenderMessageConfirmation",
+      "./chat/ComposerCommandMenu",
       "./agent-control/AgentControlApprovals",
       "./delegation/DelegationDock",
       "./shell/phone/PhoneWorkSurface",
@@ -62,6 +65,11 @@ describe("chat route first-frame graph", () => {
     expect(lazySurfaces).toContain('import("./TranscriptSelectionActions")');
     expect(lazySurfaces).toContain('import("./ThreadMessageSearchBar")');
     expect(lazySurfaces).toContain('import("./DraftDeviceProjectDialog")');
+    expect(lazySurfaces).toContain('import("./CheckpointRevertChoiceDialog")');
+    expect(lazySurfaces).toContain('import("./HtmlRenderMessageConfirmation")');
+    expect(lazySurfaces).toContain('import("./ComposerCommandMenu")');
+    const attachmentMenus = await readSource("../components/chat/ComposerAttachmentMenus.tsx");
+    expect(staticValueImports(attachmentMenus, "./ComposerCommandMenu")).toEqual([]);
     expect(lazySurfaces).toContain('import("../agent-control/AgentControlApprovals")');
     // The composer mounts the delegation dock through the same lazy registry.
     const composer = await readSource("../components/chat/ChatComposer.tsx");

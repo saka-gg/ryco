@@ -20,8 +20,7 @@ import {
 } from "../../threadWorkspaceViewModel";
 import { AgentElapsed, AgentRosterProvider, useAgentRowIdentity } from "../agents/agentRoster";
 import { subagentAvatarColor } from "../sidebar/SubagentAvatar";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../ui/Disclosure";
 import { summarizeAgentSpawn, type AgentSpawnRef } from "./agentSpawnRow.logic";
 import { TIMELINE_MONOGRAM_CLASS_NAME } from "./TimelineMark";
 import { STEP_LINE_CLASS_NAME } from "./workStepParts";

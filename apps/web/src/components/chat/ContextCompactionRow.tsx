@@ -11,8 +11,7 @@ import { isReducedMotionEffective } from "~/themes/appearancePreferences";
 import { cn } from "~/lib/utils";
 import { formatSubagentTokenCount } from "../../threadWorkspaceViewModel";
 import ChatMarkdown from "../ChatMarkdown";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../ui/Disclosure";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import { TIMELINE_MARK_CLASS_NAME, TIMELINE_MARK_STRONG_CLASS_NAME } from "./TimelineMark";
 

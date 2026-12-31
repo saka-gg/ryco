@@ -89,7 +89,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureRegion } from "../ui/Disclosure";
 import { Input } from "../ui/input";
 import { TruncatedPath, WrappingPath } from "../ui/path-text";
 import { Skeleton } from "../ui/skeleton";

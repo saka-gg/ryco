@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 
 import { preloadableLazy, type PreloadableLazyComponent } from "../../lib/preloadableLazy";
 import type { PullRequestThreadDialog } from "../PullRequestThreadDialog";
+import type { ComposerCommandMenu } from "./ComposerCommandMenu";
 import type { ExpandedImageDialog } from "./ExpandedImageDialog";
 import type { ThreadMessageSearchBar } from "./ThreadMessageSearchBar";
 import type { TranscriptSelectionActions } from "./TranscriptSelectionActions";
@@ -90,6 +91,23 @@ export const LazyThreadMessageSearchBar: PreloadableLazyComponent<
   ComponentProps<typeof ThreadMessageSearchBar>
 > = preloadableLazy(() =>
   import("./ThreadMessageSearchBar").then((module) => module.ThreadMessageSearchBar),
+);
+
+/** Asks how far "Edit from here" or a turn's "Undo" goes. */
+export const LazyCheckpointRevertChoiceDialog = preloadableLazy(() =>
+  import("./CheckpointRevertChoiceDialog").then((module) => module.CheckpointRevertChoiceDialog),
+);
+
+/** Confirms a message a page wants to send: mounted by `useHtmlRenderMessages`. */
+export const LazyHtmlRenderMessageConfirmation = preloadableLazy(() =>
+  import("./HtmlRenderMessageConfirmation").then((module) => module.HtmlRenderMessageConfirmation),
+);
+
+/** The composer's `/`, `@`, `#` and skill menu: nothing shows until one of them is typed. */
+export const LazyComposerCommandMenu: PreloadableLazyComponent<
+  ComponentProps<typeof ComposerCommandMenu>
+> = preloadableLazy(() =>
+  import("./ComposerCommandMenu").then((module) => module.ComposerCommandMenu),
 );
 
 /** Picks a project on the device a hosted draft moves to. */

@@ -19,7 +19,7 @@ import type { HeldSendView } from "../../heldSends";
 import { useDelayedUnmount } from "~/hooks/useDelayedUnmount";
 import { DISCLOSURE_CLEANUP_BUFFER_MS, DISCLOSURE_TRANSITION_MS } from "~/lib/disclosureMotion";
 import { cn } from "~/lib/utils";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureRegion } from "../ui/Disclosure";
 import { HeldSendStatus, type HeldSendActions } from "./HeldSendStatus";
 
 /**

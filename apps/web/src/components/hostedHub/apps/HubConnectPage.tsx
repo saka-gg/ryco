@@ -37,7 +37,7 @@ import { runtimeModeConfig } from "../../chat/sessionPolicyPresentation";
 import { RycoLetterMark } from "../../RycoLetterMark";
 import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
 import { Button } from "../../ui/button";
-import { DisclosureRegion } from "../../ui/DisclosureRegion";
+import { DisclosureRegion } from "../../ui/Disclosure";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
 import { Skeleton } from "../../ui/skeleton";

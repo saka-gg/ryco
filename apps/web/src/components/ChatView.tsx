@@ -430,6 +430,7 @@ import {
   LazyComputerBetaPreview,
   LazyContextHandoffInspectionPanel,
   LazyExpandedImageDialog,
+  LazyCheckpointRevertChoiceDialog,
   LazyDraftDeviceProjectDialog,
   LazyPageViewer,
   LazyPullRequestThreadDialog,
@@ -506,11 +507,8 @@ import {
 import { getEnvironmentHttpBaseUrl } from "~/environments/runtime/catalog";
 import { readLocalApi } from "~/localApi";
 import { buildHtmlRenderQueuedMessage } from "./chat/htmlRenderMessages";
-import { useHtmlRenderMessages } from "./chat/HtmlRenderMessageConfirmation";
-import {
-  CheckpointRevertChoiceDialog,
-  useCheckpointRevertChoice,
-} from "./chat/CheckpointRevertChoiceDialog";
+import { useHtmlRenderMessages } from "./chat/useHtmlRenderMessages";
+import { useCheckpointRevertChoice } from "./chat/useCheckpointRevertChoice";
 import {
   composerContentWithReturnedMessage,
   loadSentMessageFiles,
@@ -7480,6 +7478,20 @@ export default function ChatView(props: ChatViewProps) {
       },
     },
   );
+  usePreloadWhenIdle(LazyCheckpointRevertChoiceDialog, activeThreadRef !== null);
+  const revertChoiceReady = useLazyComponentReady(
+    LazyCheckpointRevertChoiceDialog,
+    revertChoice.request !== null,
+    {
+      // Closed rather than left waiting unseen: the next press asks again.
+      onLoadError: (error) => {
+        settleRevertChoice(null);
+        notifySurfaceLoadFailure("undo choices", error, () => {
+          void LazyCheckpointRevertChoiceDialog.preload();
+        });
+      },
+    },
+  );
   const draftDeviceDialogReady = useLazyComponentReady(
     LazyDraftDeviceProjectDialog,
     hostedDraftTarget.pending !== null,
@@ -8579,10 +8591,12 @@ export default function ChatView(props: ChatViewProps) {
               }
             />
           ) : null}
-          <CheckpointRevertChoiceDialog
-            request={revertChoice.request}
-            onSettle={settleRevertChoice}
-          />
+          {revertChoiceReady ? (
+            <LazyCheckpointRevertChoiceDialog
+              request={revertChoice.request}
+              onSettle={settleRevertChoice}
+            />
+          ) : null}
           {guestShare.dialog}
           {htmlRenderMessageConfirmation}
         </div>

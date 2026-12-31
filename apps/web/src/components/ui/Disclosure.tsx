@@ -1,17 +1,29 @@
-// FILE: DisclosureRegion.tsx
-// Purpose: Controlled expand/collapse region using the shared grid-row motion.
+// FILE: Disclosure.tsx
+// Purpose: The rotating chevron and the expand/collapse region of a disclosure.
 // Layer: UI primitive
-// Exports: DisclosureRegion
+// Exports: DisclosureChevron, DisclosureRegion
 // Depends on: disclosureMotion helpers
 
+import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
   DISCLOSURE_INNER_CLASS,
+  disclosureChevronClassName,
   disclosureContentClassName,
   disclosureShellClassName,
 } from "../../lib/disclosureMotion";
 
+/** Shared rotating chevron for collapsible headers. */
+export function DisclosureChevron(props: { open: boolean; className?: string | undefined }) {
+  const { open, className } = props;
+
+  return (
+    <ChevronRightIcon aria-hidden="true" className={disclosureChevronClassName(open, className)} />
+  );
+}
+
+/** Controlled expand/collapse region using the shared grid-row motion. */
 export function DisclosureRegion(props: {
   open: boolean;
   children: ReactNode;

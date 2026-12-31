@@ -2,7 +2,7 @@ import { ChevronRightIcon, ShieldAlertIcon, ShieldIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { disclosureChevronClassName } from "../../lib/disclosureMotion";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureRegion } from "../ui/Disclosure";
 import {
   useWebE2eeChannelStatus,
   useWebE2eeOpenChannelStatuses,

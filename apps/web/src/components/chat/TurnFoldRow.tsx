@@ -11,7 +11,7 @@ import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import { visibleSecondTicker } from "../../lib/perf/ticker";
 import { cn } from "~/lib/utils";
 import { useUiStateStore } from "~/uiStateStore";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
+import { DisclosureChevron } from "../ui/Disclosure";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import { TurnWaitCtx, TurnWaitLine } from "./turnWait";
 import { ThinkingLine } from "./WorkChapterRow";
