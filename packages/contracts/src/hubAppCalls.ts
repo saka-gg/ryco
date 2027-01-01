@@ -20,10 +20,10 @@
 import * as Schema from "effect/Schema";
 
 import { MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
+import { HubAppCommandLine } from "./hubAppCommandLine.ts";
 import {
   HubAppApprovals,
   HubAppBrand,
-  HubAppCommandLine,
   HubAppConnectionId,
   HubAppMorePermissions,
   HubAppPermission,

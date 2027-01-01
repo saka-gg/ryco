@@ -71,7 +71,8 @@ import {
   MAX_FOLLOW_UP_QUEUE_ENTRIES,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "./orchestration.ts";
-import { HubAppBrand, HubAppCommandLine, HubAppConnectionId } from "./hubAppPrimitives.ts";
+import { HubAppCommandLine } from "./hubAppCommandLine.ts";
+import { HubAppBrand, HubAppConnectionId } from "./hubAppPrimitives.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { McpServerName, McpWorkspaceId } from "./mcp.ts";
 import { ThreadEnvMode } from "./settings.ts";
