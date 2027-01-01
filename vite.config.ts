@@ -155,6 +155,7 @@ const rootConfig = {
       ".reference",
       ".plans",
       "dist",
+      "dist-dev",
       "dist-electron",
       "node_modules",
       "bun.lock",
@@ -193,6 +194,7 @@ const rootConfig = {
   lint: {
     ignorePatterns: [
       "dist",
+      "dist-dev",
       "dist-electron",
       "node_modules",
       "bun.lock",

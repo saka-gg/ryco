@@ -3,9 +3,7 @@ import type { HubAppThreadRun } from "@ryco/contracts/hub-app-calls";
 import { isAttachmentOnlyMessage } from "@ryco/shared/turnReply";
 import { Effect, Option } from "effect";
 
-import { messageIdFrom } from "../agentControl/integrationMessages.ts";
-import { operationSlug } from "../agentControl/operationSlug.ts";
-import { targetThreadId } from "./hubAppChanges.ts";
+import { sentMessageId, targetThreadId } from "./hubAppChanges.ts";
 import type { HubAppRequestContext } from "./hubAppRequest.ts";
 import { toHubAppMessage } from "./hubAppViews.ts";
 
@@ -33,18 +31,11 @@ const resolveRun = (context: HubAppRequestContext, thread: OrchestrationThreadSh
       proposal.status !== "completed" ||
       proposal.principal.kind !== "external-integration" ||
       proposal.principal.integrationId !== context.integration.integrationId ||
-      targetThreadId(proposal) !== thread.id ||
-      (proposal.plan.kind !== "createThreads" && proposal.plan.kind !== "sendMessage")
+      targetThreadId(proposal) !== thread.id
     )
       return null;
-    const execution = proposal.result?.execution;
-    if (!execution) return null;
-    const messageId = messageIdFrom(
-      proposal.principal,
-      operationSlug(execution.operationId),
-      proposal.plan.kind === "createThreads" ? "create-0" : "send-message",
-    );
-    return { ...scope, messageId };
+    const messageId = sentMessageId(proposal);
+    return messageId === null ? null : { ...scope, messageId };
   });
 
 export const readRun = (

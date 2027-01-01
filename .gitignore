@@ -9,6 +9,7 @@ test-results/
 *.orig
 *.rej
 apps/*/dist
+apps/server/dist-dev
 .perf-results/
 apps/desktop/resources/ryco-desktop-security-helper*
 apps/desktop/resources/ryco-windows-firewall.exe

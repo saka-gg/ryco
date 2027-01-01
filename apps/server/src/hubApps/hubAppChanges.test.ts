@@ -250,6 +250,24 @@ describe("changes that run at once", () => {
     expect(await stopping).toMatchObject({ state: "done", message: 'Stopped "Busy".' });
   });
 
+  it("never stops a turn that began after a stop had nothing to stop", async () => {
+    for (const access of [{}, { approvals: "device" as const }]) {
+      const thread = await node.addThread(`idle-${requestId()}`, "ryco", { title: "Idle" });
+      await node.setSession(thread, "ready");
+      const input = { requestId: requestId(), threadId: thread };
+      const first = await node.ok<HubAppRequest>("threads.stop", input, { access });
+      // Nobody is asked to approve stopping nothing.
+      expect(first).toMatchObject({
+        state: "done",
+        message: expect.stringContaining("nothing to stop"),
+      });
+      await node.setSession(thread, "running", "turn-2");
+      const again = await node.ok<HubAppRequest>("threads.stop", input, { access });
+      expect(again).toMatchObject({ state: "done", message: first.message });
+      expect(await node.events(thread, "thread.turn-interrupt-requested")).toEqual([]);
+    }
+  });
+
   it("starts a thread at the speed named, and changes it later", async () => {
     const started = await node.ok<HubAppRequest>("threads.start", {
       requestId: requestId(),

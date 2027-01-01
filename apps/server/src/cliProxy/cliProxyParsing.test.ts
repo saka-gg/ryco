@@ -62,6 +62,20 @@ describe("routedInstanceIds", () => {
     ]);
   });
 
+  it("matches Codex instances by their API base URL setting", () => {
+    const codex = (apiBaseUrl: string): ProviderInstanceConfig => ({
+      driver: ProviderDriverKind.make("codex"),
+      config: { apiBaseUrl },
+    });
+    const configured = instances({
+      hub: codex("http://127.0.0.1:8317/v1"),
+      bare: codex("http://localhost:8317"),
+      other: codex("https://gateway.example.test/v1"),
+      direct: codex(""),
+    });
+    expect(routedInstanceIds("http://localhost:8317", configured)).toEqual(["hub", "bare"]);
+  });
+
   it("keeps remote hosts and path prefixes distinct and uses the last definition", () => {
     const configured = instances({
       remote: instance("claudeAgent", "https://hub.example.ts.net/proxy/v1"),

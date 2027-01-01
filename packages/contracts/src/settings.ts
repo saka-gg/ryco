@@ -439,13 +439,38 @@ export const CodexSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    apiBaseUrl: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "API base URL",
+        description:
+          "Send requests to a Responses API endpoint, such as a CLIProxyAPI hub, instead of using a ChatGPT login.",
+        providerSettingsForm: {
+          placeholder: "http://127.0.0.1:8317/v1",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
+    apiKey: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "API key",
+        description:
+          "Used only with the API base URL. For CLIProxyAPI, a key from its api-keys list. Stored in plain text on disk.",
+        providerSettingsForm: {
+          control: "password",
+          placeholder: "API key",
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
     customModels: Schema.Array(Schema.String).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath"],
+    order: ["binaryPath", "homePath", "shadowHomePath", "apiBaseUrl", "apiKey"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -1452,6 +1477,8 @@ const CodexSettingsPatch = Schema.Struct({
   binaryPath: Schema.optionalKey(Schema.String),
   homePath: Schema.optionalKey(Schema.String),
   shadowHomePath: Schema.optionalKey(Schema.String),
+  apiBaseUrl: Schema.optionalKey(Schema.String),
+  apiKey: Schema.optionalKey(Schema.String),
   customModels: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 

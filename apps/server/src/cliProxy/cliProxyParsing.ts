@@ -13,11 +13,13 @@ import type {
   CliProxyQuotaWindow,
   CliProxyRequestBucket,
   CliProxyRequestCounts,
+  ProviderInstanceConfig,
   ProviderInstanceConfigMap,
   ProviderInstanceId,
 } from "@ryco/contracts";
 import { HUB_LOOPBACK_HOST, normalizeHubBaseUrl } from "@ryco/shared/cliProxyHubUrl";
 import { isLoopbackHostname } from "@ryco/shared/loopbackHost";
+import { codexInstanceApiBaseUrl } from "@ryco/shared/providerSignIn";
 
 const FIVE_HOUR_MINS = 5 * 60;
 const WEEK_MINS = 7 * 24 * 60;
@@ -107,7 +109,16 @@ export function hubAuthAddress(baseUrl: string): string {
   return url.host;
 }
 
-/** Claude instances whose `ANTHROPIC_BASE_URL` points at the hub. */
+/** The address an instance sends its requests to instead of its provider's own API. */
+function instanceBaseUrl(instance: ProviderInstanceConfig): string | undefined {
+  if (instance.driver === "codex") return codexInstanceApiBaseUrl(instance);
+  if (instance.driver !== "claudeAgent") return undefined;
+  // The provider process sees the last definition of a repeated variable.
+  return instance.environment?.findLast((variable) => variable.name === "ANTHROPIC_BASE_URL")
+    ?.value;
+}
+
+/** Claude and Codex instances whose base URL points at the hub. */
 export function routedInstanceIds(
   hubBaseUrl: string,
   instances: ProviderInstanceConfigMap,
@@ -116,11 +127,7 @@ export function routedInstanceIds(
   if (hubKey === null) return [];
   const routed: ProviderInstanceId[] = [];
   for (const [instanceId, instance] of Object.entries(instances)) {
-    if (instance.driver !== "claudeAgent") continue;
-    // The provider process sees the last definition of a repeated variable.
-    const baseUrl = instance.environment?.findLast(
-      (variable) => variable.name === "ANTHROPIC_BASE_URL",
-    )?.value;
+    const baseUrl = instanceBaseUrl(instance);
     if (baseUrl !== undefined && hubRouteKey(baseUrl) === hubKey) {
       routed.push(instanceId as ProviderInstanceId);
     }

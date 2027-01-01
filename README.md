@@ -137,7 +137,8 @@ mise install
 
 bun install
 
-# Run the desktop app in dev mode
+# Run the desktop app in dev mode. Builds the server once at start; after later server changes run
+# `bun run --cwd apps/server build:dev`, which restarts the app with them
 bun run dev:desktop
 
 # Run just the web app

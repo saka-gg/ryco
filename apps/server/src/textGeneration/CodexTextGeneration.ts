@@ -40,6 +40,7 @@ import {
   toJsonSchemaObject,
 } from "./TextGenerationUtils.ts";
 import { getModelSelectionStringOptionValue, normalizeModelSlug } from "@ryco/shared/model";
+import { codexApiEndpointArgs } from "../provider/codexApiEndpoint.ts";
 import { codexServiceTierForSelection } from "../provider/CodexServiceTier.ts";
 import {
   type AgentProcessPriorityShape,
@@ -110,8 +111,12 @@ const CODEX_LIGHTWEIGHT_ARGS: ReadonlyArray<string> = [
  */
 export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
   codexConfig: CodexSettings,
-  environment: NodeJS.ProcessEnv = process.env,
-  options?: { readonly processPriority?: AgentProcessPriorityShape | undefined },
+  fixedEnvironment: NodeJS.ProcessEnv = process.env,
+  options?: {
+    readonly processPriority?: AgentProcessPriorityShape | undefined;
+    /** Replaces the environment where it can change: read just before each run. */
+    readonly resolveEnvironment?: Effect.Effect<NodeJS.ProcessEnv> | undefined;
+  },
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -248,12 +253,16 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
         CODEX_GIT_TEXT_GENERATION_REASONING_EFFORT;
       const serviceTier = codexServiceTierForSelection(modelSelection);
+      const environment = options?.resolveEnvironment
+        ? yield* options.resolveEnvironment
+        : fixedEnvironment;
       const command = ChildProcess.make(
         codexConfig.binaryPath || "codex",
         [
           "exec",
           "--ephemeral",
           ...(lightweight ? CODEX_LIGHTWEIGHT_ARGS : toolsEnabled ? [] : CODEX_TOOL_FREE_ARGS),
+          ...codexApiEndpointArgs(environment),
           "--skip-git-repo-check",
           "-s",
           "read-only",

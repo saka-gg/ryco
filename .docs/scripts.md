@@ -3,6 +3,10 @@
 - `bun run dev` — Starts contracts, server, and web through the dev runner/Turbo.
 - `bun run dev:server` — Starts just the HTTP/WebSocket server package in watch mode.
 - `bun run dev:web` — Starts just the Vite dev server for the web app.
+- `bun run dev:desktop` — Builds this checkout's server into `apps/server/dist-dev`, then starts the
+  Vite dev server and the desktop app. The server is built once, at start, so an edit to it never
+  restarts an app that agents run in. `bun run --cwd apps/server build:dev` builds it again and
+  restarts the app. `apps/server/dist`, which a `node:update` background node runs from, stays as it is.
 - In the main checkout, dev commands use `~/.ryco`, with their state in `~/.ryco/dev`. In a
   linked git worktree they use `~/.ryco/dev-homes/<worktree>-<hash>` (see below). `--home-dir <dir>`
   or `RYCO_HOME` overrides both, for example `bun run dev --home-dir /tmp/ryco-scratch`. Arguments

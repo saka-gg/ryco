@@ -35,6 +35,14 @@ export function resolveDesktopBackendEntry(appRoot: string): string {
   return Path.join(appRoot, "apps/server/dist/bin.mjs");
 }
 
+/**
+ * The server `dev:desktop` builds at each start. Its own folder: a background node set up with
+ * `node:update` runs from `dist`, which the dev build would replace under it.
+ */
+export function resolveDesktopDevBackendEntry(appRoot: string): string {
+  return Path.join(appRoot, "apps/server/dist-dev/bin.mjs");
+}
+
 /** The runtime flags before the backend entry, for the backend and for the server CLI alike. */
 export function desktopBackendRuntimeArgs(input: {
   /** Electron in Node mode accepts V8 and `--require` flags; Bun (development) does not. */

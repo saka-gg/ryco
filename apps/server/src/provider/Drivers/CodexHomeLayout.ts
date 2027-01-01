@@ -10,6 +10,7 @@ import {
   mergeProviderInstanceEnvironment,
   normalizeProviderHomeEnvironment,
 } from "../ProviderInstanceEnvironment.ts";
+import { withCodexApiEndpoint } from "../codexApiEndpoint.ts";
 import { parseProviderSourcePaths } from "../ProviderSourcePaths.ts";
 
 export interface CodexHomeLayout {
@@ -76,9 +77,9 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
 
 /**
  * The environment and home layout of a Codex provider instance: the instance's variables over the
- * server's, HOME normalized, and the layout resolved from that environment rather than the
- * server's. The driver, MCP settings, reset credits and history sources all resolve an instance
- * through this, so they agree on its homes.
+ * server's, HOME normalized, its API endpoint added (`codexApiEndpoint`), and the layout resolved
+ * from that environment rather than the server's. The driver, MCP settings, reset credits and
+ * history sources all resolve an instance through this, so they agree on its homes and endpoint.
  */
 export const resolveCodexInstanceLayout = Effect.fn("resolveCodexInstanceLayout")(function* (
   config: CodexSettings,
@@ -88,8 +89,9 @@ export const resolveCodexInstanceLayout = Effect.fn("resolveCodexInstanceLayout"
   never,
   Path.Path
 > {
-  const environment = normalizeProviderHomeEnvironment(
-    mergeProviderInstanceEnvironment(instanceEnvironment),
+  const environment = withCodexApiEndpoint(
+    normalizeProviderHomeEnvironment(mergeProviderInstanceEnvironment(instanceEnvironment)),
+    config,
   );
   const layout = yield* resolveCodexHomeLayout(config, environment);
   return { environment, layout };

@@ -319,6 +319,8 @@ export const AGENT_CONTROL_CAPABILITIES = {
   externalAutoAcceptEdits: AgentControlCapability.make("external.runtime.auto-accept-edits"),
   externalAutoRuntime: AgentControlCapability.make("external.runtime.auto"),
   externalManageProjects: AgentControlCapability.make("external.projects.manage"),
+  /** A connected app only: remove follow-ups it did not queue itself. */
+  externalManageQueue: AgentControlCapability.make("external.queue.manage"),
   externalRoutine: AgentControlCapability.make("external.routine"),
 } as const;
 
@@ -330,6 +332,7 @@ export const AgentControlActionKind = Schema.Literals([
   "interruptThread",
   "updateThread",
   "linkedQueueChange",
+  "removeQueuedMessages",
   "createProject",
   "updateProject",
   "removeProject",
@@ -438,6 +441,7 @@ export const AGENT_CONTROL_ACTION_CAPABILITIES: Record<
   interruptThread: AGENT_CONTROL_CAPABILITIES.interruptThread,
   updateThread: AGENT_CONTROL_CAPABILITIES.updateThread,
   linkedQueueChange: AGENT_CONTROL_CAPABILITIES.sendMessage,
+  removeQueuedMessages: AGENT_CONTROL_CAPABILITIES.sendMessage,
   createProject: AGENT_CONTROL_CAPABILITIES.createProject,
   updateProject: AGENT_CONTROL_CAPABILITIES.updateProject,
   removeProject: AGENT_CONTROL_CAPABILITIES.removeProject,
@@ -1487,12 +1491,38 @@ export const AgentControlLinkedQueueChangePlan = Schema.Struct({
   ]),
 }).pipe(rejectExcessProperties);
 
+export const AGENT_CONTROL_QUEUED_MESSAGE_PREVIEW_MAX_CHARS = 200;
+
+/**
+ * A connected app takes follow-ups out of a thread's queue. It names them when it asks, so a person
+ * who approves it knows which; one sent meanwhile is left out, and none queued later goes with them.
+ * With no message it records that there was nothing to remove, so a retry finds that answer instead
+ * of messages queued since.
+ */
+export const AgentControlRemoveQueuedMessagesPlan = Schema.Struct({
+  kind: Schema.Literal("removeQueuedMessages"),
+  threadId: ThreadId,
+  /** `own`: only what this integration queued. `everyone`: the person's and other agents' too. */
+  scope: Schema.Literals(["own", "everyone"]),
+  messages: Schema.Array(
+    Schema.Struct({
+      messageId: MessageId,
+      /** How its text begins, for the approval card. */
+      preview: Schema.String.check(
+        Schema.isMaxLength(AGENT_CONTROL_QUEUED_MESSAGE_PREVIEW_MAX_CHARS),
+      ),
+    }),
+  ).check(Schema.isMaxLength(MAX_FOLLOW_UP_QUEUE_ENTRIES)),
+}).pipe(rejectExcessProperties);
+export type AgentControlRemoveQueuedMessagesPlan = typeof AgentControlRemoveQueuedMessagesPlan.Type;
+
 export const AgentControlActionPlan = Schema.Union([
   AgentControlCreateThreadsPlan,
   AgentControlSendMessagePlan,
   AgentControlInterruptThreadPlan,
   AgentControlUpdateThreadPlan,
   AgentControlLinkedQueueChangePlan,
+  AgentControlRemoveQueuedMessagesPlan,
   AgentControlCreateProjectPlan,
   AgentControlUpdateProjectPlan,
   AgentControlRemoveProjectPlan,
@@ -1649,6 +1679,8 @@ export const AgentControlExecutionReceipt = Schema.Struct({
   automationRunId: Schema.optional(AgentControlAutomationRunId),
   device: Schema.optional(AgentControlDeviceExecutionMetadata),
   delivery: Schema.optional(Schema.Literals(["queued", "steered", "queued-after-steer-fallback"])),
+  /** `removeQueuedMessages`: the ones it removed. */
+  removedMessageIds: Schema.optional(Schema.Array(MessageId)),
   interrupt: Schema.optional(
     Schema.Struct({
       requestedTurnId: Schema.NullOr(TurnId),
@@ -2139,6 +2171,8 @@ export const AgentControlOperationState = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   delivery: Schema.optional(Schema.Literals(["queued", "steered", "queued-after-steer-fallback"])),
+  /** `removeQueuedMessages`: the ones it removed. */
+  removedMessageIds: Schema.optional(Schema.Array(MessageId)),
   interrupt: Schema.optional(
     Schema.Struct({
       requestedTurnId: Schema.NullOr(TurnId),

@@ -484,6 +484,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         WHERE integration_id = ${input.integrationId}
           AND (
             created_at < ${input.before}
+            OR (tool = ${input.brief?.tool ?? ""} AND created_at < ${input.brief?.before ?? ""})
             OR audit_id NOT IN (
               SELECT audit_id FROM agent_control_external_audit
               WHERE integration_id = ${input.integrationId}

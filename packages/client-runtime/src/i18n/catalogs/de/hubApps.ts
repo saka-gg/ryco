@@ -108,6 +108,9 @@ export default {
   "permission.threads:write.label": "Threads ausführen",
   "permission.threads:write.description":
     "Threads starten, stoppen, umbenennen und archivieren, Nachrichten senden.",
+  "permission.queue:write.label": "Deine wartenden Nachrichten entfernen",
+  "permission.queue:write.description":
+    "Jede wartende Nachricht aus der Warteschlange eines Threads entfernen, auch deine. Ohne das nur die, die sie selbst eingereiht hat.",
   "permission.projects:write.label": "Projekte verwalten",
   "permission.projects:write.description":
     "Projekte hinzufügen und ihren Namen oder ihr Standardmodell ändern. Beim Hinzufügen wirst du immer auf dem Gerät gefragt.",
@@ -188,6 +191,8 @@ export default {
   "may.mode.auto": "Threads erledigen Routinedinge selbstständig und fragen dich vor riskanten",
   "may.mode.full-access":
     "Threads führen jeden Befehl aus und ändern jede Datei auf dem Gerät, ohne dich zu fragen",
+  "may.queue":
+    "Jede Nachricht entfernen, die in der Warteschlange eines Threads wartet, auch deine",
   "may.manage":
     "Namen und Standardmodelle deiner Projekte ändern. Beim Hinzufügen wirst du immer gefragt",
   "may.allDevices": "Auf allen deinen Geräten, auch auf später hinzugefügten",
@@ -266,6 +271,7 @@ export default {
   "activity.tool.send_message": "Nachricht senden",
   "activity.tool.stop_thread": "Thread stoppen",
   "activity.tool.update_thread": "Thread ändern",
+  "activity.tool.clear_queue": "Wartende Nachrichten entfernen",
   "activity.tool.check_request": "Anfrage prüfen",
   "activity.tool.add_project": "Projekt hinzufügen",
   "activity.tool.update_project": "Projekt ändern",

@@ -496,6 +496,21 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
           },
         ],
       };
+    case "removeQueuedMessages":
+      return {
+        actionLabel: "Remove queued messages",
+        targetLabel: `thread ${shortId(plan.threadId)}`,
+        runtimeLabel: null,
+        detailSections: [
+          {
+            heading: "Queue",
+            lines: [
+              `Thread: ${plan.threadId}`,
+              ...plan.messages.map(({ preview }) => preview || "(attachments only)"),
+            ],
+          },
+        ],
+      };
     case "updateThread": {
       const changes: string[] = [];
       if (plan.title !== undefined) changes.push(`Title: ${plan.title}`);

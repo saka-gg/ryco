@@ -92,12 +92,23 @@ export function claudeInstanceSkipsLogin(instance: ProviderInstanceConfig | unde
   );
 }
 
+/** The API endpoint a Codex instance sends its requests to, past any login; absent without one. */
+export function codexInstanceApiBaseUrl(
+  instance: ProviderInstanceConfig | undefined,
+): string | undefined {
+  const config = instance?.config;
+  if (config === null || typeof config !== "object" || !("apiBaseUrl" in config)) return undefined;
+  const url = config.apiBaseUrl;
+  return typeof url === "string" && url.trim().length > 0 ? url.trim() : undefined;
+}
+
 /** An explicit SDK key overrides the browser credential, even when the key is invalid. */
 export function providerInstanceSkipsLogin(
   driver: string,
   instance: ProviderInstanceConfig | undefined,
 ): boolean {
   if (driver === "claudeAgent") return claudeInstanceSkipsLogin(instance);
+  if (driver === "codex") return codexInstanceApiBaseUrl(instance) !== undefined;
   return (
     driver === "cursor" && !!instance?.environment?.some(({ name }) => name === "CURSOR_API_KEY")
   );

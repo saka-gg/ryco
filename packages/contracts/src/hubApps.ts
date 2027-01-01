@@ -42,6 +42,22 @@ const HubAppPermissions = Schema.Array(HubAppPermission).check(
   Schema.isMaxLength(HUB_APP_PERMISSIONS.length),
 );
 
+/**
+ * Permissions added after the first release. `permissions` is a closed list, so one more value there
+ * would make an older node refuse every request of the app, and an older desktop app fail to show
+ * any. These travel beside it in `morePermissions`, which older ends leave out and newer ones read
+ * as open strings: each side ignores a name it does not know and never drops it.
+ *
+ * - `queue:write`: take any message out of a thread's queue, the person's own included. What an app
+ *   queued itself it may always remove with `threads:write`, which this needs too.
+ */
+export const HUB_APP_LATER_PERMISSIONS = ["queue:write"] as const;
+export const HubAppLaterPermission = Schema.Literals(HUB_APP_LATER_PERMISSIONS);
+export type HubAppLaterPermission = typeof HubAppLaterPermission.Type;
+export const HubAppMorePermissions = Schema.Array(
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+).check(Schema.isMaxLength(32));
+
 export const HUB_APP_NODES_MAX = 100;
 export const HUB_APP_PROJECTS_PER_NODE_MAX = 200;
 export const HUB_APP_NAME_MAX_CHARS = 80;
@@ -71,6 +87,11 @@ export type HubAppProjectLimit = typeof HubAppProjectLimit.Type;
 /** The access a person gives an app, chosen when it connects and changed later on the Hub. */
 export const HubAppAccess = Schema.Struct({
   permissions: HubAppPermissions,
+  /**
+   * {@link HUB_APP_LATER_PERMISSIONS} it has. A client sends back what it does not know; an update
+   * without the field (an older client's) leaves them as they are.
+   */
+  morePermissions: Schema.optionalKey(HubAppMorePermissions),
   /** The most a thread the app starts may do on its own, and what it gets unless it asks for less. */
   maxRuntimeMode: RuntimeMode,
   approvals: HubAppApprovals,
@@ -184,6 +205,8 @@ export const HUB_APPS_PATH = "/api/account/apps";
 export const HubAppsOverview = Schema.Struct({
   protocolVersion: Schema.Literal(1),
   mcpUrl: Schema.String,
+  /** The {@link HUB_APP_LATER_PERMISSIONS} this Hub can give; absent: none of them. */
+  laterPermissions: Schema.optionalKey(HubAppMorePermissions),
   connections: Schema.Array(HubAppConnection),
   nodes: Schema.Array(HubAppNode),
 });
@@ -262,6 +285,8 @@ export const HubAppAuthorization = Schema.Struct({
   client: HubAppClient,
   /** The scopes the app asked for, as permissions; empty when it asked for none in particular. */
   requestedPermissions: HubAppPermissions,
+  /** As in {@link HubAppsOverview}. An app never asks for one: the person turns it on. */
+  laterPermissions: Schema.optionalKey(HubAppMorePermissions),
   expiresAt: EpochMs,
   /** The app's connection on this account when it signs in again: its access is offered first. */
   existing: Schema.NullOr(HubAppConnection),

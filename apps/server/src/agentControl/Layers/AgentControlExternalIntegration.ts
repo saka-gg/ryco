@@ -544,6 +544,7 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
         integrationId: input.integrationId,
         before: new Date(now.getTime() - AUDIT_RETENTION_MS).toISOString(),
         keepNewest: AUDIT_RETENTION_ROWS,
+        ...(input.brief === true ? { brief: { tool: input.tool, before: since } } : {}),
       });
       // These checks intentionally happen after rate admission. A throttled caller
       // cannot use error timing to probe project or capability state.

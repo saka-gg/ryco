@@ -99,6 +99,8 @@ export const agentControlRiskTagsForPlan = (
       return plan.node === undefined
         ? [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata]
         : [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata, AGENT_CONTROL_RISK_TAGS.crossNode];
+    case "removeQueuedMessages":
+      return [AGENT_CONTROL_RISK_TAGS.modifiesThreadMetadata];
     case "createWorktree":
     case "workspaceLifecycle":
       return [AGENT_CONTROL_RISK_TAGS.workspaceLifecycle];
@@ -203,6 +205,8 @@ export const agentControlPromptSummaryForPlan = (plan: AgentControlActionPlan): 
       return `Update thread ${plan.threadId}${onLinkedNode(plan.node)}`;
     case "linkedQueueChange":
       return `${plan.change.kind === "edit" ? "Edit" : "Remove"} queued messages in thread ${plan.threadId}${onLinkedNode(plan.node)}`;
+    case "removeQueuedMessages":
+      return `Remove ${plan.messages.length} queued message${plan.messages.length === 1 ? "" : "s"} in thread ${plan.threadId}`;
     case "createWorktree":
       return `Create worktree on ${plan.branch} from ${plan.baseRef}`;
     case "workspaceLifecycle":

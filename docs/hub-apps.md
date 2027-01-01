@@ -32,6 +32,7 @@ as `Authorization: Bearer <token>` to the same address.
 | Read threads             | List, read, search and wait for threads (`threads:read`)                                    |
 | Read code changes        | The diff a thread made (`changes:read`)                                                     |
 | Run threads              | Start, message, stop, rename and archive (`threads:write`)                                  |
+| Your queued messages     | Remove any message that waits in a thread's queue, yours included (`queue:write`)           |
 | Manage projects          | Add a project, change its name and default model (`projects:write`)                         |
 | Threads run with         | The most a thread may do without asking: Supervised, Auto-accept edits, Auto or Full access |
 | Approval                 | Run at once, or ask you in Ryco on the device first                                         |
@@ -98,6 +99,7 @@ includes its device, so an assistant passes one value around.
 | `send_message`     | `threads:write`  | Follow up, or steer the running turn                    |
 | `stop_thread`      | `threads:write`  | Stop the running turn                                   |
 | `update_thread`    | `threads:write`  | Rename, archive or restore, change model or speed       |
+| `clear_queue`      | `threads:write`  | Take messages out of a thread's queue                   |
 | `check_request`    | `threads:write`  | How a change that waited for approval went              |
 | `add_project`      | `projects:write` | Add a folder on a device as a project                   |
 | `update_project`   | `projects:write` | Rename a project, set its default model                 |
@@ -131,10 +133,10 @@ plans as a standalone integration, 120 requests a minute and 10 threads starting
 The owner can block one here whatever the Hub says; removing it from the list lets it in again. Two
 things differ from a standalone integration: it has no credential on the node and never reaches the
 loopback listener, and with approvals `none` on both sides its routine changes (start one thread,
-message, stop, rename, archive, change model, a project's name and default model) run without a
+message, stop, rename, archive, change model, clear a queue, a project's name and default model) run without a
 proposal waiting. Lowering either side stops one that has not run yet. Raising a runtime mode beyond
-the ceiling is refused, and so is a message to a thread that runs above it; stopping, renaming and
-archiving work on any thread in the app's projects. Adding a project always waits.
+the ceiling is refused, and so is a message to a thread that runs above it; stopping, renaming,
+archiving and clearing the queue work on any thread in the app's projects. Adding a project always waits.
 
 It works with Agent Control off, and turning it on gives agents running in Ryco nothing: the queue of
 requests and their approval run while either is on, everything else of Agent Control only with its own
@@ -181,6 +183,46 @@ out a last reply that has not changed, so waiting again does not repeat it. `rea
 most text one message may have, and `read_changes` the files or folders to show, or only the list
 of files and their line counts.
 
+**The queue.** What is sent to a thread that works waits in its queue. `threads.read` answers with it
+on a first page: each message, who queued it (`this-app`, `person`, `agent`, `app`, `automation`), its
+state, and what a held queue waits for. Threads say how many wait (`queued`), and a sent message how
+many go first (`ahead`). A node that predates this leaves `queue` out, which does not mean that
+nothing waits. `threads.queue.clear` takes out what this app queued: all of it, or the messages named.
+With `scope: "everyone"`, which needs `queue:write`, it reaches the person's and others' too. Which
+messages go is settled when the app asks, also when none does, so one that waits for approval removes those and none queued
+later. A message on its way into a running turn stays, as does one the person edited, which is theirs
+from then on; one sent meanwhile is left out of `removedMessageIds`. The chat notes how many were
+removed. Messages an app queued before the node had this count as someone else's.
+
+**Permissions added later.** `permissions` is a closed list: a value an older node or desktop app does
+not know would make it refuse the whole request or answer. Every permission since the first five
+travels in `morePermissions` beside it, as open strings. Older ends drop the field, so the app simply
+lacks the permission there; newer ones ignore a name they do not know and send it back unchanged. The
+Hub reads an update without the field as "leave them as they are", and names the ones it can give in
+`laterPermissions`; clients show a switch for those only. An app never asks for one as an OAuth scope.
+
+**Events.** `events.wait` tells an app by itself that a thread finished (`thread.finished`), that it
+waits for its person (`thread.needs_you`), or how a change that needed approval went
+(`request.decided`). The Hub needs it to offer [MCP Events](plans/2026-12-31-connected-apps-queue-events-commands.md#2-events);
+no app calls it. Like `threads.wait` it holds a request for up to 45 seconds, here for up to 10 watches
+at once, each of up to 8 threads, one project, or up to 8 of the app's own requests. The Hub sends one
+per app and node, and the next as soon as it is answered.
+
+- The node keeps nothing between two waits. Each answer has a `cursor` that holds where the threads
+  stood; the next wait compares. Whatever happened in between, a lost connection or a restart
+  included, is told then. Several changes of one thread in between are one: how it stands now.
+- A named thread or request without a cursor is told at once when it is already done, so nothing is
+  missed between starting a thread and watching it. A project without one tells what comes next.
+- An event says what happened to which thread, never what was said, and its titles are cut. `eventId`
+  is the same whenever it is told again, and `truncated` says that something may be missing.
+- A change is looked at again after a second and told as it stands then, so a turn that ends and at
+  once goes on wakes nobody. "Working" and "waiting" mean what they mean in `threads.wait`.
+- The app's access is checked at every look. A watch it may not have, or of something that is gone,
+  is answered with an `error` and is over; the others go on.
+
+A wait that told nothing leaves no line in the server log and no lasting record here, as an app that
+watches asks day and night.
+
 **Reading an exact run.** On the node wire, `threads.read` accepts an optional `turnId`. Pass
 `thread.latestTurnId` unchanged with the same thread id. In a start or send receipt this opaque value
 selects that exact request, including while queued. A normal thread read supplies the active or most
@@ -210,5 +252,6 @@ it does not know.
 
 **Limits.** 192 KiB per request, 512 KiB per answer, 16 requests at once per device, 55 seconds per
 request. A change carries a request id, so a retry after a lost answer never does it twice: the first
-request is found by its id, whatever the names in the retry mean by then. A page of messages holds
-90,000 characters of text, a diff as many, both without the secrets Ryco recognizes.
+request is found by its id, whatever the names in the retry mean by then. That holds for a change
+that found nothing to do, too: a stop of an idle thread never stops a turn that begins later. A page
+of messages holds 90,000 characters of text, a diff as many, both without the secrets Ryco recognizes.

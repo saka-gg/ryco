@@ -234,6 +234,28 @@ describe("an app's sign-in", () => {
     ]);
   });
 
+  it("offers a permission that came later only where the Hub gives it, and says what it does", async () => {
+    vi.mocked(hostedHubApi.getHubAppAuthorization).mockResolvedValue(
+      authorization({ laterPermissions: ["queue:write", "not:yet"] }),
+    );
+    const approve = vi
+      .spyOn(hostedHubApi, "approveHubAppAuthorization")
+      .mockResolvedValue(RETURN_URL);
+    await renderConnect();
+    await page.getByRole("button", { name: "Change what it may do" }).click();
+    const sentence = page.getByText(
+      "Remove any message that waits in a thread's queue, yours included",
+    );
+    await expect.element(sentence).not.toBeInTheDocument();
+    const remove = page.getByRole("switch", { name: "Remove your queued messages" });
+    await expect.element(remove).not.toBeChecked();
+    await remove.click();
+    await expect.element(sentence).toBeVisible();
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await vi.waitFor(() => expect(approve).toHaveBeenCalledOnce());
+    expect(approve.mock.calls[0]?.[1].access.morePermissions).toEqual(["queue:write"]);
+  });
+
   it("tells the app when the person cancels", async () => {
     const approve = vi.spyOn(hostedHubApi, "approveHubAppAuthorization");
     const deny = vi.spyOn(hostedHubApi, "denyHubAppAuthorization").mockResolvedValue(RETURN_URL);

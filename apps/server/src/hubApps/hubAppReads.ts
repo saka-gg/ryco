@@ -62,6 +62,7 @@ import {
   threadStatus,
   toHubAppMessage,
   toHubAppProject,
+  toHubAppQueue,
   toHubAppThread,
 } from "./hubAppViews.ts";
 import { readRun } from "./hubAppRuns.ts";
@@ -204,18 +205,26 @@ export const readThread = (context: HubAppRequestContext, input: HubAppThreadsRe
         run: yield* readRun(context, thread, input.turnId, input.includeReply === true),
       } satisfies HubAppThreadsReadResult;
     }
-    const { messages, pageInfo } = yield* readThreadMessages(context.deps.projections, {
-      threadId: thread.id,
-      limit: input.messageLimit ?? MESSAGE_LIMIT_DEFAULT,
-      cursor: input.cursor,
-    }).pipe(
+    const { messages, pageInfo, followUpQueue } = yield* readThreadMessages(
+      context.deps.projections,
+      {
+        threadId: thread.id,
+        limit: input.messageLimit ?? MESSAGE_LIMIT_DEFAULT,
+        cursor: input.cursor,
+      },
+    ).pipe(
       Effect.mapError((error) =>
         error.reason.includes("cursor") ? new HubAppFailure("invalid", INVALID_CURSOR) : error,
       ),
     );
     // The newest keep their text; what is left of the budget goes to the older ones.
     const perMessage = Math.min(MESSAGE_TEXT_CHARS, input.maxCharsPerMessage ?? MESSAGE_TEXT_CHARS);
-    let remaining = PAGE_TEXT_CHARS;
+    const queue =
+      input.cursor === undefined
+        ? toHubAppQueue(followUpQueue, context.integration.integrationId)
+        : undefined;
+    let remaining =
+      PAGE_TEXT_CHARS - (queue?.messages ?? []).reduce((chars, { text }) => chars + text.length, 0);
     const newestFirst: Array<HubAppMessage> = [];
     for (const message of messages.toReversed()) {
       const view = toHubAppMessage(message, Math.min(perMessage, remaining));
@@ -224,6 +233,7 @@ export const readThread = (context: HubAppRequestContext, input: HubAppThreadsRe
     }
     return {
       thread: yield* viewThread(context, thread),
+      ...(queue === undefined ? {} : { queue }),
       messages: newestFirst.toReversed(),
       nextCursor: pageInfo.hasMoreBefore ? pageInfo.oldestCursor : null,
     } satisfies HubAppThreadsReadResult;

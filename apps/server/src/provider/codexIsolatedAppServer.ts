@@ -18,6 +18,7 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import type { ChildProcessSpawner } from "effect/process";
 import { timeoutWhileResponsiveOrElse } from "@ryco/shared/responsiveDeadline";
 
+import { codexAppServerArgs } from "./codexApiEndpoint.ts";
 import { loadCodexAppServerModule } from "./codexAppServerModule.ts";
 import { codexProcessEnvironment, type CodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
 
@@ -81,7 +82,7 @@ export const withIsolatedCodexAppServer = <A, E, R>(
       const context = yield* Layer.build(
         codexAppServer.CodexClient.layerCommand({
           command: input.binaryPath,
-          args: ["app-server"],
+          args: codexAppServerArgs(input.environment),
           cwd: input.cwd,
           env: { ...codexProcessEnvironment(input.layout, input.environment), CODEX_HOME: home },
           timeoutOrElse: timeoutWhileResponsiveOrElse,

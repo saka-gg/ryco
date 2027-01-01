@@ -77,11 +77,29 @@ const targets = (plan: AgentControlActionPlan, result: AgentControlProposal["res
 };
 
 /** What the integration did to a chat that shows no message of it; null for everything else. */
-const actionIn = (
-  plan: AgentControlActionPlan,
-): { readonly threadId: ThreadId; readonly action: string; readonly text: string } | null => {
+const actionIn = ({
+  plan,
+  result,
+}: Pick<AgentControlProposal, "plan" | "result">): {
+  readonly threadId: ThreadId;
+  readonly action: string;
+  readonly text: string;
+} | null => {
+  const execution = result?.outcome === "completed" ? result.execution : undefined;
   if (plan.kind === "interruptThread") {
+    // A stop that had nothing to stop.
+    if (execution?.interrupt === undefined) return null;
     return { threadId: plan.threadId, action: "stopped", text: "stopped this turn" };
+  }
+  if (plan.kind === "removeQueuedMessages") {
+    const count = execution?.removedMessageIds?.length ?? 0;
+    return count === 0
+      ? null
+      : {
+          threadId: plan.threadId,
+          action: "removed-queued",
+          text: count === 1 ? "removed a queued message" : `removed ${count} queued messages`,
+        };
   }
   if (plan.kind !== "updateThread") return null;
   const did = [
@@ -124,7 +142,7 @@ export const runIntegrationRecorder = (deps: IntegrationRecorderDeps) =>
     const seen = new Map<string, AgentControlProposal["status"]>();
 
     const noteInThread = (proposal: AgentControlProposal, principal: IntegrationPrincipal) => {
-      const did = actionIn(proposal.plan);
+      const did = actionIn(proposal);
       if (did === null) return Effect.void;
       const createdAt = proposal.updatedAt;
       const name = principal.label ?? "An integration";
