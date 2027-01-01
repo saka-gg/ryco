@@ -7,7 +7,7 @@ import { formatOutgoingPrompt } from "../hooks/chatSendShared";
 import { buildOutgoingMessageText } from "../hooks/executeChatSendTurn";
 import { hostedRoleRefusesSendCopy, hostedSendsWhenReadyCopy } from "../hostedHub/switchTarget";
 import type { ChatMessage } from "../types";
-import type { QueuedMessagesWait } from "./chat/ComposerQueuedMessages";
+import type { QueuedMessagesWait } from "./chat/queuedMessagesWait";
 
 /** The held sends shown as sent: user messages until their turn starts. */
 export function buildHeldTimelineMessages(

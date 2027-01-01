@@ -1,6 +1,6 @@
 import type { ChangeRequest, EnvironmentId, SourceControlIssueSummary } from "@ryco/contracts";
 import { useState } from "react";
-import { PaperclipIcon } from "lucide-react";
+import { PaperclipIcon, PlusIcon } from "lucide-react";
 import {
   hasUsableSourceControlRemote,
   useSourceControlDiscovery,
@@ -24,6 +24,8 @@ export function ContextPickerButton(props: {
   onSelectChangeRequest: (cr: ChangeRequest) => void;
   onAttachFile: (file: File) => void;
   onCaptureWindow?: (windowId: number) => void;
+  /** The plus of the composer's bottom row; the frozen phone tier keeps the paperclip. */
+  plus?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Auth state only matters once the picker is wanted: discovery probes several
@@ -56,20 +58,34 @@ export function ContextPickerButton(props: {
           render={
             <PopoverTrigger
               render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Add context"
-                  className="text-muted-foreground/70 hover:text-foreground/80"
-                  onPointerEnter={markWanted}
-                  onFocus={markWanted}
-                />
+                props.plus ? (
+                  <button
+                    type="button"
+                    className="composer-tool"
+                    aria-label="Add context"
+                    onPointerEnter={markWanted}
+                    onFocus={markWanted}
+                  />
+                ) : (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Add context"
+                    className="text-muted-foreground/70 hover:text-foreground/80"
+                    onPointerEnter={markWanted}
+                    onFocus={markWanted}
+                  />
+                )
               }
             />
           }
         >
-          <PaperclipIcon className="size-4" />
+          {props.plus ? (
+            <PlusIcon className="composer-plus" aria-hidden />
+          ) : (
+            <PaperclipIcon className="size-4" />
+          )}
         </TooltipTrigger>
         <TooltipPopup side="top">Add context</TooltipPopup>
       </Tooltip>

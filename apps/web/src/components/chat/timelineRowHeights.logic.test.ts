@@ -159,7 +159,6 @@ function everyKind(): Record<MessagesTimelineRow["kind"], MessagesTimelineRow> {
       sources: [],
       pendingImages: 1,
     },
-    "pending-question": { kind: "pending-question", id: "pending-question", createdAt: AT },
     "usage-limit": { kind: "usage-limit", id: "usage-limit", createdAt: null },
     "usage-limit-resumed": {
       kind: "usage-limit-resumed",

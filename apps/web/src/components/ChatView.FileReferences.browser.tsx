@@ -46,6 +46,7 @@ import {
   waitForLayout,
   wsRequests,
 } from "./ChatView.browser.helpers";
+import { openDeckPanel } from "./composerDeck/deckTestQueries";
 
 // Hoisted per suite: a mock registered from the shared helpers runs after this file's static imports.
 vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
@@ -508,6 +509,7 @@ describe("ChatView file references", () => {
       await waitForChipLabels([]);
       expect(draftReferences()).toEqual([]);
 
+      await openDeckPanel("queue");
       const edit = page.getByRole("button", { name: /^Edit queued message/ });
       await expect.element(edit).toBeEnabled();
       await edit.click();

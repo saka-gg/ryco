@@ -1,7 +1,4 @@
-import {
-  pendingApprovalOffersAcceptForSession,
-  pendingApprovalOriginLabel,
-} from "@ryco/client-runtime/state/session";
+import { pendingApprovalOriginLabel } from "@ryco/client-runtime/state/session";
 import { type ReactNode, useState } from "react";
 
 import { useThreadPendingRequests } from "../../hooks/useThreadPendingRequests";
@@ -128,7 +125,6 @@ function RequestCard(props: { readonly row: InboxSidebarRow; readonly onOpenRow:
               !undecided || pending.actions.respondingRequestIds.includes(approval.requestId)
             }
             layout="card"
-            acceptForSessionOffered={pendingApprovalOffersAcceptForSession(approval)}
             onRespondToApproval={pending.actions.respondToApproval}
           />
         }

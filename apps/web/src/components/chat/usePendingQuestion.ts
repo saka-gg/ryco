@@ -65,6 +65,7 @@ function asksQuestion(
  */
 export function useSelectOption(
   controls: PendingQuestionControls | null,
+  advanceAfterMs = AUTO_ADVANCE_MS,
 ): (question: UserInputQuestion, optionLabel: string) => void {
   const requestKey = controls ? pendingQuestionKey(controls.prompt) : null;
   const autoAdvanceTimerRef = useRef<number | null>(null);
@@ -92,22 +93,30 @@ export function useSelectOption(
         // Another way to choose may have moved the question on first.
         const current = controlsRef.current;
         if (asksQuestion(current, requestKey, question.id)) current.onAdvance();
-      }, AUTO_ADVANCE_MS);
+      }, advanceAfterMs);
     },
-    [requestKey],
+    [advanceAfterMs, requestKey],
   );
 }
 
-export function usePendingQuestion(controls: PendingQuestionControls) {
+export function usePendingQuestion(
+  controls: PendingQuestionControls,
+  options: {
+    /** The number keys choose for the question in view only. */
+    readonly keys?: boolean;
+    readonly advanceAfterMs?: number;
+  } = {},
+) {
+  const { keys = true, advanceAfterMs } = options;
   const { prompt, isResponding, answers, questionIndex } = controls;
   const progress = derivePendingUserInputProgress(prompt.questions, answers, questionIndex);
   const { activeQuestion } = progress;
-  const selectOption = useSelectOption(controls);
+  const selectOption = useSelectOption(controls, advanceAfterMs);
   const selectFromKey = useEffectEvent(selectOption);
 
   // Number keys 1-9 choose an option while focus is outside editable fields.
   usePaneEffect(() => {
-    if (!activeQuestion || isResponding) return;
+    if (!keys || !activeQuestion || isResponding) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (shouldIgnoreGlobalNavigationShortcut(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -128,7 +137,7 @@ export function usePendingQuestion(controls: PendingQuestionControls) {
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [activeQuestion, isResponding]);
+  }, [activeQuestion, isResponding, keys]);
 
   return { progress, activeQuestion, selectOption };
 }

@@ -15,6 +15,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@ryco/contracts";
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ComposerExpandableLabelControl } from "./ComposerExpandableLabelControl";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import { ComposerSendControls, type ComposerFollowUps } from "./ComposerSendControls";
 import {
   ASK_MODE_UNSUPPORTED_DESCRIPTION,
   CompactComposerControlsMenu,
@@ -112,7 +113,7 @@ function ComposerTokenModeSelect(props: {
         variant="ghost"
         size="xs"
         className={cn(
-          "group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/80 hover:text-foreground/80 sm:px-1.5",
+          "composer-when-open group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/80 hover:text-foreground/80 sm:px-1.5",
           wideComposerControlsAutoCollapse && "min-w-7 justify-center px-1 sm:px-1",
           wideComposerControlsAutoCollapse && "[&_[data-slot=select-icon]]:hidden",
         )}
@@ -238,75 +239,6 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
 
   return (
     <>
-      {props.showInteractionModeToggle ? (
-        <>
-          <Select
-            value={props.interactionMode}
-            open={interactionModeSelectOpen}
-            onOpenChange={(open) => {
-              if (open && isSelectOpenSuppressed(interactionModeSuppressOpenUntilRef)) {
-                return;
-              }
-              setInteractionModeSelectOpen(open);
-            }}
-            onValueChange={(value) => {
-              if (!value) return;
-              props.onInteractionModeChange(value);
-              startInteractionModeOpenSuppression();
-              setInteractionModeSelectOpen(false);
-            }}
-          >
-            <SelectTrigger
-              variant="ghost"
-              size="xs"
-              className={cn(
-                "group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/70 hover:text-foreground/80 sm:px-1.5",
-                wideComposerControlsAutoCollapse &&
-                  "min-w-7 justify-center px-1 sm:px-1 [&_[data-slot=select-icon]]:hidden",
-              )}
-              aria-label={`Interaction mode: ${interactionModeOption.triggerLabel}`}
-              title={interactionModeOption.description}
-            >
-              <ComposerExpandableLabelControl
-                collapsed={wideComposerControlsAutoCollapse}
-                expanded={interactionModeSelectOpen || interactionModeSelectOpenSuppressed}
-                icon={<InteractionModeIcon className="size-4 sm:size-3.5" />}
-                label={<SelectValue>{interactionModeOption.triggerLabel}</SelectValue>}
-              />
-            </SelectTrigger>
-            <SelectPopup
-              alignItemWithTrigger={false}
-              className="w-56 [&_[data-slot=select-item]]:min-h-7"
-            >
-              {interactionModeOptions.map((mode) => {
-                const option = interactionModeConfig[mode];
-                const OptionIcon = option.icon;
-                const unsupported = mode === "ask" && !props.askModeSupported;
-                return (
-                  <SelectItem
-                    key={mode}
-                    value={mode}
-                    disabled={unsupported}
-                    className="min-w-0 py-1.5"
-                    onClick={closeInteractionModeSelectAfterItemPress}
-                  >
-                    <div className="grid min-w-0 gap-0.5">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                        <OptionIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                        {option.label}
-                      </span>
-                      <span className={MODE_OPTION_DESCRIPTION_CLASS_NAME}>
-                        {unsupported ? ASK_MODE_UNSUPPORTED_DESCRIPTION : option.description}
-                      </span>
-                    </div>
-                  </SelectItem>
-                );
-              })}
-            </SelectPopup>
-          </Select>
-        </>
-      ) : null}
-
       <Select
         value={props.runtimeMode}
         open={runtimeModeSelectOpen}
@@ -393,6 +325,77 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
           })}
         </SelectPopup>
       </Select>
+
+      {props.showInteractionModeToggle ? (
+        <>
+          <Select
+            value={props.interactionMode}
+            open={interactionModeSelectOpen}
+            onOpenChange={(open) => {
+              if (open && isSelectOpenSuppressed(interactionModeSuppressOpenUntilRef)) {
+                return;
+              }
+              setInteractionModeSelectOpen(open);
+            }}
+            onValueChange={(value) => {
+              if (!value) return;
+              props.onInteractionModeChange(value);
+              startInteractionModeOpenSuppression();
+              setInteractionModeSelectOpen(false);
+            }}
+          >
+            <SelectTrigger
+              variant="ghost"
+              size="xs"
+              className={cn(
+                "group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/70 hover:text-foreground/80 sm:px-1.5",
+                // The one line names a mode only when it is not the usual one.
+                props.interactionMode === "default" && "composer-when-open",
+                wideComposerControlsAutoCollapse &&
+                  "min-w-7 justify-center px-1 sm:px-1 [&_[data-slot=select-icon]]:hidden",
+              )}
+              aria-label={`Interaction mode: ${interactionModeOption.triggerLabel}`}
+              title={interactionModeOption.description}
+            >
+              <ComposerExpandableLabelControl
+                collapsed={wideComposerControlsAutoCollapse}
+                expanded={interactionModeSelectOpen || interactionModeSelectOpenSuppressed}
+                icon={<InteractionModeIcon className="size-4 sm:size-3.5" />}
+                label={<SelectValue>{interactionModeOption.triggerLabel}</SelectValue>}
+              />
+            </SelectTrigger>
+            <SelectPopup
+              alignItemWithTrigger={false}
+              className="w-56 [&_[data-slot=select-item]]:min-h-7"
+            >
+              {interactionModeOptions.map((mode) => {
+                const option = interactionModeConfig[mode];
+                const OptionIcon = option.icon;
+                const unsupported = mode === "ask" && !props.askModeSupported;
+                return (
+                  <SelectItem
+                    key={mode}
+                    value={mode}
+                    disabled={unsupported}
+                    className="min-w-0 py-1.5"
+                    onClick={closeInteractionModeSelectAfterItemPress}
+                  >
+                    <div className="grid min-w-0 gap-0.5">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                        <OptionIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                        {option.label}
+                      </span>
+                      <span className={MODE_OPTION_DESCRIPTION_CLASS_NAME}>
+                        {unsupported ? ASK_MODE_UNSUPPORTED_DESCRIPTION : option.description}
+                      </span>
+                    </div>
+                  </SelectItem>
+                );
+              })}
+            </SelectPopup>
+          </Select>
+        </>
+      ) : null}
 
       {props.tokenMode === null ? null : (
         <ComposerTokenModeSelect value={props.tokenMode} onChange={props.onTokenModeChange} />
@@ -572,6 +575,10 @@ export interface ComposerFooterProps {
   hasSendableContent: boolean;
   /** A send declines the waiting approval and redirects the turn. */
   sendRedirectsApproval?: boolean;
+  /** Off the phone tier: what a message does to the running turn. */
+  followUps?: ComposerFollowUps | null;
+  /** Off the phone tier: what was typed answers something the deck asks. */
+  answers?: "text" | "approval" | null;
   sendDisabledReason?: string | null | undefined;
   /** Set while a send waits in the queue for the environment; the caption says when it goes out. */
   sendsQueueUntilReady?: string | null | undefined;
@@ -611,17 +618,28 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
       // the 24px selectors are not centered against the 32px round send
       // button, which would float them 4px higher. The left inset puts the
       // first icon (4px inside its trigger) on the prompt text's left edge.
-      className={cn(
-        "flex min-w-0 flex-nowrap items-end justify-between gap-1.5 overflow-visible px-2 pb-2 sm:pl-3",
-        props.isFooterCompact ? "gap-1.5" : "sm:gap-0",
-        // The flag is only set on the phone tier; the tier-keyed hide keeps
-        // the footer's primary actions from doubling the absolute mobile
-        // pending-answer overlay at >=640px phone-tier widths.
-        props.hideOnMobilePendingAnswers && "phone:hidden",
-      )}
+      className={
+        isPhoneTier
+          ? cn(
+              "flex min-w-0 flex-nowrap items-end justify-between gap-1.5 overflow-visible px-2 pb-2 sm:pl-3",
+              props.isFooterCompact ? "gap-1.5" : "sm:gap-0",
+              // The flag is only set on the phone tier; the tier-keyed hide keeps
+              // the footer's primary actions from doubling the absolute mobile
+              // pending-answer overlay at >=640px phone-tier widths.
+              props.hideOnMobilePendingAnswers && "phone:hidden",
+            )
+          : "composer-bar"
+      }
     >
-      <div className="-m-0.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div
+        className={
+          isPhoneTier
+            ? "-m-0.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            : "composer-bar-start"
+        }
+      >
         <ContextPickerButton
+          plus={!isPhoneTier}
           environmentId={props.environmentId}
           cwd={props.gitCwd ?? ""}
           onSelectIssue={props.onSelectIssue}
@@ -746,38 +764,73 @@ export const ComposerFooter = memo(function ComposerFooter(props: ComposerFooter
         data-chat-composer-primary-actions-compact={
           props.isPrimaryActionsCompact ? "true" : "false"
         }
-        className="flex shrink-0 flex-nowrap items-start justify-end gap-2"
+        className={
+          isPhoneTier
+            ? "flex shrink-0 flex-nowrap items-start justify-end gap-2"
+            : "composer-bar-end"
+        }
       >
-        {props.dictationControl ? (
-          <div className="flex min-h-7 items-center sm:min-h-6">{props.dictationControl}</div>
-        ) : null}
-        <ComposerFooterPrimaryActions
-          compact={props.isPrimaryActionsCompact}
-          contextWindowUsage={props.contextWindowUsage}
-          contextWindowRateLimits={props.contextWindowRateLimits}
-          contextWindowRateLimitsCheckedAt={props.contextWindowRateLimitsCheckedAt}
-          contextWindowAccount={props.contextWindowAccount}
-          contextWindowEnvironmentId={props.contextWindowEnvironmentId}
-          claudeCacheObservation={props.claudeCacheObservation}
-          compactNow={props.compactNow}
-          pendingAction={props.pendingAction}
-          isRunning={props.isRunning}
-          showPlanFollowUpPrompt={props.showPlanFollowUpPrompt}
-          promptHasText={props.promptHasText}
-          isSendBusy={props.isSendBusy}
-          isConnecting={props.isConnecting}
-          isEnvironmentUnavailable={props.isEnvironmentUnavailable}
-          isPreparingWorktree={props.isPreparingWorktree}
-          hasSendableContent={props.hasSendableContent}
-          sendRedirectsApproval={props.sendRedirectsApproval ?? false}
-          sendDisabledReason={props.sendDisabledReason}
-          sendsQueueUntilReady={props.sendsQueueUntilReady}
-          mutationUnavailableReason={props.mutationUnavailableReason}
-          preserveComposerFocusOnPointerDown={props.isMobileViewport}
-          onPreviousPendingQuestion={props.onPreviousPendingQuestion}
-          onInterrupt={props.onInterrupt}
-          onImplementPlanInNewThread={props.onImplementPlanInNewThread}
-        />
+        {isPhoneTier ? (
+          <ComposerFooterPrimaryActions
+            compact={props.isPrimaryActionsCompact}
+            contextWindowUsage={props.contextWindowUsage}
+            contextWindowRateLimits={props.contextWindowRateLimits}
+            contextWindowRateLimitsCheckedAt={props.contextWindowRateLimitsCheckedAt}
+            contextWindowAccount={props.contextWindowAccount}
+            contextWindowEnvironmentId={props.contextWindowEnvironmentId}
+            claudeCacheObservation={props.claudeCacheObservation}
+            compactNow={props.compactNow}
+            pendingAction={props.pendingAction}
+            isRunning={props.isRunning}
+            showPlanFollowUpPrompt={props.showPlanFollowUpPrompt}
+            promptHasText={props.promptHasText}
+            isSendBusy={props.isSendBusy}
+            isConnecting={props.isConnecting}
+            isEnvironmentUnavailable={props.isEnvironmentUnavailable}
+            isPreparingWorktree={props.isPreparingWorktree}
+            hasSendableContent={props.hasSendableContent}
+            sendRedirectsApproval={props.sendRedirectsApproval ?? false}
+            sendDisabledReason={props.sendDisabledReason}
+            sendsQueueUntilReady={props.sendsQueueUntilReady}
+            mutationUnavailableReason={props.mutationUnavailableReason}
+            preserveComposerFocusOnPointerDown={props.isMobileViewport}
+            onPreviousPendingQuestion={props.onPreviousPendingQuestion}
+            onInterrupt={props.onInterrupt}
+            onImplementPlanInNewThread={props.onImplementPlanInNewThread}
+          />
+        ) : (
+          <ComposerSendControls
+            isRunning={props.isRunning}
+            hasSendableContent={props.hasSendableContent}
+            followUps={props.followUps ?? null}
+            answers={props.answers ?? null}
+            showPlanFollowUpPrompt={props.showPlanFollowUpPrompt}
+            promptHasText={props.promptHasText}
+            isSendBusy={props.isSendBusy}
+            isConnecting={props.isConnecting}
+            isEnvironmentUnavailable={props.isEnvironmentUnavailable}
+            isPreparingWorktree={props.isPreparingWorktree}
+            sendDisabledReason={props.sendDisabledReason}
+            sendsQueueUntilReady={props.sendsQueueUntilReady}
+            mutationUnavailableReason={props.mutationUnavailableReason}
+            mic={props.dictationControl}
+            meter={
+              <ContextWindowMeter
+                look="ring"
+                usage={props.contextWindowUsage}
+                rateLimits={props.contextWindowRateLimits}
+                checkedAt={props.contextWindowRateLimitsCheckedAt}
+                available={!props.isEnvironmentUnavailable}
+                claudeCache={props.claudeCacheObservation}
+                account={props.contextWindowAccount}
+                environmentId={props.contextWindowEnvironmentId}
+                compactNow={props.compactNow}
+              />
+            }
+            onInterrupt={props.onInterrupt}
+            onImplementPlanInNewThread={props.onImplementPlanInNewThread}
+          />
+        )}
       </div>
     </div>
   );

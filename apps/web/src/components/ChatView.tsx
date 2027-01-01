@@ -7,7 +7,6 @@ import {
 } from "./chat/optionalQuestionAnswer";
 import type { PendingUserInput } from "@ryco/client-runtime/state/session";
 import { terminalsWaitingForUser } from "@ryco/client-runtime/state/terminal";
-import type { UserActionRequestView } from "@ryco/shared/userActionRequestState";
 import { ResumeFallbackHandoffIcon } from "./chat/ContextHandoffMarkerRow";
 import { useIsLocalComputerEnvironment } from "../computerUse/localComputer";
 import {
@@ -118,7 +117,6 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   ORCHESTRATION_WS_METHODS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  SECRET_REQUESTED_ACTIVITY_KIND,
   USER_ACTION_REQUESTED_ACTIVITY_KIND,
   WS_METHODS,
 } from "@ryco/contracts";
@@ -130,15 +128,11 @@ import {
 } from "@ryco/client-runtime/scoped";
 import {
   buildFollowUpQueueEditCommand,
-  followUpQueueEditAttachments,
   followUpQueueEditOf,
   type FollowUpQueueEdit,
   withoutFollowUpQueueEditAttachment,
   buildFollowUpQueueMoveCommand,
-  buildFollowUpQueuePauseCommand,
   buildFollowUpQueueRemoveCommand,
-  buildFollowUpQueueResumeCommand,
-  buildFollowUpQueueRetryCommand,
   buildFollowUpQueueSteerCommand,
   buildQueuedMessageSteerCommand,
   deriveFollowUpQueueView,
@@ -263,7 +257,7 @@ import {
   COLLAPSED_APP_SIDEBAR_CHROME_INSET_CLASS,
 } from "../appChrome";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
-import { BranchToolbar, COMPOSER_TOOLBAR_ROW_CLASS_NAME, type ThreadDevice } from "./BranchToolbar";
+import { BranchToolbar, ComposerToolbarRow, type ThreadDevice } from "./BranchToolbar";
 import { ExecutionTargetLabel } from "./chat/ExecutionTargetSelect";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import {
@@ -312,6 +306,7 @@ import {
   type ComposerReferenceDraft,
   type TerminalContextDraft,
   type TerminalContextSelection,
+  stripInlineTerminalContextPlaceholders,
 } from "../lib/terminalContext";
 import {
   applyBuildModeToSend,
@@ -370,6 +365,7 @@ import { createSessionTabsSelector, draftThreadToSidebarSummary } from "../sessi
 import type { SidebarThreadSummary } from "../types";
 import { markTabSwitchClick, usePerfMark } from "../perf/tabSwitchInstrumentation";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+import type { MarkdownTableView } from "./chat/markdownViewers";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import { resolveEffectiveEnvMode } from "./BranchToolbar.logic";
 import { resolveEnvironmentOptionLabel } from "../environmentDisplay";
@@ -424,13 +420,12 @@ import type { OverviewPanelControlsInput } from "./chat/ChatOverviewPanel";
 import { threadMoveCheckpointFloor } from "@ryco/shared/threadMove";
 import {
   LazyAgentControlApprovals,
-  LazyOptionalQuestionPanel,
-  LazySecretRequestCards,
-  LazyUserActionRequestCards,
+  LazyComposerQueuedMessages,
   LazyChatOverviewPanel,
   LazyComputerBetaPreview,
   LazyContextHandoffInspectionPanel,
   LazyExpandedImageDialog,
+  LazyTableViewer,
   LazyCheckpointRevertChoiceDialog,
   LazyDraftDeviceProjectDialog,
   LazyPageViewer,
@@ -456,6 +451,13 @@ import type {
 } from "./overview/overviewTypes";
 import { useChatGlobalShortcuts } from "./chat/useChatGlobalShortcuts";
 import { useChatPendingUserInput } from "./chat/useChatPendingUserInput";
+import { aimAnswer, giveAnswer, readAnswerTarget } from "./composerDeck/answerTarget";
+import {
+  ComposerDeckContext,
+  type UserActionShowHandler,
+} from "./composerDeck/composerDeckContext";
+import { useComposerDeckModel } from "./composerDeck/useComposerDeckModel";
+import { useComposerQueue } from "./composerDeck/useComposerQueue";
 import { useChatWorkspacePanels } from "./chat/useChatWorkspacePanels";
 import { useThreadPlanCatalog } from "./chat/useThreadPlanCatalog";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
@@ -492,8 +494,6 @@ import {
   isQueuedMessageMoving,
   isWebFollowUpMovable,
   queueFollowUpOnServer,
-  resumeMessageQueue,
-  retryQueuedMessage,
   useFollowUpQueuePendingStore,
   useForegroundQueueSender,
   useMovingQueuedMessageId,
@@ -515,7 +515,7 @@ import {
   loadSentMessageFiles,
   type ReturnedSentMessageFiles,
 } from "./chat/editFromHere";
-import { ComposerQueuedMessages, type QueuedMessagesWait } from "./chat/ComposerQueuedMessages";
+import type { QueuedMessagesWait } from "./chat/queuedMessagesWait";
 import {
   MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   buildExpiredTerminalContextToastCopy,
@@ -865,6 +865,8 @@ export default function ChatView(props: ChatViewProps) {
   // A page an agent published, shown over the chat.
   const [openPage, setOpenPage] = useState<HtmlRenderOpenRequest | null>(null);
   const closePage = useCallback(() => setOpenPage(null), []);
+  const [openTable, setOpenTable] = useState<MarkdownTableView | null>(null);
+  const closeTable = useCallback(() => setOpenTable(null), []);
   const [optimisticUserMessages, setOptimisticUserMessages] = useState<ChatMessage[]>([]);
   const [threadMessageSearchQuery, setThreadMessageSearchQuery] = useState("");
   const [threadMessageSearchFocusRequestId, setThreadMessageSearchFocusRequestId] = useState(0);
@@ -2499,12 +2501,14 @@ export default function ChatView(props: ChatViewProps) {
     onSelectActivePendingUserInputOption,
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
+    onAnswerActivePendingUserInput,
     onPreviousActivePendingUserInputQuestion,
   } = useChatPendingUserInput({
     pendingUserInputs,
     respondingUserInputRequestIds,
     readComposer,
     promptRef,
+    editorIsAnswer: presentationTier === "phone",
     onRespondToUserInput,
   });
   const pendingQuestion = useMemo<PendingQuestionControls | null>(
@@ -3620,6 +3624,12 @@ export default function ChatView(props: ChatViewProps) {
       focusComposer();
     });
   }, [focusComposer]);
+  // A pick in one of the composer's menus leaves the one line as it is.
+  const scheduleComposerReturn = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      if (presentationTierRef.current !== "phone") readComposer()?.focusIfOpen();
+    });
+  }, [readComposer]);
   const getQueuedEditUnavailableReason = useCallback(
     (row: FollowUpQueueRow) => {
       if (row.source === "server" && activeServerQueueEdit !== null) {
@@ -3983,12 +3993,12 @@ export default function ChatView(props: ChatViewProps) {
       if (isLocalDraftThread) {
         setDraftThreadContext(composerDraftTarget, { runtimeMode: mode });
       }
-      scheduleComposerFocus();
+      scheduleComposerReturn();
     },
     [
       isLocalDraftThread,
       runtimeMode,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       composerDraftTarget,
       setComposerDraftRuntimeMode,
       setDraftThreadContext,
@@ -4002,12 +4012,12 @@ export default function ChatView(props: ChatViewProps) {
       if (isLocalDraftThread) {
         setDraftThreadContext(composerDraftTarget, { interactionMode: mode });
       }
-      scheduleComposerFocus();
+      scheduleComposerReturn();
     },
     [
       interactionMode,
       isLocalDraftThread,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       composerDraftTarget,
       setComposerDraftInteractionMode,
       setDraftThreadContext,
@@ -4020,12 +4030,12 @@ export default function ChatView(props: ChatViewProps) {
       if (isLocalDraftThread) {
         setDraftThreadContext(composerDraftTarget, { tokenMode: mode });
       }
-      scheduleComposerFocus();
+      scheduleComposerReturn();
     },
     [
       composerDraftTarget,
       isLocalDraftThread,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       setComposerDraftTokenMode,
       setDraftThreadContext,
       tokenMode,
@@ -4420,6 +4430,7 @@ export default function ChatView(props: ChatViewProps) {
     // A send's local dispatch is kept per thread: back on it, it still shows busy.
     setExpandedImage(null);
     setOpenPage(null);
+    setOpenTable(null);
   }, [draftId, threadId]);
 
   const closeExpandedImage = useCallback(() => {
@@ -5436,6 +5447,37 @@ export default function ChatView(props: ChatViewProps) {
     [getSteerEligibility],
   );
 
+  const dropQueueEditAttachment = useCallback(
+    (attachmentId: string) =>
+      setServerQueueEdit((current) =>
+        current === activeServerQueueEdit && current !== null
+          ? withoutFollowUpQueueEditAttachment(current, attachmentId)
+          : current,
+      ),
+    [activeServerQueueEdit],
+  );
+  const composerQueue = useComposerQueue({
+    threadKey: activeThreadKey,
+    view: queueView,
+    serverQueue: serverFollowUpQueue,
+    runServerQueueCommand,
+    isPhoneTier: presentationTier === "phone",
+    wait: queuedMessagesWait,
+    heldSends,
+    heldSendActions: heldSendTimeline,
+    onRemove: handleRemoveQueuedMessage,
+    onEdit: handleEditQueuedMessage,
+    onMove: handleMoveQueuedMessage,
+    onSteer: handleSteerQueuedMessage,
+    steerRestarts: followUpSteerRestarts,
+    getEditUnavailableReason: getQueuedEditUnavailableReason,
+    getSteerUnavailableReason: getQueuedSteerUnavailableReason,
+    edit: activeServerQueueEdit,
+    isSavingEdit: savingServerQueueEdit === activeServerQueueEdit,
+    onDropEditAttachment: dropQueueEditAttachment,
+    onCancelEdit: cancelServerQueueEdit,
+  });
+
   // The Claude resume review reads what the live thread subscription already holds: only a
   // server thread whose shell is live (not cache) and whose detail is loaded qualifies.
   const activeThreadShellLive = useStore((store) =>
@@ -5845,7 +5887,29 @@ export default function ChatView(props: ChatViewProps) {
         if (showsSendThread() && paneFocusedRef.current) openNext();
       };
     };
-    if (activePendingProgress) {
+    // Off the phone tier typed text is a message, unless the reader aimed it at something the
+    // deck asks.
+    const answerTarget = presentationTier === "phone" ? null : readAnswerTarget(activeThreadKey);
+    if (answerTarget?.kind === "text" && activeThreadKey) {
+      const answer = stripInlineTerminalContextPlaceholders(promptRef.current).trim();
+      if (!answer) return;
+      if (reachNodeUnavailableReason !== null) {
+        notifyMutationUnavailable(reachNodeUnavailableReason);
+        return;
+      }
+      const given = giveAnswer(answerTarget, answer);
+      // It says itself why it cannot take an answer now; the text waits here for when it can.
+      if (given === "held") return;
+      // Gone meanwhile (answered elsewhere): the text stays, as a message to send.
+      if (given === "taken") {
+        promptRef.current = "";
+        setComposerDraftPrompt(composerDraftTarget, "");
+        readComposer()?.resetCursorState();
+      }
+      aimAnswer(activeThreadKey, null);
+      return;
+    }
+    if (activePendingProgress && presentationTier === "phone") {
       // Moving between questions stays local; only the last one's answer
       // reaches the node.
       if (activePendingProgress.isLastQuestion && reachNodeUnavailableReason !== null) {
@@ -6230,7 +6294,8 @@ export default function ChatView(props: ChatViewProps) {
       const isSlashCommand = trimmed.startsWith("/");
       // The decision the composer showed (`resolveApprovalRedirect`), from the send's snapshot.
       const approvalRedirect = resolveApprovalRedirect({
-        approvals: approvalsAtSend,
+        approvals:
+          presentationTier === "phone" || answerTarget?.kind === "approval" ? approvalsAtSend : [],
         runtimeSessionId: activeThread.session?.runtimeSessionId,
         activeTurnId,
         respondingRequestIds,
@@ -6244,7 +6309,7 @@ export default function ChatView(props: ChatViewProps) {
             tokenMode: settingsSnapshot.tokenMode,
           }).allowed,
         isSlashCommand,
-        questionPending: pendingUserInputs.length > 0,
+        questionPending: presentationTier === "phone" && pendingUserInputs.length > 0,
         redirectedTurnId: approvalRedirectedTurns.get(activeThreadKey) ?? null,
       });
       const followUpAction = resolveComposerFollowUpAction({
@@ -6309,6 +6374,7 @@ export default function ChatView(props: ChatViewProps) {
       setApprovalRedirectedTurns((turns) =>
         noteApprovalRedirectEnd(turns, activeThreadKey, redirect, null),
       );
+      if (answerTarget !== null) aimAnswer(activeThreadKey, null);
       const queuedMessageId = newMessageId();
       const tabQueueEntry = (): QueuedMessage => ({
         id: queuedMessageId,
@@ -6919,6 +6985,12 @@ export default function ChatView(props: ChatViewProps) {
     environmentId,
   ]);
 
+  // The mode a handoff pick replaced because the new provider has none, for taking it back.
+  const handoffReplacedModeRef = useRef<{
+    readonly threadKey: string;
+    readonly from: ProviderInteractionMode;
+    readonly to: ProviderInteractionMode;
+  } | null>(null);
   const onProviderModelSelect = useCallback(
     (
       instanceId: ProviderInstanceId,
@@ -6930,7 +7002,7 @@ export default function ChatView(props: ChatViewProps) {
       // A pointer pick with the tuning dial docked keeps the picker open;
       // pulling focus back to the composer would dismiss it.
       const refocusComposer = () => {
-        if (!meta?.keepOpen) scheduleComposerFocus();
+        if (!meta?.keepOpen) scheduleComposerReturn();
       };
       // Look up the configured instance so model normalization and custom
       // model lookup stay scoped to that exact instance. Unknown instance ids
@@ -7009,7 +7081,21 @@ export default function ChatView(props: ChatViewProps) {
         interactionMode,
         entry.supportsAskMode ?? false,
       );
+      const pickedThreadKey = scopedThreadKey(pickedThreadRef);
+      // Only a second pick of the same pending handoff keeps what the first one replaced.
+      if (
+        composerActiveProvider === null ||
+        composerActiveProvider === activeThread.modelSelection.instanceId ||
+        handoffReplacedModeRef.current?.threadKey !== pickedThreadKey
+      ) {
+        handoffReplacedModeRef.current = null;
+      }
       if (normalizedInteractionMode !== interactionMode) {
+        handoffReplacedModeRef.current ??= {
+          threadKey: pickedThreadKey,
+          from: interactionMode,
+          to: normalizedInteractionMode,
+        };
         handleInteractionModeChange(normalizedInteractionMode);
       }
       refocusComposer();
@@ -7017,18 +7103,41 @@ export default function ChatView(props: ChatViewProps) {
     [
       activeThread,
       activeThreadStarted,
+      composerActiveProvider,
       handleInteractionModeChange,
       interactionMode,
       isServerThread,
       lockedProvider,
       providerSelectionPolicy,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       setComposerDraftModelSelection,
       setStickyComposerModelSelection,
       providerStatuses,
       settings,
     ],
   );
+  // Restored as it was, whatever state its provider is in now: the chat still runs on it.
+  const onCancelContextHandoff = useCallback(() => {
+    if (!activeThread) return;
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    const canonical = activeThread.modelSelection;
+    const picks = useComposerDraftStore
+      .getState()
+      .getComposerDraft(threadRef)?.modelSelectionByProvider;
+    setComposerDraftModelSelection(threadRef, picks?.[canonical.instanceId] ?? canonical);
+    const replaced = handoffReplacedModeRef.current;
+    handoffReplacedModeRef.current = null;
+    if (replaced?.threadKey === scopedThreadKey(threadRef) && replaced.to === interactionMode) {
+      handleInteractionModeChange(replaced.from);
+    }
+    scheduleComposerReturn();
+  }, [
+    activeThread,
+    handleInteractionModeChange,
+    interactionMode,
+    scheduleComposerReturn,
+    setComposerDraftModelSelection,
+  ]);
   const quoteInComposer = (citation: QuoteCitation) => {
     const prompt = readComposer()?.getSendContext().prompt ?? promptRef.current;
     const nextPrompt = prompt.includes(serializeQuoteCitation(citation))
@@ -7456,6 +7565,13 @@ export default function ChatView(props: ChatViewProps) {
       );
     },
   });
+  const tableViewerReady = useLazyComponentReady(LazyTableViewer, openTable !== null, {
+    onLoadError: (error) => {
+      const table = openTable;
+      closeTable();
+      notifySurfaceLoadFailure("table", error, () => setOpenTable(table), activeThreadRef);
+    },
+  });
   const selectionActionsReady = useLazyComponentReady(
     LazyTranscriptSelectionActions,
     !isPhoneTier && activeThreadRef !== null,
@@ -7498,66 +7614,47 @@ export default function ChatView(props: ChatViewProps) {
     hostedDraftTarget.pending !== null,
     { onLoadError: (error, retry) => notifySurfaceLoadFailure("device's projects", error, retry) },
   );
-  // An agent's secret requests: a private card per request, loaded only for threads that asked,
-  // and off the frozen phone tier (apps/mobile owns the native card).
-  const showSecretRequests =
-    presentationTier !== "phone" &&
-    threadActivities.some((activity) => activity.kind === SECRET_REQUESTED_ACTIVITY_KIND);
-  const secretRequestCardsReady = useLazyComponentReady(
-    LazySecretRequestCards,
-    showSecretRequests,
-    {
-      onLoadError: (error, retry) => notifySurfaceLoadFailure("secret requests", error, retry),
-    },
-  );
-  // The agent's open optional questions, in one panel, off the frozen phone tier as well.
-  const showOptionalQuestions = presentationTier !== "phone" && optionalUserInputs.length > 0;
-  const optionalQuestionPanelReady = useLazyComponentReady(
-    LazyOptionalQuestionPanel,
-    showOptionalQuestions,
-    {
-      onLoadError: (error, retry) => notifySurfaceLoadFailure("optional questions", error, retry),
-    },
-  );
-  // An agent's hand-offs of a browser tab or terminal: a card per request with Done / Won't do,
-  // loaded only for threads that handed one over, and off the frozen phone tier.
   // Terminals an agent handed to the user: their drawer tab shows a marker until the hand-off
   // ends (re-read with the thread's activities; the node records an expiry as an end too).
   const terminalsWaitingForYou = useMemo(
     () => terminalsWaitingForUser(threadActivities, Date.now()),
     [threadActivities],
   );
-  // Show on a hand-off card, per surface: null when this window cannot show it (the card then
-  // says where to continue). A terminal opens in the drawer on that terminal.
-  const showUserActionTerminal = (request: UserActionRequestView) => {
-    const terminalId = request.target;
-    if (terminalId === null || !activeThreadRef || !terminalCapability.allowed) return null;
-    return () => {
-      storeSetActiveTerminal(activeThreadRef, terminalId);
-      storeSetTerminalOpen(activeThreadRef, true);
-      setTerminalFocusRequestId((value) => value + 1);
-    };
-  };
-  // A browser hand-off's tab opens in this workspace's Browser panel, when this window has it
-  // (the desktop app's own tabs).
-  const showUserActionBrowserTab = (request: UserActionRequestView) => {
-    const tab = request.target;
-    if (tab === null || !isDesktopOwnBackend(environmentId)) return null;
-    const project = projectBrowserKey(environmentId, activeWorkspaceRoot ?? null);
-    return () => {
-      if (onOpenBrowserPanel) showProjectBrowserTab(project, tab, onOpenBrowserPanel);
-    };
-  };
-  const userActionShowHandler = (request: UserActionRequestView) => {
-    switch (request.surface) {
-      case "terminal":
-        return showUserActionTerminal(request);
-      case "browser":
-        return showUserActionBrowserTab(request);
-      default:
-        return null;
-    }
-  };
+  // Show on a hand-off, per surface: null when this window cannot show it (the request then
+  // says where to continue).
+  const canUseTerminal = terminalCapability.allowed;
+  const userActionShowHandler = useCallback<UserActionShowHandler>(
+    (request) => {
+      const { surface, target } = request;
+      if (target === null) return null;
+      // A terminal opens in the drawer on that terminal.
+      if (surface === "terminal" && activeThreadRef && canUseTerminal) {
+        return () => {
+          storeSetActiveTerminal(activeThreadRef, target);
+          storeSetTerminalOpen(activeThreadRef, true);
+          setTerminalFocusRequestId((value) => value + 1);
+        };
+      }
+      // A browser tab opens in this workspace's Browser panel, when this window has it (the
+      // desktop app's own tabs).
+      if (surface === "browser" && isDesktopOwnBackend(environmentId)) {
+        const project = projectBrowserKey(environmentId, activeWorkspaceRoot ?? null);
+        return () => {
+          if (onOpenBrowserPanel) showProjectBrowserTab(project, target, onOpenBrowserPanel);
+        };
+      }
+      return null;
+    },
+    [
+      activeThreadRef,
+      activeWorkspaceRoot,
+      canUseTerminal,
+      environmentId,
+      onOpenBrowserPanel,
+      storeSetActiveTerminal,
+      storeSetTerminalOpen,
+    ],
+  );
   const showUserActionRequests =
     presentationTier !== "phone" &&
     threadActivities.some((activity) => activity.kind === USER_ACTION_REQUESTED_ACTIVITY_KIND);
@@ -7567,13 +7664,6 @@ export default function ChatView(props: ChatViewProps) {
   const userActionCardPending = useMemo(
     () => showUserActionRequests && hasPendingUserActionRequest(threadActivities, Date.now()),
     [showUserActionRequests, threadActivities],
-  );
-  const userActionRequestCardsReady = useLazyComponentReady(
-    LazyUserActionRequestCards,
-    showUserActionRequests,
-    {
-      onLoadError: (error, retry) => notifySurfaceLoadFailure("hand-off requests", error, retry),
-    },
   );
   // Agent Control approvals stay off the frozen phone tier (apps/mobile owns
   // the native surface).
@@ -7601,14 +7691,7 @@ export default function ChatView(props: ChatViewProps) {
   // warmed in idle time wherever a side chat can be started.
   usePreloadWhenIdle(LazySideChatPanel, sideChatAvailable);
 
-  // Delegation and Agent Control dock on the composer; off the frozen phone
-  // tier (apps/mobile owns the native surface). Memoised for the composer's `memo`.
-  const delegationDock = useMemo(
-    () =>
-      isPhoneTier || activeThreadId === null ? null : { environmentId, threadId: activeThreadId },
-    [activeThreadId, environmentId, isPhoneTier],
-  );
-  // What runs beside the turn (subagents, background tasks) shows in that dock.
+  // What runs beside the turn (subagents, background tasks) shows in the deck on the composer.
   // It reaches it by context, so the composer does not re-render with the roster.
   const liveWorkConnected =
     !activeEnvironmentUnavailable && sideChatConnection.phase === "connected";
@@ -7643,6 +7726,58 @@ export default function ChatView(props: ChatViewProps) {
       onOpenRuntimeAgentPanel,
     ],
   );
+  const canSteerNow =
+    activeThread !== undefined &&
+    getSteerEligibility({
+      modelSelection: activeThread.modelSelection,
+      runtimeMode,
+      interactionMode,
+      tokenMode,
+    }).allowed;
+  const answersUnavailableReason = liveWorkConnected
+    ? null
+    : (mutationUnavailableReason ?? "Connect to the node to answer.");
+  const composerDeck = useComposerDeckModel({
+    enabled: !isPhoneTier,
+    environmentId,
+    threadId: isServerThread ? activeThreadId : null,
+    threadKey: activeThreadKey ?? routeThreadKey,
+    cwd: sourceControlCwd,
+    watches: activeThreadPullRequestWatches,
+    queue: composerQueue,
+    goal: serverThread?.goal,
+    isRunning: phase === "running",
+    onGoalBudgetChange: handleGoalBudgetChange,
+    onGoalEdit: handleEditGoal,
+    onGoalStatusChange: handleGoalStatusChange,
+    onGoalClear: handleClearGoal,
+    onGoalRetry: handleRetryGoal,
+    pendingApprovals,
+    respondingRequestIds,
+    onRespondToApproval,
+    runtimeSessionId: activeThread?.session?.runtimeSessionId,
+    activeTurnId: activeThread?.session?.activeTurnId,
+    canSteer: canSteerNow,
+    question: pendingQuestion,
+    onAnswerQuestion: onAnswerActivePendingUserInput,
+    onPreviousQuestion: onPreviousActivePendingUserInputQuestion,
+    optionalInputs: optionalUserInputs,
+    session: activeThread?.session ?? null,
+    optionalDisabledReason: liveWorkMutationReady
+      ? null
+      : (mutationUnavailableReason ?? "Connect to the node to answer."),
+    onRespondToOptional: onRespondToOptionalQuestion,
+    onSendOptionalAsMessage: onSendOptionalAnswerAsMessage,
+    optionalUploads: optionalQuestionUploads,
+    activities: threadActivities,
+    requestsDisabledReason: answersUnavailableReason,
+    showHandler: userActionShowHandler,
+    onFocusMessage: scheduleComposerFocus,
+    planId: showPlanFollowUpPrompt ? (activeProposedPlan?.id ?? null) : null,
+    planMarkdown: activeProposedPlan?.planMarkdown ?? null,
+  });
+  // The phone tier keeps its own list of queued messages above the composer.
+  const phoneQueueReady = usePhoneThreadSurfaceReady(LazyComposerQueuedMessages, isPhoneTier);
   // The thread dock renders inside the composer, beneath the approval and
   // pending-input panels (see `ChatComposer`), so an open panel cannot carry it
   // out of the bottom third. The phone-tier gate stays here; the dock stays
@@ -8068,6 +8203,7 @@ export default function ChatView(props: ChatViewProps) {
                   onRevertUserMessage={onRevertUserMessage}
                   isRevertingCheckpoint={isRevertingCheckpoint}
                   onImageExpand={onExpandTimelineImage}
+                  onTableExpand={isPhoneTier ? undefined : setOpenTable}
                   // The frozen phone tier has no page tab; its renders open in a dialog.
                   onOpenHtmlRender={
                     presentationTier !== "phone" && isServerThread ? onOpenHtmlRender : undefined
@@ -8241,52 +8377,9 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
             <div className={cn("relative isolate", composerOverlayActive && "pointer-events-auto")}>
-              {showOptionalQuestions && optionalQuestionPanelReady && activeThread ? (
-                <LazyOptionalQuestionPanel
-                  key={`${environmentId}:${activeThread.id}`}
-                  environmentId={environmentId}
-                  threadId={activeThread.id}
-                  inputs={optionalUserInputs}
-                  session={activeThread.session}
-                  disabled={
-                    !dispatchCapability.allowed ||
-                    activeEnvironmentUnavailable ||
-                    sideChatConnection.phase !== "connected"
-                  }
-                  disabledReason={mutationUnavailableReason ?? "Connect to the node to answer."}
-                  onRespond={onRespondToOptionalQuestion}
-                  onSendAsMessage={onSendOptionalAnswerAsMessage}
-                  uploads={optionalQuestionUploads}
-                />
-              ) : null}
-              {showSecretRequests && secretRequestCardsReady && activeThread ? (
-                <LazySecretRequestCards
-                  environmentId={environmentId}
-                  threadId={activeThread.id}
-                  activities={threadActivities}
-                  disabledReason={
-                    activeEnvironmentUnavailable || sideChatConnection.phase !== "connected"
-                      ? (mutationUnavailableReason ?? "Connect to the node to answer.")
-                      : null
-                  }
-                />
-              ) : null}
-              {showUserActionRequests && userActionRequestCardsReady && activeThread ? (
-                <LazyUserActionRequestCards
-                  environmentId={environmentId}
-                  threadId={activeThread.id}
-                  activities={threadActivities}
-                  showHandler={userActionShowHandler}
-                  disabledReason={
-                    activeEnvironmentUnavailable || sideChatConnection.phase !== "connected"
-                      ? (mutationUnavailableReason ?? "Connect to the node to answer.")
-                      : null
-                  }
-                />
-              ) : null}
               <ComposerBannerStack className="relative z-0" items={composerBannerStackItems} />
               {/* External integrations' Agent Control approvals: this thread's
-                  own live in the composer's delegation dock. Both stay off the
+                  own live in the deck on the composer. Both stay off the
                   frozen phone tier; apps/mobile owns the native surface. */}
               {presentationTier !== "phone" && agentControlApprovalsReady ? (
                 <LazyAgentControlApprovals environmentId={environmentId} />
@@ -8310,189 +8403,115 @@ export default function ChatView(props: ChatViewProps) {
               {presentationTier === "phone" ? null : (
                 <TemporaryChatSlot threadRef={activeThreadRef} place="composer" />
               )}
-              <ComposerQueuedMessages
+              {isPhoneTier && phoneQueueReady ? (
                 // A thread's wait starts its own deadline.
-                key={activeThreadKey ?? undefined}
-                rows={queueView.rows}
-                hold={queueView.hold}
-                wait={queuedMessagesWait}
-                onResume={() => {
-                  const hold = queueView.hold;
-                  if (queueView.holdSource === "server" && hold) {
-                    void runServerQueueCommand("Could not resume the queue", (base) =>
-                      buildFollowUpQueueResumeCommand({ ...base, hold }),
-                    );
-                  } else if (activeThreadKey) {
-                    resumeMessageQueue(activeThreadKey);
-                  }
-                }}
-                onPause={
-                  presentationTier !== "phone" &&
-                  queueView.rows.some((row) => row.source === "server")
-                    ? () =>
-                        void runServerQueueCommand("Could not pause the queue", (base) =>
-                          buildFollowUpQueuePauseCommand(base),
-                        )
-                    : undefined
-                }
-                onRemove={handleRemoveQueuedMessage}
-                onEdit={handleEditQueuedMessage}
-                heldSends={heldSends}
-                heldSendActions={heldSendTimeline}
-                getEditUnavailableReason={getQueuedEditUnavailableReason}
-                onMove={handleMoveQueuedMessage}
-                onRetry={
-                  presentationTier !== "phone"
-                    ? ({ id, source }) => {
-                        if (source === "server") {
-                          void runServerQueueCommand("Could not retry the message", (base) =>
-                            buildFollowUpQueueRetryCommand({
-                              ...base,
-                              messageId: MessageId.make(id),
-                            }),
-                          );
-                        } else if (activeThreadKey) {
-                          retryQueuedMessage(activeThreadKey, id);
-                        }
-                      }
-                    : undefined
-                }
-                showSteerAction={presentationTier !== "phone"}
-                getSteerUnavailableReason={getQueuedSteerUnavailableReason}
-                steerRestarts={followUpSteerRestarts}
-                onSteer={(row) => void handleSteerQueuedMessage(row)}
-                editingId={activeServerQueueEdit?.messageId ?? null}
-                editingAttachments={
-                  activeServerQueueEdit === null
-                    ? undefined
-                    : followUpQueueEditAttachments(
-                        activeServerQueueEdit,
-                        serverFollowUpQueue?.entries.find(
-                          (entry) => entry.messageId === activeServerQueueEdit.messageId,
-                        ),
-                      )
-                }
-                onDropEditingAttachment={
-                  activeServerQueueEdit === null || savingServerQueueEdit === activeServerQueueEdit
-                    ? undefined
-                    : (attachmentId) =>
-                        setServerQueueEdit((current) =>
-                          current === activeServerQueueEdit
-                            ? withoutFollowUpQueueEditAttachment(current, attachmentId)
-                            : current,
-                        )
-                }
-                onCancelEdit={cancelServerQueueEdit}
-              />
+                <LazyComposerQueuedMessages key={activeThreadKey ?? undefined} {...composerQueue} />
+              ) : null}
               <div ref={composerBoxRef} className="relative z-10">
-                <ThreadLiveWorkContext value={threadLiveWork}>
-                  <ChatComposer
-                    ref={composerRef}
-                    onComposerIntent={onComposerIntent}
-                    composerDraftTarget={composerDraftTarget}
-                    environmentId={environmentId}
-                    routeKind={routeKind}
-                    routeThreadRef={routeThreadRef}
-                    draftId={draftId}
-                    activeThreadId={activeThreadId}
-                    activeThreadSessionProviderInstanceId={activeThreadSessionProviderInstanceId}
-                    activeThreadStarted={activeThreadStarted}
-                    isServerThread={isServerThread}
-                    activeThreadGoal={serverThread?.goal ?? null}
-                    phase={phase}
-                    isConnecting={isConnecting}
-                    isSendBusy={
-                      isSendBusy ||
-                      // A connection being established takes sends into the queue;
-                      // any other refusal keeps the send button busy.
-                      (!dispatchCapability.allowed && !dispatchEstablishing) ||
-                      workspaceExecutionTargetUnavailable ||
-                      hostedDraftTarget.pending !== null
-                    }
-                    sendsQueueUntilReady={sendsQueueUntilReady}
-                    sendCannotWaitForUploads={activeServerQueueEdit !== null}
-                    mutationUnavailableReason={mutationUnavailableReason}
-                    isPreparingWorktree={isPreparingWorktree}
-                    isWorktreeSetupRunning={composerWorktreeSetupRunning}
-                    environmentUnavailable={activeEnvironmentUnavailableState}
-                    activePendingApproval={activePendingApproval}
-                    pendingApprovals={pendingApprovals}
-                    pendingUserInputs={pendingUserInputs}
-                    activePendingProgress={activePendingProgress}
-                    activePendingResolvedAnswers={activePendingResolvedAnswers}
-                    activePendingIsResponding={activePendingIsResponding}
-                    activePendingDraftAnswers={activePendingDraftAnswers}
-                    activePendingQuestionIndex={activePendingQuestionIndex}
-                    respondingRequestIds={respondingRequestIds}
-                    activeRuntimeSessionId={activeThread?.session?.runtimeSessionId ?? null}
-                    activeTurnId={activeThread?.session?.activeTurnId ?? null}
-                    approvalRedirectedTurnId={
-                      activeThreadKey
-                        ? (approvalRedirectedTurns.get(activeThreadKey) ?? null)
-                        : null
-                    }
-                    showPlanFollowUpPrompt={showPlanFollowUpPrompt}
-                    activeProposedPlan={activeProposedPlan}
-                    runtimeMode={runtimeMode}
-                    interactionMode={interactionMode}
-                    tokenMode={tokenMode}
-                    tokenSaving={serverConfig ? tokenSavingOn(serverConfig.settings) : false}
-                    lockedProvider={lockedProvider}
-                    providerStatuses={composerProviderStatuses}
-                    activeThreadModelSelection={activeThread?.modelSelection}
-                    cliProxyHubsEnabled={cliProxyHubsEnabled}
-                    activeThreadActivities={threadActivities}
-                    activeLatestTurn={activeLatestTurn}
-                    compactNow={compactNow}
-                    phoneThreadDock={phoneThreadDock}
-                    delegationDock={delegationDock}
-                    resolvedTheme={resolvedTheme}
-                    settings={settings}
-                    keybindings={keybindings}
-                    terminalOpen={Boolean(terminalState.terminalOpen)}
-                    gitCwd={gitCwd}
-                    readPromptHistoryMessages={readPromptHistoryMessages}
-                    executionTargets={executionTargets}
-                    executionTargetLocked={executionTargetLocked}
-                    executionTargetHoisted={executionTargetHoisted}
-                    onExecutionTargetChange={onExecutionTargetChange}
-                    promptRef={promptRef}
-                    composerImagesRef={composerImagesRef}
-                    composerTerminalContextsRef={composerTerminalContextsRef}
-                    composerFileReferencesRef={composerFileReferencesRef}
-                    shouldAutoScrollRef={isAtEndRef}
-                    scheduleStickToBottom={scrollToEnd}
-                    followUpSurfaceAllowsSteer={presentationTier !== "phone"}
-                    getFollowUpSteerUnavailableReason={getFollowUpSteerUnavailableReason}
-                    followUpSteerRestarts={followUpSteerRestarts}
-                    onSend={onSend}
-                    onInterrupt={worktreeSetupRunning ? cancelWorktreeSetup : onInterrupt}
-                    onImplementPlanInNewThread={onImplementPlanInNewThread}
-                    onRespondToApproval={onRespondToApproval}
-                    onSelectActivePendingUserInputOption={onSelectActivePendingUserInputOption}
-                    onAdvanceActivePendingUserInput={onAdvanceActivePendingUserInput}
-                    onPreviousActivePendingUserInputQuestion={
-                      onPreviousActivePendingUserInputQuestion
-                    }
-                    onChangeActivePendingUserInputCustomAnswer={
-                      onChangeActivePendingUserInputCustomAnswer
-                    }
-                    onProviderModelSelect={onProviderModelSelect}
-                    toggleInteractionMode={toggleInteractionMode}
-                    handleRuntimeModeChange={handleRuntimeModeChange}
-                    handleInteractionModeChange={handleInteractionModeChange}
-                    handleTokenModeChange={handleTokenModeChange}
-                    focusComposer={focusComposer}
-                    scheduleComposerFocus={scheduleComposerFocus}
-                    setThreadError={setThreadError}
-                    onExpandImage={onExpandTimelineImage}
-                    onGoalBudgetChange={handleGoalBudgetChange}
-                    onRetryGoal={handleRetryGoal}
-                    onEditGoal={handleEditGoal}
-                    onGoalStatusChange={handleGoalStatusChange}
-                    onClearGoal={handleClearGoal}
-                  />
-                </ThreadLiveWorkContext>
+                <ComposerDeckContext value={composerDeck}>
+                  <ThreadLiveWorkContext value={threadLiveWork}>
+                    <ChatComposer
+                      ref={composerRef}
+                      onComposerIntent={onComposerIntent}
+                      composerDraftTarget={composerDraftTarget}
+                      environmentId={environmentId}
+                      routeKind={routeKind}
+                      routeThreadRef={routeThreadRef}
+                      draftId={draftId}
+                      activeThreadId={activeThreadId}
+                      activeThreadSessionProviderInstanceId={activeThreadSessionProviderInstanceId}
+                      activeThreadStarted={activeThreadStarted}
+                      isServerThread={isServerThread}
+                      phase={phase}
+                      isConnecting={isConnecting}
+                      isSendBusy={
+                        isSendBusy ||
+                        // A connection being established takes sends into the queue;
+                        // any other refusal keeps the send button busy.
+                        (!dispatchCapability.allowed && !dispatchEstablishing) ||
+                        workspaceExecutionTargetUnavailable ||
+                        hostedDraftTarget.pending !== null
+                      }
+                      sendsQueueUntilReady={sendsQueueUntilReady}
+                      sendCannotWaitForUploads={activeServerQueueEdit !== null}
+                      mutationUnavailableReason={mutationUnavailableReason}
+                      isPreparingWorktree={isPreparingWorktree}
+                      isWorktreeSetupRunning={composerWorktreeSetupRunning}
+                      environmentUnavailable={activeEnvironmentUnavailableState}
+                      activePendingApproval={activePendingApproval}
+                      pendingApprovals={pendingApprovals}
+                      pendingUserInputs={pendingUserInputs}
+                      activePendingProgress={activePendingProgress}
+                      activePendingResolvedAnswers={activePendingResolvedAnswers}
+                      activePendingIsResponding={activePendingIsResponding}
+                      activePendingDraftAnswers={activePendingDraftAnswers}
+                      activePendingQuestionIndex={activePendingQuestionIndex}
+                      respondingRequestIds={respondingRequestIds}
+                      activeRuntimeSessionId={activeThread?.session?.runtimeSessionId ?? null}
+                      activeTurnId={activeThread?.session?.activeTurnId ?? null}
+                      approvalRedirectedTurnId={
+                        activeThreadKey
+                          ? (approvalRedirectedTurns.get(activeThreadKey) ?? null)
+                          : null
+                      }
+                      showPlanFollowUpPrompt={showPlanFollowUpPrompt}
+                      activeProposedPlan={activeProposedPlan}
+                      runtimeMode={runtimeMode}
+                      interactionMode={interactionMode}
+                      tokenMode={tokenMode}
+                      tokenSaving={serverConfig ? tokenSavingOn(serverConfig.settings) : false}
+                      lockedProvider={lockedProvider}
+                      providerStatuses={composerProviderStatuses}
+                      activeThreadModelSelection={activeThread?.modelSelection}
+                      cliProxyHubsEnabled={cliProxyHubsEnabled}
+                      activeThreadActivities={threadActivities}
+                      activeLatestTurn={activeLatestTurn}
+                      compactNow={compactNow}
+                      phoneThreadDock={phoneThreadDock}
+                      resolvedTheme={resolvedTheme}
+                      settings={settings}
+                      keybindings={keybindings}
+                      terminalOpen={Boolean(terminalState.terminalOpen)}
+                      gitCwd={gitCwd}
+                      readPromptHistoryMessages={readPromptHistoryMessages}
+                      executionTargets={executionTargets}
+                      executionTargetLocked={executionTargetLocked}
+                      executionTargetHoisted={executionTargetHoisted}
+                      onExecutionTargetChange={onExecutionTargetChange}
+                      promptRef={promptRef}
+                      composerImagesRef={composerImagesRef}
+                      composerTerminalContextsRef={composerTerminalContextsRef}
+                      composerFileReferencesRef={composerFileReferencesRef}
+                      shouldAutoScrollRef={isAtEndRef}
+                      scheduleStickToBottom={scrollToEnd}
+                      followUpSurfaceAllowsSteer={presentationTier !== "phone"}
+                      getFollowUpSteerUnavailableReason={getFollowUpSteerUnavailableReason}
+                      followUpSteerRestarts={followUpSteerRestarts}
+                      onSend={onSend}
+                      onInterrupt={worktreeSetupRunning ? cancelWorktreeSetup : onInterrupt}
+                      onImplementPlanInNewThread={onImplementPlanInNewThread}
+                      onRespondToApproval={onRespondToApproval}
+                      onSelectActivePendingUserInputOption={onSelectActivePendingUserInputOption}
+                      onAdvanceActivePendingUserInput={onAdvanceActivePendingUserInput}
+                      onPreviousActivePendingUserInputQuestion={
+                        onPreviousActivePendingUserInputQuestion
+                      }
+                      onChangeActivePendingUserInputCustomAnswer={
+                        onChangeActivePendingUserInputCustomAnswer
+                      }
+                      onProviderModelSelect={onProviderModelSelect}
+                      onCancelContextHandoff={onCancelContextHandoff}
+                      toggleInteractionMode={toggleInteractionMode}
+                      handleRuntimeModeChange={handleRuntimeModeChange}
+                      handleInteractionModeChange={handleInteractionModeChange}
+                      handleTokenModeChange={handleTokenModeChange}
+                      focusComposer={focusComposer}
+                      scheduleComposerFocus={scheduleComposerFocus}
+                      setThreadError={setThreadError}
+                      onExpandImage={onExpandTimelineImage}
+                    />
+                  </ThreadLiveWorkContext>
+                </ComposerDeckContext>
               </div>
             </div>
             {isGitRepo && (
@@ -8537,12 +8556,12 @@ export default function ChatView(props: ChatViewProps) {
               </div>
             )}
             {!isGitRepo && threadDevice ? (
-              <div className={COMPOSER_TOOLBAR_ROW_CLASS_NAME}>
+              <ComposerToolbarRow scope={threadId}>
                 <ExecutionTargetLabel
                   environmentId={threadDevice.environmentId}
                   label={threadDevice.label}
                 />
-              </div>
+              </ComposerToolbarRow>
             ) : null}
           </div>
 
@@ -8576,6 +8595,9 @@ export default function ChatView(props: ChatViewProps) {
               onClose={closeExpandedImage}
               contained
             />
+          ) : null}
+          {!isPhoneTier && openTable && tableViewerReady ? (
+            <LazyTableViewer view={openTable} onClose={closeTable} />
           ) : null}
           {!isPhoneTier && openPage && pageViewerReady && activeThread ? (
             <LazyPageViewer

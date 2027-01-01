@@ -41,6 +41,7 @@ function Fixture({
     respondingUserInputRequestIds: [],
     promptRef: useRef(""),
     readComposer: () => null,
+    editorIsAnswer: false,
     onRespondToUserInput: respond,
   });
   return (

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,6 +20,8 @@ import {
   isMarkdownModule,
   isMergeableIconModule,
   isMergeableVendorModule,
+  isSmallHelperModule,
+  SMALL_HELPER_MODULES,
   isReexportBarrel,
   isShikiModule,
   isSwitchVendorModule,
@@ -144,6 +146,7 @@ describe("web code splitting", () => {
       "markdown-stack",
       "shiki-engine",
       "page-locations",
+      "small-helpers",
     ]);
     // Declared ahead of `vendor` at no lower priority, so it takes the Switch
     // modules that `vendor` would otherwise fold into the shell's Checkbox chunk.
@@ -160,6 +163,15 @@ describe("web code splitting", () => {
       expect(group.entriesAware).toBe(true);
       expect(group.entriesAwareMergeThreshold).toBeGreaterThanOrEqual(2048);
     }
+  });
+
+  it("groups the tiny helpers by files that exist", () => {
+    const repo = path.resolve(import.meta.dirname, "../../../..");
+    for (const helper of SMALL_HELPER_MODULES) {
+      expect(existsSync(path.join(repo, helper)), helper).toBe(true);
+      expect(isSmallHelperModule(path.join(repo, helper))).toBe(true);
+    }
+    expect(isSmallHelperModule("/repo/apps/web/src/components/composerDeck/Flip.tsx")).toBe(false);
   });
 
   it("gives lexical, the markdown stack and Shiki's engine stable vendor groups", () => {

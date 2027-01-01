@@ -30,14 +30,23 @@ export function AgentStopButton({
   agent,
   action,
   variant,
+  className,
 }: {
   agent: RuntimeSubagent;
   action: SubagentStopAction;
   variant: AgentStopVariant;
+  /** Replaces the labeled look where the surface has text buttons of its own. */
+  className?: string;
 }) {
   const identity = subagentStopIdentity(agent, action.runtimeSessionId);
   return identity ? (
-    <AgentStopControl agent={agent} identity={identity} action={action} variant={variant} />
+    <AgentStopControl
+      agent={agent}
+      identity={identity}
+      action={action}
+      variant={variant}
+      className={className}
+    />
   ) : null;
 }
 
@@ -107,11 +116,13 @@ function AgentStopControl({
   identity,
   action,
   variant,
+  className,
 }: {
   agent: RuntimeSubagent;
   identity: SubagentStopIdentity;
   action: SubagentStopAction;
   variant: AgentStopVariant;
+  className: string | undefined;
 }) {
   const { label } = useAgentRowIdentity(agent);
   const key = subagentStopKey(action.threadRef, identity);
@@ -157,7 +168,10 @@ function AgentStopControl({
         disabled={disabled}
         aria-label={accessibleName}
         title={unavailableReason ?? undefined}
-        className="-my-1 shrink-0 rounded px-2 py-1 text-xs hover:bg-muted disabled:cursor-default disabled:text-muted-foreground/50"
+        className={
+          className ??
+          "-my-1 shrink-0 rounded px-2 py-1 text-xs hover:bg-muted disabled:cursor-default disabled:text-muted-foreground/50"
+        }
       >
         {pending ? "Stopping…" : "Stop"}
       </button>

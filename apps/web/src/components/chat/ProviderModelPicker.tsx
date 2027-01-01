@@ -269,8 +269,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         </TooltipTrigger>
         <TooltipPopup side="top">{triggerLabel}</TooltipPopup>
       </Tooltip>
-      {traits ? <ModelTriggerTraits summary={traits} compact={props.compact ?? false} /> : null}
-      <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 opacity-60" />
+      {traits ? <ModelTriggerTraits summary={traits} /> : null}
+      <ChevronDownIcon
+        aria-hidden="true"
+        data-model-chevron=""
+        className="size-3 shrink-0 opacity-60"
+      />
     </span>
   );
 

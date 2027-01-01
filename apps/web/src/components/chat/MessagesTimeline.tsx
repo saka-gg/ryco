@@ -137,14 +137,14 @@ import { ModelSwitchMarkerRow } from "./ModelSwitchMarkerRow";
 import { InterThreadMessageRow, type DelegationReplyHandler } from "./InterThreadMessageRow";
 import { UserInputExchangeRow } from "./UserInputExchangeRow";
 import { readExchangeAnswer } from "./userInputExchangeAnswer.logic";
-import { PendingQuestionRow } from "./QuestionBlock";
-import {
-  pendingQuestionKey,
-  useSelectOption,
-  type PendingQuestionControls,
-} from "./usePendingQuestion";
+import { useSelectOption, type PendingQuestionControls } from "./usePendingQuestion";
 import { UsageLimitPauseCtx, UsageLimitResumedRow, UsageLimitRow } from "./UsageLimitRow";
 import type { UsageLimitPause } from "./usageLimitBanner";
+import {
+  MarkdownViewersContext,
+  type MarkdownTableView,
+  type MarkdownViewers,
+} from "./markdownViewers";
 import {
   ImageChoiceCtx,
   imageChoiceKey,
@@ -283,8 +283,6 @@ import { useTimelineRowHeightHints } from "./useTimelineRowHeightHints";
 
 const TimelineStreamingCtx = createContext<TimelineStreamingState>(null!);
 const TimelineStableCtx = createContext<TimelineStableState>(null!);
-/** The question the turn waits on; it changes with every choice, which only its row shows. */
-const PendingQuestionCtx = createContext<PendingQuestionControls | null>(null);
 function TimelineStableProvider({
   value,
   agentPanelModel,
@@ -388,6 +386,8 @@ interface MessagesTimelineProps {
   onUndoTurn: (turnCount: number) => void;
   isRevertingCheckpoint: boolean;
   onImageExpand: (preview: ExpandedImagePreview) => void;
+  /** Opens a message's table over the chat. Without it, tables and images in text stay as they are. */
+  onTableExpand?: ((view: MarkdownTableView) => void) | undefined;
   /**
    * Opens an agent's HTML render in the workspace panel's page tab. Absent
    * where the view has no panel (the phone tier); renders then open in a
@@ -434,7 +434,10 @@ interface MessagesTimelineProps {
   onForkFromMessage?: (request: TimelineForkRequest, trigger: HTMLButtonElement) => void;
   /** Shows a page over the chat, out of its card; without it a card opens like the page itself. */
   onOpenPage?: ((request: HtmlRenderOpenRequest) => void) | undefined;
-  /** The question the turn waits on, answered in the timeline. Never on the frozen phone tier. */
+  /**
+   * The question the turn waits on: images among its options are picked in the timeline. Never on
+   * the frozen phone tier.
+   */
   pendingQuestion?: PendingQuestionControls | null;
   /** What the running turn waits for the reader to do. */
   turnWait?: TurnWait | null;
@@ -481,6 +484,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onUndoTurn,
   isRevertingCheckpoint,
   onImageExpand,
+  onTableExpand,
   onOpenHtmlRender,
   activeThreadEnvironmentId,
   markdownCwd,
@@ -566,8 +570,6 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     return ids;
   }, [threadMessageSearchOccurrencesByMessageId, targetMessageId]);
   const finishedSpawnEntryIds = useFinishedSpawnEntryIds(timelineEntries, agentPanelModel);
-  const pendingQuestionId = pendingQuestion ? pendingQuestionKey(pendingQuestion.prompt) : null;
-  const pendingQuestionCreatedAt = pendingQuestion?.prompt.createdAt ?? null;
   const showUsageLimit = usageLimitPause !== null;
   const rawRows = useMemo(
     () =>
@@ -595,16 +597,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         showSteerJoins: !isPhoneTier,
         showTurnEvents: !isPhoneTier,
         ...(isPhoneTier ? {} : { finishedSpawnEntryIds }),
-        pendingQuestion:
-          pendingQuestionId === null || pendingQuestionCreatedAt === null
-            ? null
-            : { requestId: pendingQuestionId, createdAt: pendingQuestionCreatedAt },
         showUsageLimit,
       }),
     [
       finishedSpawnEntryIds,
-      pendingQuestionId,
-      pendingQuestionCreatedAt,
       showUsageLimit,
       keptOpenTurnIds,
       closingTurnIds,
@@ -1165,6 +1161,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     ],
   );
 
+  const markdownViewers = useMemo<MarkdownViewers | null>(
+    () => (onTableExpand ? { openImage: onImageExpand, openTable: onTableExpand } : null),
+    [onImageExpand, onTableExpand],
+  );
+
   // Stable renderItem — no closure deps. Row components read shared state
   // from the split timeline contexts, which propagate through LegendList's memo.
   const renderItem = useCallback(
@@ -1297,11 +1298,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     <TurnFoldMotionCtx.Provider value={foldMotion}>
       <EnteringUserMessageIdsCtx.Provider value={enteringUserMessageIds}>
         <TurnWaitCtx value={turnWait}>
-          <PendingQuestionCtx value={pendingQuestion}>
-            <UsageLimitPauseCtx value={usageLimitPause}>
-              <ImageChoiceCtx value={imageChoices}>{timeline}</ImageChoiceCtx>
-            </UsageLimitPauseCtx>
-          </PendingQuestionCtx>
+          <UsageLimitPauseCtx value={usageLimitPause}>
+            <ImageChoiceCtx value={imageChoices}>
+              <MarkdownViewersContext value={markdownViewers}>{timeline}</MarkdownViewersContext>
+            </ImageChoiceCtx>
+          </UsageLimitPauseCtx>
         </TurnWaitCtx>
       </EnteringUserMessageIdsCtx.Provider>
     </TurnFoldMotionCtx.Provider>
@@ -1645,7 +1646,6 @@ function timelineRowSpacing(
     case "chapter":
     case "turn-fold":
     case "working":
-    case "pending-question":
     case "usage-limit":
     case "context-compaction":
       return null;
@@ -1847,8 +1847,6 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           onImageExpand={ctx.onImageExpand}
         />
       )}
-
-      {row.kind === "pending-question" && <PendingQuestionTimelineRow />}
 
       {row.kind === "usage-limit" && <UsageLimitRow />}
 
@@ -2352,13 +2350,6 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
       {row.kind === "working" && <PendingWorkingTimelineRow row={row} />}
     </div>
   );
-}
-
-function PendingQuestionTimelineRow() {
-  const pending = use(PendingQuestionCtx);
-  return pending ? (
-    <PendingQuestionRow key={pendingQuestionKey(pending.prompt)} {...pending} />
-  ) : null;
 }
 
 function PendingWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {

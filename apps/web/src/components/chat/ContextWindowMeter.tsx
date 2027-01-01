@@ -11,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { formatTokenCount } from "@ryco/shared/tokenCount";
 import type { ContextWindowUsage } from "~/lib/contextWindow";
 import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
+import { Ring } from "../composerDeck/Ring";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { notifySurfaceLoadFailure } from "../ui/surfaceLoadFailure";
 
@@ -59,6 +60,8 @@ export interface ContextWindowMeterProps {
   /** The thread's node: the popup shows its machine load, read only while it is open. */
   environmentId?: EnvironmentId | undefined;
   compactNow?: ContextWindowCompactNow | undefined;
+  /** The bare ring of the composer's bottom row; the frozen phone tier keeps the numbered one. */
+  look?: "ring" | undefined;
 }
 
 function formatPercentage(value: number | null): string | null {
@@ -100,6 +103,11 @@ export function ContextWindowMeter(props: ContextWindowMeterProps) {
     },
   });
 
+  const label =
+    usage.maxTokens !== null && usedPercentage
+      ? `Context window ${usedPercentage} used`
+      : `Context window ${formatTokenCount(usage.usedTokens)} tokens used`;
+
   return (
     <Popover open={open && detailsReady} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -109,54 +117,56 @@ export function ContextWindowMeter(props: ContextWindowMeterProps) {
         delay={150}
         closeDelay={0}
         render={
-          <button
-            type="button"
-            className="group inline-flex h-9 w-6 items-center justify-center rounded-full transition-opacity hover:opacity-85 sm:h-8"
-            aria-label={
-              usage.maxTokens !== null && usedPercentage
-                ? `Context window ${usedPercentage} used`
-                : `Context window ${formatTokenCount(usage.usedTokens)} tokens used`
-            }
-          >
-            <span className="relative flex h-6 w-6 items-center justify-center">
-              <svg
-                viewBox="0 0 24 24"
-                className="-rotate-90 absolute inset-0 h-full w-full"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r={radius}
-                  fill="none"
-                  stroke="color-mix(in oklab, var(--color-muted) 70%, transparent)"
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="12"
-                  cy="12"
-                  r={radius}
-                  fill="none"
-                  stroke="var(--color-muted-foreground)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                  className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
-                />
-              </svg>
-              <span
-                className={cn(
-                  "relative flex h-[15px] w-[15px] items-center justify-center rounded-full bg-background text-[8px] font-medium",
-                  "text-muted-foreground",
-                )}
-              >
-                {usage.usedPercentage !== null
-                  ? Math.round(usage.usedPercentage)
-                  : formatTokenCount(usage.usedTokens)}
+          props.look === "ring" ? (
+            <button type="button" className="composer-tool composer-ring" aria-label={label}>
+              <Ring value={(usage.usedPercentage ?? 0) / 100} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="group inline-flex h-9 w-6 items-center justify-center rounded-full transition-opacity hover:opacity-85 sm:h-8"
+              aria-label={label}
+            >
+              <span className="relative flex h-6 w-6 items-center justify-center">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="-rotate-90 absolute inset-0 h-full w-full"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r={radius}
+                    fill="none"
+                    stroke="color-mix(in oklab, var(--color-muted) 70%, transparent)"
+                    strokeWidth="3"
+                  />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r={radius}
+                    fill="none"
+                    stroke="var(--color-muted-foreground)"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
+                  />
+                </svg>
+                <span
+                  className={cn(
+                    "relative flex h-[15px] w-[15px] items-center justify-center rounded-full bg-background text-[8px] font-medium",
+                    "text-muted-foreground",
+                  )}
+                >
+                  {usage.usedPercentage !== null
+                    ? Math.round(usage.usedPercentage)
+                    : formatTokenCount(usage.usedTokens)}
+                </span>
               </span>
-            </span>
-          </button>
+            </button>
+          )
         }
       />
       <PopoverPopup

@@ -43,6 +43,7 @@ import {
   waitForComposerText,
   waitForLayout,
 } from "./ChatView.browser.helpers";
+import { askSettles } from "./composerDeck/deckTestQueries";
 
 vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
 
@@ -153,6 +154,15 @@ async function mountThreadWaitingOnApproval(options: {
   return {
     declines: () => commands.filter((command) => command.type === "thread.approval.respond"),
     steers: () => commands.filter((command) => command.type === "thread.turn.steer"),
+    /** The provider asks about something else too. */
+    openApproval: (requestId: string) =>
+      rpcHarness.emitStreamValue(ORCHESTRATION_WS_METHODS.subscribeThreadWindow, {
+        kind: "snapshot",
+        snapshot: toThreadWindowSnapshot(snapshot.snapshotSequence + 5, {
+          ...thread,
+          activities: [approvalRequested, approvalRequestedActivity(requestId, 2)],
+        }),
+      }),
     /**
      * The node projects the provider taking the decline: the approval leaves the list. The
      * activities after it are what the provider did next.
@@ -172,6 +182,22 @@ async function mountThreadWaitingOnApproval(options: {
     },
   };
 }
+
+/** Aims what is typed next at the approval: until then a message stays a message. */
+async function chooseSomethingElse() {
+  const button = page.getByRole("button", { name: "Do something else" });
+  await expect.element(button).toBeEnabled();
+  await askSettles();
+  await button.click();
+  await vi.waitFor(async () =>
+    expect(placeholderOf(await waitForComposerEditor())).toContain("What to do instead"),
+  );
+}
+
+const placeholderOf = (editor: HTMLElement) =>
+  editor.getAttribute("aria-placeholder") ??
+  editor.parentElement?.querySelector("[data-composer-placeholder]")?.textContent ??
+  "";
 
 async function sendFromComposer(text: string, options: { readonly invert?: boolean } = {}) {
   useComposerDraftStore.getState().setPrompt(THREAD_REF, text);
@@ -215,11 +241,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     try {
       const editor = await waitForComposerEditor();
       expect(editor.getAttribute("contenteditable")).toBe("true");
-      await vi.waitFor(() =>
-        expect(editor.getAttribute("aria-placeholder") ?? editor.textContent).toContain(
-          "Send a message to decline and redirect",
-        ),
-      );
+      await chooseSomethingElse();
       useComposerDraftStore.getState().setPrompt(THREAD_REF, "Use the cache instead");
       await expect
         .element(page.getByRole("button", { name: "Decline and redirect" }))
@@ -260,6 +282,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     const harness = await mountThreadWaitingOnApproval({});
     try {
       await waitUntilApprovalReadable();
+      await chooseSomethingElse();
       await sendFromComposer("Stop running tools");
       await vi.waitFor(() => expect(harness.declines()).toHaveLength(1), {
         timeout: 8_000,
@@ -292,14 +315,20 @@ describe("ChatView sending while an approval waits (full app)", () => {
     }
   });
 
-  it("keeps the draft when the approval appeared just before the send", async () => {
+  it("keeps the draft when another approval appeared just before the send", async () => {
     const harness = await mountThreadWaitingOnApproval({});
     try {
-      await sendFromComposer("Meant for later");
+      await waitUntilApprovalReadable();
+      await chooseSomethingElse();
+      useComposerDraftStore.getState().setPrompt(THREAD_REF, "Meant for the first");
+      await waitForComposerText("Meant for the first");
+      harness.openApproval("req-just-now");
+      await expect.element(page.getByText("1 of 2")).toBeVisible();
+      await sendFromComposer("Meant for the first");
       await expect.element(page.getByText("An approval just arrived")).toBeVisible();
       expect(harness.declines()).toEqual([]);
       expect(queued()).toEqual([]);
-      expect(draftPrompt()).toBe("Meant for later");
+      expect(draftPrompt()).toBe("Meant for the first");
     } finally {
       await harness.cleanup();
     }
@@ -309,6 +338,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     const harness = await mountThreadWaitingOnApproval({ failDecline: true });
     try {
       await waitUntilApprovalReadable();
+      await chooseSomethingElse();
       await sendFromComposer("Try another way");
       await expect.element(page.getByText("Couldn't decline the approval")).toBeVisible();
       expect(harness.steers()).toEqual([]);
@@ -323,6 +353,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     const harness = await mountThreadWaitingOnApproval({});
     try {
       await waitUntilApprovalReadable();
+      await chooseSomethingElse();
       await sendFromComposer("First thought");
       await vi.waitFor(() => expect(harness.declines()).toHaveLength(1), {
         timeout: 8_000,
@@ -355,6 +386,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     try {
       await vi.waitFor(() => expect(addFileReference()).toBe("added"));
       await waitUntilApprovalReadable();
+      await chooseSomethingElse();
       await sendFromComposer("Use the cache instead");
       await vi.waitFor(() => expect(harness.declines()).toHaveLength(1), {
         timeout: 8_000,
@@ -391,6 +423,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     )}`;
     try {
       await waitUntilApprovalReadable();
+      await chooseSomethingElse();
       await sendFromComposer(prompt);
       // The chip stays a chip in the draft the approval holds.
       await expect
@@ -419,6 +452,7 @@ describe("ChatView sending while an approval waits (full app)", () => {
     const harness = await mountThreadWaitingOnApproval({});
     try {
       await waitUntilApprovalReadable();
+      await chooseSomethingElse();
       await sendFromComposer("First thought");
       await vi.waitFor(() => expect(harness.declines()).toHaveLength(1), {
         timeout: 8_000,
@@ -442,14 +476,11 @@ describe("ChatView sending while an approval waits (full app)", () => {
     const harness = await mountThreadWaitingOnApproval({ sessionRuntime: "runtime-restarted" });
     try {
       const editor = await waitForComposerEditor();
-      await vi.waitFor(() =>
-        expect(editor.getAttribute("aria-placeholder") ?? editor.textContent).toContain(
-          "Queue a follow-up",
-        ),
-      );
+      await vi.waitFor(() => expect(placeholderOf(editor)).toContain("Add something for later"));
       useComposerDraftStore.getState().setPrompt(THREAD_REF, "Carry on");
       await waitForComposerText("Carry on");
-      expect(page.getByRole("button", { name: "Decline and redirect" }).elements()).toEqual([]);
+      await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
+      expect(page.getByRole("button", { name: "Do something else" }).elements()).toEqual([]);
 
       await waitUntilApprovalReadable();
       await sendFromComposer("Carry on");
@@ -462,16 +493,31 @@ describe("ChatView sending while an approval waits (full app)", () => {
     }
   });
 
-  it("queues with the alternate shortcut and leaves the approval alone", async () => {
+  it("keeps a message a message while an approval waits, and leaves the approval alone", async () => {
     const harness = await mountThreadWaitingOnApproval({});
     try {
       await waitUntilApprovalReadable();
-      await sendFromComposer("After you're done", { invert: true });
+      await sendFromComposer("After you're done");
       await vi.waitFor(() => expect(queued()).toHaveLength(1), { timeout: 8_000, interval: 16 });
       await waitForLayout();
       expect(harness.declines()).toEqual([]);
       expect(harness.steers()).toEqual([]);
       await expect.element(page.getByRole("button", { name: "Allow once" })).toBeEnabled();
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  it("queues with the alternate shortcut even when the approval was aimed at", async () => {
+    const harness = await mountThreadWaitingOnApproval({});
+    try {
+      await waitUntilApprovalReadable();
+      await chooseSomethingElse();
+      await sendFromComposer("After you're done", { invert: true });
+      await vi.waitFor(() => expect(queued()).toHaveLength(1), { timeout: 8_000, interval: 16 });
+      await waitForLayout();
+      expect(harness.declines()).toEqual([]);
+      expect(harness.steers()).toEqual([]);
     } finally {
       await harness.cleanup();
     }

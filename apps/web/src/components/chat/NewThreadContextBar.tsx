@@ -22,12 +22,12 @@ export interface NewThreadContextBarProps {
 
 /**
  * The row of pills directly above the new-thread composer: a Temporary button
- * and a one-click "New worktree" switch on the left, and the
+ * and a one-click "New worktree" button on the left, and the
  * device the thread runs on at the right.
  *
- * The switch only flips between the project root and a new worktree; existing
+ * The button only flips between the project root and a new worktree; existing
  * worktrees and the base to branch from stay in the "Work in …" sentence, which
- * reads the same draft fields and so follows the switch.
+ * reads the same draft fields and so follows it.
  */
 export function NewThreadContextBar({
   draftId,
@@ -86,19 +86,16 @@ export function NewThreadContextBar({
         {canToggle ? (
           <button
             type="button"
-            role="switch"
-            aria-checked={newWorktree}
+            aria-pressed={newWorktree}
             aria-label="New worktree"
             title={
               newWorktree
                 ? "The worktree is created from the chosen base when you send"
                 : "Run this thread in a new worktree"
             }
-            data-on={newWorktree}
-            className="new-thread-pill new-thread-worktree-toggle"
+            className="new-thread-pill new-thread-toggle-pill"
             onClick={toggleNewWorktree}
           >
-            <span aria-hidden className="new-thread-worktree-switch" />
             <svg
               aria-hidden
               viewBox="0 0 24 24"

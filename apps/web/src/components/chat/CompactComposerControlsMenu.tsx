@@ -50,7 +50,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             size="icon-xs"
             variant="ghost"
             className={cn(
-              "shrink-0 text-muted-foreground/70 hover:text-foreground/80",
+              "composer-when-room shrink-0 text-muted-foreground/70 hover:text-foreground/80",
               props.runtimeMode === "full-access"
                 ? "text-orange-700 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300"
                 : undefined,

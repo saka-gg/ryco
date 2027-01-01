@@ -12,7 +12,11 @@ import {
 import type { ExtraProps } from "react-markdown";
 import { cn } from "~/lib/utils";
 import { ExpandedImageModal } from "../chat/ExpandedImageDialog";
-import type { ExpandedImageItem, ExpandedImagePreview } from "../chat/ExpandedImagePreview";
+import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
+import {
+  buildMarkdownImagePreview,
+  EXPANDABLE_IMAGE_ATTRIBUTE,
+} from "../chat/markdownImagePreview";
 
 /**
  * Images in rendered Markdown (pull request, issue and comment bodies). Each
@@ -24,9 +28,6 @@ import type { ExpandedImageItem, ExpandedImagePreview } from "../chat/ExpandedIm
  * in the browser rather than a broken-image icon.
  */
 
-/** Marks the wrapper of an expandable image; the gallery is built from these. */
-const EXPANDABLE_IMAGE_ATTRIBUTE = "data-markdown-image-expand";
-
 interface MarkdownImageGallery {
   open(trigger: HTMLElement): void;
 }
@@ -36,48 +37,6 @@ const MarkdownImageGalleryContext = createContext<MarkdownImageGallery | null>(n
 const InsideLinkContext = createContext(false);
 /** Set inside `<picture>`, whose `<img>` must stay its direct child. */
 const InsidePictureContext = createContext(false);
-
-function imageName(image: HTMLImageElement): string {
-  const alt = image.alt.trim();
-  if (alt) return alt;
-  try {
-    const segment = new URL(image.currentSrc || image.src).pathname.split("/").pop();
-    if (segment) return decodeURIComponent(segment);
-  } catch {
-    // An unparsable source keeps the generic name.
-  }
-  return "Image";
-}
-
-function expandedImageItem(image: HTMLImageElement): ExpandedImageItem {
-  return {
-    // `currentSrc` is the source a `<picture>` actually chose.
-    src: image.currentSrc || image.src,
-    name: imageName(image),
-    ...(image.naturalWidth > 0 && image.naturalHeight > 0
-      ? { width: image.naturalWidth, height: image.naturalHeight }
-      : {}),
-  };
-}
-
-/** Builds the preview for a clicked image from every expandable image in `container`. */
-export function buildMarkdownImagePreview(
-  container: HTMLElement,
-  trigger: HTMLElement,
-): ExpandedImagePreview | null {
-  const triggers = Array.from(
-    container.querySelectorAll<HTMLElement>(`[${EXPANDABLE_IMAGE_ATTRIBUTE}]`),
-  );
-  const images: ExpandedImageItem[] = [];
-  let index = -1;
-  for (const candidate of triggers) {
-    const image = candidate.querySelector("img");
-    if (!image || !(image.currentSrc || image.src)) continue;
-    if (candidate === trigger) index = images.length;
-    images.push(expandedImageItem(image));
-  }
-  return index < 0 ? null : { images, index };
-}
 
 /** Hosts the expanded preview for the images rendered inside `container`. */
 export function MarkdownImageGallery({

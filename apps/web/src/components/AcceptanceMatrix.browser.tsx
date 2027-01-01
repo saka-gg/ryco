@@ -654,6 +654,7 @@ const SUITE_FILES = {
   PRC: "./shell/phone/PhoneReachability.browser.tsx",
   CS: "./shell/phone/ContextMenuActionSheetHost.browser.tsx",
   AC: "./chat/ApprovalCard.browser.tsx",
+  DA: "./composerDeck/ComposerDeck.asks.browser.tsx",
   MT: "./chat/MessageTouchActions.browser.tsx",
   CB: "./chat/ComposerBannerStack.browser.tsx",
   WP: "./ThreadWorkspacePanel.browser.tsx",
@@ -833,8 +834,8 @@ const PROVING_TESTS: readonly ProvingCell[] = [
   },
   {
     cell: "approval desktop",
-    file: "AC",
-    test: "keeps the expand affordance off the desktop tier and renders a single inline action set",
+    file: "DA",
+    test: "says what would run, and answers as the request on screen",
   },
   {
     cell: "diff @320",

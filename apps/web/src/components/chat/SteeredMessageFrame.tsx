@@ -14,9 +14,14 @@ import {
   type MessagesTimelineRow,
   type SteeredMessageJoin,
 } from "./MessagesTimeline.logic";
+import { takeSendFlight } from "./sendFlight";
 
-/** Longer than the entrances in index.css (`steer-enter`, `timeline-send`). */
-const ENTRANCE_MS = 700;
+/**
+ * A little longer than the entrances in index.css (`steer-enter`, `timeline-send`), and no more:
+ * the list puts its rows in reading order shortly after, and an element that moves in the
+ * document plays its animation again.
+ */
+const ENTRANCE_MS = 380;
 
 const NONE_ENTERING: ReadonlySet<string> = new Set();
 
@@ -87,9 +92,24 @@ export function UserMessageFrame(props: {
   children: ReactNode;
 }) {
   const { join, entering } = props;
-  if (join === undefined) return <div className="flex justify-end">{props.children}</div>;
+  const frame = useRef<HTMLDivElement>(null);
+  const breakOff = useRef<(() => void) | undefined>(undefined);
+  // Before it paints in place: one that was just typed comes from the prompt.
+  useLayoutEffect(() => {
+    if (!entering) return;
+    const bubble = frame.current?.querySelector<HTMLElement>("[data-user-message-bubble]");
+    if (bubble) breakOff.current = takeSendFlight(bubble);
+  }, [entering]);
+  useLayoutEffect(() => () => breakOff.current?.(), []);
+  if (join === undefined) {
+    return (
+      <div ref={frame} className="flex justify-end">
+        {props.children}
+      </div>
+    );
+  }
   return (
-    <div className={cn(entering && "steer-enter")} data-steered-message={join.state}>
+    <div ref={frame} className={cn(entering && "steer-enter")} data-steered-message={join.state}>
       <div className="flex justify-end">{props.children}</div>
     </div>
   );

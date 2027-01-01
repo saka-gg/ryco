@@ -296,7 +296,8 @@ export interface UseComposerImageAttachmentsParams {
   runtimeMode: RuntimeMode;
   selectedProvider: ProviderDriverKind;
   gitCwd: string | null;
-  pendingUserInputCount: number;
+  /** What is written answers a question, which takes text only. */
+  answersQuestion: boolean;
   composerImagesRef: React.MutableRefObject<ComposerImageAttachment[]>;
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
@@ -359,7 +360,7 @@ export function useComposerImageAttachments(
     runtimeMode,
     selectedProvider,
     gitCwd,
-    pendingUserInputCount,
+    answersQuestion,
     composerImagesRef,
     editorRef,
     setThreadError,
@@ -485,7 +486,7 @@ export function useComposerImageAttachments(
   const addDirectComposerAttachments = useCallback(
     async (files: File[], attachmentIds?: ReadonlyArray<string | undefined>): Promise<string[]> => {
       if (!activeThreadId || files.length === 0) return [];
-      if (pendingUserInputCount > 0) {
+      if (answersQuestion) {
         toastManager.add({
           type: "error",
           title: "Attach files after answering plan questions.",
@@ -515,7 +516,7 @@ export function useComposerImageAttachments(
       activeThreadId,
       addPlannedComposerAttachments,
       fileUploadMaxBytes,
-      pendingUserInputCount,
+      answersQuestion,
       readPlannedAttachments,
       setThreadError,
       shrinkAndAddComposerImages,
@@ -700,7 +701,7 @@ export function useComposerImageAttachments(
       const disposition = resolvePastedTextDisposition({
         text: paste.text,
         // A plan question's answer is the editor's text.
-        canAttach: activeThreadId !== null && pendingUserInputCount === 0,
+        canAttach: activeThreadId !== null && !answersQuestion,
         pasteAsText: paste.pasteAsText,
         wouldExceedInputLimit,
       });
@@ -746,7 +747,7 @@ export function useComposerImageAttachments(
       addPlannedComposerAttachments,
       composerImagesRef,
       fileUploadMaxBytes,
-      pendingUserInputCount,
+      answersQuestion,
       readPlannedAttachments,
       selectedProvider,
       setThreadError,

@@ -16,7 +16,8 @@ import { render } from "vitest-browser-react";
 import { deriveAgentPanelModel, deriveThreadSubagents } from "../threadWorkspaceViewModel";
 import { makeRuntimeAgent } from "./agents/agentRosterTestFixtures";
 import { agentStopRequests } from "./agents/agentStopRequests";
-import { LiveWorkDock, makeThreadLiveWork } from "./delegation/threadLiveWorkTestFixtures";
+import { TestDeck } from "./composerDeck/composerDeckTestFixtures";
+import { makeThreadLiveWork } from "./delegation/threadLiveWorkTestFixtures";
 import { AgentsPanel } from "./AgentsPanel";
 
 function rowIds(): string[] {
@@ -54,29 +55,34 @@ describe("AgentsPanel", () => {
   });
 
   it("separates background navigation from stopping and identifies waiting agents", async () => {
-    const onOpenAgents = vi.fn();
+    const onOpenAgent = vi.fn();
     const onStop = vi.fn();
     const agentPanelModel = deriveAgentPanelModel({
       agents: [makeRuntimeAgent("a"), makeRuntimeAgent("b", { status: "waiting" })],
     });
     mounted = await render(
-      <LiveWorkDock
+      <TestDeck
         liveWork={makeThreadLiveWork({
           liveness: "working",
           agentPanelModel,
-          onOpenAgents,
+          onOpenAgent,
           onStopAll: onStop,
         })}
       />,
     );
-    await page.getByRole("button", { name: /2 agents working · 1 waiting/ }).click();
-    await page.getByRole("button", { name: "Open Agents" }).click();
-    expect(onOpenAgents).toHaveBeenCalledOnce();
+    await page.getByRole("button", { name: /^2 agents/ }).click();
+    const agents = page.getByRole("list", { name: "Agents" });
+    await expect.element(agents.getByText("Waiting")).toBeVisible();
+    await agents
+      .getByRole("button", { name: /^Open / })
+      .first()
+      .click();
+    expect(onOpenAgent).toHaveBeenCalledExactlyOnceWith("a");
     expect(onStop).not.toHaveBeenCalled();
     await page.getByRole("button", { name: "Stop all", exact: true }).click();
     expect(onStop).toHaveBeenCalledOnce();
     await mounted.rerender(
-      <LiveWorkDock
+      <TestDeck
         liveWork={makeThreadLiveWork({
           liveness: "monitoring",
           onStopAll: onStop,
@@ -84,9 +90,7 @@ describe("AgentsPanel", () => {
         })}
       />,
     );
-    await expect
-      .element(page.getByRole("button", { name: "Monitoring in the background" }))
-      .toBeVisible();
+    await page.getByRole("button", { name: "Monitoring in the background" }).click();
     await expect.element(page.getByRole("button", { name: "Stopping…" })).toBeDisabled();
   });
 

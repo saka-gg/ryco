@@ -105,7 +105,7 @@ import { type ComposerCommandKey, type ComposerPromptEditorHandle } from "../Com
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { useLiveThreadModelSelection } from "./liveThreadModelSelection";
-import { ApprovalCard, ApprovalCardSlot } from "./ApprovalCard";
+import { ApprovalCard } from "./ApprovalCard";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import {
@@ -116,10 +116,20 @@ import {
   getProviderModelTuningSummary,
 } from "./composerProviderState";
 import { ComposerPromptShell } from "./ComposerPromptShell";
+import type { ComposerFollowUps } from "./ComposerSendControls";
+import "../composerDeck/composerLow.css";
+import { ComposerShapeMotion } from "../composerDeck/ComposerShapeMotion";
 import { readPromptSuggestionKey } from "./promptSuggestionKey";
+import { armSendFlight } from "./sendFlight";
 import { usePromptSuggestion } from "./usePromptSuggestion";
 import { ComposerTaskChip } from "../tasks/ComposerTaskChip";
-import { describeRunningFollowUp, modEnterSends, resolveComposerEnter } from "./composerFollowUp";
+import {
+  describeRunningFollowUp,
+  followUpInvertShortcutLabel,
+  modEnterSends,
+  resolveComposerEnter,
+  sendShortcutLabel,
+} from "./composerFollowUp";
 import { useSendShortcut } from "./useSendShortcut";
 import {
   LazyComposerPendingUserInputPanel,
@@ -128,7 +138,8 @@ import {
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
 import { useLazyComponentReady } from "../../lib/preloadableLazy";
 import { notifySurfaceLoadFailure } from "../ui/surfaceLoadFailure";
-import { LazyComposerStashPicker, LazyDelegationDock } from "./chatViewLazySurfaces";
+import { LazyComposerDeck, LazyComposerStashPicker } from "./chatViewLazySurfaces";
+import { useAnswerTarget } from "../composerDeck/answerTarget";
 import { useComposerImageAttachments } from "./useComposerImageAttachments";
 import {
   captureWindowIntoComposer,
@@ -172,11 +183,12 @@ import { isTerminalFocused } from "../../lib/terminalFocus";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { PendingContextHandoffChip, PendingForkHandoffChip } from "./PendingContextHandoffChip";
-import { ComposerGoalHeader } from "./ComposerGoalHeader";
 import { derivePendingComposerHandoff, derivePendingContextHandoff } from "./pendingContextHandoff";
 import {
   extendReplacementRangeForTrailingSpace,
   formatStashImageNames,
+  isBetweenComposerControls,
+  isComposerEditorElement,
   isInsideComposerFloatingLayer,
   mergeStashedPrompt,
   revokeUnreferencedStashPreviewUrls,
@@ -206,6 +218,18 @@ export type {
 // Component
 // --------------------------------------------------------------------------
 
+const NO_APPROVALS: ChatComposerProps["pendingApprovals"] = [];
+const NO_USER_INPUTS: ChatComposerProps["pendingUserInputs"] = [];
+const followUpAction = (action: "queue" | "steer", steerRestarts: boolean) =>
+  action === "queue"
+    ? { label: "Queue", title: "Send this when the turn ends" }
+    : {
+        label: "Steer",
+        title: steerRestarts
+          ? "Stop the running turn and send this next"
+          : "Send this into the running turn",
+      };
+
 export const ChatComposer = memo(
   forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer(props, ref) {
     usePerfMark("ChatComposer");
@@ -220,7 +244,6 @@ export const ChatComposer = memo(
       activeThreadSessionProviderInstanceId,
       activeThreadStarted,
       isServerThread,
-      activeThreadGoal,
       phase,
       isConnecting,
       isSendBusy,
@@ -230,11 +253,11 @@ export const ChatComposer = memo(
       isPreparingWorktree,
       isWorktreeSetupRunning = false,
       environmentUnavailable,
-      activePendingApproval,
-      pendingApprovals,
-      pendingUserInputs,
-      activePendingProgress,
-      activePendingResolvedAnswers,
+      activePendingApproval: threadPendingApproval,
+      pendingApprovals: threadPendingApprovals,
+      pendingUserInputs: threadPendingUserInputs,
+      activePendingProgress: threadPendingProgress,
+      activePendingResolvedAnswers: threadPendingResolvedAnswers,
       activePendingIsResponding,
       activePendingDraftAnswers,
       activePendingQuestionIndex,
@@ -256,7 +279,6 @@ export const ChatComposer = memo(
       activeLatestTurn,
       compactNow,
       phoneThreadDock,
-      delegationDock,
       resolvedTheme,
       settings,
       keybindings,
@@ -281,6 +303,7 @@ export const ChatComposer = memo(
       onPreviousActivePendingUserInputQuestion,
       onChangeActivePendingUserInputCustomAnswer,
       onProviderModelSelect,
+      onCancelContextHandoff,
       toggleInteractionMode,
       handleRuntimeModeChange,
       handleInteractionModeChange,
@@ -289,11 +312,6 @@ export const ChatComposer = memo(
       scheduleComposerFocus,
       setThreadError,
       onExpandImage,
-      onGoalBudgetChange,
-      onRetryGoal,
-      onEditGoal,
-      onGoalStatusChange,
-      onClearGoal,
     } = props;
 
     // ------------------------------------------------------------------
@@ -536,6 +554,22 @@ export const ChatComposer = memo(
     // the Build-mode lock is off, so toggling the setting would change the
     // component's hook count mid-flight and tear down the tree.
     const presentationTier = usePresentationTier();
+    // Off the frozen phone tier the deck above the message asks and is answered there. The
+    // message stays a message, unless the reader aimed it at one of those.
+    const asksInComposer = presentationTier === "phone";
+    const answerThreadKey =
+      asksInComposer || typeof composerDraftTarget === "string"
+        ? null
+        : scopedThreadKey(composerDraftTarget);
+    const answerTarget = useAnswerTarget(answerThreadKey);
+    const composerAnswers =
+      answerTarget === null ? null : answerTarget.kind === "approval" ? "approval" : "text";
+    const activePendingApproval = asksInComposer ? threadPendingApproval : null;
+    const pendingApprovals =
+      asksInComposer || answerTarget?.kind === "approval" ? threadPendingApprovals : NO_APPROVALS;
+    const pendingUserInputs = asksInComposer ? threadPendingUserInputs : NO_USER_INPUTS;
+    const activePendingProgress = asksInComposer ? threadPendingProgress : null;
+    const activePendingResolvedAnswers = asksInComposer ? threadPendingResolvedAnswers : null;
     // The web phone tier is frozen (see AGENTS.md): the Build-mode lock only
     // applies to non-phone presentation tiers.
     const enforceBuildMode = alwaysUseBuildMode && presentationTier !== "phone";
@@ -705,6 +739,11 @@ export const ChatComposer = memo(
     const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
     const [isComposerFocused, setIsComposerFocused] = useState(false);
     const [isReadingChat, setIsReadingChat] = useState(false);
+    // Off the phone tier: the editor was focused, and focus has not left the composer since. Using
+    // a control of the one line does not count, so its menus open without it growing under them.
+    const [isWriting, setIsWriting] = useState(false);
+    // A menu opened with the mouse while writing gives the keyboard back to the text, not its button.
+    const resumesWritingRef = useRef(false);
     const [isStashPickerOpen, setIsStashPickerOpen] = useState(false);
     // The collapse-to-pill behavior follows the presentation tier (not the
     // old <640 px query), so 640-767 px viewports and coarse-pointer
@@ -719,12 +758,9 @@ export const ChatComposer = memo(
     const stashPickerReady = useLazyComponentReady(LazyComposerStashPicker, isStashPickerOpen, {
       onLoadError: (error, retry) => notifySurfaceLoadFailure("stash list", error, retry),
     });
-    const delegationDockReady = useLazyComponentReady(LazyDelegationDock, delegationDock !== null, {
-      onLoadError: (error, retry) => notifySurfaceLoadFailure("delegation dock", error, retry),
+    const deckReady = useLazyComponentReady(LazyComposerDeck, !isMobileViewport, {
+      onLoadError: (error, retry) => notifySurfaceLoadFailure("composer deck", error, retry),
     });
-    // The dock decides whether it has anything to show; the prompt below
-    // tightens its top padding under any header.
-    const [delegationDockPresent, setDelegationDockPresent] = useState(false);
     const pendingContextHandoff = useMemo(
       () =>
         derivePendingContextHandoff({
@@ -942,26 +978,16 @@ export const ChatComposer = memo(
     const isComposerApprovalLocked =
       isComposerApprovalState && (!followUpSurfaceAllowsSteer || pendingUserInputs.length > 0);
     const activePendingUserInput = pendingUserInputs[0] ?? null;
-    const showGoalHeader =
-      !isMobileViewport &&
-      activeThreadGoal != null &&
-      !isComposerApprovalState &&
-      pendingUserInputs.length === 0 &&
-      !(showPlanFollowUpPrompt && activeProposedPlan !== null);
-    // Off the frozen phone tier an agent's question is answered in the timeline; the editor takes
-    // an answer in the reader's own words.
-    const wantsQuestionPanel = pendingUserInputs.length > 0 && isMobileViewport;
+    const wantsQuestionPanel = pendingUserInputs.length > 0;
     const questionPanelReady = usePhoneThreadSurfaceReady(
       LazyComposerPendingUserInputPanel,
       wantsQuestionPanel,
     );
     const showsQuestionPanel = wantsQuestionPanel && questionPanelReady;
     const hasComposerHeader =
-      (delegationDock !== null && delegationDockPresent) ||
       isComposerApprovalState ||
       showsQuestionPanel ||
-      (showPlanFollowUpPrompt && activeProposedPlan !== null) ||
-      showGoalHeader;
+      (isMobileViewport && showPlanFollowUpPrompt && activeProposedPlan !== null);
     // Presentation flag only: the collapsed editor is the same always-mounted
     // editor, so this decides whether the compact send affordance renders
     // beside it — nothing is swapped in or out.
@@ -1833,12 +1859,17 @@ export const ChatComposer = memo(
 
     const submitComposer = useCallback(
       (event?: { preventDefault: () => void }, options?: ComposerSendOptions) => {
+        if (!isMobileViewport) {
+          armSendFlight(
+            composerSurfaceRef.current?.querySelector("[data-testid='composer-editor']") ?? null,
+          );
+        }
         onSend(event, options);
         if (shouldBlurMobileComposerOnSubmit()) {
           blurMobileComposerAfterSend();
         }
       },
-      [blurMobileComposerAfterSend, onSend, shouldBlurMobileComposerOnSubmit],
+      [blurMobileComposerAfterSend, isMobileViewport, onSend, shouldBlurMobileComposerOnSubmit],
     );
 
     // ------------------------------------------------------------------
@@ -1853,8 +1884,14 @@ export const ChatComposer = memo(
       if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || event.isComposing) {
         return false;
       }
-      // A waiting approval or question owns the composer's keys.
-      if (activePendingApproval !== null || pendingUserInputs.length > 0) return false;
+      // A waiting approval or question owns the composer's keys, as does an answer to one.
+      if (
+        activePendingApproval !== null ||
+        pendingUserInputs.length > 0 ||
+        composerAnswers !== null
+      ) {
+        return false;
+      }
       // Attachments and contexts make the composer not empty: a recalled prompt would be sent
       // with them, which is never what ArrowUp meant.
       if (
@@ -1918,7 +1955,13 @@ export const ChatComposer = memo(
         onComposerIntent?.("type");
         return applyPromptReplacement(0, 0, offeredPromptSuggestion);
       }
-      if (key === "Escape") return false;
+      if (key === "Escape") {
+        // The deck takes it once no menu is open: an answer aimed at it, then what it shows.
+        if (isMobileViewport || event.defaultPrevented || !composerMenuOpenRef.current)
+          return false;
+        setComposerTrigger(null);
+        return true;
+      }
       if (menuIsActive) {
         const currentItems = composerMenuItemsRef.current;
         const selectedItem = activeComposerMenuItemRef.current ?? currentItems[0];
@@ -1987,8 +2030,6 @@ export const ChatComposer = memo(
         followUpBehavior: settings.followUpBehavior,
         steerUnavailableReason,
         surfaceAllowsSteer: followUpSurfaceAllowsSteer,
-        sendShortcut: composerSendShortcut,
-        steerRestarts: followUpSteerRestarts,
         // The same decision the send makes, from the same inputs.
         approvalRedirect: resolveApprovalRedirect({
           approvals: pendingApprovals,
@@ -2005,8 +2046,6 @@ export const ChatComposer = memo(
       activeRuntimeSessionId,
       activeTurnId,
       approvalRedirectedTurnId,
-      composerSendShortcut,
-      followUpSteerRestarts,
       followUpSurfaceAllowsSteer,
       getFollowUpSteerUnavailableReason,
       interactionMode,
@@ -2020,7 +2059,22 @@ export const ChatComposer = memo(
       settings.followUpBehavior,
       tokenMode,
     ]);
-    const runningFollowUpPlaceholder = runningFollowUp?.placeholder ?? null;
+    const composerFollowUps: ComposerFollowUps | null =
+      runningFollowUp === null
+        ? null
+        : {
+            primary: {
+              ...followUpAction(runningFollowUp.effective, followUpSteerRestarts),
+              shortcut: sendShortcutLabel(composerSendShortcut, prompt),
+            },
+            alternate: runningFollowUp.alternate
+              ? {
+                  ...followUpAction(runningFollowUp.alternate, followUpSteerRestarts),
+                  shortcut: followUpInvertShortcutLabel(composerSendShortcut),
+                }
+              : null,
+            onAlternate: () => submitComposer(undefined, { invertFollowUp: true }),
+          };
     // Sending now declines the waiting approvals and steers the message into the turn.
     const sendRedirectsApproval = runningFollowUp?.redirectsApproval === true;
     // Declining cannot be undone, so a redirect waits for its uploads before it is offered.
@@ -2055,7 +2109,7 @@ export const ChatComposer = memo(
       runtimeMode,
       selectedProvider,
       gitCwd,
-      pendingUserInputCount: pendingUserInputs.length,
+      answersQuestion: pendingUserInputs.length > 0 || composerAnswers === "text",
       composerImagesRef,
       editorRef: composerEditorRef,
       setThreadError,
@@ -2761,6 +2815,7 @@ export const ChatComposer = memo(
           return;
         }
         setIsComposerFocused(false);
+        setIsWriting(false);
         onComposerIntent?.("blur");
       });
     }, [onComposerIntent]);
@@ -2772,6 +2827,27 @@ export const ChatComposer = memo(
         }
       };
     }, []);
+
+    // ------------------------------------------------------------------
+    // One line or the open card
+    // ------------------------------------------------------------------
+    const restsInOneLine =
+      !isMobileViewport &&
+      activeThreadStarted &&
+      (isReadingChat || !isWriting) &&
+      !showPlanFollowUpPrompt &&
+      !composerMenuOpen &&
+      !isDragOverComposer &&
+      threadMentionDrop.verdict === null &&
+      workspaceFileDrop.verdict === null;
+    // While it listens it keeps the shape it had.
+    const [shapeBeforeDictation, setShapeBeforeDictation] = useState(restsInOneLine);
+    if (!dictation.active && shapeBeforeDictation !== restsInOneLine) {
+      setShapeBeforeDictation(restsInOneLine);
+    }
+    const isComposerCompact = dictation.active
+      ? activeThreadStarted && shapeBeforeDictation
+      : restsInOneLine;
 
     // ------------------------------------------------------------------
     // Imperative handle
@@ -2790,6 +2866,9 @@ export const ChatComposer = memo(
         focusAtEnd: () => {
           setIsReadingChat(false);
           if (paneFocusedRef.current) composerEditorRef.current?.focusAtEnd();
+        },
+        focusIfOpen: () => {
+          if (!isComposerCompact && paneFocusedRef.current) composerEditorRef.current?.focus();
         },
         focusAt: (cursor: number) => {
           setIsReadingChat(false);
@@ -2912,6 +2991,7 @@ export const ChatComposer = memo(
         composerImagesRef,
         composerTerminalContextsRef,
         composerFileReferencesRef,
+        isComposerCompact,
         isComposerModelPickerOpen,
         readComposerSnapshot,
         selectedModel,
@@ -2923,16 +3003,6 @@ export const ChatComposer = memo(
         setComposerDraftPrompt,
       ],
     );
-
-    const isComposerCompact =
-      !isMobileViewport &&
-      activeThreadStarted &&
-      (isReadingChat || !isComposerFocused) &&
-      !isComposerModelPickerOpen &&
-      !composerMenuOpen &&
-      !isDragOverComposer &&
-      threadMentionDrop.verdict === null &&
-      workspaceFileDrop.verdict === null;
 
     // Memoized: the footer is, and a fresh element would re-render it on every keystroke.
     const toolsMenuThreadId = isServerThread ? activeThreadId : null;
@@ -2948,7 +3018,6 @@ export const ChatComposer = memo(
           running={phase === "running"}
           disabled={!traitsMutationCapability.allowed}
           disabledReason={toolsMenuDisabledReason}
-          compact={isComposerFooterCompact}
         />
       ),
       [
@@ -2959,7 +3028,6 @@ export const ChatComposer = memo(
         phase,
         traitsMutationCapability.allowed,
         toolsMenuDisabledReason,
-        isComposerFooterCompact,
       ],
     );
 
@@ -2983,8 +3051,8 @@ export const ChatComposer = memo(
         {pendingHandoff ? (
           <div
             className={cn(
-              "mb-2 flex min-w-0 items-center px-4",
-              stashEntries.length > 0 && "pr-24",
+              "mb-2 flex min-w-0 items-center px-4 not-phone:justify-center",
+              stashEntries.length > 0 && "pr-24 not-phone:pl-24",
             )}
           >
             {pendingHandoff.kind === "fork" ? (
@@ -2993,6 +3061,7 @@ export const ChatComposer = memo(
               <PendingContextHandoffChip
                 source={pendingHandoff.source}
                 target={pendingHandoff.target}
+                onCancel={onCancelContextHandoff}
               />
             )}
           </div>
@@ -3018,8 +3087,31 @@ export const ChatComposer = memo(
           {...THREAD_MENTION_DROP_ZONE_PROPS}
           className={cn(
             "group relative rounded-3xl p-px transition-colors duration-200",
+            !isMobileViewport && "composer-frame",
             composerProviderState.composerFrameClassName,
           )}
+          onMouseDown={(event) => {
+            const { target, currentTarget } = event;
+            // A press in one of its menus arrives here too, through the React tree.
+            if (isMobileViewport || !(target instanceof Element) || !currentTarget.contains(target))
+              return;
+            const button = target.closest("button");
+            const writing =
+              document.activeElement?.matches("[contenteditable]") === true &&
+              composerSurfaceRef.current?.contains(document.activeElement) === true;
+            resumesWritingRef.current =
+              writing && !isComposerCompact && button?.hasAttribute("aria-haspopup") === true;
+            // Pressing a control while writing leaves the cursor in the text: otherwise the card
+            // would fold up, and move, under the press. So does a press between the controls.
+            if (
+              button
+                ? writing
+                : composerSurfaceRef.current?.contains(target) === true &&
+                  isBetweenComposerControls(target)
+            ) {
+              event.preventDefault();
+            }
+          }}
           onDragEnter={onComposerDragEnter}
           onDragOver={(event) => {
             if (threadMentionDrop.onDragOver(event) || workspaceFileDrop.onDragOver(event)) return;
@@ -3047,11 +3139,20 @@ export const ChatComposer = memo(
               label={workspaceFileDropLabel(workspaceFileDrop.verdict)}
             />
           ) : null}
+          {!isMobileViewport && deckReady ? <LazyComposerDeck /> : null}
           <div
             ref={composerSurfaceRef}
+            tabIndex={!isMobileViewport && isComposerEditorDisabled ? -1 : undefined}
             data-chat-composer-compact={!isMobileViewport ? String(isComposerCompact) : undefined}
-            onPointerDownCapture={() => setIsReadingChat(false)}
-            onKeyDownCapture={() => setIsReadingChat(false)}
+            onPointerDownCapture={(event) => {
+              const { target, currentTarget } = event;
+              if (!(target instanceof Element) || !currentTarget.contains(target)) return;
+              if (target.closest("button") === null) setIsReadingChat(false);
+            }}
+            onKeyDownCapture={(event) => {
+              if (event.key === "Tab") resumesWritingRef.current = false;
+              if (isComposerEditorElement(event.target)) setIsReadingChat(false);
+            }}
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               // A tonal plate with the dialogs' material: the same alpha and
@@ -3060,9 +3161,14 @@ export const ChatComposer = memo(
               // the pointer crosses this surface constantly and a hover tint
               // read as flicker — nor on focus; only a drag-over tints it,
               // because that one has to read as a drop target.
-              "app-composer-surface rounded-[max(0px,calc(var(--radius-3xl)-2px))] border-0 outline-none transition-[background-color,box-shadow] duration-(--app-motion-duration-pop) ease-(--app-motion-ease)",
+              "app-composer-surface border-0 outline-none",
+              isMobileViewport
+                ? "rounded-[max(0px,calc(var(--radius-3xl)-2px))] transition-[background-color,box-shadow] duration-(--app-motion-duration-pop) ease-(--app-motion-ease)"
+                : "composer-low",
               isDragOverComposer || isMentionDragOver
-                ? "bg-[color-mix(in_srgb,var(--accent)_38%,var(--app-composer-surface))] ring-1 ring-inset ring-primary/45"
+                ? isMobileViewport
+                  ? "bg-[color-mix(in_srgb,var(--accent)_38%,var(--app-composer-surface))] ring-1 ring-inset ring-primary/45"
+                  : "composer-over"
                 : null,
               environmentUnavailable ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
@@ -3093,13 +3199,56 @@ export const ChatComposer = memo(
                 composerBlurFrameRef.current = null;
               }
               setIsComposerFocused(true);
-              setIsReadingChat(false);
+              if (
+                isComposerEditorElement(activeElement) ||
+                // Text that is switched off takes no focus: the card takes it instead, and the
+                // keyboard opens the card from any of its controls.
+                (isComposerEditorDisabled &&
+                  (activeElement === event.currentTarget ||
+                    activeElement.matches(":focus-visible")))
+              ) {
+                resumesWritingRef.current = false;
+                setIsWriting(true);
+                setIsReadingChat(false);
+              } else if (
+                resumesWritingRef.current &&
+                event.currentTarget.contains(activeElement) &&
+                activeElement.getAttribute("aria-expanded") !== "true"
+              ) {
+                resumesWritingRef.current = false;
+                window.requestAnimationFrame(() => composerEditorRef.current?.focus());
+              }
               onComposerIntent?.("focus");
             }}
             onBlurCapture={() => {
               scheduleComposerCollapseCheck();
             }}
             onClick={(event) => {
+              if (!isMobileViewport) {
+                // The whole card is the text field, between its controls too.
+                if (
+                  isComposerEditorDisabled &&
+                  event.target instanceof Element &&
+                  event.currentTarget.contains(event.target) &&
+                  (isComposerEditorElement(event.target) || isBetweenComposerControls(event.target))
+                ) {
+                  event.currentTarget.focus();
+                  return;
+                }
+                if (
+                  !dictation.active &&
+                  event.target instanceof Element &&
+                  event.currentTarget.contains(event.target) &&
+                  isBetweenComposerControls(event.target) &&
+                  !(
+                    isComposerEditorElement(document.activeElement) &&
+                    event.currentTarget.contains(document.activeElement)
+                  )
+                ) {
+                  composerEditorRef.current?.focus();
+                }
+                return;
+              }
               // Normal case: the collapsed editor is the tap target and the
               // browser focuses it natively, which expands through
               // onFocusCapture. A disabled editor is `contenteditable="false"`
@@ -3121,41 +3270,24 @@ export const ChatComposer = memo(
               setIsComposerFocused(true);
             }}
           >
-            {/* Above the thread's own header: delegated work stays in view
-                while this thread asks for approval or input. */}
-            {delegationDock && delegationDockReady ? (
-              <LazyDelegationDock
-                key={`${delegationDock.environmentId}:${delegationDock.threadId}`}
-                environmentId={delegationDock.environmentId}
-                threadId={delegationDock.threadId}
-                onPresenceChange={setDelegationDockPresent}
+            {isMobileViewport ? null : (
+              <ComposerShapeMotion
+                card={composerSurfaceRef}
+                compact={isComposerCompact}
+                scope={composerTargetKey(composerDraftTarget)}
               />
-            ) : null}
-            {!isMobileViewport ? (
-              <ApprovalCardSlot
-                environmentId={environmentId}
-                approval={activePendingApproval}
-                pendingCount={pendingApprovals.length}
-                isResponding={
-                  activePendingApproval !== null &&
-                  respondingRequestIds.includes(activePendingApproval.requestId)
-                }
-                onRespondToApproval={onRespondToApproval}
-              />
-            ) : null}
-            {!isComposerCollapsedMobile &&
-              (activePendingApproval ? (
-                !isMobileViewport ? null : (
-                  <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">
-                    <ApprovalCard
-                      environmentId={environmentId}
-                      approval={activePendingApproval}
-                      pendingCount={pendingApprovals.length}
-                      isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                      onRespondToApproval={onRespondToApproval}
-                    />
-                  </div>
-                )
+            )}
+            {isMobileViewport && !isComposerCollapsedMobile ? (
+              activePendingApproval ? (
+                <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">
+                  <ApprovalCard
+                    environmentId={environmentId}
+                    approval={activePendingApproval}
+                    pendingCount={pendingApprovals.length}
+                    isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
+                    onRespondToApproval={onRespondToApproval}
+                  />
+                </div>
               ) : showsQuestionPanel ? (
                 <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">
                   <LazyComposerPendingUserInputPanel
@@ -3174,17 +3306,8 @@ export const ChatComposer = memo(
                     planTitle={proposedPlanTitle(activeProposedPlan.planMarkdown) ?? null}
                   />
                 </div>
-              ) : showGoalHeader && activeThreadGoal ? (
-                <ComposerGoalHeader
-                  goal={activeThreadGoal}
-                  isRunning={phase === "running"}
-                  onBudgetChange={onGoalBudgetChange}
-                  onRetry={onRetryGoal}
-                  onEdit={onEditGoal}
-                  onStatusChange={onGoalStatusChange}
-                  onClear={onClearGoal}
-                />
-              ) : null)}
+              ) : null
+            ) : null}
 
             {isComposerCollapsedMobile && activePendingApproval ? (
               <div
@@ -3272,8 +3395,12 @@ export const ChatComposer = memo(
                   : scopedThreadKey(composerDraftTarget)
               }
               environmentId={environmentId}
+              isPhoneTier={isMobileViewport}
               isComposerCollapsedMobile={isComposerCollapsedMobile}
               hasComposerHeader={hasComposerHeader}
+              answers={composerAnswers}
+              dictation={dictation}
+              threadStarted={activeThreadStarted}
               isApprovalLocked={isComposerApprovalLocked}
               resolvedTheme={resolvedTheme}
               composerMenuOpen={composerMenuOpen}
@@ -3313,7 +3440,7 @@ export const ChatComposer = memo(
               activeProposedPlan={activeProposedPlan}
               environmentUnavailable={environmentUnavailable}
               phase={phase}
-              runningFollowUpPlaceholder={runningFollowUpPlaceholder}
+              runningFollowUpEffect={runningFollowUp?.effective ?? null}
               promptSuggestion={offeredPromptSuggestion}
               isConnecting={isConnecting}
               isEditorDisabled={isComposerEditorDisabled}
@@ -3410,6 +3537,8 @@ export const ChatComposer = memo(
                 isPreparingWorktree={isPreparingWorktree}
                 hasSendableContent={composerHasSendableContent && !redirectWaitsForUploads}
                 sendRedirectsApproval={sendRedirectsApproval}
+                followUps={composerFollowUps}
+                answers={composerAnswers}
                 sendDisabledReason={primarySendBlockedReason}
                 sendsQueueUntilReady={primaryCaption}
                 mutationUnavailableReason={mutationUnavailableReason}

@@ -1,22 +1,17 @@
 import "../../index.css";
 
-import { ApprovalRequestId, EnvironmentId, MessageId, TurnId } from "@ryco/contracts";
-import { useEffect, useState } from "react";
+import { EnvironmentId, MessageId, TurnId } from "@ryco/contracts";
 import { page } from "vite-plus/test/browser";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
 import { syncDocumentPresentationTier } from "../../lib/presentationTier";
-import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import type { ChatImageAttachment } from "../../types";
-import { ApprovalCardSlot } from "./ApprovalCard";
 import { ContextCompactionRow } from "./ContextCompactionRow";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
-import { PendingQuestionRow } from "./QuestionBlock";
 import { ImageChoiceCtx, SentImages, TimelineImages, type ImageChoice } from "./TimelineImages";
 import { UsageLimitPauseCtx, UsageLimitRow } from "./UsageLimitRow";
 import type { UsageLimitPause } from "./usageLimitBanner";
-import { useSelectOption } from "./usePendingQuestion";
 
 const AT = "2026-08-10T10:00:00.000Z";
 const ENVIRONMENT = EnvironmentId.make("environment-local");
@@ -97,107 +92,6 @@ describe("ContextCompactionRow", () => {
     expect(room()).toBe("14px");
     await mounted.rerender(view(row("compacted"), true));
     expect(room()).toBe("26px");
-  });
-});
-
-describe("PendingQuestionRow", () => {
-  const prompt = (questionIds: ReadonlyArray<string>): PendingUserInput =>
-    ({
-      requestId: ApprovalRequestId.make("request"),
-      createdAt: AT,
-      questions: questionIds.map((id) => ({
-        id,
-        header: "Cover",
-        question: `Which cover for ${id}?`,
-        options: ["Meadow", "Paper"].map((label) => ({ label, description: label })),
-        multiSelect: false,
-      })),
-    }) as PendingUserInput;
-
-  function Harness(props: { onDone: (answers: Record<string, string>) => void }) {
-    const [answers, setAnswers] = useState<Record<string, { selectedOptionLabels: string[] }>>({});
-    const [index, setIndex] = useState(0);
-    return (
-      <PendingQuestionRow
-        prompt={prompt(["the page", "the post"])}
-        isResponding={false}
-        answers={answers}
-        questionIndex={index}
-        onToggleOption={(id, label) =>
-          setAnswers((current) => ({ ...current, [id]: { selectedOptionLabels: [label] } }))
-        }
-        onAdvance={() => {
-          if (index === 0) setIndex(1);
-          else {
-            props.onDone(
-              Object.fromEntries(
-                Object.entries(answers).map(([id, answer]) => [
-                  id,
-                  answer.selectedOptionLabels[0]!,
-                ]),
-              ),
-            );
-          }
-        }}
-      />
-    );
-  }
-
-  it("moves on by itself once an option is pressed or its number typed", async () => {
-    const onDone = vi.fn();
-    mounted = await render(<Harness onDone={onDone} />);
-    const question = page.getByRole("group", { name: "Cover" });
-    await expect.element(question).toMatchTextContent("Which cover for the page?1 of 2");
-    await page.getByRole("button", { name: "Paper" }).click();
-    await expect.element(question).toMatchTextContent("Which cover for the post?2 of 2");
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
-    await vi.waitFor(() =>
-      expect(onDone).toHaveBeenCalledWith({ "the page": "Paper", "the post": "Meadow" }),
-    );
-  });
-
-  it("moves on once however many ways its option was chosen, and ignores a choice held too long", async () => {
-    type Choose = ReturnType<typeof useSelectOption>;
-    const onToggleOption = vi.fn();
-    const onAdvance = vi.fn();
-    const asked = prompt(["one", "two", "three"]);
-    let choose: { row: Choose; image: Choose } | null = null;
-    // The question's row and the timeline's images each choose on their own.
-    function TwoWays(props: { questionIndex: number; asked: PendingUserInput }) {
-      const controls = {
-        prompt: props.asked,
-        isResponding: false,
-        answers: {},
-        questionIndex: props.questionIndex,
-        onToggleOption,
-        onAdvance: () => {
-          onAdvance();
-          void mounted?.rerender(
-            <TwoWays asked={props.asked} questionIndex={props.questionIndex + 1} />,
-          );
-        },
-      };
-      const ways = { row: useSelectOption(controls), image: useSelectOption(controls) };
-      useEffect(() => {
-        choose = ways;
-      });
-      return null;
-    }
-    mounted = await render(<TwoWays asked={asked} questionIndex={0} />);
-    const held = choose!;
-    held.row(asked.questions[0]!, "Paper");
-    held.image(asked.questions[0]!, "Meadow");
-    expect(onToggleOption).toHaveBeenCalledTimes(2);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(onAdvance).toHaveBeenCalledTimes(1);
-
-    // Another request took its place while an image of the first stayed open.
-    const next = { ...asked, requestId: ApprovalRequestId.make("next-request") };
-    await mounted.rerender(<TwoWays asked={next} questionIndex={0} />);
-    held.image(asked.questions[0]!, "Meadow");
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(onToggleOption).toHaveBeenCalledTimes(2);
-    expect(onAdvance).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -321,33 +215,5 @@ describe("UsageLimitRow", () => {
     );
     await expect.element(page.getByRole("button", { name: "Continue on Work" })).toBeDisabled();
     await expect.element(page.getByRole("alert")).toMatchTextContent("The account is signed out.");
-  });
-});
-
-describe("ApprovalCardSlot", () => {
-  const approval: PendingApproval = {
-    requestId: ApprovalRequestId.make("approval"),
-    requestKind: "command",
-    createdAt: AT,
-    detail: "git push origin release-0.2",
-  } as PendingApproval;
-  const view = (value: PendingApproval | null) => (
-    <ApprovalCardSlot
-      environmentId={null}
-      approval={value}
-      pendingCount={value ? 1 : 0}
-      isResponding={false}
-      onRespondToApproval={async () => {}}
-    />
-  );
-
-  it("opens over the composer, and closes over the approval it showed", async () => {
-    mounted = await render(view(approval));
-    await expect.element(page.getByRole("button", { name: "Allow once" })).toBeVisible();
-
-    await mounted.rerender(view(null));
-    // Still there while it closes, so nothing jumps.
-    expect(document.body.textContent).toContain("git push origin release-0.2");
-    await expect.poll(() => document.body.textContent).not.toContain("git push");
   });
 });
