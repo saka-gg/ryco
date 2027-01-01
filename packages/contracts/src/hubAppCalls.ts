@@ -42,7 +42,7 @@ export const NODE_HUB_APPS_FEATURE = "hub-apps";
 export const HUB_APP_CALL_MAX_BYTES = RELAY_HUB_APPS_CALL_MAX_BYTES;
 /** The largest encoded {@link HubAppCallResultInput}, in UTF-8 bytes. */
 export const HUB_APP_RESULT_MAX_BYTES = 512 * 1_024;
-/** The longest a `threads.wait` may hold; every other request answers well within it. */
+/** The longest a `threads.wait` or `events.wait` may hold; every other request answers well within it. */
 export const HUB_APP_WAIT_MAX_SECONDS = 45;
 /** The Hub gives up on a call this long after it sent it. */
 export const HUB_APP_CALL_TIMEOUT_MS = 55_000;
@@ -54,6 +54,18 @@ export const HUB_APP_MESSAGE_TEXT_MAX_CHARS = 40_000;
 export const HUB_APP_CHANGES_PATHS_MAX = 64;
 /** The most messages a thread's queue holds (`MAX_FOLLOW_UP_QUEUE_ENTRIES`). */
 export const HUB_APP_QUEUED_MESSAGES_MAX = 20;
+/** The watches one `events.wait` carries, and the threads or requests one of them may name. */
+export const HUB_APP_WATCHES_MAX = 10;
+export const HUB_APP_WATCHED_IDS_MAX = 8;
+/** The most events one watch answers with; more at once is a gap (`truncated`). */
+export const HUB_APP_WATCH_EVENTS_MAX = 20;
+/**
+ * The largest cursor of a watch: a few bytes for each thread that works or waits. Every watch at its
+ * largest still fits into one call, and with its events into one answer.
+ */
+export const HUB_APP_WATCH_CURSOR_MAX_CHARS = 8_192;
+/** The most text a title or a message takes of an event. */
+export const HUB_APP_EVENT_TEXT_MAX_CHARS = 100;
 
 // --- Node → Hub: what this node allows ------------------------------------------------
 
@@ -165,6 +177,8 @@ export const HUB_APP_OPERATIONS = {
   "threads.search": ["threads:read"],
   "threads.wait": ["threads:read"],
   "threads.changes": ["changes:read"],
+  /** A watch of requests also needs what `requests.read` does. */
+  "events.wait": ["threads:read"],
   "threads.start": ["threads:write"],
   "threads.send": ["threads:write"],
   "threads.stop": ["threads:write"],
@@ -440,6 +454,111 @@ export const HubAppThreadsChangesResult = Schema.Struct({
 export type HubAppThreadsChangesResult = typeof HubAppThreadsChangesResult.Type;
 
 /**
+ * What an app can be told of by itself. `thread.finished`: it stopped working. `thread.needs_you`:
+ * it waits for its person. `request.decided`: a change that waited for a person went one way or
+ * the other.
+ */
+export const HUB_APP_EVENTS = ["thread.finished", "thread.needs_you", "request.decided"] as const;
+export const HubAppEventName = Schema.Literals(HUB_APP_EVENTS);
+export type HubAppEventName = typeof HubAppEventName.Type;
+
+const WatchId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u));
+const watchedIds = <S extends Schema.Top>(id: S) =>
+  Schema.optionalKey(
+    Schema.Array(id).check(Schema.isMinLength(1), Schema.isMaxLength(HUB_APP_WATCHED_IDS_MAX)),
+  );
+
+/**
+ * One subscription, on one node. It names threads, a project or requests, exactly one of them.
+ *
+ * The node keeps nothing between two waits: the cursor holds where each thread stood. Without one,
+ * named threads and requests answer at once if there is something to tell, so nothing that happened
+ * between starting a thread and watching it is missed; a project tells what happens from now on.
+ */
+export const HubAppWatch = Schema.Struct({
+  /** The caller's own name for it, given back with its answer. */
+  watchId: WatchId,
+  threadIds: watchedIds(ThreadId),
+  /** Every thread of the project, also ones that start later. */
+  project: Schema.optionalKey(Spoken),
+  /** The app's own changes, by their request ids. */
+  requestIds: watchedIds(RequestId),
+  /** Only these. Absent: all that fit what it watches. */
+  events: Schema.optionalKey(
+    Schema.Array(HubAppEventName).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(HUB_APP_EVENTS.length),
+    ),
+  ),
+  /** The last answer's cursor; absent or `null`: from now. */
+  cursor: Schema.optionalKey(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(HUB_APP_WATCH_CURSOR_MAX_CHARS))),
+  ),
+});
+export type HubAppWatch = typeof HubAppWatch.Type;
+
+/** `unknown`: it stopped, and nothing says how. */
+export const HubAppFinishedAs = Schema.Literals(["completed", "failed", "stopped", "unknown"]);
+export type HubAppFinishedAs = typeof HubAppFinishedAs.Type;
+
+/** What happened, never what was said: an app that wants to know more reads the thread. */
+export const HubAppEvent = Schema.Struct({
+  /** The same whenever this event is told again. */
+  eventId: Schema.String.check(Schema.isPattern(/^evt_[A-Za-z0-9_-]{22}$/u)),
+  event: HubAppEventName,
+  at: Schema.String,
+  /** As it stands now. For a request, the thread it made or changed. */
+  thread: Schema.NullOr(HubAppThread),
+  finishedAs: Schema.optionalKey(HubAppFinishedAs),
+  request: Schema.optionalKey(
+    Schema.Struct({
+      requestId: RequestId,
+      state: Schema.Literals(["done", "refused", "failed"]),
+      message: Schema.String,
+    }),
+  ),
+});
+export type HubAppEvent = typeof HubAppEvent.Type;
+
+/**
+ * Holds until something happened in one of the watches. The Hub sends one of these per app and node,
+ * with every watch the app has there, and again with the new cursors as soon as it is answered.
+ */
+export const HubAppEventsWaitInput = Schema.Struct({
+  watches: Schema.Array(HubAppWatch).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(HUB_APP_WATCHES_MAX),
+  ),
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: HUB_APP_WAIT_MAX_SECONDS })),
+  ),
+});
+export type HubAppEventsWaitInput = typeof HubAppEventsWaitInput.Type;
+export const HubAppWatchAnswer = Schema.Struct({
+  watchId: WatchId,
+  /** Oldest first. */
+  events: Schema.Array(HubAppEvent),
+  /** For the next wait, also when nothing happened. */
+  cursor: Schema.String,
+  /** Something may be missing: the cursor could not be read, or too much happened at once. */
+  truncated: Schema.Boolean,
+});
+export type HubAppWatchAnswer = typeof HubAppWatchAnswer.Type;
+/** A watch that is over: the app may not see it, or it does not exist. Waiting again is of no use. */
+export const HubAppWatchEnded = Schema.Struct({
+  watchId: WatchId,
+  error: Schema.Struct({
+    code: HubAppCallErrorCode,
+    message: Schema.String.check(Schema.isMaxLength(1_000)),
+  }),
+});
+export const HubAppEventsWaitResult = Schema.Struct({
+  /** One for each watch asked about, in that order. */
+  watches: Schema.Array(Schema.Union([HubAppWatchAnswer, HubAppWatchEnded])),
+});
+export type HubAppEventsWaitResult = typeof HubAppEventsWaitResult.Type;
+
+/**
  * How a change went. `waiting`: a person has to approve it in Ryco on the device first; ask again
  * with `requests.read`. `refused`: they declined it, or it ran out of time.
  */
@@ -558,6 +677,7 @@ export const HUB_APP_OPERATION_INPUTS = {
   "threads.search": HubAppThreadsSearchInput,
   "threads.wait": HubAppThreadsWaitInput,
   "threads.changes": HubAppThreadsChangesInput,
+  "events.wait": HubAppEventsWaitInput,
   "threads.start": HubAppThreadsStartInput,
   "threads.send": HubAppThreadsSendInput,
   "threads.stop": HubAppThreadsStopInput,
@@ -576,6 +696,7 @@ export const HUB_APP_OPERATION_RESULTS = {
   "threads.search": HubAppThreadsSearchResult,
   "threads.wait": HubAppThreadsWaitResult,
   "threads.changes": HubAppThreadsChangesResult,
+  "events.wait": HubAppEventsWaitResult,
   "threads.start": HubAppRequest,
   "threads.send": HubAppRequest,
   "threads.stop": HubAppRequest,

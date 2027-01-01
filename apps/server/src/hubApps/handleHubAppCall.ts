@@ -20,6 +20,7 @@ import {
   HUB_APP_RESULT_MAX_BYTES,
   type HubAppCall,
   type HubAppCallOutcome,
+  type HubAppEventsWaitResult,
   type HubAppOperation,
 } from "@ryco/contracts/hub-app-calls";
 import { Clock, Effect, Schema } from "effect";
@@ -35,6 +36,7 @@ import {
   updateThread,
 } from "./hubAppChanges.ts";
 import { integrationRequestLog, loggedTargets } from "../agentControl/integrationLog.ts";
+import { waitEvents } from "./hubAppEvents.ts";
 import { failCall, failureOutcome, HubAppFailure, toHubAppFailure } from "./hubAppFailure.ts";
 import {
   listModels,
@@ -61,6 +63,7 @@ const REQUIRED: Record<HubAppOperation, ReadonlyArray<AgentControlCapability>> =
   "threads.search": [C.externalReadThreads],
   "threads.wait": [C.externalReadThreads],
   "threads.changes": [C.externalReadReviews],
+  "events.wait": [C.externalReadThreads],
   "threads.start": [C.externalCreateTask],
   "threads.send": [C.externalControlThreads],
   "threads.stop": [C.externalControlThreads],
@@ -90,6 +93,7 @@ const OPERATIONS: {
   "threads.search": told(searchThreads),
   "threads.wait": told(waitThreads),
   "threads.changes": told(readChanges),
+  "events.wait": told(waitEvents),
   "threads.start": told(startThread),
   "threads.send": told(sendMessage),
   "threads.stop": told(stopThread),
@@ -153,6 +157,7 @@ const runCall = (deps: HubAppDeps, call: HubAppCall): Effect.Effect<HubAppCallOu
     const authorized = yield* deps.integrations.authorizeTool({
       integrationId,
       tool: operation,
+      brief: operation === "events.wait",
     });
     const { brand } = call.connection;
     const integration = brand === undefined ? authorized : { ...authorized, hubAppBrand: brand };
@@ -192,6 +197,13 @@ const runCall = (deps: HubAppDeps, call: HubAppCall): Effect.Effect<HubAppCallOu
     ),
   );
 
+/** A watching app asks about once a minute, day and night: only a wait that told something counts. */
+const isQuietWait = (operation: string, value: unknown): boolean =>
+  operation === "events.wait" &&
+  (value as HubAppEventsWaitResult).watches.every(
+    (watch) => "events" in watch && watch.events.length === 0,
+  );
+
 export const handleHubAppCall =
   (deps: HubAppDeps) =>
   (call: HubAppCall): Effect.Effect<HubAppCallOutcome> =>
@@ -216,6 +228,7 @@ export const handleHubAppCall =
         // The Hub gave up on it, or this node is leaving the Hub.
         Effect.onInterrupt(() => line("stopped")),
       );
-      yield* outcome.kind === "ok" ? line("ok") : line("error", outcome.code);
+      if (outcome.kind === "error") yield* line("error", outcome.code);
+      else if (!isQuietWait(call.operation, outcome.value)) yield* line("ok");
       return outcome;
     });

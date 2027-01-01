@@ -126,6 +126,8 @@ export interface AgentControlExternalIntegrationServiceShape {
   readonly authorizeTool: (input: {
     readonly integrationId: AgentControlIntegrationId;
     readonly tool: string;
+    /** Asked again and again while an app watches: its records go once the rate limit is past them. */
+    readonly brief?: boolean | undefined;
     readonly requiredCapability?: AgentControlCapability | undefined;
     readonly projectId?: ProjectId | undefined;
   }) => Effect.Effect<AgentControlExternalIntegration, AgentControlExternalIntegrationServiceError>;

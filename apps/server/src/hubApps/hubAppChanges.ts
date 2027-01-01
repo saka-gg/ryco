@@ -99,7 +99,8 @@ const principalOf = ({ integration }: HubAppRequestContext) => ({
   integrationId: integration.integrationId,
 });
 
-const findRequest = (context: HubAppRequestContext, requestId: string) =>
+/** The app's own request, or none. */
+export const findRequest = (context: HubAppRequestContext, requestId: string) =>
   context.deps.proposals.findByRequest === undefined
     ? Effect.succeed(Option.none<AgentControlProposal>())
     : context.deps.proposals.findByRequest(
@@ -172,7 +173,7 @@ const submit = (context: HubAppRequestContext, requestId: string, plan: AgentCon
     return yield* answerFor(context, proposal);
   });
 
-const isTerminal = (proposal: AgentControlProposal): boolean =>
+export const isTerminal = (proposal: AgentControlProposal): boolean =>
   AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES.includes(proposal.status);
 
 /** The request once it ended, or as it stands when the wait does. */
@@ -265,7 +266,8 @@ type FoundOutcome = Partial<
   Pick<HubAppRequest, "thread" | "project" | "ahead" | "removedMessageIds">
 >;
 
-const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal) =>
+/** How a request stands, in words for the app. */
+export const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal) =>
   Effect.gen(function* () {
     const answer = (
       state: HubAppRequestState,

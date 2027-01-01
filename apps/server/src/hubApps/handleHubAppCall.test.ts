@@ -29,6 +29,7 @@ const inputs = (project: string, threadId: string): Record<HubAppOperation, unkn
   "threads.search": { query: "work", project },
   "threads.wait": { threadIds: [threadId], timeoutSeconds: 0 },
   "threads.changes": { threadId },
+  "events.wait": { watches: [{ watchId: "w", threadIds: [threadId] }], timeoutSeconds: 0 },
   "threads.start": { requestId: "r-start", project, prompt: "Go" },
   "threads.send": { requestId: "r-send", threadId, message: "Go" },
   "threads.stop": { requestId: "r-stop", threadId },

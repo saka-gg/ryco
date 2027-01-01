@@ -3,10 +3,16 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   HUB_APP_CALL_MAX_BYTES,
+  HUB_APP_EVENT_TEXT_MAX_CHARS,
   HUB_APP_OPERATION_INPUTS,
   HUB_APP_OPERATION_RESULTS,
   HUB_APP_OPERATIONS,
   HUB_APP_QUEUED_MESSAGES_MAX,
+  HUB_APP_RESULT_MAX_BYTES,
+  HUB_APP_WATCH_CURSOR_MAX_CHARS,
+  HUB_APP_WATCH_EVENTS_MAX,
+  HUB_APP_WATCHED_IDS_MAX,
+  HUB_APP_WATCHES_MAX,
   HubAppCall,
   HubAppCallResultInput,
 } from "./hubAppCalls.ts";
@@ -71,6 +77,54 @@ describe("permissions that came later", () => {
 });
 
 describe("connected app calls", () => {
+  it("fits every watch of an app into one call, and what they tell into one answer", () => {
+    const ids = Array.from({ length: HUB_APP_WATCHED_IDS_MAX }, () => "i".repeat(64));
+    const watches = Array.from({ length: HUB_APP_WATCHES_MAX }, (_, index) => ({
+      watchId: `${index}`.padEnd(64, "w"),
+      threadIds: ids,
+      cursor: "c".repeat(HUB_APP_WATCH_CURSOR_MAX_CHARS),
+    }));
+    expect(() =>
+      Schema.decodeUnknownSync(HUB_APP_OPERATION_INPUTS["events.wait"])({ watches }),
+    ).not.toThrow();
+    expect(JSON.stringify({ watches }).length).toBeLessThan(HUB_APP_CALL_MAX_BYTES - 4_096);
+
+    const text = "字".repeat(HUB_APP_EVENT_TEXT_MAX_CHARS);
+    const thread = {
+      latestTurnId: "i".repeat(64),
+      threadId: "i".repeat(64),
+      title: text,
+      project: { projectId: "i".repeat(64), title: text },
+      status: "waiting",
+      waitingFor: "its usage limit to reset at 2027-01-01T00:00:00.000Z",
+      model: "Claude Fable 5.2",
+      branch: text,
+      archived: false,
+      queued: 20,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const answer = {
+      watches: watches.map(({ watchId, cursor }) => ({
+        watchId,
+        cursor,
+        truncated: true,
+        events: Array.from({ length: HUB_APP_WATCH_EVENTS_MAX }, () => ({
+          eventId: `evt_${"e".repeat(22)}`,
+          event: "thread.finished",
+          at: "2027-01-01T00:00:00.000Z",
+          thread,
+          finishedAs: "completed",
+        })),
+      })),
+    };
+    expect(() =>
+      Schema.decodeUnknownSync(HUB_APP_OPERATION_RESULTS["events.wait"])(answer),
+    ).not.toThrow();
+    expect(new TextEncoder().encode(JSON.stringify(answer)).length).toBeLessThan(
+      HUB_APP_RESULT_MAX_BYTES - 4_096,
+    );
+  });
+
   it("names at most as many queued messages as a queue holds", () => {
     expect(HUB_APP_QUEUED_MESSAGES_MAX).toBe(MAX_FOLLOW_UP_QUEUE_ENTRIES);
   });
