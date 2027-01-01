@@ -1235,7 +1235,12 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // 7.100 MB on 2026-12-29 for the review fixes (CI measured 7,096,119): a log sink that
     // reports a failed setup and retries, pending-log limits that hold under load, per-thread
     // flushes of live assistant text, and a message search snippet that contains its match.
-    expect(bytes).toBeLessThan(7_100_000);
+    // 7.105 MB on 2027-01-01 for connected apps' commands (measured 7,104,267, +5.3 KB over main's
+    // 7,098,952 built on the same machine): a terminal session that is one command (1.9 KB), the
+    // executor's branch and its rule for one a restart cut off (1.1 KB), who may run one and when
+    // it asks (0.8 KB), and the schemas the settings and plans name (1 KB). Running, reading and
+    // naming their terminals load with the first command.
+    expect(bytes).toBeLessThan(7_105_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
@@ -1257,6 +1262,10 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       );
       expect(source).not.toMatch(/^\/\/#region src\/agentControl\/projectCopyRuns\.ts$/mu);
       expect(source).not.toMatch(/^\/\/#region src\/tasks\/LocalTaskServiceRuntime\.ts$/mu);
+      // Loaded with a connected app's first command.
+      expect(source).not.toMatch(
+        /^\/\/#region (?:src\/agentControl\/appCommand(?:s|Runs)|\.\.\/\.\.\/packages\/shared\/src\/appTerminal)\.ts$/mu,
+      );
       // Loaded the first time a person sets a delegation limit.
       expect(source).not.toMatch(/^\/\/#region src\/agentControl\/delegationLimitCheck\.ts$/mu);
       expect(source).not.toMatch(/^\/\/#region src\/persistence\/delegationTreeQueries\.ts$/mu);

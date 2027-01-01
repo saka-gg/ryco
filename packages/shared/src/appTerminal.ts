@@ -5,9 +5,8 @@
  *
  * @module appTerminal
  */
-import { AGENT_TERMINAL_ID_PREFIX } from "@ryco/contracts/terminal";
+import { APP_TERMINAL_ID_PREFIX } from "@ryco/contracts/terminal";
 
-export const APP_TERMINAL_ID_PREFIX = `${AGENT_TERMINAL_ID_PREFIX}app-`;
 const TERMINAL_ID_MAX_CHARS = 128;
 /** Half of a character pair, from a name cut in the middle: `encodeURIComponent` refuses it. */
 const LONE_SURROGATE = /\p{Surrogate}/gu;
@@ -36,7 +35,3 @@ export const appOfTerminal = (
     return null;
   }
 };
-
-/** A terminal an agent opened for itself. */
-export const isAgentOwnTerminalId = (terminalId: string): boolean =>
-  terminalId.startsWith(AGENT_TERMINAL_ID_PREFIX) && appOfTerminal(terminalId) === null;

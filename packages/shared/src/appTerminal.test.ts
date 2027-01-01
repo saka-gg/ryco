@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { appOfTerminal, appTerminalId, isAgentOwnTerminalId } from "./appTerminal.ts";
+import { appOfTerminal, appTerminalId } from "./appTerminal.ts";
 
 describe("an app's terminal", () => {
   it("names its app, however it is called", () => {
@@ -17,9 +17,7 @@ describe("an app's terminal", () => {
     }
   });
 
-  it("is not an agent's own", () => {
-    expect(isAgentOwnTerminalId("agent-2")).toBe(true);
-    expect(isAgentOwnTerminalId(appTerminalId(2, "ChatGPT"))).toBe(false);
+  it("is nobody else's", () => {
     for (const id of ["default", "terminal-1", "agent-2", "agent-app-x", "agent-app-1-%E0%A4%A"]) {
       expect(appOfTerminal(id)).toBeNull();
     }

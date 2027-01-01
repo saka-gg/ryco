@@ -13,8 +13,7 @@
  * @module terminal/agent/access
  */
 
-import { AGENT_TERMINAL_ID_PREFIX } from "@ryco/contracts";
-import { isAgentOwnTerminalId } from "@ryco/shared/appTerminal";
+import { AGENT_TERMINAL_ID_PREFIX, APP_TERMINAL_ID_PREFIX } from "@ryco/contracts";
 
 export { AGENT_TERMINAL_ID_PREFIX };
 
@@ -22,7 +21,8 @@ export { AGENT_TERMINAL_ID_PREFIX };
 export const CONSENT_REFUSAL_COOLDOWN_MS = 10 * 60_000;
 
 /** A connected app's terminal is not the agent's: reading it is, like the person's. */
-export const isAgentTerminalId = isAgentOwnTerminalId;
+export const isAgentTerminalId = (terminalId: string): boolean =>
+  terminalId.startsWith(AGENT_TERMINAL_ID_PREFIX) && !terminalId.startsWith(APP_TERMINAL_ID_PREFIX);
 
 export type TerminalUse = "read" | "control" | "close";
 

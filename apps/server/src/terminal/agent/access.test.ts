@@ -36,6 +36,15 @@ describe("decideTerminalAccess", () => {
     }
   });
 
+  it("treats the terminal of a connected app's command like the person's", () => {
+    const terminalId = "agent-app-1-ChatGPT";
+    expect(isAgentTerminalId(terminalId)).toBe(false);
+    expect(decideTerminalAccess(subject({ terminalId }), "control")).toEqual({ kind: "ask" });
+    expect(decideTerminalAccess(subject({ terminalId }), "close")).toMatchObject({
+      kind: "denied",
+    });
+  });
+
   it("allows reading a user terminal", () => {
     expect(decideTerminalAccess(subject(), "read")).toEqual({ kind: "allowed" });
   });
