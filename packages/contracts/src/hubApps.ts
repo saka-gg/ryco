@@ -50,8 +50,10 @@ const HubAppPermissions = Schema.Array(HubAppPermission).check(
  *
  * - `queue:write`: take any message out of a thread's queue, the person's own included. What an app
  *   queued itself it may always remove with `threads:write`, which this needs too.
+ * - `commands:run`: run a command in a thread's folder, where the device allows it. Needs
+ *   `threads:write`.
  */
-export const HUB_APP_LATER_PERMISSIONS = ["queue:write"] as const;
+export const HUB_APP_LATER_PERMISSIONS = ["queue:write", "commands:run"] as const;
 export const HubAppLaterPermission = Schema.Literals(HUB_APP_LATER_PERMISSIONS);
 export type HubAppLaterPermission = typeof HubAppLaterPermission.Type;
 export const HubAppMorePermissions = Schema.Array(

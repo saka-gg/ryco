@@ -30,6 +30,7 @@ import {
   readScopedShellSnapshot,
   type ProjectionSnapshotQueryShape,
 } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
+import type { TerminalManagerShape } from "../terminal/Services/Manager.ts";
 import { failCall, listChoices } from "./hubAppFailure.ts";
 import { projectFolder, toHubAppThread } from "./hubAppViews.ts";
 import { matchName, nameWords } from "./nameMatching.ts";
@@ -49,6 +50,8 @@ export interface HubAppDeps {
   readonly domainEvents: Pick<OrchestrationEngineShape, "subscribeDomainEvents">;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
   readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
+  /** For commands; without it this node runs none. */
+  readonly terminals?: TerminalManagerShape | undefined;
   readonly diffs?: Pick<CheckpointDiffQueryShape, "getFullThreadDiff"> | undefined;
 }
 

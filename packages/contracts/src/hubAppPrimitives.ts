@@ -25,6 +25,29 @@ export const HUB_APPS_CONNECT_ENTRY_PATH = "/api/oauth/connect";
 export const HubAppApprovals = Schema.Literals(["none", "device"]);
 export type HubAppApprovals = typeof HubAppApprovals.Type;
 
+/**
+ * Whether connected apps may run commands on a node, its own word: not at all, each after a person
+ * approved it, or at once where nothing else asks first.
+ */
+export const HubAppCommands = Schema.Literals(["off", "ask", "run"]);
+export type HubAppCommands = typeof HubAppCommands.Type;
+
+export const HUB_APP_COMMAND_MAX_CHARS = 4_000;
+/**
+ * A command line as a person reads it before they approve it: characters that do not show, or that
+ * change how the rest shows, could hide what it does.
+ */
+export const HubAppCommandLine = Schema.String.check(
+  Schema.isMaxLength(HUB_APP_COMMAND_MAX_CHARS),
+  Schema.makeFilter((command) =>
+    command.trim() === ""
+      ? "The command is empty."
+      : /[^\P{C}\n\t]/u.test(command)
+        ? "The command has characters that do not show. Write it in plain text."
+        : undefined,
+  ),
+);
+
 export const HubAppConnectionId = Schema.String.check(Schema.isPattern(/^hac_[A-Za-z0-9_-]{22}$/u));
 export type HubAppConnectionId = typeof HubAppConnectionId.Type;
 

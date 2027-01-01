@@ -6,14 +6,24 @@
  * @module state/terminal/agentTerminals
  */
 import { AGENT_TERMINAL_ID_PREFIX } from "@ryco/contracts/terminal";
+import { appOfTerminal } from "@ryco/shared/appTerminal";
 import { pendingUserActionTargets } from "@ryco/shared/threadActivity";
 
 export const isAgentTerminalId = (terminalId: string): boolean =>
   terminalId.startsWith(AGENT_TERMINAL_ID_PREFIX);
 
-/** "Agent 2" for `agent-2`; `null` for any other terminal. */
+/** A connected app's command ends by itself: what it printed stays until the person closes it. */
+export const keepsTerminalAfterExit = (terminalId: string): boolean =>
+  appOfTerminal(terminalId) !== null;
+
+/**
+ * "Agent 2" for `agent-2`, "ChatGPT 2" for the terminal of a connected app's second command; `null`
+ * for any other terminal.
+ */
 export function agentTerminalLabel(terminalId: string): string | null {
   if (!isAgentTerminalId(terminalId)) return null;
+  const app = appOfTerminal(terminalId);
+  if (app !== null) return app.name === "" ? `App ${app.number}` : `${app.name} ${app.number}`;
   const suffix = terminalId.slice(AGENT_TERMINAL_ID_PREFIX.length);
   return /^\d{1,4}$/.test(suffix) ? `Agent ${Number(suffix)}` : "Agent";
 }

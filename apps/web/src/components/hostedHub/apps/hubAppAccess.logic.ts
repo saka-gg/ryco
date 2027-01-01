@@ -28,6 +28,7 @@ const NEEDS: Readonly<Record<HubAppPermission, ReadonlyArray<HubAppPermission>>>
 /** The same for the permissions that came later and travel apart (`morePermissions`). */
 const LATER_NEEDS: Readonly<Record<HubAppLaterPermission, HubAppPermission>> = {
   "queue:write": "threads:write",
+  "commands:run": "threads:write",
 };
 
 function ordered(permissions: ReadonlySet<HubAppPermission>): ReadonlyArray<HubAppPermission> {
@@ -312,7 +313,7 @@ export function hubAppAccessSummary(
 }
 
 export interface HubAppAccessSentence {
-  readonly id: "read" | "write" | "mode" | "queue" | "manage" | "devices";
+  readonly id: "read" | "write" | "mode" | "queue" | "commands" | "manage" | "devices";
   readonly text: string;
   /** Nothing stops this once it is allowed. */
   readonly caution?: boolean;
@@ -362,6 +363,9 @@ export function hubAppAccessSentences(
   }
   if (hasHubAppLaterPermission(access, "queue:write")) {
     sentences.push({ id: "queue", text: t("may.queue") });
+  }
+  if (hasHubAppLaterPermission(access, "commands:run")) {
+    sentences.push({ id: "commands", text: t("may.commands"), caution: true });
   }
   if (has("projects:write")) sentences.push({ id: "manage", text: t("may.manage") });
   sentences.push({ id: "devices", text: devicesSentence(t, access, nodes) });

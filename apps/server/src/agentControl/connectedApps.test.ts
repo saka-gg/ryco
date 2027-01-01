@@ -15,7 +15,7 @@ import {
   connectedAppCapabilities,
   connectedAppProjectScope,
 } from "../hubApps/admitConnectedApp.ts";
-import { withinNodeCeilings } from "./connectedApps.ts";
+import { runsAtOnce, withinNodeCeilings } from "./connectedApps.ts";
 import { isRoutineAgentControlAction } from "./routineActions.ts";
 import { agentControlExternalCeiling } from "./Services/AgentControlActionValidator.ts";
 
@@ -74,7 +74,7 @@ describe("withinNodeCeilings", () => {
   it("takes the lower runtime mode of the two", () => {
     const granted = connectedAppCapabilities(access({ maxRuntimeMode: "auto" }));
     const at = (maxRuntimeMode: HubAppCallAccess["maxRuntimeMode"]) =>
-      ceiling(withinNodeCeilings(granted, { maxRuntimeMode, approvals: "none" }));
+      ceiling(withinNodeCeilings(granted, { maxRuntimeMode, approvals: "none", commands: "off" }));
     expect(at("approval-required")).toBe("approval-required");
     expect(at("auto-accept-edits")).toBe("auto-accept-edits");
     expect(at("auto")).toBe("auto");
@@ -87,10 +87,67 @@ describe("withinNodeCeilings", () => {
     const node = (approvals: "none" | "device") => ({
       maxRuntimeMode: "full-access" as const,
       approvals,
+      commands: "off" as const,
     });
     expect(withinNodeCeilings(runs, node("none"))).toContain(C.externalRoutine);
     expect(withinNodeCeilings(runs, node("device"))).not.toContain(C.externalRoutine);
     expect(withinNodeCeilings(asks, node("none"))).not.toContain(C.externalRoutine);
+  });
+});
+
+describe("who may run a command", () => {
+  const plan: AgentControlActionPlan = {
+    kind: "runCommand",
+    threadId: ThreadId.make("thread-1"),
+    command: "ls",
+    cwd: "/work",
+  };
+  const MODES = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
+
+  it("is nobody, somebody who asks, or at once only where everything else allows it", () => {
+    const seen = new Set<string>();
+    for (const permitted of [false, true])
+      for (const role of ["owner", "viewer"] as const)
+        for (const appMode of MODES)
+          for (const appApprovals of ["none", "device"] as const)
+            for (const nodeMode of MODES)
+              for (const nodeApprovals of ["none", "device"] as const)
+                for (const commands of ["off", "ask", "run"] as const) {
+                  const capabilities = withinNodeCeilings(
+                    connectedAppCapabilities(
+                      access({
+                        role,
+                        maxRuntimeMode: appMode,
+                        approvals: appApprovals,
+                        morePermissions: permitted ? ["commands:run"] : [],
+                      }),
+                    ),
+                    { maxRuntimeMode: nodeMode, approvals: nodeApprovals, commands },
+                  );
+                  const may = capabilities.includes(C.externalRunCommands);
+                  expect(may).toBe(permitted && role === "owner" && commands !== "off");
+                  const atOnce = may && runsAtOnce(capabilities, plan);
+                  expect(atOnce).toBe(
+                    may &&
+                      commands === "run" &&
+                      [appMode, nodeMode].every((mode) => mode === "full-access") &&
+                      [appApprovals, nodeApprovals].every((approvals) => approvals === "none"),
+                  );
+                  seen.add(may ? (atOnce ? "at once" : "asks") : "no");
+                }
+    expect([...seen].toSorted()).toEqual(["asks", "at once", "no"]);
+  });
+
+  it("does not open other changes to an app that may run commands at once", () => {
+    const capabilities = withinNodeCeilings(
+      connectedAppCapabilities(access({ morePermissions: ["commands:run"] })),
+      { maxRuntimeMode: "full-access", approvals: "none", commands: "run" },
+    );
+    expect(
+      runsAtOnce(capabilities, {
+        kind: "createProject",
+      } as AgentControlActionPlan),
+    ).toBe(false);
   });
 });
 

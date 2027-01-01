@@ -496,6 +496,16 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
           },
         ],
       };
+    case "runCommand":
+      return {
+        actionLabel: "Run a command",
+        targetLabel: `thread ${shortId(plan.threadId)}`,
+        runtimeLabel: null,
+        detailSections: [
+          { heading: "Command", lines: plan.command.split("\n") },
+          { heading: "Where", lines: [`Folder: ${plan.cwd}`, `Thread: ${plan.threadId}`] },
+        ],
+      };
     case "removeQueuedMessages":
       return {
         actionLabel: "Remove queued messages",

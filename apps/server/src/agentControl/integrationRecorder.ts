@@ -25,6 +25,8 @@ import {
 import { INTEGRATION_ACTION_ACTIVITY_KIND } from "@ryco/contracts/orchestration";
 import { Effect, Option, PubSub, Stream } from "effect";
 
+import { shortCommand } from "../terminal/agent/render.ts";
+import { redactAgentControlSecretText } from "./secretRedaction.ts";
 import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";
 import type {
   AgentControlExternalRepositoryShape,
@@ -100,6 +102,13 @@ const actionIn = ({
           action: "removed-queued",
           text: count === 1 ? "removed a queued message" : `removed ${count} queued messages`,
         };
+  }
+  if (plan.kind === "runCommand") {
+    return {
+      threadId: plan.threadId,
+      action: "ran-command",
+      text: `ran a command: ${shortCommand(redactAgentControlSecretText(plan.command))}`,
+    };
   }
   if (plan.kind !== "updateThread") return null;
   const did = [

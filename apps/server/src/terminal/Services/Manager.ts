@@ -123,6 +123,23 @@ export interface TerminalManagerShape {
   ) => Effect.Effect<TerminalSessionSnapshot, TerminalError>;
 
   /**
+   * Starts a terminal that runs one command line in the user's shell and ends with it. It is shown
+   * like any other terminal of the thread, and the person may type into it or close it. Opening it
+   * never starts anything; restarting it makes it an ordinary terminal. Fails when the terminal
+   * exists already, so the command never runs twice. The folder is admitted as for `open`.
+   */
+  readonly startCommand?: (input: {
+    readonly ref: TerminalRef;
+    readonly command: string;
+    readonly cwd: string;
+    readonly worktreePath: string | null;
+    readonly env?: Record<string, string> | undefined;
+  }) => Effect.Effect<TerminalSessionSnapshot, TerminalError>;
+
+  /** Stops the command of a `startCommand` terminal: Ctrl+C, then its end. Nothing else. */
+  readonly endCommand?: (ref: TerminalRef) => Effect.Effect<void>;
+
+  /**
    * Write input bytes to a terminal session.
    */
   readonly write: (

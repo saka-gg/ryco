@@ -14,14 +14,15 @@
  */
 
 import { AGENT_TERMINAL_ID_PREFIX } from "@ryco/contracts";
+import { isAgentOwnTerminalId } from "@ryco/shared/appTerminal";
 
 export { AGENT_TERMINAL_ID_PREFIX };
 
 /** After a decline, a new task of the same thread asks again only after this long. */
 export const CONSENT_REFUSAL_COOLDOWN_MS = 10 * 60_000;
 
-export const isAgentTerminalId = (terminalId: string): boolean =>
-  terminalId.startsWith(AGENT_TERMINAL_ID_PREFIX);
+/** A connected app's terminal is not the agent's: reading it is, like the person's. */
+export const isAgentTerminalId = isAgentOwnTerminalId;
 
 export type TerminalUse = "read" | "control" | "close";
 

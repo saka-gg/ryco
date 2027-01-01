@@ -36,6 +36,7 @@ import {
   updateThread,
 } from "./hubAppChanges.ts";
 import { integrationRequestLog, loggedTargets } from "../agentControl/integrationLog.ts";
+import { readCommand, runCommand, stopCommand } from "./hubAppCommands.ts";
 import { waitEvents } from "./hubAppEvents.ts";
 import { failCall, failureOutcome, HubAppFailure, toHubAppFailure } from "./hubAppFailure.ts";
 import {
@@ -69,6 +70,9 @@ const REQUIRED: Record<HubAppOperation, ReadonlyArray<AgentControlCapability>> =
   "threads.stop": [C.externalControlThreads],
   "threads.update": [C.externalControlThreads],
   "threads.queue.clear": [C.externalControlThreads],
+  "commands.run": [C.externalControlThreads],
+  "commands.read": [C.externalControlThreads],
+  "commands.stop": [C.externalControlThreads],
   "projects.create": [C.externalManageProjects],
   "projects.update": [C.externalManageProjects],
   "requests.read": [C.externalControlThreads, C.externalManageProjects],
@@ -99,6 +103,9 @@ const OPERATIONS: {
   "threads.stop": told(stopThread),
   "threads.update": told(updateThread),
   "threads.queue.clear": told(clearQueue),
+  "commands.run": told(runCommand),
+  "commands.read": told(readCommand),
+  "commands.stop": told(stopCommand),
   "projects.create": told(createProject),
   "projects.update": told(updateProject),
   "requests.read": told(readRequest),

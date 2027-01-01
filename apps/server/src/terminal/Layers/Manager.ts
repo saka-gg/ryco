@@ -91,6 +91,7 @@ import {
 import {
   defaultShellResolver,
   formatShellCandidate,
+  nonInteractiveShellCommand,
   resolveShellCandidates,
   type ShellCandidate,
 } from "../terminalShell.ts";
@@ -263,6 +264,11 @@ interface TerminalSessionState {
   unsubscribeExit: (() => void) | null;
   hasRunningSubprocess: boolean;
   runtimeEnv: Record<string, string> | null;
+  /**
+   * The one command line this session runs instead of a shell (`startCommand`), null for a shell.
+   * It ends with the command, and opening it again shows what it printed, never a new shell.
+   */
+  command: string | null;
   /** History characters appended since the last persist was enqueued. */
   unpersistedHistoryChars: number;
   /** The history file as of the last enqueued persist; null forces a rewrite. */
@@ -350,6 +356,81 @@ type DrainProcessEventAction =
 interface TerminalManagerState {
   sessions: Map<string, TerminalSessionState>;
   killFibers: Map<PtyProcess, Fiber.Fiber<void, never>>;
+}
+
+/** How long a command has to end after Ctrl+C before it is ended for it. */
+const COMMAND_INTERRUPT_GRACE_MS = 3_000;
+
+/** `candidate` running one command line, unattended, instead of an interactive session. */
+function commandCandidate(
+  candidate: ShellCandidate,
+  commandLine: string,
+  platform: NodeJS.Platform,
+): ShellCandidate {
+  const invocation = nonInteractiveShellCommand(candidate, commandLine, platform);
+  // `cmd.exe` names itself as the spawner's shell, which a PTY has none of.
+  return invocation.shell === undefined
+    ? { shell: invocation.command, args: [...invocation.args] }
+    : { shell: invocation.shell, args: ["/d", "/s", "/c", commandLine] };
+}
+
+/** A session before its process starts. */
+function newSession(input: {
+  readonly ref: TerminalRef;
+  readonly cwd: string;
+  readonly worktreePath: string | null;
+  readonly shell: string | null;
+  readonly env: Record<string, string> | undefined;
+  readonly command?: string;
+  readonly historyState: HistoryBufferState;
+  readonly cursor: TerminalCursor;
+  readonly cols: number;
+  readonly rows: number;
+}): TerminalSessionState {
+  return {
+    inputEpoch: randomUUID(),
+    hasReceivedInput: false,
+    lastInputAtMs: null,
+    threadId: input.ref.threadId,
+    terminalId: input.ref.terminalId,
+    cwd: input.cwd,
+    worktreePath: input.worktreePath,
+    shell: input.shell,
+    status: "starting",
+    pid: null,
+    historyState: input.historyState,
+    historyIndex: new TerminalHistoryCursorIndex(
+      input.cursor.sequence + 1,
+      input.historyState.history.length,
+    ),
+    pendingHistoryControlSequence: "",
+    pendingProcessEvents: [],
+    pendingProcessEventIndex: 0,
+    pendingProcessOutputBytes: 0,
+    processEventDrainRunning: false,
+    heldOutput: [],
+    heldOutputBytes: 0,
+    lastOutputReleaseAtMs: Number.NEGATIVE_INFINITY,
+    releaseNextOutput: false,
+    outputReleaseTimer: null,
+    exitCode: null,
+    exitSignal: null,
+    updatedAt: new Date().toISOString(),
+    cursor: input.cursor,
+    cols: input.cols,
+    rows: input.rows,
+    process: null,
+    idleForegroundName: null,
+    markNonce: null,
+    shellMarks: emptyShellMarkState(),
+    unsubscribeData: null,
+    unsubscribeExit: null,
+    hasRunningSubprocess: false,
+    runtimeEnv: normalizedRuntimeEnv(input.env),
+    command: input.command ?? null,
+    unpersistedHistoryChars: 0,
+    persistedHistoryFile: null,
+  };
 }
 
 function snapshot(session: TerminalSessionState): TerminalSessionSnapshot {
@@ -2434,15 +2515,19 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
       // this shell only, and only until it restarts.
       const markNonce = randomBytes(16).toString("hex");
       const integrated =
-        integrate !== null && shellIntegrationDir !== undefined
+        session.command === null && integrate !== null && shellIntegrationDir !== undefined
           ? integrate(candidate, spawnEnv, shellIntegrationDir, platform, markNonce)
           : null;
+      const plain =
+        session.command === null
+          ? candidate
+          : commandCandidate(candidate, session.command, platform);
       const attempt = yield* Effect.result(
         options.ptyAdapter.spawn(
           integrated === null
             ? {
-                shell: candidate.shell,
-                ...(candidate.args ? { args: candidate.args } : {}),
+                shell: plain.shell,
+                ...(plain.args ? { args: plain.args } : {}),
                 cwd: session.cwd,
                 cols: session.cols,
                 rows: session.rows,
@@ -2997,49 +3082,17 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
             const rows = input.rows ?? DEFAULT_OPEN_ROWS;
             const historyState = historyBufferStateFrom(history, historyLimits);
             const cursor = nextCursor();
-            const session: TerminalSessionState = {
-              inputEpoch: randomUUID(),
-              hasReceivedInput: false,
-              lastInputAtMs: null,
-              threadId: input.threadId,
-              terminalId,
+            const session = newSession({
+              ref: { threadId: input.threadId, terminalId },
               cwd: input.cwd,
               worktreePath: input.worktreePath ?? null,
               shell: input.shell ?? null,
-              status: "starting",
-              pid: null,
+              env: input.env,
               historyState,
-              historyIndex: new TerminalHistoryCursorIndex(
-                cursor.sequence + 1,
-                historyState.history.length,
-              ),
-              pendingHistoryControlSequence: "",
-              pendingProcessEvents: [],
-              pendingProcessEventIndex: 0,
-              pendingProcessOutputBytes: 0,
-              processEventDrainRunning: false,
-              heldOutput: [],
-              heldOutputBytes: 0,
-              lastOutputReleaseAtMs: Number.NEGATIVE_INFINITY,
-              releaseNextOutput: false,
-              outputReleaseTimer: null,
-              exitCode: null,
-              exitSignal: null,
-              updatedAt: new Date().toISOString(),
               cursor,
               cols,
               rows,
-              process: null,
-              idleForegroundName: null,
-              markNonce: null,
-              shellMarks: emptyShellMarkState(),
-              unsubscribeData: null,
-              unsubscribeExit: null,
-              hasRunningSubprocess: false,
-              runtimeEnv: normalizedRuntimeEnv(input.env),
-              unpersistedHistoryChars: 0,
-              persistedHistoryFile: null,
-            };
+            });
 
             // Once admitted, the start runs to its end: an interrupted one would leave the
             // session `starting` (busy to every lifecycle owner) or a spawned PTY unattached.
@@ -3072,6 +3125,21 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
           }
 
           const liveSession = existing.value;
+          // A command runs once: looking at it, also after it ended, starts nothing.
+          if (liveSession.command !== null) {
+            if (
+              liveSession.process !== null &&
+              resizePty(
+                liveSession.process,
+                input.cols ?? liveSession.cols,
+                input.rows ?? liveSession.rows,
+              )
+            ) {
+              liveSession.cols = input.cols ?? liveSession.cols;
+              liveSession.rows = input.rows ?? liveSession.rows;
+            }
+            return openSnapshot(liveSession, input.sinceCursor);
+          }
           const nextRuntimeEnv = normalizedRuntimeEnv(input.env);
           const targetCols = input.cols ?? liveSession.cols;
           const targetRows = input.rows ?? liveSession.rows;
@@ -3133,6 +3201,78 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
             }),
           );
           return openSnapshot(liveSession, input.sinceCursor);
+        }),
+      );
+
+    const startCommand: NonNullable<TerminalManagerShape["startCommand"]> = (input) =>
+      withThreadLock(
+        input.ref.threadId,
+        Effect.gen(function* () {
+          const { threadId, terminalId } = input.ref;
+          if (Option.isSome(yield* getSession(threadId, terminalId))) {
+            return yield* new TerminalSessionLookupError({ threadId, terminalId });
+          }
+          const target = { cwd: input.cwd, worktreePath: input.worktreePath };
+          const session = newSession({
+            ref: input.ref,
+            ...target,
+            shell: null,
+            env: input.env,
+            command: input.command,
+            historyState: emptyHistoryBufferState(),
+            cursor: nextCursor(),
+            cols: DEFAULT_OPEN_COLS,
+            rows: DEFAULT_OPEN_ROWS,
+          });
+          // Once admitted, the start runs to its end; see `open`.
+          yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              yield* admitPtyStart(session, target, true);
+              yield* evictInactiveSessionsIfNeeded();
+              // An earlier terminal of this name may have left a history behind.
+              yield* persistHistory(session);
+              yield* startSession(
+                session,
+                {
+                  threadId,
+                  terminalId,
+                  ...target,
+                  cols: session.cols,
+                  rows: session.rows,
+                  ...(input.env ? { env: input.env } : {}),
+                },
+                "started",
+              );
+            }),
+          );
+          return snapshot(session);
+        }),
+      );
+
+    /** Ctrl+C, as a person would stop it; what ignores that is ended like a closed terminal. */
+    const endCommand: NonNullable<TerminalManagerShape["endCommand"]> = (ref) =>
+      withThreadLock(
+        ref.threadId,
+        Effect.gen(function* () {
+          const found = yield* getSession(ref.threadId, ref.terminalId);
+          if (Option.isNone(found) || found.value.command === null) return;
+          const session = found.value;
+          const process = session.process;
+          if (process === null) return;
+          yield* Effect.try({
+            try: () => process.write("\u0003"),
+            catch: () => undefined,
+          }).pipe(Effect.ignore);
+          yield* Effect.sleep(COMMAND_INTERRUPT_GRACE_MS).pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                session.process === process
+                  ? startKillEscalation(process, ref.threadId, ref.terminalId)
+                  : Effect.void,
+              ),
+            ),
+            Effect.forkIn(workerScope),
+          );
         }),
       );
 
@@ -3329,46 +3469,17 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
               let session: TerminalSessionState;
               if (Option.isNone(existingSession)) {
                 const cursor = nextCursor();
-                session = {
-                  inputEpoch: randomUUID(),
-                  hasReceivedInput: false,
-                  lastInputAtMs: null,
-                  threadId: input.threadId,
-                  terminalId,
+                session = newSession({
+                  ref: { threadId: input.threadId, terminalId },
                   cwd: input.cwd,
                   worktreePath: target.worktreePath,
                   shell: input.shell ?? null,
-                  status: "starting",
-                  pid: null,
+                  env: input.env,
                   historyState: emptyHistoryBufferState(),
-                  historyIndex: new TerminalHistoryCursorIndex(cursor.sequence + 1, 0),
-                  pendingHistoryControlSequence: "",
-                  pendingProcessEvents: [],
-                  pendingProcessEventIndex: 0,
-                  pendingProcessOutputBytes: 0,
-                  processEventDrainRunning: false,
-                  heldOutput: [],
-                  heldOutputBytes: 0,
-                  lastOutputReleaseAtMs: Number.NEGATIVE_INFINITY,
-                  releaseNextOutput: false,
-                  outputReleaseTimer: null,
-                  exitCode: null,
-                  exitSignal: null,
-                  updatedAt: new Date().toISOString(),
                   cursor,
                   cols: input.cols,
                   rows: input.rows,
-                  process: null,
-                  idleForegroundName: null,
-                  markNonce: null,
-                  shellMarks: emptyShellMarkState(),
-                  unsubscribeData: null,
-                  unsubscribeExit: null,
-                  hasRunningSubprocess: false,
-                  runtimeEnv: normalizedRuntimeEnv(input.env),
-                  unpersistedHistoryChars: 0,
-                  persistedHistoryFile: null,
-                };
+                });
                 yield* admitPtyStart(session, target, true);
                 yield* evictInactiveSessionsIfNeeded();
               } else {
@@ -3377,6 +3488,8 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
                 yield* stopProcess(session, "starting");
                 session.runtimeEnv = normalizedRuntimeEnv(input.env);
                 session.shell = input.shell ?? session.shell;
+                // The person asked for a terminal here: from now on it is an ordinary one.
+                session.command = null;
               }
 
               replaceHistory(session, emptyHistoryBufferState());
@@ -3591,6 +3704,8 @@ export const makeTerminalManagerWithOptions = Effect.fn("makeTerminalManagerWith
 
     return {
       open,
+      startCommand,
+      endCommand,
       write,
       historySince,
       subscribeAgentOutput,

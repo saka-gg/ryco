@@ -594,6 +594,10 @@
       "types": "./src/interThreadMessage.ts",
       "import": "./src/interThreadMessage.ts"
     },
+    "./appTerminal": {
+      "types": "./src/appTerminal.ts",
+      "import": "./src/appTerminal.ts"
+    },
     "./messageIntegration": {
       "types": "./src/messageIntegration.ts",
       "import": "./src/messageIntegration.ts"

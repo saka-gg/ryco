@@ -146,6 +146,8 @@ const promptSummary = (context: HubAppRequestContext, plan: AgentControlActionPl
       );
     case "removeQueuedMessages":
       return asks(`remove ${countOf(plan.messages.length, "queued message")} from a thread`);
+    case "runCommand":
+      return asks("run a command in a thread's folder");
     case "createProject":
       return asks("add a project");
     case "updateProject":
@@ -155,7 +157,12 @@ const promptSummary = (context: HubAppRequestContext, plan: AgentControlActionPl
   }
 };
 
-const submit = (context: HubAppRequestContext, requestId: string, plan: AgentControlActionPlan) =>
+/** Records the plan as the app's request, to run at once or to wait for a person. */
+export const submitRequest = (
+  context: HubAppRequestContext,
+  requestId: string,
+  plan: AgentControlActionPlan,
+) =>
   Effect.gen(function* () {
     const { deps, integration } = context;
     const principal = yield* deps.validator.validateExternalSubmission({ integration, plan });
@@ -170,14 +177,23 @@ const submit = (context: HubAppRequestContext, requestId: string, plan: AgentCon
       expiresAt: new Date(now + AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS).toISOString(),
       ...(principal.routine === true ? { authorizeRoutine: true } : {}),
     });
-    return yield* answerFor(context, proposal);
+    return proposal;
   });
+
+const submit = (context: HubAppRequestContext, requestId: string, plan: AgentControlActionPlan) =>
+  Effect.flatMap(submitRequest(context, requestId, plan), (proposal) =>
+    answerFor(context, proposal),
+  );
 
 export const isTerminal = (proposal: AgentControlProposal): boolean =>
   AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES.includes(proposal.status);
 
 /** The request once it ended, or as it stands when the wait does. */
-const follow = (context: HubAppRequestContext, proposal: AgentControlProposal, waitMs: number) =>
+export const followRequest = (
+  context: HubAppRequestContext,
+  proposal: AgentControlProposal,
+  waitMs: number,
+) =>
   Effect.gen(function* () {
     if (isTerminal(proposal)) return proposal;
     const { deps, integration } = context;
@@ -210,7 +226,11 @@ const follow = (context: HubAppRequestContext, proposal: AgentControlProposal, w
 /** A change that runs at once is worth a short wait; one that needs a person is not. */
 const answerFor = (context: HubAppRequestContext, proposal: AgentControlProposal) =>
   Effect.flatMap(
-    follow(context, proposal, proposal.status === "pending-user-approval" ? 0 : CHANGE_WAIT_MS),
+    followRequest(
+      context,
+      proposal,
+      proposal.status === "pending-user-approval" ? 0 : CHANGE_WAIT_MS,
+    ),
     (current) => toRequest(context, current),
   );
 
@@ -220,7 +240,8 @@ export const targetThreadId = (proposal: AgentControlProposal): ThreadId | undef
     plan.kind === "sendMessage" ||
     plan.kind === "interruptThread" ||
     plan.kind === "updateThread" ||
-    plan.kind === "removeQueuedMessages"
+    plan.kind === "removeQueuedMessages" ||
+    plan.kind === "runCommand"
   ) {
     return plan.threadId;
   }
@@ -303,11 +324,17 @@ export const toRequest = (context: HubAppRequestContext, proposal: AgentControlP
           "refused",
           `Nobody answered the request in Ryco in time, so nothing was done. ${RETRY_WITH_NEW_ID}`,
         );
-      case "failed":
+      case "failed": {
+        const error = proposal.result?.outcome === "failed" ? proposal.result.error : null;
+        const reason = plainReason(error?.message ?? "Ryco could not do it");
+        // A command that may have run in part is not one to simply run again.
         return answer(
           "failed",
-          `${plainReason(proposal.result?.outcome === "failed" ? proposal.result.error.message : "Ryco could not do it")} ${RETRY_WITH_NEW_ID}`,
+          proposal.plan.kind === "runCommand" && error?.retryable === false
+            ? reason
+            : `${reason} ${RETRY_WITH_NEW_ID}`,
         );
+      }
       case "completed":
         return yield* describeDone(context, proposal, answer);
     }
@@ -514,7 +541,7 @@ export const startThread = (context: HubAppRequestContext, input: HubAppThreadsS
       : yield* answerFor(context, proposal.value);
   });
 
-const refuseArchived = (thread: OrchestrationThreadShell) =>
+export const refuseArchived = (thread: OrchestrationThreadShell) =>
   thread.archivedAt === null
     ? Effect.void
     : failCall("refused", `"${thread.title}" is archived. Restore it first, then ask again.`);
@@ -850,6 +877,6 @@ export const readRequest = (context: HubAppRequestContext, input: HubAppRequests
         "This app made no request with that requestId on this device.",
       );
     }
-    const current = yield* follow(context, found.value, (input.timeoutSeconds ?? 0) * 1_000);
+    const current = yield* followRequest(context, found.value, (input.timeoutSeconds ?? 0) * 1_000);
     return yield* toRequest(context, current);
   });

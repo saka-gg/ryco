@@ -21,6 +21,7 @@ import { OrchestrationEngineService } from "../orchestration/Services/Orchestrat
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ProviderRegistry } from "../provider/Services/ProviderRegistry.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { TerminalManager } from "../terminal/Services/Manager.ts";
 
 /** None where the connector runs without Agent Control's services (tests): no `hub-apps` then. */
 export const hubAppsServices = Effect.gen(function* () {
@@ -38,6 +39,7 @@ export const hubAppsServices = Effect.gen(function* () {
     providers: yield* Effect.serviceOption(ProviderRegistry),
   });
   const diffs = yield* Effect.serviceOption(CheckpointDiffQuery);
+  const terminals = yield* Effect.serviceOption(TerminalManager);
   return Option.map(all, ({ policy, settings, engine, providers, ...services }) => {
     const deps: HubAppDeps = {
       ...services,
@@ -45,6 +47,7 @@ export const hubAppsServices = Effect.gen(function* () {
       getProviders: providers.getProviders,
       getSettings: settings.getSettings,
       ...(Option.isSome(diffs) ? { diffs: diffs.value } : {}),
+      ...(Option.isSome(terminals) ? { terminals: terminals.value } : {}),
     };
     return {
       policy: policy.hubApps,

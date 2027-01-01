@@ -1,5 +1,6 @@
 import "../index.css";
 
+import { appTerminalId } from "@ryco/shared/appTerminal";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -906,6 +907,62 @@ describe("ThreadTerminalDrawer", () => {
       expect(onNewTerminal).toHaveBeenLastCalledWith();
     } finally {
       await screen.unmount();
+    }
+  });
+
+  it("closes a shell that ended, and keeps an app's command with what it printed", async () => {
+    environmentApiById.set("environment-a", createEnvironmentApi());
+    const threadRef = scopeThreadRef(EnvironmentId.make("environment-a"), THREAD_ID);
+    for (const [terminalId, closes] of [
+      [appTerminalId(1, "ChatGPT"), false],
+      ["one", true],
+    ] as const) {
+      const onCloseTerminal = vi.fn<(terminalId: string) => void>();
+      const screen = await render(
+        <ThreadTerminalDrawer
+          threadRef={threadRef}
+          threadId={THREAD_ID}
+          cwd="/repo/project"
+          height={320}
+          terminalIds={[terminalId]}
+          runningTerminalIds={[]}
+          activeTerminalId={terminalId}
+          terminalGroups={[{ id: "group", terminalIds: [terminalId] }]}
+          activeTerminalGroupId="group"
+          focusRequestId={0}
+          onSplitTerminal={() => undefined}
+          onNewTerminal={() => undefined}
+          onActiveTerminalChange={() => undefined}
+          onCloseTerminal={onCloseTerminal}
+          onHeightChange={() => undefined}
+          onAddTerminalContext={() => undefined}
+          keybindings={[]}
+        />,
+      );
+      try {
+        await vi.waitFor(() => expect(terminalConstructorSpy).toHaveBeenCalled());
+        useTerminalStateStore.getState().applyTerminalEvent(threadRef, {
+          type: "exited",
+          threadId: THREAD_ID,
+          terminalId,
+          createdAt: "2026-12-31T10:00:00.000Z",
+          exitCode: 0,
+          exitSignal: null,
+        });
+        await vi.waitFor(() =>
+          expect(JSON.stringify(terminalWriteSpy.mock.calls)).toContain("Process exited (code 0)"),
+        );
+        if (closes) {
+          await vi.waitFor(() => expect(onCloseTerminal).toHaveBeenCalledWith(terminalId));
+        } else {
+          // The close follows in the next task.
+          await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
+          expect(onCloseTerminal).not.toHaveBeenCalled();
+        }
+      } finally {
+        await screen.unmount();
+        terminalWriteSpy.mockClear();
+      }
     }
   });
 });

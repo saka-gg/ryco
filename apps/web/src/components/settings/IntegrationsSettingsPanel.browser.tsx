@@ -19,6 +19,7 @@ const { DEFAULT_HUB_APPS } = vi.hoisted(() => ({
     enabled: false,
     maxRuntimeMode: "full-access",
     approvals: "none",
+    commands: "off",
   } as HubAppsSettingsValue,
 }));
 
@@ -314,8 +315,35 @@ describe("HubAppsSettingsPanel", () => {
     renderOnDevice(<HubAppsSettingsPanel />);
     await page.getByRole("switch", { name: "Ask me first" }).click();
     expect(harness.updateSettings).toHaveBeenLastCalledWith({
-      hubApps: { enabled: true, maxRuntimeMode: "full-access", approvals: "device" },
+      hubApps: {
+        enabled: true,
+        maxRuntimeMode: "full-access",
+        approvals: "device",
+        commands: "off",
+      },
     });
+  });
+
+  it("lets apps run commands only once the person says how, and says where the output goes", async () => {
+    harness.hubApps = { ...DEFAULT_HUB_APPS, enabled: true };
+    renderOnDevice(<HubAppsSettingsPanel />);
+    await expect.element(page.getByText(/go to the assistant's provider/)).toBeVisible();
+    await page.getByRole("combobox", { name: "Commands" }).click();
+    await page.getByRole("option", { name: "Ask me each time" }).click();
+    expect(harness.updateSettings).toHaveBeenLastCalledWith({
+      hubApps: { ...harness.hubApps, commands: "ask" },
+    });
+  });
+
+  it("says when commands still ask although they are set to run at once", async () => {
+    const hint = page.getByText(/Commands still ask you first/);
+    harness.hubApps = { ...DEFAULT_HUB_APPS, enabled: true, commands: "run" };
+    renderOnDevice(<HubAppsSettingsPanel />);
+    await expect.element(page.getByRole("combobox", { name: "Commands" })).toBeVisible();
+    await expect.element(hint).not.toBeInTheDocument();
+    harness.hubApps = { ...harness.hubApps, approvals: "device" };
+    renderOnDevice(<HubAppsSettingsPanel />);
+    await expect.element(hint).toBeVisible();
   });
 
   it("lists the apps that used this device, to block, unblock and forget", async () => {

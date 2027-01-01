@@ -82,6 +82,14 @@ export default {
   "hubApps.askFirst": "Mich zuerst fragen",
   "hubApps.askFirstDescription":
     "Jede Änderung, die eine App anfragt, wartet, bis du sie hier freigibst, unabhängig davon, was der Hub sagt.",
+  "hubApps.commands": "Befehle",
+  "hubApps.commandsDescription":
+    "Ob eine App, der du im Hub „Befehle ausführen“ erlaubt hast, auf diesem Gerät Terminalbefehle ausführen darf. Sie laufen in einem Terminal eines Threads, wo du zusehen und sie stoppen kannst. Der Befehl und seine Ausgabe laufen über den Hub und gehen an den Anbieter des Assistenten.",
+  "hubApps.commandsAtOnceHint":
+    "Befehle fragen dich weiterhin zuerst: Sofort ausführen braucht oben auch Vollzugriff, und „Mich zuerst fragen“ muss aus sein.",
+  "hubApps.commands.off": "Nicht erlaubt",
+  "hubApps.commands.ask": "Jedes Mal fragen",
+  "hubApps.commands.run": "Sofort ausführen",
   "hubApps.none": "Noch keine App hat dieses Gerät genutzt.",
   "hubApps.usedHere":
     "Apps, die dieses Gerät genutzt haben. Eine im Hub getrennte App bleibt hier, bis du sie vergisst.",

@@ -69,6 +69,8 @@ import { threadWakeSource, waitUntil } from "../eventDrivenWait.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import { legacyTokenStreamingEnabled } from "../settingsControl.ts";
 import { stopsNothing } from "../connectedApps.ts";
+import { AgentControlExternalIntegrationService } from "../Services/AgentControlExternalIntegration.ts";
+import { TerminalManager } from "../../terminal/Services/Manager.ts";
 import { copyArtifactsToThread, resolveThreadArtifacts } from "../artifactHandoff.ts";
 import { LocalTaskService } from "../../tasks/LocalTaskService.ts";
 import { PullRequestWatchService } from "../../sourceControl/PullRequestWatchService.ts";
@@ -400,6 +402,11 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const sourceControlRegistry = yield* Effect.serviceOption(SourceControlProviderRegistry);
     const config = yield* ServerConfig;
     const nodeLinks = yield* Effect.serviceOption(NodeLinks);
+    // For connected apps' commands: where they run, and whether their app still may.
+    const terminals = yield* Effect.serviceOption(TerminalManager);
+    const externalIntegrations = yield* Effect.serviceOption(
+      AgentControlExternalIntegrationService,
+    );
     const threadTitles = yield* Effect.serviceOption(ThreadTitleRegeneration);
     /** Thread plans on linked nodes (`linkedNodeExecution.ts`), on first use. */
     const linkedNodeRuns = Effect.promise(() => import("../linkedNodeExecution.ts"));
@@ -441,6 +448,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const pullRequestActions = Effect.promise(() => import("../pullRequestActions.ts"));
     /** A connected app's removal of queued messages (`queuedMessageRemoval.ts`), on first use. */
     const queuedMessageRemoval = Effect.promise(() => import("../queuedMessageRemoval.ts"));
+    /** A connected app's command (`appCommandRuns.ts`), on first use. */
+    const appCommandRuns = Effect.promise(() => import("../appCommandRuns.ts"));
     const queuedIn = (threadId: ThreadId) =>
       engine.getReadModel === undefined
         ? Effect.succeed([])
@@ -1996,6 +2005,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           proposal.plan.kind !== "sendMessage" &&
           proposal.plan.kind !== "interruptThread" &&
           proposal.plan.kind !== "removeQueuedMessages" &&
+          proposal.plan.kind !== "runCommand" &&
           proposal.plan.kind !== "updateThread"
         ) {
           return yield* Effect.fail(new Error("Unsupported Agent Control action."));
@@ -2200,6 +2210,22 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               }),
           });
           yield* checkpoint({ ...operation.state, removedMessageIds: [...removedMessageIds] });
+          return operation;
+        }
+
+        if (proposal.plan.kind === "runCommand") {
+          const plan = proposal.plan;
+          const { runAppCommand } = yield* appCommandRuns;
+          yield* runAppCommand({
+            proposalId: proposal.proposalId,
+            plan,
+            principal: proposal.principal,
+            terminals: Option.getOrUndefined(terminals),
+            integrations: Option.getOrUndefined(externalIntegrations),
+            checkout: projections.getThreadCheckpointContext(plan.threadId),
+            watchIn: followerScope,
+          });
+          yield* checkpoint(appendStep(operation.state, "command-started"));
           return operation;
         }
 
@@ -2575,6 +2601,16 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                 retryable: false,
               });
             }
+            continue;
+          }
+          // A command may have run before the restart ended it: it is never run again by itself.
+          if (operation.status === "running" && proposal.plan.kind === "runCommand") {
+            yield* settleProposalFailure(proposal, operation, {
+              revalidation: false,
+              message:
+                "A restart of Ryco cut this command off. It may have run in part, and it was not run again.",
+              retryable: false,
+            });
             continue;
           }
           // A heartbeat run whose prompt was queued (or coalesced) before a restart has done its
