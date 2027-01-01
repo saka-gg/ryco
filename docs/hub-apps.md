@@ -189,7 +189,7 @@ state, and what a held queue waits for. Threads say how many wait (`queued`), an
 many go first (`ahead`). A node that predates this leaves `queue` out, which does not mean that
 nothing waits. `threads.queue.clear` takes out what this app queued: all of it, or the messages named.
 With `scope: "everyone"`, which needs `queue:write`, it reaches the person's and others' too. Which
-messages go is settled when the app asks, so one that waits for approval removes those and none queued
+messages go is settled when the app asks, also when none does, so one that waits for approval removes those and none queued
 later. A message on its way into a running turn stays, as does one the person edited, which is theirs
 from then on; one sent meanwhile is left out of `removedMessageIds`. The chat notes how many were
 removed. Messages an app queued before the node had this count as someone else's.

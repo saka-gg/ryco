@@ -89,7 +89,7 @@ import {
   isPendingCompletionReturn,
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
-import { isRoutineConnectedAppPlan, keepsThreadIdle } from "../connectedApps.ts";
+import { changesNothing, isRoutineConnectedAppPlan, keepsThreadIdle } from "../connectedApps.ts";
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
 import { providerForSelection } from "../providerForSelection.ts";
 import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
@@ -418,8 +418,9 @@ const externalPrincipal = (
     : {
         hubConnectionId: integration.hubConnectionId,
         ...(integration.hubAppBrand === undefined ? {} : { hubAppBrand: integration.hubAppBrand }),
-        ...(integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine) &&
-        isRoutineConnectedAppPlan(plan)
+        ...(changesNothing(plan) ||
+        (integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine) &&
+          isRoutineConnectedAppPlan(plan))
           ? { routine: true as const }
           : {}),
       }),
@@ -1896,6 +1897,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
               isRuntimeModeAbove(originRuntimeMode, externalCeiling.runtimeMode)) ||
           // Approved by nobody: the app and this node must both still let it run without asking.
           (principal.routine === true &&
+            !changesNothing(proposal.plan) &&
             !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine))
         ) {
           return yield* fail("caller-stale", "External integration authority changed.");

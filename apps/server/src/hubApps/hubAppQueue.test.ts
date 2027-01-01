@@ -159,9 +159,29 @@ describe("clearing a queue", () => {
     expect(await waitingTexts(thread)).toEqual(["Two"]);
     expect(await clear(thread, { messageIds: [one!.messageId] })).toMatchObject({
       state: "done",
-      message: expect.stringContaining("Nothing to remove"),
+      message: expect.stringContaining("Nothing this app queued"),
       removedMessageIds: [],
     });
+  });
+
+  it("stays done when a retry finds messages queued after it had nothing to remove", async () => {
+    for (const access of [{}, { approvals: "device" as const }]) {
+      const thread = await busyThread();
+      const input = { requestId: next("clear"), threadId: thread };
+      const empty = await node.ok<HubAppRequest>("threads.queue.clear", input, { access });
+      expect(empty).toMatchObject({
+        // Nobody is asked to approve removing nothing.
+        state: "done",
+        message: expect.stringContaining("Nothing this app queued"),
+        removedMessageIds: [],
+      });
+      await send(thread, "Later");
+      expect(await node.ok("threads.queue.clear", input, { access })).toMatchObject({
+        state: "done",
+        removedMessageIds: [],
+      });
+      expect(await waitingTexts(thread)).toEqual(["Later"]);
+    }
   });
 
   it("reaches the person's messages only with the permission for it", async () => {
@@ -186,7 +206,7 @@ describe("clearing a queue", () => {
     ).toEqual(["refused", expect.stringContaining("nothing was removed")]);
     expect(await clear(thread)).toMatchObject({
       removedMessageIds: [],
-      message: expect.stringContaining("2 messages of others stay"),
+      message: expect.stringContaining("Nothing this app queued"),
     });
     expect(await waitingTexts(thread)).toEqual(["Mine", "Theirs"]);
 

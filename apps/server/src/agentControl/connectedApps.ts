@@ -73,6 +73,10 @@ export const isRoutineConnectedAppPlan = (plan: AgentControlActionPlan): boolean
   }
 };
 
+/** A removal of no message is only the record of its answer: nobody is asked to approve it. */
+export const changesNothing = (plan: AgentControlActionPlan): boolean =>
+  plan.kind === "removeQueuedMessages" && plan.messages.length === 0;
+
 /**
  * Whether an update only names, files or re-models a thread. A goal starts turns by itself, and
  * the runtime and interaction modes decide what a turn may do, so neither is one of those.

@@ -374,6 +374,15 @@ const describeDone = (
       }
       case "removeQueuedMessages": {
         const removedMessageIds = proposal.result?.execution?.removedMessageIds ?? [];
+        if (plan.messages.length === 0) {
+          return answer(
+            "done",
+            plan.scope === "own"
+              ? `Nothing this app queued was waiting in ${title}.`
+              : `Nothing to remove was waiting in ${title}.`,
+            { thread, removedMessageIds },
+          );
+        }
         const missed = plan.messages.length - removedMessageIds.length;
         return answer(
           "done",
@@ -610,19 +619,7 @@ export const clearQueue = (context: HubAppRequestContext, input: HubAppThreadsQu
         `${others.length === 1 ? "One of these messages was" : `${others.length} of these messages were`} not queued by this app, so nothing was removed. ${ALLOW_QUEUE}`,
       );
     }
-    if (waiting.length === 0) {
-      return {
-        requestId: input.requestId,
-        state: "done",
-        message:
-          others.length === 0
-            ? `Nothing to remove waits in the queue of "${thread.title}".`
-            : `Nothing this app queued waits in the queue of "${thread.title}". ${countOf(others.length, "message")} of others ${others.length === 1 ? "stays" : "stay"}.`,
-        thread: yield* viewThread(context, thread),
-        project: null,
-        removedMessageIds: [],
-      } satisfies HubAppRequest;
-    }
+    // Nothing to remove is recorded like a removal: a retry must not take what was queued since.
     return yield* submit(context, input.requestId, {
       kind: "removeQueuedMessages",
       threadId: thread.id,

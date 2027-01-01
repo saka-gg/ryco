@@ -1496,6 +1496,8 @@ export const AGENT_CONTROL_QUEUED_MESSAGE_PREVIEW_MAX_CHARS = 200;
 /**
  * A connected app takes follow-ups out of a thread's queue. It names them when it asks, so a person
  * who approves it knows which; one sent meanwhile is left out, and none queued later goes with them.
+ * With no message it records that there was nothing to remove, so a retry finds that answer instead
+ * of messages queued since.
  */
 export const AgentControlRemoveQueuedMessagesPlan = Schema.Struct({
   kind: Schema.Literal("removeQueuedMessages"),
@@ -1510,7 +1512,7 @@ export const AgentControlRemoveQueuedMessagesPlan = Schema.Struct({
         Schema.isMaxLength(AGENT_CONTROL_QUEUED_MESSAGE_PREVIEW_MAX_CHARS),
       ),
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_FOLLOW_UP_QUEUE_ENTRIES)),
+  ).check(Schema.isMaxLength(MAX_FOLLOW_UP_QUEUE_ENTRIES)),
 }).pipe(rejectExcessProperties);
 export type AgentControlRemoveQueuedMessagesPlan = typeof AgentControlRemoveQueuedMessagesPlan.Type;
 
