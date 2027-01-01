@@ -32,6 +32,46 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.79",
+    date: "January 1, 2027",
+    dateTime: "2027-01-01",
+    summary:
+      "The chat has a new timeline and a new message box, Grok Build replaces Cursor and the Grok CLI, and Codex can use your own API endpoint.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.79`,
+    highlights: [
+      {
+        title: "A new chat timeline",
+        summary:
+          "Each turn has one line that says how long it took and what it made, and folds the work away when the answer is there. Steered messages, messages from other chats and connected apps, compacted context, images, pages and usage limits each have their own place. Images and tables open larger from the answer.",
+      },
+      {
+        title: "A new message box",
+        summary:
+          "In a started chat it rests as one line and opens while you write. Approvals and questions come one at a time above it, next to what runs beside the turn: agents, pull requests, commands and queued messages. Below it you always see the device, the workspace and the branch, with the terminal in the middle.",
+      },
+      {
+        title: "Grok Build",
+        summary:
+          "One Grok Build provider replaces Cursor and the Grok CLI, and needs no separate command-line tool. Turn it on and sign in with your browser or an API key. Old chats stay readable; hand one over to Grok Build to continue it.",
+      },
+      {
+        title: "Codex through your own endpoint",
+        summary:
+          "Give a Codex provider an API base URL and an API key to send its requests through CLIProxyAPI or another Responses API. Existing chats move along. New Codex and Claude chats also start with newer default models, and Codex models are listed without “GPT”.",
+      },
+      {
+        title: "Automations and pull requests at a glance",
+        summary:
+          "Automations open as a full page where you edit schedules in place. In the sidebar, a chat with several pull requests shows how many are open, draft, closed and merged; rest on the counts to see the list.",
+      },
+      {
+        title: "Computer Use instructions you can edit",
+        summary:
+          "Your messages are sent as you wrote them, without the Computer Use text in front. Change that text or turn it off in Settings → Computer Use. Codex now uses its own Computer Use unless you turn on “Also in every Codex chat”.",
+      },
+    ],
+  },
+  {
     version: "0.1.78",
     date: "December 29, 2026",
     dateTime: "2026-12-29",
