@@ -169,6 +169,28 @@ describe.runIf(process.platform !== "win32")("an app's commands", () => {
     });
   });
 
+  it("gives the next command a terminal of its own right after the person closed some", async () => {
+    const closed = [
+      await run("sleep 60", { timeoutSeconds: 0 }),
+      await run("sleep 60", { timeoutSeconds: 0 }),
+    ];
+    const live = async () => (await appTerminals()).filter(({ status }) => status === "running");
+    await vi.waitFor(async () => expect(await live()).toHaveLength(2));
+    const before = (await live()).map(({ terminalId }) => terminalId);
+    for (const { terminalId } of await appTerminals()) {
+      await Effect.runPromise(terminals.close({ threadId: thread, terminalId }));
+    }
+    // At once: nobody has looked at the closed ones since.
+    expect(await run("echo next", { timeoutSeconds: 10 })).toMatchObject({
+      state: "done",
+      output: { text: "next" },
+    });
+    const after = (await appTerminals()).map(({ terminalId }) => terminalId);
+    expect(after).toHaveLength(1);
+    expect(before).not.toContain(after[0]);
+    for (const { requestId } of closed) expect((await read(requestId)).state).toBe("lost");
+  });
+
   it("does not read the person's own shell once they restarted its terminal", async () => {
     const running = await run("sleep 60", { timeoutSeconds: 0 });
     await vi.waitFor(async () => expect((await read(running.requestId)).state).toBe("running"));

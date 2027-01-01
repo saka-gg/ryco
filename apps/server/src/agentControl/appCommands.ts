@@ -189,12 +189,25 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
         );
       }).pipe(Effect.ignore);
 
+    const look: AppCommands["look"] = (id) =>
+      Effect.gen(function* () {
+        const command = commands.get(id);
+        if (command === undefined) return Option.none();
+        // Closing a terminal ends its process without a word.
+        if (command.status === "running" && Option.isNone(yield* historyOf(command))) {
+          close(id, command);
+        }
+        return Option.some({ ...command });
+      });
+
     const start: AppCommands["start"] = (input) =>
       Effect.gen(function* () {
         if (startCommand === undefined || endCommand === undefined || inspect === undefined) {
           return yield* Effect.fail(new Error(UNAVAILABLE));
         }
         if (commands.has(input.id)) return;
+        // One whose terminal was just closed has ended, though nothing said so yet.
+        yield* Effect.forEach([...commands.keys()], look, { discard: true });
         const now = running();
         if (
           now.filter(({ integrationId }) => integrationId === input.integrationId).length >=
@@ -213,7 +226,11 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
             ),
           );
         }
-        const taken = (yield* terminals.listSessions)
+        // Never a name an earlier command had, or its record would take this one's events.
+        const taken = [
+          ...(yield* terminals.listSessions),
+          ...[...commands.values()].map(({ ref }) => ref),
+        ]
           .filter(({ threadId }) => threadId === input.threadId)
           .map(({ terminalId }) => appOfTerminal(terminalId)?.number ?? 0);
         const ref = {
@@ -245,17 +262,6 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
         if (command !== undefined) command.epoch = started.inputEpoch ?? null;
         yield* tidy(input.threadId, input.appName);
       }).pipe(starting.withPermits(1));
-
-    const look: AppCommands["look"] = (id) =>
-      Effect.gen(function* () {
-        const command = commands.get(id);
-        if (command === undefined) return Option.none();
-        // Closing a terminal ends its process without a word.
-        if (command.status === "running" && Option.isNone(yield* historyOf(command))) {
-          close(id, command);
-        }
-        return Option.some({ ...command });
-      });
 
     const read: AppCommands["read"] = (id) =>
       Effect.gen(function* () {
