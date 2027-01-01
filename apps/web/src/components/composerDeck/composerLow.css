@@ -5,6 +5,8 @@
   --deck-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --deck-t3: color-mix(in srgb, var(--foreground) 46%, transparent);
   --deck-warn: color-mix(in srgb, var(--warning) 80%, var(--foreground));
+  /* What is neither the plus nor the send button. */
+  --composer-tool-size: 30px;
   container-type: inline-size;
 }
 
@@ -375,7 +377,7 @@
   grid-column: 1;
   min-width: 0;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   overflow: auto hidden;
   scrollbar-width: none;
 }
@@ -384,17 +386,17 @@
   display: flex;
   grid-column: 3;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
 }
 
 /* The pickers here bring their own button styles; the row gives them one shape. */
 .composer-bar-start :is(button, [data-slot="select-trigger"]):not(.composer-tool) {
-  min-width: 36px;
-  height: 36px;
+  min-width: var(--composer-tool-size);
+  height: var(--composer-tool-size);
   min-height: 0;
   flex: none;
   justify-content: center;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
   border-radius: 18px;
   background: none;
@@ -417,20 +419,19 @@
     background: color-mix(in srgb, var(--foreground) 10%, transparent);
   }
 
+  &.composer-mode-icon {
+    width: var(--composer-tool-size);
+    padding: 0;
+  }
+
   &[data-chat-provider-model-picker] {
     max-width: 320px;
     flex: 0 1 auto;
     justify-content: flex-start;
-    padding: 0 10px 0 12px;
-    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    padding: 0 9px 0 10px;
     color: var(--muted-foreground);
 
-    &:hover {
-      background: color-mix(in srgb, var(--foreground) 9%, transparent);
-    }
-
     &:is([aria-expanded="true"], [data-popup-open]) {
-      background: color-mix(in srgb, var(--foreground) 12%, transparent);
       color: var(--foreground);
     }
 
@@ -449,8 +450,8 @@
 
 .composer-tool {
   display: inline-flex;
-  width: 36px;
-  height: 36px;
+  width: var(--composer-tool-size);
+  height: var(--composer-tool-size);
   flex: none;
   align-items: center;
   justify-content: center;
@@ -488,6 +489,22 @@
 .composer-tool[aria-expanded="true"] {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
   color: var(--foreground);
+}
+
+/* The plus is the one that stands out, as round as the send button at the other end. */
+.composer-tool.composer-add {
+  width: 36px;
+  height: 36px;
+  margin-right: 3px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+
+  &:hover {
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+
+  &[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--foreground) 13%, transparent);
+  }
 }
 
 .composer-tool:disabled {
@@ -611,37 +628,84 @@
 }
 
 .composer-env-row:not([data-tier="phone"] *) {
-  justify-content: center;
   padding: 8px 14px 12px;
   container-type: inline-size;
 }
 
+/* The terminal sits in the middle under the composer, and what is beside it is as long as it needs
+   to be. Each part draws its piece of the one capsule. */
 .composer-env:not([data-tier="phone"] *) {
-  display: flex;
-  width: fit-content;
-  max-width: 100%;
+  --env-line: 1px solid var(--border);
+
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  padding: 3px;
-  overflow: clip;
-  border-radius: 17px;
-  background: color-mix(in srgb, var(--foreground) 5.5%, var(--background));
-  box-shadow: inset 0 0 0 1px var(--border);
   color: var(--muted-foreground);
 
-  & > div {
+  & > [data-env-part] {
+    display: flex;
     min-width: 0;
+    max-width: 100%;
+    height: 34px;
     flex: none;
+    grid-row: 1;
+    align-items: center;
     gap: 0;
     margin: 0;
+    padding: 2px 0;
+    overflow: clip;
+    border-block: var(--env-line);
+    background: color-mix(in srgb, var(--foreground) 5.5%, var(--background));
   }
 
-  /* Its branch gives way first, then its device. */
-  & > div:not(:only-child):last-child {
-    flex: 0 1 auto;
+  & > [data-env-part]:empty {
+    display: none;
+  }
+
+  /* On its way to a new width, a part clips its words instead of shortening them. */
+  & > [data-env-part][data-moving] > * {
+    flex: none;
+  }
+
+  & > [data-env-part="start"] {
+    grid-column: 1;
+    justify-content: flex-end;
+    justify-self: end;
+  }
+
+  & > [data-env-part="middle"] {
+    grid-column: 2;
+  }
+
+  & > [data-env-part="end"] {
+    grid-column: 3;
+    justify-self: start;
+  }
+
+  /* Its two ends, whichever parts are there. */
+  & > [data-env-part="start"],
+  &:not(:has(> [data-env-part="start"]:not(:empty))) > [data-env-part="middle"] {
+    padding-left: 2px;
+    border-left: var(--env-line);
+    border-radius: 17px 0 0 17px;
+  }
+
+  & > [data-env-part="end"],
+  &:not(:has(> [data-env-part="end"]:not(:empty))) > [data-env-part="middle"] {
+    padding-right: 2px;
+    border-right: var(--env-line);
+    border-radius: 0 17px 17px 0;
+  }
+
+  &:not(:has(> :is([data-env-part="start"], [data-env-part="end"]):not(:empty)))
+    > [data-env-part="middle"] {
+    border-radius: 17px;
   }
 
   & :is(button, [data-testid="thread-execution-machine"], .worktree-setup-enter) {
     height: 28px;
+    min-width: 0;
     min-height: 0;
     gap: 7px;
     padding-inline: 11px;
@@ -676,7 +740,7 @@
     box-shadow: none;
   }
 
-  & > div:last-child > button {
+  & > [data-env-part="end"] > button {
     max-width: 210px;
   }
 
@@ -693,6 +757,30 @@
   & [data-env-chevron] {
     display: none;
   }
+}
+
+/* A word that gives way to another, or to none, while the button eases to what is left. */
+.env-word {
+  display: inline-grid;
+  min-width: 0;
+  grid-template-columns: 1fr;
+  white-space: pre;
+  transition:
+    grid-template-columns calc(var(--app-motion-duration-stack, 260ms) * 340 / 260)
+      cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease-out,
+    filter 0.24s ease-out;
+}
+
+.env-word[data-on="false"] {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  filter: blur(3px);
+}
+
+.env-word > span {
+  min-width: 0;
+  overflow: clip;
 }
 
 .composer-handoff {
@@ -728,8 +816,12 @@
     gap: 0;
   }
 
+  .composer-tool.composer-add {
+    margin-right: 1px;
+  }
+
   .composer-bar-start button[data-chat-provider-model-picker]:not(.composer-tool) {
-    padding: 0 9px;
+    padding: 0 7px;
 
     & > span {
       gap: 5px;
@@ -769,8 +861,12 @@
   }
 }
 
-/* A touch screen zooms the page into smaller text. */
+/* A finger needs more room, and a touch screen zooms the page into smaller text. */
 @media (pointer: coarse) {
+  .composer-frame {
+    --composer-tool-size: 36px;
+  }
+
   .composer-text [data-testid="composer-editor"],
   .composer-text [data-composer-placeholder] {
     font-size: 16px;
@@ -779,6 +875,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .composer-handoff,
+  .env-word,
   .composer-low,
   .composer-low *,
   .composer-low *::before {

@@ -12,8 +12,8 @@ import {
   type SourceControlIssueSummary,
 } from "@ryco/contracts";
 import type { ProviderDriverKind, ProviderInstanceId } from "@ryco/contracts";
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { ComposerExpandableLabelControl } from "./ComposerExpandableLabelControl";
+import type { LucideIcon } from "lucide-react";
+import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerSendControls, type ComposerFollowUps } from "./ComposerSendControls";
 import {
@@ -55,43 +55,42 @@ const SELECT_OPEN_SUPPRESSION_MS = 300;
 /** The secondary line under each mode option's label: a step below the label. */
 const MODE_OPTION_DESCRIPTION_CLASS_NAME = "text-[11px] leading-3.5 text-muted-foreground";
 
+/** A mode's icon; its name follows while "Auto-collapse wide composer labels" is off. */
+function ModeTriggerLabel(props: {
+  readonly icon: LucideIcon;
+  readonly iconOnly: boolean;
+  readonly label: string;
+}) {
+  const Icon = props.icon;
+  return (
+    <>
+      <Icon className="size-4 shrink-0" aria-hidden />
+      {props.iconOnly ? null : <SelectValue>{props.label}</SelectValue>}
+    </>
+  );
+}
+
+/** One round icon like the tools beside it: the select's own chevron goes with the name. */
+const ICON_ONLY_MODE_CLASS_NAME = "composer-mode-icon [&_[data-slot=select-icon]]:hidden";
+
 /** The token mode, shown while the node's token saving is on (`@ryco/shared/tokenSaving`). */
 function ComposerTokenModeSelect(props: {
   readonly value: AgentTokenMode;
   readonly onChange: (mode: AgentTokenMode) => void;
 }) {
   const tokenModeOption = tokenModePresentation[props.value];
-  const TokenModeIcon = tokenModeOption.icon;
   const wideComposerControlsAutoCollapse = useUiStateStore(
     (state) => state.wideComposerControlsAutoCollapse,
   );
   const [open, setOpen] = useState(false);
-  const [openSuppressed, setOpenSuppressed] = useState(false);
   const suppressOpenUntilRef = useRef(0);
-  const suppressOpenTimeoutRef = useRef<number | null>(null);
   const suppressOpen = useCallback(() => {
     suppressOpenUntilRef.current = performance.now() + SELECT_OPEN_SUPPRESSION_MS;
-    setOpenSuppressed(true);
-    if (suppressOpenTimeoutRef.current !== null) {
-      window.clearTimeout(suppressOpenTimeoutRef.current);
-    }
-    suppressOpenTimeoutRef.current = window.setTimeout(() => {
-      suppressOpenTimeoutRef.current = null;
-      setOpenSuppressed(false);
-    }, SELECT_OPEN_SUPPRESSION_MS);
   }, []);
   const closeAfterItemPress = useCallback(() => {
     suppressOpen();
     window.setTimeout(() => setOpen(false), 0);
   }, [suppressOpen]);
-  useEffect(
-    () => () => {
-      if (suppressOpenTimeoutRef.current !== null) {
-        window.clearTimeout(suppressOpenTimeoutRef.current);
-      }
-    },
-    [],
-  );
   return (
     <Select
       value={props.value}
@@ -113,26 +112,17 @@ function ComposerTokenModeSelect(props: {
         variant="ghost"
         size="xs"
         className={cn(
-          "composer-when-open group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/80 hover:text-foreground/80 sm:px-1.5",
-          wideComposerControlsAutoCollapse && "min-w-7 justify-center px-1 sm:px-1",
-          wideComposerControlsAutoCollapse && "[&_[data-slot=select-icon]]:hidden",
+          "composer-when-open gap-1 font-medium text-muted-foreground/80 hover:text-foreground/80",
+          wideComposerControlsAutoCollapse && ICON_ONLY_MODE_CLASS_NAME,
         )}
         aria-label={`Token mode: ${tokenModeOption.triggerLabel}`}
-        title={tokenModeOption.description}
+        title={`${tokenModeOption.label}: ${tokenModeOption.description}`}
       >
-        {wideComposerControlsAutoCollapse ? (
-          <ComposerExpandableLabelControl
-            collapsed
-            expanded={open || openSuppressed}
-            icon={<TokenModeIcon className="size-4" />}
-            label={<SelectValue>{tokenModeOption.triggerLabel}</SelectValue>}
-          />
-        ) : (
-          <>
-            <TokenModeIcon className="size-4" />
-            <SelectValue>{tokenModeOption.triggerLabel}</SelectValue>
-          </>
-        )}
+        <ModeTriggerLabel
+          icon={tokenModeOption.icon}
+          iconOnly={wideComposerControlsAutoCollapse}
+          label={tokenModeOption.triggerLabel}
+        />
       </SelectTrigger>
       <SelectPopup
         alignItemWithTrigger={false}
@@ -177,45 +167,22 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   onTokenModeChange: (mode: AgentTokenMode) => void;
 }) {
   const runtimeModeOption = runtimeModeConfig[props.runtimeMode];
-  const RuntimeModeIcon = runtimeModeOption.icon;
   const interactionModeOption = interactionModeConfig[props.interactionMode];
-  const InteractionModeIcon = interactionModeOption.icon;
   const wideComposerControlsAutoCollapse = useUiStateStore(
     (state) => state.wideComposerControlsAutoCollapse,
   );
   const [interactionModeSelectOpen, setInteractionModeSelectOpen] = useState(false);
   const [runtimeModeSelectOpen, setRuntimeModeSelectOpen] = useState(false);
-  const [interactionModeSelectOpenSuppressed, setInteractionModeSelectOpenSuppressed] =
-    useState(false);
-  const [runtimeModeSelectOpenSuppressed, setRuntimeModeSelectOpenSuppressed] = useState(false);
   const interactionModeSuppressOpenUntilRef = useRef(0);
   const runtimeModeSuppressOpenUntilRef = useRef(0);
-  const interactionModeSuppressOpenTimeoutRef = useRef<number | null>(null);
-  const runtimeModeSuppressOpenTimeoutRef = useRef<number | null>(null);
   const isSelectOpenSuppressed = useCallback((suppressUntilRef: { current: number }) => {
     return performance.now() < suppressUntilRef.current;
   }, []);
   const startInteractionModeOpenSuppression = useCallback(() => {
     interactionModeSuppressOpenUntilRef.current = performance.now() + SELECT_OPEN_SUPPRESSION_MS;
-    setInteractionModeSelectOpenSuppressed(true);
-    if (interactionModeSuppressOpenTimeoutRef.current !== null) {
-      window.clearTimeout(interactionModeSuppressOpenTimeoutRef.current);
-    }
-    interactionModeSuppressOpenTimeoutRef.current = window.setTimeout(() => {
-      interactionModeSuppressOpenTimeoutRef.current = null;
-      setInteractionModeSelectOpenSuppressed(false);
-    }, SELECT_OPEN_SUPPRESSION_MS);
   }, []);
   const startRuntimeModeOpenSuppression = useCallback(() => {
     runtimeModeSuppressOpenUntilRef.current = performance.now() + SELECT_OPEN_SUPPRESSION_MS;
-    setRuntimeModeSelectOpenSuppressed(true);
-    if (runtimeModeSuppressOpenTimeoutRef.current !== null) {
-      window.clearTimeout(runtimeModeSuppressOpenTimeoutRef.current);
-    }
-    runtimeModeSuppressOpenTimeoutRef.current = window.setTimeout(() => {
-      runtimeModeSuppressOpenTimeoutRef.current = null;
-      setRuntimeModeSelectOpenSuppressed(false);
-    }, SELECT_OPEN_SUPPRESSION_MS);
   }, []);
   const closeInteractionModeSelectAfterItemPress = useCallback(() => {
     startInteractionModeOpenSuppression();
@@ -225,17 +192,6 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
     startRuntimeModeOpenSuppression();
     window.setTimeout(() => setRuntimeModeSelectOpen(false), 0);
   }, [startRuntimeModeOpenSuppression]);
-
-  useEffect(() => {
-    return () => {
-      if (interactionModeSuppressOpenTimeoutRef.current !== null) {
-        window.clearTimeout(interactionModeSuppressOpenTimeoutRef.current);
-      }
-      if (runtimeModeSuppressOpenTimeoutRef.current !== null) {
-        window.clearTimeout(runtimeModeSuppressOpenTimeoutRef.current);
-      }
-    };
-  }, []);
 
   return (
     <>
@@ -259,23 +215,21 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
           variant="ghost"
           size="xs"
           className={cn(
-            "group/composer-label-control gap-1 px-1.5 font-medium sm:px-1.5",
-            wideComposerControlsAutoCollapse &&
-              "min-w-7 justify-center px-1 sm:px-1 [&_[data-slot=select-icon]]:hidden",
+            "gap-1 font-medium",
+            wideComposerControlsAutoCollapse && ICON_ONLY_MODE_CLASS_NAME,
             props.runtimeMode === CAUTION_RUNTIME_MODE && CAUTION_RUNTIME_MODE_CLASS_NAME,
           )}
           aria-label={`Runtime mode: ${runtimeModeOption.triggerLabel}`}
           title={
             props.runtimeMode === "auto" && props.autoModeUnavailableReason
               ? `${props.autoModeUnavailableReason} Sessions ask before commands and file changes instead.`
-              : runtimeModeOption.description
+              : `${runtimeModeOption.label}: ${runtimeModeOption.description}`
           }
         >
-          <ComposerExpandableLabelControl
-            collapsed={wideComposerControlsAutoCollapse}
-            expanded={runtimeModeSelectOpen || runtimeModeSelectOpenSuppressed}
-            icon={<RuntimeModeIcon className="size-4" />}
-            label={<SelectValue>{runtimeModeOption.triggerLabel}</SelectValue>}
+          <ModeTriggerLabel
+            icon={runtimeModeOption.icon}
+            iconOnly={wideComposerControlsAutoCollapse}
+            label={runtimeModeOption.triggerLabel}
           />
         </SelectTrigger>
         <SelectPopup
@@ -348,20 +302,18 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
               variant="ghost"
               size="xs"
               className={cn(
-                "group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/70 hover:text-foreground/80 sm:px-1.5",
+                "gap-1 font-medium text-muted-foreground/70 hover:text-foreground/80",
                 // The one line names a mode only when it is not the usual one.
                 props.interactionMode === "default" && "composer-when-open",
-                wideComposerControlsAutoCollapse &&
-                  "min-w-7 justify-center px-1 sm:px-1 [&_[data-slot=select-icon]]:hidden",
+                wideComposerControlsAutoCollapse && ICON_ONLY_MODE_CLASS_NAME,
               )}
               aria-label={`Interaction mode: ${interactionModeOption.triggerLabel}`}
-              title={interactionModeOption.description}
+              title={`${interactionModeOption.label}: ${interactionModeOption.description}`}
             >
-              <ComposerExpandableLabelControl
-                collapsed={wideComposerControlsAutoCollapse}
-                expanded={interactionModeSelectOpen || interactionModeSelectOpenSuppressed}
-                icon={<InteractionModeIcon className="size-4 sm:size-3.5" />}
-                label={<SelectValue>{interactionModeOption.triggerLabel}</SelectValue>}
+              <ModeTriggerLabel
+                icon={interactionModeOption.icon}
+                iconOnly={wideComposerControlsAutoCollapse}
+                label={interactionModeOption.triggerLabel}
               />
             </SelectTrigger>
             <SelectPopup

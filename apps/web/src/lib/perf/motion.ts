@@ -125,3 +125,6 @@ export function resolveInactivePanelContentVisibilityStyle(input: {
       input.containIntrinsicSize ?? DEFAULT_INACTIVE_PANEL_CONTAIN_INTRINSIC_SIZE,
   };
 }
+
+/** For a surface as large as the chat: one that starts at full speed looks like a jump. */
+export const LARGE_SURFACE_EASING = "cubic-bezier(0.35, 0, 0.1, 1)";

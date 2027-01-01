@@ -86,6 +86,8 @@ export const DiagnosticsHostResources = Schema.Struct({
   sampledAt: Schema.optional(IsoDateTime),
   /** Busy share of all CPUs since the previous sample, 0-100; absent without a recent one. */
   cpuUtilizationPercent: Schema.optional(Schema.Number),
+  /** Busy share of the busiest GPU, 0-100; absent where the node cannot read one. */
+  gpuUtilizationPercent: Schema.optional(Schema.Number),
   /** One-minute load average divided by the CPU count; absent on Windows. */
   loadAveragePerCpu: Schema.optional(Schema.Number),
   /** Free (writable by the node's user) and total bytes of the fullest data volume. */

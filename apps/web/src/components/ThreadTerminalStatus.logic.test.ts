@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  formatTerminalRunningLine,
-  resolveThreadTerminalStatus,
-} from "./ThreadTerminalStatus.logic";
+import { resolveThreadTerminalStatus } from "./ThreadTerminalStatus.logic";
 
 describe("resolveThreadTerminalStatus", () => {
   it("stays quiet for a closed drawer with idle shells", () => {
@@ -30,12 +27,5 @@ describe("resolveThreadTerminalStatus", () => {
     expect(resolveThreadTerminalStatus({ open: false, count: 3, runningCount: 2 })?.label).toBe(
       "3 terminals open · 2 running",
     );
-  });
-});
-
-describe("formatTerminalRunningLine", () => {
-  it("counts from two", () => {
-    expect(formatTerminalRunningLine(1)).toBe("Terminal running");
-    expect(formatTerminalRunningLine(2)).toBe("2 terminals running");
   });
 });

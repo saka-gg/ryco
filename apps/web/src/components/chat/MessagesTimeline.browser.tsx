@@ -845,6 +845,7 @@ describe("MessagesTimeline", () => {
   });
 
   it("renders user message bubbles with borderless soft chrome", async () => {
+    await page.viewport(1200, 800);
     const userMessageId = MessageId.make("message-user-1");
     const screen = await render(
       <MessagesTimeline
@@ -884,6 +885,23 @@ describe("MessagesTimeline", () => {
       const revertButton = document.querySelector<HTMLButtonElement>(
         'button[title="Edit from here"]',
       );
+      // Away from the phone tier, which the page's new width ends a moment later.
+      const readAloud = await vi.waitFor(() => {
+        const button = copyButton!.parentElement!.querySelector('button[aria-label="Read aloud"]');
+        expect(button).not.toBeNull();
+        return button;
+      });
+      // One tight row that the time stands level with.
+      const row = [copyButton, revertButton, readAloud].map((button) =>
+        button!.getBoundingClientRect(),
+      );
+      const time = copyButton!.parentElement!.nextElementSibling!.getBoundingClientRect();
+      for (const box of row) {
+        expect(box.top + box.height / 2).toBeCloseTo(time.top + time.height / 2, 0);
+      }
+      expect(row[1]!.left - row[0]!.right).toBeLessThanOrEqual(2);
+      expect(row[2]!.left - row[1]!.right).toBeLessThanOrEqual(2);
+      expect(time.left - row[2]!.right).toBeLessThanOrEqual(8);
 
       for (const button of [copyButton, revertButton]) {
         expect(button).not.toBeNull();

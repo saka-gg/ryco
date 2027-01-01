@@ -89,6 +89,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     <ExpandedImageView
       viewRef={viewRef}
       preview={preview}
+      pressed={preview.index === initialPreview.index}
       onClose={onClose}
       onNavigate={navigateImage}
     />
@@ -108,6 +109,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 function ExpandedImageView(props: {
   viewRef: RefObject<HTMLDivElement | null>;
   preview: ExpandedImagePreview;
+  /** The image that was pressed is in view, which closing takes back to its place. */
+  pressed: boolean;
   onClose: () => void;
   onNavigate: (direction: -1 | 1) => void;
 }) {
@@ -171,8 +174,8 @@ function ExpandedImageView(props: {
         </>
       }
     >
-      <div className="min-h-0 flex-1 p-4">
-        <div className="grid size-full place-items-center overflow-hidden [container-type:size]">
+      <div className="min-h-0 flex-1 p-4" data-view-subject={props.pressed ? "" : undefined}>
+        <div className="grid size-full place-items-center overflow-hidden [container-type:size] in-data-closing:overflow-visible">
           <ZoomableImage
             image={item}
             boxClassName="rounded-[14px]"

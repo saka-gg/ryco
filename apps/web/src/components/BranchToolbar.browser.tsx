@@ -63,7 +63,9 @@ vi.mock("../composerDraftStore", async () => {
     useComposerDraftStore: (selector: (value: typeof state) => unknown) => selector(state),
   };
 });
-vi.mock("./BranchToolbarBranchSelector", () => ({ BranchToolbarBranchSelector: () => null }));
+vi.mock("./BranchToolbarBranchSelector", () => ({
+  BranchToolbarBranchSelector: () => <button type="button">main</button>,
+}));
 vi.mock("./BranchToolbarEnvironmentSelector", () => ({
   BranchToolbarEnvironmentSelector: () => null,
 }));
@@ -78,6 +80,7 @@ function Toolbar(props: {
   readonly terminalOpen: boolean;
   readonly threadId?: ThreadId;
   readonly device?: string;
+  readonly running?: number;
 }) {
   return (
     <BranchToolbar
@@ -90,7 +93,7 @@ function Toolbar(props: {
       terminalToggleShortcutLabel={null}
       onToggleTerminal={() => undefined}
       terminalCount={1}
-      runningTerminalCount={0}
+      runningTerminalCount={props.running ?? 0}
       device={props.device ? { environmentId: ENVIRONMENT_ID, label: props.device } : undefined}
     />
   );
@@ -130,11 +133,59 @@ describe("BranchToolbar intent preloads", () => {
   });
 });
 
+it("keeps the terminal in the middle, whatever stands beside it", async () => {
+  const screen = await render(<Toolbar terminalOpen={false} device="A rather long device name" />);
+  try {
+    await document.fonts.ready;
+    const capsule = page.getByTestId("composer-env").element();
+    const toggle = page.getByRole("button", { name: "Toggle terminal drawer" }).element();
+    const middle = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return box.left + box.width / 2;
+    };
+    await vi.waitFor(() =>
+      expect(middle(toggle)).toBeCloseTo(middle(capsule.parentElement!.parentElement!), 0),
+    );
+    const resting = middle(toggle);
+    await screen.rerender(<Toolbar terminalOpen={false} device="Mini" />);
+    await vi.waitFor(() => expect(middle(toggle)).toBeCloseTo(resting, 0));
+  } finally {
+    await screen.unmount();
+  }
+});
+
+it("turns Open into Close on the spot, and says when something runs", async () => {
+  const screen = await render(<Toolbar terminalOpen={false} />);
+  try {
+    const toggle = page.getByRole("button", { name: "Toggle terminal drawer" }).element();
+    const words = () =>
+      [...toggle.querySelectorAll('[data-roll-key]:not([aria-hidden]), .env-word[data-on="true"]')]
+        .map((word) => word.textContent?.trim())
+        .join(" ");
+    expect(words()).toBe("Open");
+    await screen.rerender(<Toolbar terminalOpen running={1} />);
+    // The word it had leaves the same spot the new one comes to.
+    const [leaving, coming] = [...toggle.querySelectorAll("[data-roll-key]")];
+    expect(leaving!.textContent).toBe("Open");
+    expect(leaving!.getBoundingClientRect().left).toBeCloseTo(
+      coming!.getBoundingClientRect().left,
+      0,
+    );
+    await vi.waitFor(() => expect(toggle.querySelectorAll("[data-roll-key]").length).toBe(1));
+    expect(words()).toBe("Close · running");
+  } finally {
+    await screen.unmount();
+  }
+});
+
 it("eases to its new width when one of its parts changes", async () => {
   const other = ThreadId.make("thread-branch-toolbar-other");
   const screen = await render(<Toolbar terminalOpen={false} device="Mini" />);
   try {
-    const capsule = page.getByTestId("composer-env").element() as HTMLElement;
+    const capsule = page
+      .getByTestId("composer-env")
+      .element()
+      .querySelector<HTMLElement>('[data-env-part="start"]')!;
     const width = () => capsule.getBoundingClientRect().width;
     const durations = () =>
       capsule.getAnimations().map((move) => move.effect?.getTiming().duration);
@@ -160,7 +211,9 @@ it("eases to its new width when one of its parts changes", async () => {
     }
 
     // The room around it having changed first does not take the next move away.
-    capsule.parentElement!.parentElement!.style.width = "390px";
+    capsule.closest<HTMLElement>(
+      '[data-testid="composer-env"]',
+    )!.parentElement!.parentElement!.style.width = "390px";
     await frames(4);
     expect(durations()).toEqual([]);
     await screen.rerender(<Toolbar terminalOpen={false} device="Mini" threadId={other} />);

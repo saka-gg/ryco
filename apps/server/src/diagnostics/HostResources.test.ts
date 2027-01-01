@@ -91,6 +91,7 @@ function fakeReaders(initial: {
     availableMemoryGiB: initial.availableMemoryGiB ?? 8,
     memoryReliable: initial.memoryReliable ?? true,
     loadAverage: initial.loadAverage === undefined ? 1 : initial.loadAverage,
+    gpuLoad: null as number | null,
     idle: 0,
     total: 0,
     volumeReads: 0,
@@ -103,6 +104,7 @@ function fakeReaders(initial: {
     }),
     readCpuTimes: () => ({ idle: current.idle, total: current.total, count: 4 }),
     loadAverage: () => current.loadAverage,
+    readGpuLoad: async () => current.gpuLoad,
     readVolume: async (directory) => {
       current.volumeReads += 1;
       if (directory === "/missing") throw new Error("ENOENT");
@@ -157,6 +159,15 @@ describe("makeHostResourcesSampler", () => {
     expect(sample.loadAveragePerCpu).toBeUndefined();
     // Without a load average, the busy share decides (Windows).
     expect(sample.pressure?.cpu.level).toBe("elevated");
+  });
+
+  it("reports the GPU's share where there is one to read", async () => {
+    const { current, readers } = fakeReaders({ freeDiskGiB: 500 });
+    const sampler = makeHostResourcesSampler({ directories: ["/data"], readers });
+    expect(await sampler.sample()).not.toHaveProperty("gpuUtilizationPercent");
+    current.nowMs += HOST_RESOURCES_MIN_SAMPLE_INTERVAL_MS;
+    current.gpuLoad = 51;
+    expect((await sampler.sample()).gpuUtilizationPercent).toBe(51);
   });
 
   it("keeps hysteresis and the episode between close samples only", async () => {

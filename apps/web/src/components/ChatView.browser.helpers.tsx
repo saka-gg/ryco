@@ -2094,12 +2094,13 @@ async function expectComposerActionsContained(): Promise<void> {
     expect(actionButtons.length).toBeGreaterThanOrEqual(1);
 
     const buttonRects = actionButtons.map((button) => button.getBoundingClientRect());
-    const firstTop = buttonRects[0]?.top ?? 0;
+    const middle = (rect: DOMRect) => rect.top + rect.height / 2;
+    const row = middle(buttonRects[0]!);
 
     for (const rect of buttonRects) {
       expect(rect.right).toBeLessThanOrEqual(footerRect.right + 0.5);
       expect(rect.bottom).toBeLessThanOrEqual(footerRect.bottom + 0.5);
-      expect(Math.abs(rect.top - firstTop)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(middle(rect) - row)).toBeLessThanOrEqual(1.5);
     }
   });
 }
@@ -2110,7 +2111,7 @@ async function waitForInteractionModeButton(
   return waitForElement(
     () =>
       Array.from(document.querySelectorAll("button")).find(
-        (button) => button.textContent?.trim() === expectedLabel,
+        (button) => button.getAttribute("aria-label") === `Interaction mode: ${expectedLabel}`,
       ) as HTMLButtonElement | null,
     `Unable to find ${expectedLabel} interaction mode button.`,
   );

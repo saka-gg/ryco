@@ -178,6 +178,7 @@ export function ZoomableImage(props: {
       <div
         role="group"
         aria-label="Image zoom"
+        data-view-chrome=""
         className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/10 bg-black/65 p-0.5 text-white/90 shadow-lg backdrop-blur-sm"
       >
         <Button

@@ -40,6 +40,7 @@ import {
   ModelEsque,
   PROVIDER_ICON_BY_PROVIDER,
   getTriggerDisplayModelName,
+  withoutProviderPrefix,
 } from "./providerIconUtils";
 import {
   ModelPickerTuningBridgeContext,
@@ -782,7 +783,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
     [flatModels, props.activeInstanceId, props.model],
   );
-  const activeModelLabel = activeModel ? getTriggerDisplayModelName(activeModel) : null;
+  const activeModelLabel = activeModel
+    ? withoutProviderPrefix(getTriggerDisplayModelName(activeModel), activeModel.driverKind)
+    : null;
   const revealActiveModel = useCallback(() => {
     setSearchQuery("");
     if (!isLocked || showLockedInstanceSidebar) setRequestedInstanceId(props.activeInstanceId);

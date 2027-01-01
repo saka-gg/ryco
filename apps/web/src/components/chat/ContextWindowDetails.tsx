@@ -71,29 +71,13 @@ const LEVEL_BAR_CLASS: Readonly<Record<HostPressureLevel, string>> = {
   severe: "bg-destructive",
 };
 
-/** Colored by how full it is, or by `level` where the node judged the pressure itself. */
-function MeterBar(props: {
-  readonly percent: number | null;
-  readonly level?: HostPressureLevel | undefined;
-  readonly label?: string | undefined;
-}) {
+/** Colored by how full it is. */
+function MeterBar(props: { readonly percent: number | null }) {
   if (props.percent === null) return null;
   const percent = Math.max(0, Math.min(100, props.percent));
-  const level: HostPressureLevel =
-    props.level ?? (percent >= 95 ? "severe" : percent >= 80 ? "elevated" : "none");
+  const level: HostPressureLevel = percent >= 95 ? "severe" : percent >= 80 ? "elevated" : "none";
   return (
-    <div
-      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-      {...(props.label
-        ? {
-            role: "progressbar",
-            "aria-label": props.label,
-            "aria-valuenow": percent,
-            "aria-valuemin": 0,
-            "aria-valuemax": 100,
-          }
-        : {})}
-    >
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
       <div
         className={`h-full rounded-full ${LEVEL_BAR_CLASS[level]}`}
         style={{ width: `${percent}%` }}
@@ -109,8 +93,8 @@ const LEVEL_TEXT_CLASS: Readonly<Record<HostPressureLevel, string>> = {
 };
 
 /**
- * CPU, memory and free disk of the thread's machine. Mounted only while the popup is open, so the
- * node is read every few seconds only while someone looks.
+ * The load of the thread's machine in a line of numbers. Mounted only while the popup is open, so
+ * the node is read every few seconds only while someone looks.
  */
 function MachineLoadSection(props: { readonly environmentId: EnvironmentId }) {
   const state = useHostResources(props.environmentId, MACHINE_LOAD_POLL_MS);
@@ -118,25 +102,27 @@ function MachineLoadSection(props: { readonly environmentId: EnvironmentId }) {
   if (state.unsupported) return null;
   const meters = state.data ? hostResourceMeters(state.data) : [];
   return (
-    <div className="mt-2.5 space-y-1.5 border-t border-border/60 pt-2 leading-tight">
+    <div
+      role="group"
+      aria-label="Machine load"
+      className="mt-2.5 space-y-1 border-t border-border/60 pt-2"
+    >
       <SectionLabel>Machine load</SectionLabel>
-      {meters.length > 0 ? (
-        <div className="grid gap-1.5">
-          {meters.map((meter) => (
-            <div key={meter.key} className="grid gap-1" title={meter.detail}>
-              <div className="flex items-baseline justify-between gap-3 text-xs">
-                <span className="font-medium text-foreground">{meter.label}</span>
-                <span className={LEVEL_TEXT_CLASS[meter.level]}>{meter.headline}</span>
-              </div>
-              <MeterBar percent={meter.percent} level={meter.level} label={meter.label} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="text-xs text-muted-foreground">
-          {state.error ? "Couldn't read this machine's load." : "Reading…"}
-        </div>
-      )}
+      <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[11px] leading-4 text-muted-foreground tabular-nums">
+        {meters.length > 0
+          ? meters.map((meter) => (
+              <span
+                key={meter.key}
+                className={`whitespace-nowrap ${LEVEL_TEXT_CLASS[meter.level]}`}
+                title={`${meter.label}: ${meter.detail}`}
+              >
+                {meter.headline}
+              </span>
+            ))
+          : state.error
+            ? "Couldn't read this machine's load."
+            : "Reading…"}
+      </div>
     </div>
   );
 }
@@ -468,14 +454,6 @@ export function ContextWindowDetails(
       ) : null}
       {props.environmentId && !phone ? (
         <MachineLoadSection environmentId={props.environmentId} />
-      ) : null}
-      {rateLimits?.resetCredits ? (
-        <div className="phone:hidden mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-          {props.available
-            ? `${rateLimits.resetCredits.availableCount} banked resets`
-            : "Banked resets unavailable while disconnected"}
-          <div>Review and redeem in Settings → Providers.</div>
-        </div>
       ) : null}
     </>
   );

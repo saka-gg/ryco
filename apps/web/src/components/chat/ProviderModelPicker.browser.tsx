@@ -499,7 +499,7 @@ describe("ProviderModelPicker", () => {
       await page.getByRole("button").click();
       await page
         .getByRole("option")
-        .filter({ hasText: "GPT-5 Codex" })
+        .filter({ hasText: "5 Codex" })
         .getByRole("button", { name: "Add to favorites" })
         .click();
       await vi.waitFor(() =>
@@ -613,7 +613,7 @@ describe("ProviderModelPicker", () => {
     try {
       await page.getByRole("button").click();
       await page.getByRole("button", { name: "Codex", exact: true }).click();
-      const row = page.getByRole("option").filter({ hasText: "GPT-5 Codex" });
+      const row = page.getByRole("option").filter({ hasText: "5 Codex" });
       await row.getByRole("button", { name: "Remove from favorites" }).click();
       await vi.waitFor(() =>
         expect(JSON.parse(localStorage.getItem("ryco:client-settings:v1")!).favorites).toEqual([]),
@@ -628,7 +628,7 @@ describe("ProviderModelPicker", () => {
       expect(
         page
           .getByRole("option")
-          .filter({ hasText: "GPT-5 Codex" })
+          .filter({ hasText: "5 Codex" })
           .getByRole("button", { name: "Add to favorites" })
           .query(),
       ).not.toBeNull();
@@ -727,7 +727,7 @@ describe("ProviderModelPicker", () => {
       try {
         await page.getByRole("button").click();
         await page.getByRole("button", { name: "Favorites", exact: true }).click();
-        await page.getByRole("option").filter({ hasText: "GPT-5 Codex" }).click();
+        await page.getByRole("option").filter({ hasText: "5 Codex" }).click();
         const draft = store.getState().getComposerDraft(ref)!;
         expect(draft.modelSelectionByProvider[CODEX_INSTANCE_ID]?.options).toEqual([
           { id: "reasoningEffort", value: reasoningEffort ?? "xhigh" },
@@ -762,12 +762,12 @@ describe("ProviderModelPicker", () => {
         await page.getByRole("button", { name: "Codex", exact: true }).click();
         await page
           .getByRole("option")
-          .filter({ hasText: "GPT-5 Codex" })
+          .filter({ hasText: "5 Codex" })
           .getByRole("button", { name: "Add to favorites" })
           .click();
         expect(mounted.onInstanceModelChange).not.toHaveBeenCalled();
         await vi.waitFor(() => {
-          expect(getModelPickerListText()).toContain("GPT-5 Codex");
+          expect(getModelPickerListText()).toContain("5 Codex");
           expect(
             JSON.parse(localStorage.getItem("ryco:client-settings:v1")!).favorites,
           ).toContainEqual({
@@ -788,6 +788,7 @@ describe("ProviderModelPicker", () => {
   });
 
   it("restores effort presets independently, preserves fast mode, removes exactly one, and reloads", async () => {
+    await page.viewport(1_200, 800);
     localStorage.setItem(
       "ryco:client-settings:v1",
       JSON.stringify({
@@ -807,7 +808,7 @@ describe("ProviderModelPicker", () => {
       ],
     });
     try {
-      await page.getByRole("button", { name: "GPT-5 Codex", exact: true }).click();
+      await page.getByRole("button", { name: "5 Codex", exact: true }).click();
       await page.getByRole("button", { name: "Favorites", exact: true }).click();
       await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]').length).toBe(2));
       await page.getByRole("option").filter({ hasText: "low" }).click();
@@ -821,7 +822,7 @@ describe("ProviderModelPicker", () => {
       );
       // The portal is still mounted while its close animation finishes.
       await expect.poll(() => document.querySelectorAll('[role="option"]').length).toBe(0);
-      await page.getByRole("button", { name: "GPT-5 Codex", exact: true }).click();
+      await page.getByRole("button", { name: "5 Codex", exact: true }).click();
       await page
         .getByRole("option")
         .filter({ hasText: "high" })
@@ -838,7 +839,7 @@ describe("ProviderModelPicker", () => {
     await __resetLocalApiForTests();
     const reloaded = await mountPicker({ model: "gpt-5-codex", lockedProvider: null });
     try {
-      await page.getByRole("button", { name: "GPT-5 Codex", exact: true }).click();
+      await page.getByRole("button", { name: "5 Codex", exact: true }).click();
       await page.getByRole("button", { name: "Favorites", exact: true }).click();
       await vi.waitFor(() => {
         expect(document.querySelectorAll('[role="option"]').length).toBe(1);
@@ -906,7 +907,7 @@ describe("ProviderModelPicker", () => {
       // Start with Claude models visible
       await vi.waitFor(() => {
         const text = document.body.textContent ?? "";
-        expect(text).not.toContain("GPT-5 Codex");
+        expect(text).not.toContain("5 Codex");
         expect(text).toContain("Claude Opus 4.6");
       });
 
@@ -919,7 +920,7 @@ describe("ProviderModelPicker", () => {
       // Now should only show Codex models
       await vi.waitFor(() => {
         const listText = getModelPickerListText();
-        expect(listText).toContain("GPT-5 Codex");
+        expect(listText).toContain("5 Codex");
         expect(listText).not.toContain("Claude Opus 4.6");
       });
     } finally {
@@ -1207,7 +1208,7 @@ describe("ProviderModelPicker", () => {
       await vi.waitFor(() => {
         const text = document.body.textContent ?? "";
         expect(text).toContain("Claude Opus 4.6");
-        expect(text).not.toContain("GPT-5 Codex");
+        expect(text).not.toContain("5 Codex");
       });
 
       // Find and type in search box
@@ -1217,7 +1218,7 @@ describe("ProviderModelPicker", () => {
       await vi.waitFor(() => {
         const text = document.body.textContent ?? "";
         expect(text).toContain("Claude Opus 4.6");
-        expect(text).not.toContain("GPT-5 Codex");
+        expect(text).not.toContain("5 Codex");
       });
     } finally {
       await mounted.cleanup();
@@ -1377,7 +1378,7 @@ describe("ProviderModelPicker", () => {
       await vi.waitFor(() => {
         const text = document.body.textContent ?? "";
         expect(text).toContain("Claude Opus 4.6");
-        expect(text).not.toContain("GPT-5 Codex");
+        expect(text).not.toContain("5 Codex");
       });
 
       // Search by provider name
@@ -1386,7 +1387,7 @@ describe("ProviderModelPicker", () => {
 
       await vi.waitFor(() => {
         const listText = getModelPickerListText();
-        expect(listText).toContain("GPT-5 Codex");
+        expect(listText).toContain("5 Codex");
         expect(listText).not.toContain("Claude Opus 4.6");
       });
     } finally {
@@ -1445,7 +1446,7 @@ describe("ProviderModelPicker", () => {
       await vi.waitFor(() => {
         const listText = getModelPickerListText();
         expect(listText).toContain("Claude Opus 4.7");
-        expect(listText).not.toContain("GPT-5 Codex");
+        expect(listText).not.toContain("5 Codex");
       });
     } finally {
       await mounted.cleanup();
@@ -1622,7 +1623,7 @@ describe("ProviderModelPicker", () => {
       await page.getByRole("button", { name: "Codex", exact: true }).click();
 
       await vi.waitFor(() => {
-        expect(getVisibleModelNames().slice(0, 2)).toEqual(["GPT-5.3 Codex", "GPT-5 Codex"]);
+        expect(getVisibleModelNames().slice(0, 2)).toEqual(["5.3 Codex", "5 Codex"]);
       });
     } finally {
       await mounted.cleanup();
@@ -1727,8 +1728,8 @@ describe("ProviderModelPicker", () => {
 
       await vi.waitFor(() => {
         const text = document.body.textContent ?? "";
-        expect(text).toContain("GPT-5.3 Codex");
-        expect(text).not.toContain("GPT-5.3 Codex Spark");
+        expect(text).toContain("5.3 Codex");
+        expect(text).not.toContain("5.3 Codex Spark");
       });
     } finally {
       await hidden.cleanup();
@@ -1744,7 +1745,7 @@ describe("ProviderModelPicker", () => {
       await page.getByRole("button").click();
 
       await vi.waitFor(() => {
-        expect(document.body.textContent ?? "").toContain("GPT-5.3 Codex Spark");
+        expect(document.body.textContent ?? "").toContain("5.3 Codex Spark");
       });
     } finally {
       await visible.cleanup();
@@ -1776,7 +1777,7 @@ describe("ProviderModelPicker", () => {
 
       await vi.waitFor(() => {
         const text = document.body.textContent ?? "";
-        expect(text).toContain("GPT-5 Codex");
+        expect(text).toContain("5 Codex");
         // Neither the disabled provider's rail button nor its models are offered.
         expect(text).not.toContain("Claude Opus 4.6");
         expect(getSidebarProviderOrder()).toContain("codex");
@@ -2385,7 +2386,7 @@ describe("ProviderModelPicker update-required notice", () => {
 
       await page.getByRole("button", { name: "Codex", exact: true }).click();
       await vi.waitFor(() => {
-        expect(getVisibleModelNames()).toContain("GPT-5 Codex");
+        expect(getVisibleModelNames()).toContain("5 Codex");
         expect(getUpdateNotices()).toEqual([]);
       });
     } finally {

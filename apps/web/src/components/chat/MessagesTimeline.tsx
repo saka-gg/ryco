@@ -105,6 +105,7 @@ import {
   stableTimelineMinimapItems,
   isErroredWorkEntry,
   isTimelineScrolledToEnd,
+  leftEndByShrinking,
   deriveMessagesTimelineRows,
   findMessagesTimelineRowIndex,
   messagesOfTimelineRow,
@@ -346,7 +347,10 @@ const REPLY_ACTION_BUTTON_CLASS_NAME = cn(
   "text-muted-foreground/80 [&_svg]:size-3.5!",
 );
 /** A user message's actions share the 18px between its bubble and the turn's header. */
-const BUBBLE_ACTION_BUTTON_CLASS_NAME = cn(MESSAGE_ACTION_BUTTON_CLASS_NAME, "size-5 min-w-5");
+const BUBBLE_ACTION_BUTTON_CLASS_NAME = cn(
+  MESSAGE_ACTION_BUTTON_CLASS_NAME,
+  "size-5! min-w-5 text-muted-foreground/60 [&_svg]:size-3!",
+);
 
 // ---------------------------------------------------------------------------
 // Props (public API)
@@ -929,7 +933,17 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     }
 
     const columnProbe = timelineColumnProbeRef.current;
+    let height: number | null = null;
     const measure = () => {
+      const scrollNode = listRef.current?.getScrollableNode?.();
+      if (scrollNode instanceof HTMLElement) {
+        // Before it is seen: the list follows its end a few frames late, which shows while
+        // the terminal under it slides in.
+        if (height !== null && leftEndByShrinking(scrollNode, height)) {
+          scrollNode.scrollTop = scrollNode.scrollHeight;
+        }
+        height = scrollNode.clientHeight;
+      }
       const viewportWidth = timelineViewportElement.getBoundingClientRect().width;
       // Without the probe, treat the column as full width so the strip stays inert.
       const contentWidth = columnProbe?.getBoundingClientRect().width ?? viewportWidth;
@@ -957,7 +971,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [evaluateIsAtEnd, onRowColumnResize, timelineViewportElement]);
+  }, [evaluateIsAtEnd, listRef, onRowColumnResize, timelineViewportElement]);
 
   // The list mounts only when there is something to show (see the empty branch below).
   const showsList = rows.length > 0 || isWorking;
@@ -2059,11 +2073,11 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                 ) : null}
                 <div
                   className={cn(
-                    "flex items-end justify-end gap-2",
+                    "flex items-center justify-end gap-1.5",
                     steerJoin ? "h-[24px]" : "h-[18px]",
                   )}
                 >
-                  <div className="-mt-0.5 flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 phone:opacity-100">
+                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 has-[[data-reading]]:opacity-100 phone:opacity-100">
                     {displayedUserMessage.copyText &&
                       (textPreview ? (
                         <MessageTextPreviewSlot
@@ -2094,6 +2108,13 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                         <Undo2Icon className="size-3" />
                       </Button>
                     )}
+                    {displayedUserMessage.copyText && !isPhoneTier ? (
+                      <ReadAloudButton
+                        messageKey={readAloudKey(ctx.routeThreadKey, row.message.id)}
+                        markdown={displayedUserMessage.copyText}
+                        className={BUBBLE_ACTION_BUTTON_CLASS_NAME}
+                      />
+                    ) : null}
                   </div>
                   <UserMessageMeta messageId={row.message.id}>
                     {steerJoin ? (

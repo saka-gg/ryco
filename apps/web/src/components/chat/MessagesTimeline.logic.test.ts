@@ -25,6 +25,7 @@ import {
   findMessagesTimelineRowIndex,
   isErroredWorkEntry,
   isTimelineScrolledToEnd,
+  leftEndByShrinking,
   normalizeCompactToolLabel,
   pinTimelineToEnd,
   TIMELINE_END_PIN_MAX_PASSES,
@@ -290,6 +291,17 @@ describe("timelineRowItemType", () => {
     expect(timelineRowItemType({ kind: "working", id: "working", createdAt: null })).toBe(
       "working",
     );
+  });
+});
+
+describe("leftEndByShrinking", () => {
+  it("is true only for a transcript that was at its end before its viewport shrank", () => {
+    const atEnd = { scrollTop: 1_200, scrollHeight: 2_000, clientHeight: 700 };
+    expect(leftEndByShrinking(atEnd, 800)).toBe(true);
+    // A taller viewport, an unchanged one, and a reader further up.
+    expect(leftEndByShrinking(atEnd, 600)).toBe(false);
+    expect(leftEndByShrinking({ ...atEnd, clientHeight: 800 }, 800)).toBe(false);
+    expect(leftEndByShrinking({ ...atEnd, scrollTop: 1_150 }, 800)).toBe(false);
   });
 });
 

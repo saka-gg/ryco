@@ -26,13 +26,6 @@ function expectSelectPopupClosed() {
   expect(popup === null || popup.hasAttribute("data-closed")).toBe(true);
 }
 
-function expectExpandableLabelExpanded(triggerLabel: string, expanded: boolean) {
-  const label = document.querySelector<HTMLElement>(
-    `[aria-label="${triggerLabel}"] [data-composer-expandable-label="true"]`,
-  );
-  expect(label?.classList.contains("max-w-40")).toBe(expanded);
-}
-
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
@@ -61,17 +54,26 @@ describe("ComposerFooterModeControls", () => {
     expect(document.querySelector('[aria-label^="Token mode"]')).toBeNull();
   });
 
-  it("collapses all wide mode labels by default", async () => {
-    useUiStateStore.getState().setWideComposerControlsAutoCollapse(true);
-
+  it("shows each mode as an icon that stays one while it is used", async () => {
     mounted = await render(<ComposerFooterModeControls {...baseProps} />);
 
-    await vi.waitFor(() => {
-      const controls = document.querySelectorAll(
-        '[data-composer-expandable-label-control="true"][data-collapsed="true"]',
-      );
-      expect(controls.length).toBe(3);
-    });
+    const access = page.getByLabelText("Runtime mode: Full access");
+    const size = () => {
+      const { width, height } = access.element().getBoundingClientRect();
+      return [width, height].map(Math.round);
+    };
+    const atRest = size();
+    expect(atRest[0]).toBeLessThan(40);
+    expect((access.element() as HTMLElement).innerText.trim()).toBe("");
+    // What the icon leaves out is a moment's hover away.
+    expect(access.element().getAttribute("title")).toMatch(/^Full access: /);
+
+    await access.hover();
+    await wait(200);
+    expect(size()).toEqual(atRest);
+    await access.click();
+    await expect.element(page.getByRole("option", { name: /Supervised/ })).toBeVisible();
+    expect(size()).toEqual(atRest);
   });
 
   it("renders the composer mode controls without visual dividers", async () => {
@@ -113,36 +115,9 @@ describe("ComposerFooterModeControls", () => {
 
     await vi.waitFor(() => {
       const tokenTrigger = document.querySelector('[aria-label="Token mode: Balanced"]');
-      expect(
-        tokenTrigger?.querySelector('[data-composer-expandable-label-control="true"]'),
-      ).toBeNull();
       expect(tokenTrigger?.querySelector("svg")).not.toBeNull();
       expect(tokenTrigger?.textContent).toContain("Balanced");
     });
-  });
-
-  it("keeps select labels expanded while popups are open and close suppression is active", async () => {
-    mounted = await render(<ComposerFooterModeControls {...baseProps} />);
-
-    await page.getByLabelText("Runtime mode: Full access").click();
-    await vi.waitFor(() => {
-      expectExpandableLabelExpanded("Runtime mode: Full access", true);
-    });
-    await page.getByRole("option", { name: /Supervised/ }).click();
-    await vi.waitFor(() => expectSelectPopupClosed());
-    expectExpandableLabelExpanded("Runtime mode: Full access", true);
-    await wait(POPUP_CLOSE_VERIFICATION_DELAY_MS);
-    expectExpandableLabelExpanded("Runtime mode: Full access", false);
-
-    await page.getByLabelText("Token mode: Balanced").click();
-    await vi.waitFor(() => {
-      expectExpandableLabelExpanded("Token mode: Balanced", true);
-    });
-    await page.getByRole("option", { name: /Balanced/ }).click();
-    await vi.waitFor(() => expectSelectPopupClosed());
-    expectExpandableLabelExpanded("Token mode: Balanced", true);
-    await wait(POPUP_CLOSE_VERIFICATION_DELAY_MS);
-    expectExpandableLabelExpanded("Token mode: Balanced", false);
   });
 
   it("closes runtime mode popup after selecting a different value", async () => {

@@ -6,6 +6,7 @@ import {
   getTriggerDisplayModelLabel,
   type ModelEsque,
   PROVIDER_ICON_BY_PROVIDER,
+  withoutProviderPrefix,
 } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Kbd } from "../ui/kbd";
@@ -40,12 +41,15 @@ export const ModelListRow = memo(function ModelListRow(props: {
     ? `${props.providerDisplayName} · ${props.model.subProvider}`
     : props.providerDisplayName;
 
-  const modelName = props.useTriggerLabel
-    ? getTriggerDisplayModelLabel(props.model)
-    : getDisplayModelName(
-        props.model,
-        props.preferShortName ? { preferShortName: true } : undefined,
-      );
+  const modelName = withoutProviderPrefix(
+    props.useTriggerLabel
+      ? getTriggerDisplayModelLabel(props.model)
+      : getDisplayModelName(
+          props.model,
+          props.preferShortName ? { preferShortName: true } : undefined,
+        ),
+    props.driverKind,
+  );
   const favoriteLabel = props.isFavorite ? "Remove from favorites" : "Add to favorites";
 
   // One line: [provider mark] name, detail, shortcut, star. The open tab
