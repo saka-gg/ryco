@@ -38,6 +38,13 @@ export const LazyPhoneThreadDock: PreloadableLazyComponent<
   ComponentProps<typeof PhoneThreadSurfaces.PhoneThreadDock>
 > = preloadableLazy(() => loadPhoneThreadSurfaces().then((module) => module.PhoneThreadDock));
 
+/** An agent's question over the composer; elsewhere it stands in the timeline. */
+export const LazyComposerPendingUserInputPanel: PreloadableLazyComponent<
+  ComponentProps<typeof PhoneThreadSurfaces.ComposerPendingUserInputPanel>
+> = preloadableLazy(() =>
+  loadPhoneThreadSurfaces().then((module) => module.ComposerPendingUserInputPanel),
+);
+
 export const LazyPhoneSessionPolicyControl: PreloadableLazyComponent<
   ComponentProps<typeof PhoneThreadSurfaces.PhoneSessionPolicyControl>
 > = preloadableLazy(() =>
@@ -64,6 +71,7 @@ export const LazyPhoneOverviewSheet: PreloadableLazyComponent<
 const PHONE_THREAD_SURFACES = [
   LazyPhoneThreadAppBar,
   LazyPhoneThreadDock,
+  LazyComposerPendingUserInputPanel,
   LazyPhoneSessionPolicyControl,
   LazyPhoneModelSheet,
   LazyMessageActionsSheet,

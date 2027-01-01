@@ -1283,8 +1283,8 @@ describe("ChatView Workspace (full app)", () => {
       await openNewWorkspaceDraft();
 
       await expect
-        .element(page.getByRole("switch", { name: "New worktree" }))
-        .toHaveAttribute("aria-checked", "true");
+        .element(page.getByRole("button", { name: "New worktree" }))
+        .toHaveAttribute("aria-pressed", "true");
       expect(
         wsRequests.some((request) => request._tag === WS_METHODS.gitCreateWorktreeForProject),
       ).toBe(false);
@@ -1707,15 +1707,15 @@ describe("ChatView Workspace (full app)", () => {
       expect(page.getByText("A new worktree", { exact: true }).query()).toBeNull();
       await userEvent.keyboard("{Escape}");
 
-      const worktreeSwitch = await waitForElement(
+      const worktreeButton = await waitForElement(
         () =>
           document.querySelector<HTMLButtonElement>(
-            '[data-testid="new-thread-context-bar"] button[role="switch"]',
+            '[data-testid="new-thread-context-bar"] button[aria-label="New worktree"]',
           ),
-        "Unable to find the new-worktree switch.",
+        "Unable to find the new-worktree button.",
       );
-      expect(worktreeSwitch.getAttribute("aria-checked")).toBe("false");
-      worktreeSwitch.click();
+      expect(worktreeButton.getAttribute("aria-pressed")).toBe("false");
+      worktreeButton.click();
 
       await vi.waitFor(
         () => {

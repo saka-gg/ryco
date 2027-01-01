@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { PendingContextHandoffChip } from "./PendingContextHandoffChip";
 
 describe("PendingContextHandoffChip", () => {
-  it("renders a non-interactive, accessible, truncation-safe transition", () => {
+  it("renders an accessible, truncation-safe transition that can be taken back", () => {
     const markup = renderToStaticMarkup(
       <PendingContextHandoffChip
         source={{
@@ -22,6 +22,7 @@ describe("PendingContextHandoffChip", () => {
           modelSlug: "claude-fable-5",
           modelDisplayName: "Fable 5",
         }}
+        onCancel={() => undefined}
       />,
     );
 
@@ -35,6 +36,6 @@ describe("PendingContextHandoffChip", () => {
     expect(markup).toContain("Fable 5");
     expect(markup).toContain("truncate");
     expect(markup).not.toContain("claude-fable-5</span>");
-    expect(markup).not.toContain("<button");
+    expect(markup).toContain('aria-label="Cancel handoff and keep GPT-5.6 Sol"');
   });
 });

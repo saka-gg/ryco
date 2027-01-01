@@ -90,9 +90,16 @@ describe("ModelTriggerTraits", () => {
     expect(bolt?.classList.contains("fill-current")).toBe(false);
   });
 
-  it("renders nothing for Standard without a notice, level or context", async () => {
+  it("leaves the context window to the picker", async () => {
+    mounted = await render(<ModelTriggerTraits summary={summary({ contextWindowLabel: "1M" })} />);
+    expect(traitsElement().textContent).toBe("High");
+  });
+
+  it("renders nothing for Standard without a notice or level", async () => {
     mounted = await render(
-      <ModelTriggerTraits summary={summary({ level: null, speed: "standard" })} />,
+      <ModelTriggerTraits
+        summary={summary({ level: null, speed: "standard", contextWindowLabel: "1M" })}
+      />,
     );
 
     expect(document.querySelector('[data-slot="model-trigger-traits"]')).toBeNull();

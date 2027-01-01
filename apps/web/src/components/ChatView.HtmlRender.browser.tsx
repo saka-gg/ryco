@@ -331,7 +331,7 @@ describe("ChatView HTML renders (full app)", () => {
     }
   });
 
-  it("opens a page from its reply card and keeps the tab across a thread switch", async () => {
+  it("opens a page over the chat from its reply card, then beside it, and keeps that tab across a thread switch", async () => {
     const mounted = await mountRenderThread();
     try {
       await waitForInlinePage();
@@ -343,6 +343,21 @@ describe("ChatView HTML renders (full app)", () => {
         document.documentElement.classList.contains("dark") ? DARK_THUMBNAIL : LIGHT_THUMBNAIL,
       );
       await card.click();
+      const viewer = page.getByRole("dialog", { name: TITLE });
+      await expect.element(viewer).toBeVisible();
+      await vi.waitFor(
+        () =>
+          expect(readHtmlRenderFramePageForTests(viewer.element().querySelector("iframe"))).toBe(
+            PAGE,
+          ),
+        { timeout: 10_000 },
+      );
+      await page.getByRole("button", { name: "Close page" }).click();
+      await expect.element(viewer).not.toBeInTheDocument();
+      expect(panel()).toBeNull();
+
+      await card.click();
+      await page.getByRole("button", { name: "Open beside the chat" }).click();
       await expectPageInPanel(mounted);
 
       await mounted.router.navigate({
@@ -362,6 +377,31 @@ describe("ChatView HTML renders (full app)", () => {
       });
       // Coming back restores the page tab with its page.
       await expectPageInPanel(mounted);
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("hands a page to the composer to ask for a change", async () => {
+    const mounted = await mountRenderThread();
+    try {
+      await waitForInlinePage();
+      await page.getByRole("button", { name: `Open ${TITLE}` }).click();
+      await page.getByRole("button", { name: "Ask for a change" }).click();
+      await expect.element(page.getByRole("dialog", { name: TITLE })).not.toBeInTheDocument();
+      const chip = () => document.querySelector("[data-composer-page-chip]");
+      await vi.waitFor(() => expect(chip()?.textContent).toContain(TITLE));
+      expect(document.activeElement?.getAttribute("data-testid")).toBe("composer-editor");
+      await userEvent.keyboard("Use weeks instead of days");
+      await userEvent.keyboard("{Enter}");
+      // It goes out as a quote of the page's message, ahead of the words.
+      await vi.waitFor(() => {
+        const sent = requestsOf(ORCHESTRATION_WS_METHODS.dispatchCommand).findLast(
+          (request) => request.type === "thread.turn.start",
+        ) as { message: { text: string } } | undefined;
+        expect(sent?.message.text).toMatch(/^\[Quote 1\] Use weeks instead of days/);
+        expect(sent?.message.text).toContain(`> Page: ${TITLE}`);
+      });
     } finally {
       await mounted.cleanup();
     }

@@ -395,7 +395,10 @@ export function serializeProviderEventLogRecord(
   record: unknown,
   mode: ProviderEventLogMode,
 ): string | undefined {
-  const value = stream === "native" ? record : withRawReference(record, mode);
+  const value =
+    stream === "native"
+      ? record
+      : withRawReference(mode === "lifecycle" ? withoutCompactionSummary(record) : record, mode);
   // A record that visibly holds an over-cap string (a large item, an inline
   // image) goes straight to the capping serialization: stringifying it in
   // full first would copy megabytes only to throw them away.
@@ -560,6 +563,16 @@ function withRawReference(record: unknown, mode: ProviderEventLogMode): unknown 
       nativeId,
     },
   };
+}
+
+/** A compaction's summary is conversation content, which `lifecycle` records never hold. */
+function withoutCompactionSummary(record: unknown): unknown {
+  if (!isRecord(record) || record.type !== "thread.state.changed") return record;
+  const payload = asRecord(record.payload);
+  const compaction = asRecord(payload?.compaction);
+  if (compaction?.summary === undefined) return record;
+  const { summary: _summary, ...rest } = compaction;
+  return { ...record, payload: { ...payload, compaction: rest } };
 }
 
 const INLINE_RAW_MAX_KEYS = 4;

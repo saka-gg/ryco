@@ -39,10 +39,12 @@ import {
   selectAllComposerContent,
   setComposerSelectionByTextOffsets,
   setupChatViewBrowserSuite,
+  waitForButtonByText,
   waitForComposerEditor,
   waitForComposerText,
   waitForLayout,
 } from "./ChatView.browser.helpers";
+import { askSettles } from "./composerDeck/deckTestQueries";
 
 // Hoisted per suite: a mock registered from the shared helpers runs after this file's static imports.
 vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
@@ -199,6 +201,15 @@ async function waitForPromptToHold(text: string): Promise<void> {
   );
 }
 
+/** What is typed next goes to what asks above the composer. */
+async function aimComposerAt(choice: string) {
+  const button = await waitForButtonByText(choice);
+  await askSettles();
+  button.click();
+  const editor = await waitForComposerEditor();
+  await vi.waitFor(() => expect(document.activeElement).toBe(editor));
+}
+
 describe("ChatView prompt recall", () => {
   setupChatViewBrowserSuite();
 
@@ -286,17 +297,16 @@ describe("ChatView prompt recall", () => {
     }
   });
 
-  it("leaves the arrows to a waiting approval", async () => {
+  it("recalls while an approval waits: what is written stays a message", async () => {
     const mounted = await mountChatView({
       viewport: DEFAULT_VIEWPORT,
       snapshot: withPendingActivity(snapshotWithPrompts(PROMPTS), PENDING_APPROVAL),
     });
     try {
       await waitForTranscriptText(NEWEST_PROMPT);
-      await waitForTranscriptText("Approve once");
-      expect(await pressArrow("ArrowUp")).toBe(false);
-      await waitForLayout();
-      await waitForComposerText("");
+      await waitForTranscriptText("Allow once");
+      expect(await pressArrow("ArrowUp")).toBe(true);
+      await waitForComposerText(NEWEST_PROMPT);
     } finally {
       await mounted.cleanup();
     }
@@ -311,6 +321,7 @@ describe("ChatView prompt recall", () => {
     });
     try {
       await waitForTranscriptText("What should this change cover?");
+      await aimComposerAt("Something else");
       const editor = await waitForComposerEditor();
       await pressArrow("ArrowUp");
       await waitForLayout();

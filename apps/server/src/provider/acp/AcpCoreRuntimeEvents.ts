@@ -111,6 +111,9 @@ export function makeAcpRequestOpenedEvent(input: {
       detail: input.detail,
       args: input.args,
     },
+    ...(input.permissionRequest.toolCall
+      ? { itemId: RuntimeItemId.make(input.permissionRequest.toolCall.toolCallId) }
+      : {}),
     raw: {
       source: input.source,
       method: input.method,

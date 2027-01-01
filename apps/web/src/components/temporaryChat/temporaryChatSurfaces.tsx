@@ -155,7 +155,7 @@ export function TemporaryDraftPill({
         title={t("pill.hint", { status: on ? ruleText(t, rule) : t("pill.offHint") })}
         disabled={disabled}
         data-disabled={disabled ? "" : undefined}
-        className="new-thread-pill temporary-chat-pill"
+        className="new-thread-pill new-thread-toggle-pill"
         onClick={() => {
           setRule(on ? null : defaultRule);
           onClosed?.();

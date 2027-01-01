@@ -46,6 +46,20 @@ export function isInsideComposerFloatingLayer(element: Element): boolean {
   return element.closest(COMPOSER_FLOATING_LAYER_SELECTOR) !== null;
 }
 
+/** The editor itself, also when something inside it is the target. */
+export function isComposerEditorElement(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[data-testid="composer-editor"]') !== null;
+}
+
+/** Card, rather than text, a control or something attached. */
+export function isBetweenComposerControls(target: Element): boolean {
+  return (
+    target.closest(
+      '[data-testid="composer-editor"], button, a, input, textarea, [role="alert"], .composer-tray',
+    ) === null
+  );
+}
+
 export function mergeStashedPrompt(currentPrompt: string, stashedPrompt: string): string {
   if (stashedPrompt.trim().length === 0) return currentPrompt;
   if (currentPrompt.length === 0) return stashedPrompt;

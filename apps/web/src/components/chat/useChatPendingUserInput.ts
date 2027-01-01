@@ -18,6 +18,11 @@ export interface UseChatPendingUserInputInput {
   respondingUserInputRequestIds: ReadonlyArray<ApprovalRequestId>;
   readComposer: () => ChatComposerHandle | null;
   promptRef: MutableRefObject<string>;
+  /**
+   * The message field is the question's own answer field (the phone tier), so choosing an option
+   * empties it. Elsewhere the draft belongs to the reader and stays untouched.
+   */
+  editorIsAnswer: boolean;
   onRespondToUserInput: (
     requestId: ApprovalRequestId,
     answers: Record<string, string | string[]>,
@@ -41,6 +46,8 @@ export interface UseChatPendingUserInputResult {
     cursorAdjacentToMention: boolean,
   ) => void;
   onAdvanceActivePendingUserInput: () => void;
+  /** Answers the question shown in the reader's own words and moves on, or sends the answers. */
+  onAnswerActivePendingUserInput: (text: string) => void;
   onPreviousActivePendingUserInputQuestion: () => void;
 }
 
@@ -51,7 +58,13 @@ export interface UseChatPendingUserInputResult {
 export function useChatPendingUserInput(
   input: UseChatPendingUserInputInput,
 ): UseChatPendingUserInputResult {
-  const { pendingUserInputs, respondingUserInputRequestIds, readComposer, promptRef } = input;
+  const {
+    pendingUserInputs,
+    respondingUserInputRequestIds,
+    readComposer,
+    promptRef,
+    editorIsAnswer,
+  } = input;
   const onRespondToUserInput = input.onRespondToUserInput;
 
   const [pendingUserInputAnswersByRequestId, setPendingUserInputAnswersByRequestId] = useState<
@@ -148,10 +161,17 @@ export function useChatPendingUserInput(
           },
         };
       });
+      if (!editorIsAnswer) return;
       promptRef.current = "";
       readComposer()?.resetCursorState({ cursor: 0 });
     },
-    [activePendingProgress?.activeQuestion, activePendingUserInput, promptRef, readComposer],
+    [
+      activePendingProgress?.activeQuestion,
+      activePendingUserInput,
+      editorIsAnswer,
+      promptRef,
+      readComposer,
+    ],
   );
 
   const onChangeActivePendingUserInputCustomAnswer = useCallback(
@@ -219,6 +239,44 @@ export function useChatPendingUserInput(
     setActivePendingUserInputQuestionIndex,
   ]);
 
+  const onAnswerActivePendingUserInput = useCallback(
+    (text: string) => {
+      const question = activePendingProgress?.activeQuestion;
+      if (!activePendingUserInput || !activePendingProgress || !question) return;
+      const answered = {
+        ...activePendingDraftAnswers,
+        [question.id]: setPendingUserInputCustomAnswer(
+          activePendingDraftAnswers[question.id],
+          text,
+        ),
+      };
+      setPendingUserInputAnswersByRequestId((existing) => ({
+        ...existing,
+        [activePendingUserInput.userInputIdentity?.requestEventId ??
+        activePendingUserInput.requestId]: answered,
+      }));
+      if (!activePendingProgress.isLastQuestion) {
+        setActivePendingUserInputQuestionIndex(activePendingProgress.questionIndex + 1);
+        return;
+      }
+      const answers = buildPendingUserInputAnswers(activePendingUserInput.questions, answered);
+      if (!answers || activePendingIsResponding) return;
+      void onRespondToUserInput(
+        activePendingUserInput.requestId,
+        answers,
+        activePendingUserInput.userInputIdentity,
+      );
+    },
+    [
+      activePendingDraftAnswers,
+      activePendingIsResponding,
+      activePendingProgress,
+      activePendingUserInput,
+      onRespondToUserInput,
+      setActivePendingUserInputQuestionIndex,
+    ],
+  );
+
   const onPreviousActivePendingUserInputQuestion = useCallback(() => {
     if (!activePendingProgress) {
       return;
@@ -236,6 +294,7 @@ export function useChatPendingUserInput(
     onSelectActivePendingUserInputOption,
     onChangeActivePendingUserInputCustomAnswer,
     onAdvanceActivePendingUserInput,
+    onAnswerActivePendingUserInput,
     onPreviousActivePendingUserInputQuestion,
   };
 }

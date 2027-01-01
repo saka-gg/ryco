@@ -204,9 +204,9 @@ it("turns a new chat temporary and back with one press each", async () => {
       onComposerFocusRequest={onClosed}
     />,
   );
-  const worktree = page.getByRole("switch", { name: "New worktree" });
+  const worktree = page.getByRole("button", { name: "New worktree" });
   await worktree.click();
-  await expect.element(worktree).toBeChecked();
+  await expect.element(worktree).toHaveAttribute("aria-pressed", "true");
   const pill = page.getByRole("button", { name: "Temporary chat" });
   await expect.element(pill).toHaveAttribute("aria-pressed", "false");
   await pill.click();
@@ -218,7 +218,7 @@ it("turns a new chat temporary and back with one press each", async () => {
   expect(page.getByRole("combobox").query()).toBeNull();
   await pill.click();
   await expect.element(pill).toHaveAttribute("aria-pressed", "false");
-  await expect.element(worktree).not.toBeChecked();
+  await expect.element(worktree).toHaveAttribute("aria-pressed", "false");
   expect(ruleOf(draftId)).toBeUndefined();
   expect(onClosed).toHaveBeenCalledTimes(3);
 });

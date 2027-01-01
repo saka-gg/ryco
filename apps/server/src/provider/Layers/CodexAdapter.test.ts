@@ -1277,6 +1277,72 @@ it.effect("CodexAdapter keeps a late A1 exit stamped A1 after starting A2", () =
   }).pipe(Effect.provide(layer));
 });
 
+it.effect("CodexAdapter stores a generated image and publishes only its name", () => {
+  const runtimeFactory = makeRuntimeFactory();
+  const threadId = asThreadId("thread-generated-image");
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  return Effect.gen(function* () {
+    const adapter = yield* CodexAdapter;
+    yield* adapter.startSession({
+      runtimeSessionId: RuntimeSessionId.make("runtime-generated-image"),
+      provider: ProviderDriverKind.make("codex"),
+      threadId,
+      runtimeMode: "full-access",
+    });
+    const runtime = runtimeFactory.lastRuntime;
+    assert.ok(runtime);
+    const completions = yield* adapter.streamEvents.pipe(
+      Stream.filter((event) => event.type === "item.completed"),
+      Stream.take(2),
+      Stream.runCollect,
+      Effect.forkChild,
+    );
+    const complete = (id: string, result: string) =>
+      runtime.emit({
+        id: asEventId(`evt-${id}`),
+        kind: "notification",
+        provider: ProviderDriverKind.make("codex"),
+        threadId,
+        turnId: asTurnId("turn-1"),
+        itemId: asItemId(id),
+        createdAt: "2026-12-31T00:00:00.000Z",
+        method: "item/completed",
+        payload: {
+          completedAtMs: 1_778_000_000_000,
+          threadId,
+          turnId: "turn-1",
+          item: {
+            type: "imageGeneration",
+            id,
+            status: "completed",
+            revisedPrompt: "A red fox",
+            result,
+          },
+        },
+      });
+    yield* complete("ig_1", png);
+    // Not an image: the turn goes on without one.
+    yield* complete("ig_2", "AAAA");
+    const [stored, bad] = Array.from(
+      yield* Fiber.join(completions).pipe(Effect.timeout("10 seconds")),
+    );
+    assert.ok(stored?.type === "item.completed" && bad?.type === "item.completed");
+    assert.equal(stored.payload.title, "Image generation");
+    assert.equal(stored.payload.generatedImage?.name, "A red fox.png");
+    assert.equal(stored.payload.generatedImage?.width, 1);
+    assert.equal(JSON.stringify(stored).includes(png), false);
+    assert.equal(stored.payload.status, "completed");
+    assert.equal(bad.payload.generatedImage, undefined);
+    assert.equal(bad.payload.status, "failed");
+  }).pipe(
+    Effect.provide(
+      makeCodexAdapterTestLayer({ runtimeFactory, prefix: "ryco-codex-generated-image-" }),
+    ),
+    TestClock.withLive,
+  );
+});
+
 let lifecycleRuntimeSequence = 0;
 
 function startLifecycleRuntime() {

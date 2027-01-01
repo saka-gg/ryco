@@ -1,5 +1,6 @@
 export * from "./activityPayload.ts";
 export * from "./messageText.ts";
+export * from "./contextCompaction.ts";
 export * from "./contextHandoff.ts";
 export * from "./fastModeNotice.ts";
 export * from "./promptSuggestion.ts";
@@ -9,6 +10,7 @@ export * from "./liveWorkSteps.ts";
 export * from "./dispatchAck.ts";
 export * from "./session-logic.ts";
 export * from "./subagentIdentity.ts";
+export * from "./subagentMonogram.ts";
 export * from "./subagentRoster.ts";
 export * from "./subagentRuntime.ts";
 export * from "./threadWorkspaceViewModel.ts";

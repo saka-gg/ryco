@@ -1,6 +1,5 @@
 import { memo, useState } from "react";
 import type { ApprovalRequestId, EnvironmentId, ProviderApprovalDecision } from "@ryco/contracts";
-import { pendingApprovalOffersAcceptForSession } from "@ryco/client-runtime/state/session";
 import { ExpandIcon } from "lucide-react";
 
 import { type PendingApproval } from "../../session-logic";
@@ -33,16 +32,11 @@ interface ApprovalCardProps {
 }
 
 /**
- * The dedicated approval card: scrollable, wrap-safe approval detail plus the
- * single action set, rendered above the composer input on every tier. On the
- * phone tier long detail expands into a bottom sheet pinned above the
- * keyboard inset; while the sheet is open the action set moves into the sheet
- * footer so exactly one set is ever rendered. Arrival is announced through an
- * assertive live region with the bounded summary only. Off the phone tier the
- * card leads with Decline and Approve once and says why the provider asked;
- * typing a message and sending it is the other answer (decline and redirect).
- * Approval semantics, stores, and capability gating are untouched — this
- * component only composes the existing panel and actions.
+ * The approval card of the frozen phone tier: scrollable, wrap-safe approval detail plus the
+ * single action set, rendered above the composer input. Long detail expands into a bottom sheet
+ * pinned above the keyboard inset; while the sheet is open the action set moves into the sheet
+ * footer so exactly one set is ever rendered. Arrival is announced through an assertive live
+ * region with the bounded summary only. Everywhere else the composer asks (`ApprovalAsk`).
  */
 export const ApprovalCard = memo(function ApprovalCard({
   environmentId,
@@ -70,10 +64,7 @@ export const ApprovalCard = memo(function ApprovalCard({
         isResponding ||
         (approval.responseState !== undefined && approval.responseState !== "retryable")
       }
-      // The frozen phone tier keeps its four inline buttons; elsewhere the explicit decisions
-      // lead and the session-wide grant and Cancel turn move into a menu.
-      layout={tier === "phone" ? "inline" : "compact"}
-      acceptForSessionOffered={pendingApprovalOffersAcceptForSession(approval)}
+      layout="inline"
       onRespondToApproval={onRespondToApproval}
     />
   );
@@ -84,12 +75,8 @@ export const ApprovalCard = memo(function ApprovalCard({
       <p role="alert" className="sr-only">
         {pendingApprovalSummaryLabel(approval)}
       </p>
-      <ComposerPendingApprovalPanel
-        approval={approval}
-        pendingCount={pendingCount}
-        showReason={tier !== "phone"}
-      />
-      {tier === "phone" && approval.detail ? (
+      <ComposerPendingApprovalPanel approval={approval} pendingCount={pendingCount} />
+      {approval.detail ? (
         <div className="px-4 pb-1 sm:px-5">
           <Button
             size="sm"

@@ -4,6 +4,7 @@
  * desktop and tablet threads never download them. Every surface the phone
  * thread renders is here, so a phone opens the thread with one extra request.
  */
+export { ComposerPendingUserInputPanel } from "../../chat/ComposerPendingUserInputPanel";
 export { MessageActionsSheet } from "../../chat/MessageActionsSheet";
 export { PhoneModelSheet } from "../../chat/PhoneModelSheet";
 export { PhoneSessionPolicyControl } from "../../chat/PhoneSessionPolicySheet";

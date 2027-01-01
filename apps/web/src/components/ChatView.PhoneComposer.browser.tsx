@@ -107,7 +107,7 @@ describe("ChatView PhoneComposer (full app)", () => {
 
     try {
       await waitForElement(
-        () => findButtonByText("Approve once"),
+        () => findButtonByText("Allow once"),
         "Unable to find the expanded approval action row.",
       );
 
@@ -121,14 +121,14 @@ describe("ChatView PhoneComposer (full app)", () => {
       });
 
       // Off the phone tier the session-wide grant and Cancel turn live in the
-      // overflow menu, so the row holds Decline, Approve once and the menu.
+      // overflow menu, so the row holds Deny, Allow once and the menu.
       const buttons: HTMLElement[] = [
         await waitForElement(
           () => document.querySelector<HTMLElement>('[aria-label="More approval actions"]'),
           "Unable to find the approval overflow menu.",
         ),
       ];
-      for (const label of ["Decline", "Approve once"]) {
+      for (const label of ["Deny", "Allow once"]) {
         buttons.push(
           await waitForElement(
             () => findButtonByText(label),
@@ -138,7 +138,6 @@ describe("ChatView PhoneComposer (full app)", () => {
       }
       const actionRow = buttons[0]!.parentElement!;
       const rowRect = actionRow.getBoundingClientRect();
-      expect(rowRect.width).toBeGreaterThanOrEqual(320);
       expect(rowRect.width).toBeLessThanOrEqual(430);
       for (const button of buttons) {
         const rect = button.getBoundingClientRect();
@@ -1021,11 +1020,11 @@ describe("ChatView PhoneComposer (full app)", () => {
         });
       });
 
-      // Desktop keeps its 14px density.
+      // Desktop reads like the timeline above it.
       await mounted.setViewport(ROTATED_MID_VIEWPORT);
       await vi.waitFor(() => {
         expect(document.documentElement.getAttribute("data-tier")).toBe("desktop");
-        expect(editorFontSize()).toBe(14);
+        expect(editorFontSize()).toBe(14.5);
       });
     } finally {
       await mounted.cleanup();

@@ -2082,6 +2082,9 @@ function ComposerPromptEditorInner({
           placeholder={
             terminalContexts.length > 0 ? null : (
               <div
+                // A new hint is a new element, so a surface can let it fade in.
+                key={placeholder}
+                data-composer-placeholder=""
                 className={cn(
                   "pointer-events-none absolute inset-0 text-[16px] leading-relaxed text-muted-foreground/35 not-phone:text-[14px]",
                   collapsed && "overflow-hidden text-ellipsis whitespace-nowrap",

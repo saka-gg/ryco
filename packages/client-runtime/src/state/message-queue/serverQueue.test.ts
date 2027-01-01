@@ -48,6 +48,7 @@ import {
   buildFollowUpQueueAddCommand,
   buildFollowUpQueueEditCommand,
   buildFollowUpQueueMoveCommand,
+  buildFollowUpQueuePlaceCommand,
   buildFollowUpQueuePauseCommand,
   buildFollowUpQueueRemoveCommand,
   buildFollowUpQueueResumeCommand,
@@ -301,6 +302,23 @@ describe("server follow-up queue commands", () => {
     expect(move("a", "up")).toBeUndefined();
     expect(move("c", "down")).toBeUndefined();
     expect(move("gone", "up")).toBeUndefined();
+  });
+
+  it("puts an entry at a place among the others", () => {
+    const entries = ["a", "b", "c", "d"].map((id) => ({ messageId: MessageId.make(id) }));
+    const place = (id: string, index: number) =>
+      buildFollowUpQueuePlaceCommand({ ...base, entries, messageId: MessageId.make(id), index })
+        ?.beforeMessageId;
+    expect(place("d", 0)).toBe("a");
+    expect(place("a", 2)).toBe("d");
+    expect(place("a", 3)).toBeNull();
+    // Past either end is that end.
+    expect(place("c", -5)).toBe("a");
+    expect(place("b", 99)).toBeNull();
+    // Where it already is, or no longer queued: nothing to ask of the node.
+    expect(place("b", 1)).toBeUndefined();
+    expect(place("d", 99)).toBeUndefined();
+    expect(place("gone", 0)).toBeUndefined();
   });
 
   it("maps remove, steer, pause, resume and retry", () => {

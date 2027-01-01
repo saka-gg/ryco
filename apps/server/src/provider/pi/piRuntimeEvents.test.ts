@@ -163,6 +163,65 @@ describe("makePiEventMapper on recorded Pi transcripts", () => {
     expect(mapper.closeOpenItems(turnId)).toEqual([]);
   });
 
+  it("reports a compaction from its start to its result under one id", () => {
+    const { events } = mapAll([
+      { type: "compaction_start", reason: "threshold" },
+      {
+        type: "compaction_end",
+        reason: "threshold",
+        aborted: false,
+        willRetry: false,
+        result: {
+          summary: "## Goal\nShip it",
+          firstKeptEntryId: "e9",
+          tokensBefore: 28_000,
+          estimatedTokensAfter: 4_000,
+        },
+      },
+      { type: "compaction_end", reason: "manual", aborted: false, willRetry: false },
+    ]);
+    expect(events.map((event) => event.payload)).toEqual([
+      { state: "compacting", compaction: { id: "pi:rt:compaction1", trigger: "auto" } },
+      {
+        state: "compacted",
+        compaction: {
+          id: "pi:rt:compaction1",
+          trigger: "auto",
+          tokensBefore: 28_000,
+          tokensAfter: 4_000,
+          durationMs: 0,
+          summary: "## Goal\nShip it",
+        },
+        detail: { reason: "threshold" },
+      },
+      {
+        state: "compacted",
+        compaction: { id: "pi:rt:compaction2", trigger: "manual" },
+        detail: { reason: "manual" },
+      },
+    ]);
+  });
+
+  it("says a compaction failed when it was aborted, failed, or its run ended", () => {
+    const start = { type: "compaction_start", reason: "manual" };
+    const states = (events: ReadonlyArray<ProviderRuntimeEvent>) =>
+      events.map((event) =>
+        event.type === "thread.state.changed" ? event.payload.state : event.type,
+      );
+    const aborted = mapAll([start, { type: "compaction_end", reason: "manual", aborted: true }]);
+    expect(states(aborted.events)).toEqual(["compacting", "compaction-failed"]);
+    const failed = mapAll([
+      start,
+      { type: "compaction_end", reason: "manual", aborted: false, errorMessage: "No model" },
+    ]);
+    expect(states(failed.events)).toEqual(["compacting", "compaction-failed", "runtime.warning"]);
+    const ended = mapAll([start]);
+    expect(states(ended.mapper.closeOpenItems(TurnId.make("turn-1")))).toEqual([
+      "compaction-failed",
+    ]);
+    expect(ended.mapper.closeOpenItems(TurnId.make("turn-1"))).toEqual([]);
+  });
+
   it("maps compaction, retries and extension errors", () => {
     const { events } = mapAll([
       { type: "compaction_end", reason: "threshold", aborted: false, willRetry: false },

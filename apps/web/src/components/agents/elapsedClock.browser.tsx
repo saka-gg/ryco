@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { act } from "react";
 import { render } from "vitest-browser-react";
 
-import { LiveWorkDock, makeThreadLiveWork } from "../delegation/threadLiveWorkTestFixtures";
+import { TestDeck } from "../composerDeck/composerDeckTestFixtures";
+import { makeThreadLiveWork } from "../delegation/threadLiveWorkTestFixtures";
 import { useInboxClock } from "../inboxSidebar/useInboxListMotion";
 import { AgentElapsed } from "./agentRoster";
 import { makeRuntimeAgent } from "./agentRosterTestFixtures";
@@ -55,7 +56,7 @@ function labels(): string[] {
     ...[...document.querySelectorAll("[data-testid='agent-elapsed'] span")].map(
       (node) => node.textContent,
     ),
-    document.querySelector("[data-background-elapsed]")?.textContent ?? null,
+    document.querySelector("[data-background-task] .deck-time")?.textContent ?? null,
     document.querySelector("[data-testid='inbox-seconds']")?.textContent ?? null,
   ].map(String);
 }
@@ -76,15 +77,13 @@ it("ticks agent, background work and inbox labels on one timer that stops while 
         <AgentElapsed agent={makeRuntimeAgent("second")} />
       </div>
       <InboxSeconds />
-      <LiveWorkDock
-        liveWork={makeThreadLiveWork({ work: { tasks: [task], detailsOmitted: false } })}
-      />
+      <TestDeck liveWork={makeThreadLiveWork({ work: { tasks: [task], detailsOmitted: false } })} />
     </div>,
   );
   // Clicked directly, without the locator's `click()`: while that action is pending, Vitest
   // moves a fake clock on by 50 ms for every 50 ms of real time. A click that took longer than
   // that on a slow machine made this test read 12.05 seconds where it expects 12.
-  const toggle = page.getByRole("button", { name: /1 background task/ }).element();
+  const toggle = page.getByRole("button", { name: /1 in background/ }).element();
   await act(() => (toggle as HTMLElement).click());
   expect(labels()).toEqual(["5s", "5s", "5s", "5"]);
   expect(secondTimers()).toHaveLength(1);

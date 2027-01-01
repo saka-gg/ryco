@@ -18,6 +18,7 @@ import {
   RuntimeRequestId,
   RuntimeTaskId,
   type RuntimeTaskUsage,
+  type RuntimeThreadState,
   ProviderApprovalDecision,
   ThreadId,
   EventId,
@@ -30,7 +31,9 @@ import {
   resolveHtmlRenderToolPresentation,
   withoutHtmlRenderMarkup,
 } from "@ryco/shared/htmlRenderToolPresentation";
+import { asRecord } from "@ryco/shared/unknownValue";
 import { isFatalCodexStderrMessage } from "../codexStderr.ts";
+import { withoutGeneratedImageBytes } from "./codexGeneratedImage.ts";
 
 export const PROVIDER = ProviderDriverKind.make("codex");
 
@@ -246,6 +249,7 @@ export function itemDetail(item: CodexLifecycleItem): string | undefined {
     "text" in item ? item.text : undefined,
     "path" in item ? item.path : undefined,
     "prompt" in item ? item.prompt : undefined,
+    "revisedPrompt" in item ? item.revisedPrompt : undefined,
   ];
   for (const candidate of candidates) {
     const trimmed = typeof candidate === "string" ? trimText(candidate) : undefined;
@@ -338,7 +342,7 @@ export function toUserInputQuestions(questions: ReadonlyArray<CodexToolUserInput
 
 export function toThreadState(
   status: EffectCodexSchema.V2ThreadStatusChangedNotification["status"],
-): "active" | "idle" | "archived" | "closed" | "compacted" | "error" {
+): RuntimeThreadState {
   switch (status.type) {
     case "idle":
       return "idle";
@@ -461,10 +465,12 @@ export function collabReceiverThreadIds(
 }
 
 export function mapItemLifecycle(
-  event: ProviderEvent,
+  received: ProviderEvent,
   canonicalThreadId: ThreadId,
   lifecycle: "item.started" | "item.updated" | "item.completed",
 ): ProviderRuntimeEvent | undefined {
+  // An imported history carries whole images too; an activity never does.
+  const event = withoutGeneratedImageBytes(received);
   const payload =
     readPayload(EffectCodexSchema.V2ItemStartedNotification, event.payload) ??
     readPayload(EffectCodexSchema.V2ItemCompletedNotification, event.payload);
@@ -478,13 +484,18 @@ export function mapItemLifecycle(
   }
 
   const htmlRender = htmlRenderToolItem(payload);
-  const title = htmlRender?.title ?? itemTitle(itemType);
+  const title =
+    item.type === "imageGeneration"
+      ? "Image generation"
+      : (htmlRender?.title ?? itemTitle(itemType));
   const detail = htmlRender ? htmlRender.detail : itemDetail(item);
   const status =
     lifecycle === "item.started"
       ? "inProgress"
       : lifecycle === "item.completed"
-        ? "completed"
+        ? item.type === "imageGeneration" && item.status === "failed"
+          ? "failed"
+          : "completed"
         : undefined;
 
   return {
@@ -857,6 +868,23 @@ const mapThreadStateChanged: CodexEventMapper = (event, canonicalThreadId) => {
   ];
 };
 
+/** A `contextCompaction` item: the compaction it stands for (`codexCompaction.ts` completes it). */
+function mapCompactionItem(
+  event: ProviderEvent,
+  canonicalThreadId: ThreadId,
+  state: "compacting" | "compacted",
+): ProviderRuntimeEvent | undefined {
+  const { type, id } = asRecord(asRecord(event.payload)?.item) ?? {};
+  if (type !== "contextCompaction" || typeof id !== "string" || id.trim().length === 0) {
+    return undefined;
+  }
+  return {
+    ...runtimeEventBase(event, canonicalThreadId),
+    type: "thread.state.changed",
+    payload: { state, compaction: { id } },
+  };
+}
+
 /** A reasoning summary part or a terminal interaction: an update of the item in progress. */
 const mapItemProgressUpdated: CodexEventMapper = (event, canonicalThreadId) => {
   return [
@@ -1089,6 +1117,8 @@ const CODEX_EVENT_MAPPERS: ReadonlyMap<string, CodexEventMapper> = new Map(
       ];
     },
     "item/started": (event, canonicalThreadId) => {
+      const compaction = mapCompactionItem(event, canonicalThreadId, "compacting");
+      if (compaction) return [compaction];
       const started = mapItemLifecycle(event, canonicalThreadId, "item.started");
       return started ? [started] : [];
     },
@@ -1098,6 +1128,8 @@ const CODEX_EVENT_MAPPERS: ReadonlyMap<string, CodexEventMapper> = new Map(
       if (!item) {
         return [];
       }
+      const compaction = mapCompactionItem(event, canonicalThreadId, "compacted");
+      if (compaction) return [compaction];
       const itemType = toCanonicalItemType(item.type);
       if (itemType === "plan") {
         const detail = itemDetail(item);

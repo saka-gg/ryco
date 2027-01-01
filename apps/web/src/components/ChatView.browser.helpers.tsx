@@ -64,6 +64,7 @@ import {
 
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { isMacPlatform } from "../lib/utils";
+import { LazyTranscriptSelectionActions } from "./chat/chatViewLazySurfaces";
 import { syncDocumentPresentationTier } from "../lib/presentationTier";
 
 import { __resetLocalApiForTests } from "../localApi.testSupport";
@@ -1742,8 +1743,8 @@ async function waitForWsRequestsToSettle(): Promise<void> {
 
 function findScrollToBottomButton(): HTMLButtonElement | null {
   return (
-    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
-      button.textContent?.includes("Scroll to bottom"),
+    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.includes("Scroll to bottom") && !button.inert,
     ) ?? null
   );
 }
@@ -2775,6 +2776,8 @@ export function setupChatViewBrowserSuite() {
     // transform cannot consume an interaction test's timeout while the route
     // Suspense fallback is intentionally empty.
     await import("./routeViews/ChatThreadRouteView");
+    // It loads right after the first frame; tests select text sooner than a person.
+    await LazyTranscriptSelectionActions.preload();
     // Mirrors main.tsx: stamps data-tier on the root element so tier-gated
     // (`phone:`) styles and the tier hook stay live across viewport changes.
     syncDocumentPresentationTier();

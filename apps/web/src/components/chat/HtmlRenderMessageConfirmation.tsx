@@ -1,11 +1,11 @@
 import {
   describeHtmlRenderMessageText,
   HTML_RENDER_MESSAGE_CONFIRM_DELAY_MS,
-  HTML_RENDER_MESSAGE_REFUSALS,
   isHtmlRenderMessageScrolledToEnd,
 } from "@ryco/client-runtime/state/session";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useOpenAfterMount } from "../../lib/useOpenAfterMount";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -18,7 +18,6 @@ import {
 import { Button } from "../ui/button";
 import {
   answerHtmlRenderMessage,
-  registerHtmlRenderMessageSender,
   useHtmlRenderMessageConfirmation,
   type HtmlRenderMessageSender,
 } from "./htmlRenderMessages";
@@ -77,12 +76,17 @@ function useHtmlRenderMessageSendDelay(requestId: number | null): {
   };
 }
 
-function HtmlRenderMessageConfirmation(props: {
+/**
+ * The reader's confirmation of a message a page wants to send. Loaded on demand: mount it through
+ * `useHtmlRenderMessages`.
+ */
+export function HtmlRenderMessageConfirmation(props: {
   readonly threadKey: string | null;
   /** The sender the view registered: only the thread's current one asks. */
   readonly sender: HtmlRenderMessageSender;
 }) {
   const { open, request: shown } = useHtmlRenderMessageConfirmation(props.threadKey, props.sender);
+  const dialogOpen = useOpenAfterMount(open);
   const request = open ? shown : null;
   const delay = useHtmlRenderMessageSendDelay(request?.id ?? null);
   // Send also waits until the reader has seen the end of the text: a long
@@ -103,7 +107,7 @@ function HtmlRenderMessageConfirmation(props: {
   const canSend = delay.armed && read;
   return (
     <AlertDialog
-      open={open}
+      open={dialogOpen}
       onOpenChange={(next) => {
         if (!next && request !== null) answerHtmlRenderMessage(request.id, "cancel");
       }}
@@ -169,34 +173,4 @@ function HtmlRenderMessageConfirmation(props: {
       )}
     </AlertDialog>
   );
-}
-
-/**
- * Lets the pages of the thread a ChatView shows send the reader's answers:
- * registers how the thread takes them, for as long as the view shows it, and
- * returns the confirmation to render. `send` null (a draft, a thread that
- * cannot take messages) registers nothing, so pages hear the thread is not
- * open.
- */
-export function useHtmlRenderMessages(
-  threadKey: string | null,
-  send: HtmlRenderMessageSender | null,
-): ReactNode {
-  const latest = useRef(send);
-  useLayoutEffect(() => {
-    latest.current = send;
-  });
-  // One sender for the view's lifetime: the registry knows the view by it.
-  const [sender] = useState<HtmlRenderMessageSender>(
-    () => (text: string) =>
-      latest.current === null
-        ? Promise.reject(new Error(HTML_RENDER_MESSAGE_REFUSALS.notReady))
-        : latest.current(text),
-  );
-  const canSend = send !== null;
-  useEffect(() => {
-    if (threadKey === null || !canSend) return;
-    return registerHtmlRenderMessageSender(threadKey, sender);
-  }, [threadKey, canSend, sender]);
-  return <HtmlRenderMessageConfirmation threadKey={threadKey} sender={sender} />;
 }

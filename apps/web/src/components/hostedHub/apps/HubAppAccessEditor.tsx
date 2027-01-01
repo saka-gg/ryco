@@ -24,7 +24,7 @@ import {
 import { DeviceIcon } from "../../DeviceIcon";
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
-import { DisclosureRegion } from "../../ui/DisclosureRegion";
+import { DisclosureRegion } from "../../ui/Disclosure";
 import { Radio, RadioGroup } from "../../ui/radio-group";
 import { Switch } from "../../ui/switch";
 import { HUB_DISCLOSURE_CLASS_NAME, HUB_GROUP_CLASS_NAME } from "../shell/HubSection";

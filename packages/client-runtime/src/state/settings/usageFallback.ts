@@ -30,7 +30,7 @@ import {
   getAutoRuntimeModeUnavailableReason,
   getDefaultProviderModel,
 } from "../composer/providerModels.ts";
-import { formatUsageLimitReset } from "../threads/usageLimitReset.ts";
+import { formatUsageLimitReset } from "../threads/usageLimit.ts";
 import type { StickyModelSelectionState } from "./projectPreferences.ts";
 
 /**

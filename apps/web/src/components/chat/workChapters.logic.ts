@@ -2,13 +2,15 @@
 // Purpose: Presentation model for the transcript's "chapters" view of a turn:
 //          every commentary paragraph the agent writes opens a chapter, and the
 //          tool calls and reasoning that follow it are that chapter's steps.
-//          Finished chapters fold to one line (title, per-kind tallies,
-//          duration); the live chapter shows its paragraph and what runs now.
+//          Two or more finished calls read as one line ("Searched once, read 3
+//          files"), what runs now is lifted into the turn's last line, and the
+//          settled turn's results become the chips of its header.
 // Layer: Web chat presentation helpers
-// Exports: step classification/labels, tallies, the current steps, titles, and
-//          the shared work-entry label helpers the row renderers use. The
-//          step status and reasoning readers are shared from client-runtime
-//          (`liveWorkSteps`), which the phone's live activity reads too.
+// Exports: step classification/labels, a chapter's step layout, summaries,
+//          result chips, and the shared work-entry label helpers the row
+//          renderers use. The step status and reasoning readers are shared from
+//          client-runtime (`liveWorkSteps`), which the phone's live activity
+//          reads too.
 
 import { formatDuration, type WorkLogEntry } from "../../session-logic";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
@@ -26,9 +28,6 @@ import {
 } from "@ryco/client-runtime/state/session";
 import { rycoToolWorkEntryPresentation } from "./workEntryActivity";
 
-/** Lines of a command's output shown under it while it is the current step. */
-const STEP_OUTPUT_TAIL_LINES = 2;
-
 export type ChapterStepKind =
   | "think"
   | "read"
@@ -37,27 +36,20 @@ export type ChapterStepKind =
   | "run"
   | "web"
   | "agent"
+  | "image"
   | "tool"
+  /** A call the user refused. */
+  | "declined"
   /** A runtime notice (warning, info) — not a tool call, never "running". */
   | "note";
 
-/** Tally order in a chapter's footer / folded line. */
-export const CHAPTER_TALLY_KINDS = [
-  "read",
-  "search",
-  "edit",
-  "run",
-  "web",
-  "agent",
-  "tool",
-] as const;
-export type ChapterTallyKind = (typeof CHAPTER_TALLY_KINDS)[number];
+/** A step that is a call the agent made, not a thought or a notice. */
+export type ChapterCallKind = Exclude<ChapterStepKind, "think" | "note" | "declined">;
 
 export type ChapterStepMeta =
   | { readonly type: "diff"; readonly additions: number; readonly deletions: number }
-  | { readonly type: "text"; readonly text: string; readonly failed: boolean }
-  /** Live elapsed counter, ticking from `startedAt`. */
-  | { readonly type: "live"; readonly startedAt: string };
+  | { readonly type: "failed"; readonly exitCode: number | null }
+  | { readonly type: "declined" };
 
 export interface ChapterStepDisplay {
   readonly kind: ChapterStepKind;
@@ -65,17 +57,7 @@ export interface ChapterStepDisplay {
   /** Tense follows status: "Reading" while running, "Read" once settled. */
   readonly verb: string;
   readonly target: string | null;
-  /** Paths and commands render in the mono face. */
-  readonly targetIsCode: boolean;
   readonly meta: ChapterStepMeta | null;
-}
-
-export interface ChapterTallies {
-  readonly counts: Readonly<Record<ChapterTallyKind, number>>;
-  readonly failed: number;
-  readonly additions: number;
-  readonly deletions: number;
-  readonly hasDiff: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,9 +185,32 @@ export function entryElapsedMs(
   return end - start;
 }
 
+/** The provider's own image tool makes an image, as opposed to a call that looks at one. */
+export function isImageGenerationEntry(
+  entry: Pick<WorkLogEntry, "itemType" | "toolTitle" | "label">,
+): boolean {
+  return (
+    entry.itemType === "image_view" &&
+    /^image generation/iu.test((entry.toolTitle ?? entry.label).trim())
+  );
+}
+
+/** An image that is being made or was: one that failed reads as a step like any other. */
+export function startsImage(entry: WorkLogEntry): boolean {
+  return isImageGenerationEntry(entry) && resolveWorkEntryStatus(entry) !== "failed";
+}
+
+/** A call that still runs, or the thought being written. */
+export function isRunningStep(entry: WorkLogEntry): boolean {
+  if (isReasoningWorkEntry(entry)) return !entry.completed;
+  return !isWorkNoticeEntry(entry) && resolveWorkEntryStatus(entry) === "running";
+}
+
 export function classifyChapterStep(entry: WorkLogEntry): ChapterStepKind {
+  if (entry.approval?.decision === "decline") return "declined";
   if (isReasoningWorkEntry(entry)) return "think";
   if (isWorkNoticeEntry(entry)) return "note";
+  if (isImageGenerationEntry(entry)) return "image";
   if (entry.itemType === "web_search" || isWebFetchToolEntry(entry)) return "web";
   if (isFileReadToolEntry(entry)) return "read";
   if (isSearchToolEntry(entry)) return "search";
@@ -256,23 +261,15 @@ function sumChangedFileStats(entry: WorkLogEntry): { additions: number; deletion
   );
 }
 
-function settledMeta(entry: WorkLogEntry, kind: ChapterStepKind, status: WorkEntryStatus) {
-  if (status === "failed") {
-    const text =
-      entry.exitCode !== undefined && entry.exitCode !== 0 ? `exit ${entry.exitCode}` : "failed";
-    return { type: "text", text, failed: true } as const;
-  }
-  if (kind === "edit") {
-    const diff = sumChangedFileStats(entry);
-    return diff ? ({ type: "diff", ...diff } as const) : null;
-  }
-  if (kind === "run" || kind === "agent" || kind === "web") {
-    const elapsed = entry.startedAt ? entryElapsedMs(entry) : null;
-    return elapsed !== null && elapsed >= 1000
-      ? ({ type: "text", text: formatDuration(elapsed), failed: false } as const)
-      : null;
-  }
-  return null;
+function stepMeta(
+  entry: WorkLogEntry,
+  kind: ChapterStepKind,
+  status: WorkEntryStatus,
+): ChapterStepMeta | null {
+  if (status === "failed") return { type: "failed", exitCode: entry.exitCode || null };
+  if (status === "running" || kind !== "edit") return null;
+  const diff = sumChangedFileStats(entry);
+  return diff ? { type: "diff", ...diff } : null;
 }
 
 /** Verb, target and trailing meta for one step row. */
@@ -289,17 +286,21 @@ export function deriveChapterStepDisplay(
       status: entry.tone === "error" ? "failed" : "completed",
       verb: entry.label,
       target: detail && !detail.startsWith("{") ? detail : null,
-      targetIsCode: false,
       meta: null,
+    };
+  }
+  if (kind === "declined") {
+    return {
+      kind,
+      status: "completed",
+      verb: entry.detail ?? entry.label,
+      target: null,
+      meta: { type: "declined" },
     };
   }
   const status = resolveWorkEntryStatus(entry);
   const running = status === "running";
-  const liveMeta =
-    running && entry.startedAt && kind !== "read" && kind !== "search" && kind !== "edit"
-      ? ({ type: "live", startedAt: entry.startedAt } as const)
-      : null;
-  const meta = running ? liveMeta : settledMeta(entry, kind, status);
+  const meta = stepMeta(entry, kind, status);
 
   if (kind === "think") {
     const elapsed = entryElapsedMs(entry);
@@ -314,7 +315,6 @@ export function deriveChapterStepDisplay(
           : "Thought",
       // A headline names the thought; otherwise the live row shows the newest words.
       target: headline ?? (running ? reasoningTail(reasoningEntryText(entry)) || null : null),
-      targetIsCode: false,
       meta,
     };
   }
@@ -324,7 +324,7 @@ export function deriveChapterStepDisplay(
   const command = entry.command?.trim() || workEntryRawCommand(entry);
   if (command && (kind === "run" || kind === "read" || kind === "search")) {
     const readable = deriveReadableCommandDisplay(command, running);
-    return { kind, status, verb: readable.verb, target: readable.target, targetIsCode: true, meta };
+    return { kind, status, verb: readable.verb, target: readable.target, meta };
   }
 
   if (kind === "edit") {
@@ -341,7 +341,6 @@ export function deriveChapterStepDisplay(
       status,
       verb: running ? "Editing" : "Edited",
       target,
-      targetIsCode: files.length === 1,
       meta,
     };
   }
@@ -354,7 +353,6 @@ export function deriveChapterStepDisplay(
         status,
         verb: running ? "Reading" : "Read",
         target: preview,
-        targetIsCode: true,
         meta,
       };
     case "search":
@@ -363,7 +361,6 @@ export function deriveChapterStepDisplay(
         status,
         verb: running ? "Searching" : "Searched",
         target: preview,
-        targetIsCode: false,
         meta,
       };
     case "web":
@@ -379,7 +376,6 @@ export function deriveChapterStepDisplay(
               ? "Fetching"
               : "Fetched",
         target: preview,
-        targetIsCode: false,
         meta,
       };
     case "agent":
@@ -388,7 +384,14 @@ export function deriveChapterStepDisplay(
         status,
         verb: running ? "Delegating" : "Delegated",
         target: entry.agentRole ?? preview ?? entry.label,
-        targetIsCode: false,
+        meta,
+      };
+    case "image":
+      return {
+        kind,
+        status,
+        verb: running ? "Making an image" : "Made an image",
+        target: null,
         meta,
       };
     case "run":
@@ -397,7 +400,6 @@ export function deriveChapterStepDisplay(
         status,
         verb: running ? "Running" : "Ran",
         target: preview,
-        targetIsCode: true,
         meta,
       };
     default: {
@@ -408,7 +410,6 @@ export function deriveChapterStepDisplay(
           status,
           verb: device.verb,
           target: device.target,
-          targetIsCode: false,
           meta,
         };
       }
@@ -420,7 +421,6 @@ export function deriveChapterStepDisplay(
         status,
         verb: heading,
         target: preview && preview.toLowerCase() !== heading.toLowerCase() ? preview : null,
-        targetIsCode: false,
         meta,
       };
     }
@@ -431,144 +431,305 @@ export function deriveChapterStepDisplay(
 // Chapters
 // ---------------------------------------------------------------------------
 
-export function deriveChapterTallies(entries: ReadonlyArray<WorkLogEntry>): ChapterTallies {
-  const counts: Record<ChapterTallyKind, number> = {
-    read: 0,
-    search: 0,
-    edit: 0,
-    run: 0,
-    web: 0,
-    agent: 0,
-    tool: 0,
-  };
-  let failed = 0;
-  let additions = 0;
-  let deletions = 0;
-  let hasDiff = false;
-  for (const entry of entries) {
-    const kind = classifyChapterStep(entry);
-    if (kind === "think" || kind === "note") continue;
-    counts[kind] += 1;
-    if (resolveWorkEntryStatus(entry) === "failed") failed += 1;
-    // An edit still streaming may report partial stats; tally settled ones only.
-    if (kind === "edit" && resolveWorkEntryStatus(entry) !== "running") {
-      const diff = sumChangedFileStats(entry);
-      if (diff) {
-        hasDiff = true;
-        additions += diff.additions;
-        deletions += diff.deletions;
-      }
-    }
-  }
-  return { counts, failed, additions, deletions, hasDiff };
+/** Finished steps read as one line: "Edited 2 files, ran 1 command", with what failed after it. */
+export interface ChapterStepSummary {
+  readonly text: string;
+  readonly failed: number;
+  /** The one kind of call in it, or null for a mix. */
+  readonly kind: ChapterStepKind | null;
 }
 
-const TALLY_NOUNS: Record<ChapterTallyKind, readonly [string, string]> = {
-  read: ["file read", "files read"],
-  search: ["search", "searches"],
-  edit: ["edit", "edits"],
-  run: ["command", "commands"],
-  web: ["web lookup", "web lookups"],
-  agent: ["subagent", "subagents"],
-  tool: ["tool call", "tool calls"],
-};
+/** One line of a chapter: a step of its own, or finished steps folded behind their summary. */
+export type ChapterStepItem =
+  | { readonly type: "step"; readonly entry: WorkLogEntry }
+  | {
+      readonly type: "group";
+      readonly id: string;
+      readonly summary: ChapterStepSummary;
+      readonly entries: ReadonlyArray<WorkLogEntry>;
+    };
 
-export function describeTally(kind: ChapterTallyKind, count: number): string {
-  const [one, many] = TALLY_NOUNS[kind];
-  return `${count} ${count === 1 ? one : many}`;
+export interface ChapterStepLayout {
+  readonly items: ReadonlyArray<ChapterStepItem>;
+  /** The live chapter's calls that still run, or the one that just failed: the turn's last lines. */
+  readonly live: ReadonlyArray<WorkLogEntry>;
+  /** Nothing runs and the newest thing in the live chapter is not its own text: it thinks. */
+  readonly thinking: boolean;
+  /** The thought that is being written, for the thinking line to open. */
+  readonly thought: WorkLogEntry | null;
 }
 
 /**
- * One-line title for a folded chapter: the paragraph's first block of prose
- * with markdown syntax peeled off (inline code keeps its backticks so the row
- * can still set it in mono).
+ * Lays out a chapter's steps. Two or more finished calls fold into one summary line that lists
+ * them with the thinking between them; a single one stands on its own. Thinking alone leaves no
+ * line while the turn works, and one line once it settled. Notices always show.
  */
-export function chapterTitleFromMessage(text: string): string {
-  const firstBlock =
-    text
-      .split(/\n\s*\n/)
-      .map((block) => block.trim())
-      .find((block) => block.length > 0 && !block.startsWith("```")) ?? "";
-  return firstBlock
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)/gm, "")
-    .replace(/(\*\*|__)(.+?)\1/g, "$2")
-    .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s).,!?:;]|$)/g, "$1$2")
-    .replace(/\s+/g, " ")
-    .trim();
+export function layoutChapterSteps(
+  entries: ReadonlyArray<WorkLogEntry>,
+  options: {
+    readonly live: boolean;
+    readonly turnSettled: boolean;
+    readonly textAt: string | null;
+  },
+): ChapterStepLayout {
+  const newest = entries.at(-1);
+  const calls: WorkLogEntry[] = [];
+  const thoughts: WorkLogEntry[] = [];
+  const notes: WorkLogEntry[] = [];
+  const running: WorkLogEntry[] = [];
+  for (const entry of entries) {
+    const kind = classifyChapterStep(entry);
+    if (kind === "think") thoughts.push(entry);
+    else if (kind === "note" || kind === "declined") notes.push(entry);
+    else if (options.live && resolveWorkEntryStatus(entry) === "running") running.push(entry);
+    else calls.push(entry);
+  }
+  const justFailed =
+    options.live && running.length === 0 && newest !== undefined && newest === calls.at(-1)
+      ? resolveWorkEntryStatus(newest) === "failed"
+      : false;
+  if (justFailed) calls.pop();
+
+  const items: ChapterStepItem[] = [];
+  const folded = new Set([...calls, ...thoughts]);
+  if (calls.length > 1) {
+    items.push({
+      type: "group",
+      id: calls[0]!.id,
+      summary: summarizeCalls(calls),
+      entries: entries.filter((entry) => folded.has(entry)),
+    });
+  } else {
+    if (options.turnSettled && thoughts.length > 1) {
+      items.push({
+        type: "group",
+        id: thoughts[0]!.id,
+        summary: { text: describeThinking(thoughts), failed: 0, kind: "think" },
+        entries: thoughts,
+      });
+    } else if (options.turnSettled && thoughts[0]) {
+      items.push({ type: "step", entry: thoughts[0] });
+    }
+    if (calls[0]) items.push({ type: "step", entry: calls[0] });
+  }
+  for (const entry of notes) items.push({ type: "step", entry });
+
+  const live = justFailed && newest ? [newest] : running;
+  const thought = newest && isReasoningWorkEntry(newest) && !newest.completed ? newest : null;
+  // The paragraph leads its chapter; only the thinking before it can be older.
+  const textIsNewest =
+    options.textAt !== null &&
+    thought === null &&
+    (newest === undefined || (newest.startedAt ?? newest.createdAt) <= options.textAt);
+  return {
+    items,
+    live,
+    thinking: options.live && live.length === 0 && !textIsNewest,
+    thought,
+  };
 }
 
-/** Title for a chapter the agent opened without writing anything first. */
-export function chapterFallbackTitle(
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+const times = (count: number) => (count === 1 ? "once" : `${count} times`);
+
+/** What the entries of one kind came to, as a clause of the summary line. */
+function describeCalls(kind: ChapterCallKind, entries: ReadonlyArray<WorkLogEntry>): string {
+  const count = entries.length;
+  switch (kind) {
+    case "read":
+      return `read ${plural(countReadFiles(entries), "file")}`;
+    case "search":
+      return `searched ${times(count)}`;
+    case "edit":
+      return `edited ${plural(countEditedFiles(entries), "file")}`;
+    case "run":
+      return `ran ${plural(count, "command")}`;
+    case "web":
+      return `looked on the web ${times(count)}`;
+    case "agent":
+      return `started ${plural(count, "agent")}`;
+    case "image":
+      return `made ${plural(count, "image")}`;
+    case "tool":
+      return `made ${plural(count, "tool call")}`;
+  }
+}
+
+/** Calls by kind, in the order each kind first came up. */
+function callsByKind(
   entries: ReadonlyArray<WorkLogEntry>,
-  tallies: ChapterTallies,
-): string {
-  const parts = CHAPTER_TALLY_KINDS.filter((kind) => tallies.counts[kind] > 0).map((kind) => {
-    const count = tallies.counts[kind];
-    switch (kind) {
-      case "read":
-        return `Read ${count} ${count === 1 ? "file" : "files"}`;
-      case "search":
-        return `Searched ${count} ${count === 1 ? "time" : "times"}`;
-      case "edit":
-        return `Edited ${count} ${count === 1 ? "file" : "files"}`;
-      case "run":
-        return `Ran ${count} ${count === 1 ? "command" : "commands"}`;
-      default:
-        return capitalize(describeTally(kind, count));
-    }
-  });
-  if (parts.length > 0) {
-    return parts.join(", ");
+): ReadonlyMap<ChapterCallKind, WorkLogEntry[]> {
+  const byKind = new Map<ChapterCallKind, WorkLogEntry[]>();
+  for (const entry of entries) {
+    const kind = classifyChapterStep(entry);
+    if (kind === "think" || kind === "note" || kind === "declined") continue;
+    const group = byKind.get(kind);
+    if (group) group.push(entry);
+    else byKind.set(kind, [entry]);
   }
-  const thinking = entries.filter(isReasoningWorkEntry);
-  // Name the thought when the provider titled it (Codex summaries do).
-  const headline = thinking
-    .map(reasoningEntryHeadline)
-    .findLast((value): value is string => value !== null);
-  if (headline) {
-    return headline;
-  }
-  const stillThinking = thinking.some((entry) => !entry.completed);
-  if (stillThinking) {
-    return "Thinking";
-  }
-  const total = thinking.reduce((sum, entry) => sum + (entryElapsedMs(entry) ?? 0), 0);
+  return byKind;
+}
+
+export function summarizeCalls(entries: ReadonlyArray<WorkLogEntry>): ChapterStepSummary {
+  const byKind = callsByKind(entries);
+  const kinds = [...byKind.keys()];
+  return {
+    text: capitalize(kinds.map((kind) => describeCalls(kind, byKind.get(kind)!)).join(", ")),
+    failed: entries.filter((entry) => resolveWorkEntryStatus(entry) === "failed").length,
+    kind: kinds.length === 1 ? kinds[0]! : null,
+  };
+}
+
+function describeThinking(thoughts: ReadonlyArray<WorkLogEntry>): string {
+  const total = thoughts.reduce((sum, entry) => sum + (entryElapsedMs(entry) ?? 0), 0);
   return total >= 1000 ? `Thought for ${formatDuration(total)}` : "Thought";
 }
 
+/** Files the reads name; a read that names none counts as one of its own. */
+function countReadFiles(entries: ReadonlyArray<WorkLogEntry>): number {
+  return new Set(
+    entries.map(
+      (entry) =>
+        extractFilePathFromDetail(entry.detail ?? "") ?? workEntryRawCommand(entry) ?? entry.id,
+    ),
+  ).size;
+}
+
+function countEditedFiles(entries: ReadonlyArray<WorkLogEntry>): number {
+  const files = new Set<string>();
+  for (const entry of entries) {
+    const paths = entry.changedFiles ?? [];
+    if (paths.length === 0) files.add(entry.id);
+    for (const path of paths) files.add(path);
+  }
+  return files.size;
+}
+
+// ---------------------------------------------------------------------------
+// Results of a settled turn
+// ---------------------------------------------------------------------------
+
+/** A chip of a settled turn's header. */
+export type TurnResultChip =
+  | { readonly kind: ChapterCallKind | "page"; readonly text: string }
+  | { readonly kind: "diff"; readonly additions: number; readonly deletions: number }
+  | { readonly kind: "failed"; readonly text: string };
+
+const CHIP_ORDER = [
+  "agent",
+  "search",
+  "read",
+  "image",
+  "page",
+  "edit",
+  "run",
+  "web",
+  "tool",
+] as const;
+
+const NO_RESULTS = { agents: 0, images: 0, pages: 0 };
+
 /**
- * What a live chapter keeps in view: every step still running, else its newest one. The rest is
- * counted behind one toggle, so the chapter holds still while steps come and go.
+ * What a settled turn came to, from its own work: counts by kind, the lines it changed, the tests
+ * its last test run passed. Failures only count when nothing of their kind succeeded afterwards.
  */
-export function selectCurrentSteps(entries: ReadonlyArray<WorkLogEntry>): {
-  readonly hiddenCount: number;
-  readonly visible: ReadonlyArray<WorkLogEntry>;
-} {
-  const running = entries.filter(
-    (entry) => !isWorkNoticeEntry(entry) && resolveWorkEntryStatus(entry) === "running",
-  );
-  const visible = running.length > 0 ? running : entries.slice(-1);
-  return { hiddenCount: entries.length - visible.length, visible };
+export function deriveTurnResultChips(
+  entries: ReadonlyArray<WorkLogEntry>,
+  changedLines: { readonly additions: number; readonly deletions: number } | null,
+  results: {
+    readonly agents: number;
+    readonly images: number;
+    readonly pages: number;
+  } = NO_RESULTS,
+): ReadonlyArray<TurnResultChip> {
+  const byKind = callsByKind(entries);
+  const chips: TurnResultChip[] = [];
+  let failed = 0;
+  for (const kind of CHIP_ORDER) {
+    if (kind === "page") {
+      if (results.pages > 0) chips.push({ kind, text: plural(results.pages, "page") });
+      continue;
+    }
+    // A command can change files too, without a call of its own for it.
+    const calls = byKind.get(kind) ?? [];
+    // What the turn has to show counts, not the calls that led there.
+    const shown = kind === "agent" ? results.agents : kind === "image" ? results.images : 0;
+    if (shown > 0) {
+      chips.push({ kind, text: plural(shown, kind) });
+      continue;
+    }
+    if (calls.length === 0 && (kind !== "edit" || changedLines === null)) continue;
+    const lastSuccess = calls.findLastIndex((entry) => resolveWorkEntryStatus(entry) !== "failed");
+    failed += calls.length - 1 - lastSuccess;
+    if (kind === "edit") {
+      const lines = changedLines ?? sumEditedLines(calls);
+      if (lines.additions + lines.deletions > 0) chips.push({ kind: "diff", ...lines });
+      else if (calls.length > 0) {
+        chips.push({ kind, text: plural(countEditedFiles(calls), "edited file") });
+      }
+      continue;
+    }
+    chips.push({ kind, text: chipText(kind, calls) });
+  }
+  if (failed > 0) chips.push({ kind: "failed", text: `${failed} failed` });
+  return chips;
+}
+
+function chipText(
+  kind: Exclude<ChapterCallKind, "edit">,
+  calls: ReadonlyArray<WorkLogEntry>,
+): string {
+  const count = calls.length;
+  switch (kind) {
+    case "search":
+      return plural(count, "search", "searches");
+    case "read":
+      return `${plural(countReadFiles(calls), "file")} read`;
+    case "run": {
+      const passed = passedTestCount(calls);
+      return passed === null ? plural(count, "command") : `${passed} passed`;
+    }
+    case "web":
+      return plural(count, "web lookup");
+    case "agent":
+      return plural(count, "agent");
+    case "image":
+      return plural(count, "image");
+    case "tool":
+      return plural(count, "tool call");
+  }
+}
+
+function sumEditedLines(entries: ReadonlyArray<WorkLogEntry>) {
+  let additions = 0;
+  let deletions = 0;
+  for (const entry of entries) {
+    const diff = sumChangedFileStats(entry);
+    additions += diff?.additions ?? 0;
+    deletions += diff?.deletions ?? 0;
+  }
+  return { additions, deletions };
 }
 
 /**
- * The last lines a command printed, for the current step. Null when there is nothing to show: no
- * output yet, or only the head of a long one (a preview), whose end would be made up.
+ * Test totals as runners print them: `Tests  20 passed (20)` (Vitest), `Tests: 20 passed, 20
+ * total` (Jest), `20 passed in 1.2s` (pytest), `test result: ok. 20 passed` (cargo).
  */
-export function stepOutputTail(
-  entry: Pick<WorkLogEntry, "output" | "outputPreviewActivityId">,
-): string | null {
-  if (!entry.output || entry.outputPreviewActivityId !== undefined) return null;
-  const lines = entry.output.split(/\r\n|\r|\n/u).filter((line) => line.trim().length > 0);
-  return lines.length > 0 ? lines.slice(-STEP_OUTPUT_TAIL_LINES).join("\n") : null;
-}
+const PASSED_TESTS_PATTERN =
+  /(?:\bTests:?\s[^\n]*?|\btest result: ok\. )(\d+) passed|(\d+) passed(?:, [^\n]*)? in [\d.]+ ?m?s/gu;
+/** Totals close a run's output; a long output is only read near its end. */
+const TEST_OUTPUT_TAIL_CHARS = 4000;
 
-export function formatChapterDuration(startIso: string, endIso: string | null): string | null {
-  if (!endIso) return null;
-  const start = Date.parse(startIso);
-  const end = Date.parse(endIso);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
-  return formatDuration(end - start);
+/** The tests the last test run passed; null without one, or when it failed or was cut short. */
+function passedTestCount(entries: ReadonlyArray<WorkLogEntry>): number | null {
+  for (const entry of entries.toReversed()) {
+    if (!entry.output || entry.outputPreviewActivityId !== undefined) continue;
+    // oxlint-disable-next-line no-control-regex -- the colors of a terminal
+    const tail = entry.output.slice(-TEST_OUTPUT_TAIL_CHARS).replace(/\u001b\[[\d;]*m/gu, "");
+    const total = [...tail.matchAll(PASSED_TESTS_PATTERN)].at(-1);
+    if (!total) continue;
+    return resolveWorkEntryStatus(entry) === "failed" ? null : Number(total[1] ?? total[2]);
+  }
+  return null;
 }

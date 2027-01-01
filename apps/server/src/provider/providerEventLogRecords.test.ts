@@ -190,6 +190,21 @@ describe("canonical raw at each detail level", () => {
     assert.deepStrictEqual(writtenRaw(taskNotification, "full"), reference);
   });
 
+  it("writes a compaction's summary at full only", () => {
+    const event = {
+      type: "thread.state.changed",
+      eventId: "evt-compacted",
+      payload: { state: "compacted", compaction: { id: "c1", tokensBefore: 9, summary: "Goal" } },
+    };
+    const payload = (mode: "full" | "lifecycle") =>
+      JSON.parse(serializeProviderEventLogRecord("canonical", event, mode)!).payload;
+    assert.deepStrictEqual(payload("full"), event.payload);
+    assert.deepStrictEqual(payload("lifecycle"), {
+      state: "compacted",
+      compaction: { id: "c1", tokensBefore: 9 },
+    });
+  });
+
   it("keeps only the reference when the lifecycle native log holds the message", () => {
     const init = canonical("session.configured", {
       source: "claude.sdk.message",

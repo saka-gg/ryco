@@ -1,6 +1,6 @@
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import type { HtmlRenderMetadata } from "@ryco/shared/htmlRender";
-import { createContext, use, useCallback, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import type { ChatFileAttachment } from "../../types";
@@ -25,7 +25,12 @@ export interface HtmlRenderOpenRequest {
 
 type OpenHtmlRender = (request: HtmlRenderOpenRequest) => void;
 
-const HtmlRenderOpenerContext = createContext<OpenHtmlRender | null>(null);
+interface HtmlRenderOpeners {
+  readonly open: OpenHtmlRender;
+  readonly openFromCard: OpenHtmlRender;
+}
+
+const HtmlRenderOpenerContext = createContext<HtmlRenderOpeners | null>(null);
 
 const LazyHtmlRenderDialogPopup = preloadableLazy(() =>
   import("./HtmlRenderDialogPopup").then((module) => module.HtmlRenderDialogPopup),
@@ -66,8 +71,7 @@ export function HtmlRenderDialog(props: {
   );
 }
 
-interface HtmlRenderOpener {
-  readonly open: OpenHtmlRender;
+interface HtmlRenderOpener extends HtmlRenderOpeners {
   /** The fallback dialog; render it wherever its owner lives. */
   readonly dialog: ReactNode;
 }
@@ -80,6 +84,7 @@ function useOwnHtmlRenderDialog(): HtmlRenderOpener {
   const open = useCallback<OpenHtmlRender>((request) => setState({ request, open: true }), []);
   return {
     open,
+    openFromCard: open,
     dialog: (
       <HtmlRenderDialog
         request={state.request}
@@ -100,9 +105,11 @@ function useOwnHtmlRenderDialog(): HtmlRenderOpener {
 export function HtmlRenderOpenerProvider(props: {
   /** Opens a render in the workspace panel; absent where there is no panel. */
   readonly onOpenInPanel?: ((messageId: MessageId, attachmentId: string) => void) | undefined;
+  /** Shows a page over the chat, growing out of its card; absent where a card opens like the rest. */
+  readonly onOpenOverChat?: OpenHtmlRender | undefined;
   readonly children: ReactNode;
 }) {
-  const { onOpenInPanel } = props;
+  const { onOpenInPanel, onOpenOverChat } = props;
   const { open: openDialog, dialog } = useOwnHtmlRenderDialog();
   const open = useCallback<OpenHtmlRender>(
     (request) => {
@@ -112,8 +119,16 @@ export function HtmlRenderOpenerProvider(props: {
     },
     [onOpenInPanel, openDialog],
   );
+  const openers = useMemo<HtmlRenderOpeners>(
+    () => ({
+      open,
+      openFromCard: (request) =>
+        onOpenOverChat && request.target.messageId ? onOpenOverChat(request) : open(request),
+    }),
+    [onOpenOverChat, open],
+  );
   return (
-    <HtmlRenderOpenerContext value={open}>
+    <HtmlRenderOpenerContext value={openers}>
       {props.children}
       {dialog}
     </HtmlRenderOpenerContext>
@@ -127,5 +142,5 @@ export function HtmlRenderOpenerProvider(props: {
 export function useHtmlRenderOpener(): HtmlRenderOpener {
   const provided = use(HtmlRenderOpenerContext);
   const own = useOwnHtmlRenderDialog();
-  return provided === null ? own : { open: provided, dialog: null };
+  return provided === null ? own : { ...provided, dialog: null };
 }

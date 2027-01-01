@@ -13,8 +13,7 @@ import { useLocaleFormatters } from "../../../i18n/formatters";
 import { cn } from "../../../lib/utils";
 import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { Button } from "../../ui/button";
-import { DisclosureChevron } from "../../ui/DisclosureChevron";
-import { DisclosureRegion } from "../../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../../ui/Disclosure";
 import { HostedNodeEnrollmentFlow } from "../HostedNodeEnrollment";
 import {
   HUB_ITEM_ATTRIBUTE,

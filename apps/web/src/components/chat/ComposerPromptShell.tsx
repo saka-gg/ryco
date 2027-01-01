@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { ComposerImageAttachment } from "../../composerDraftStore";
 import type { ChatFileUploadRecord } from "../../composerFileUpload";
-import { isFileUploadTokenUsable } from "../../composerFileUpload";
+import { describeComposerFileUpload } from "../../composerFileUploadState";
 import type { ComposerTrigger } from "../../composer-logic";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { SessionPhase, Thread } from "../../types";
@@ -42,7 +42,13 @@ import { SourceControlContextChip } from "./SourceControlContextChip";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useLazyComponentReady } from "../../lib/preloadableLazy";
+import type { WebComposerDictation } from "../../speech/useComposerDictation";
+import { LazyComposerTray, LazyDictationRow } from "./chatViewLazySurfaces";
 import { cn } from "~/lib/utils";
+
+/** The tray is wanted on every desktop composer; a failed load only leaves it out. */
+const PRELOAD_ONLY = { onLoadError: () => {} };
 
 interface ComposerPromptShellPendingProgress {
   customAnswer: string;
@@ -65,8 +71,15 @@ export interface ComposerPromptShellProps {
   /** Thread mentions in the prompt are named from this environment's threads. */
   environmentId: EnvironmentId;
 
+  /** The frozen phone tier: its own look, and what is asked is answered in the editor. */
+  isPhoneTier: boolean;
   isComposerCollapsedMobile: boolean;
   hasComposerHeader: boolean;
+  /** Off the phone tier: what was typed answers something the deck asks. */
+  answers: "text" | "approval" | null;
+  /** Off the phone tier: while it listens, its row stands where the text goes. */
+  dictation: WebComposerDictation;
+  threadStarted: boolean;
   /**
    * An approval waits and the editor gives way to it: on the frozen phone tier, or while a
    * question waits too. Elsewhere the editor keeps the draft while an approval waits, and a
@@ -133,8 +146,8 @@ export interface ComposerPromptShellProps {
     readonly connectionState: "connecting" | "disconnected" | "error" | "switched-off";
   } | null;
   phase: SessionPhase;
-  /** While a turn runs: the effective Enter action and its alternate shortcut. */
-  runningFollowUpPlaceholder: string | null;
+  /** Off the phone tier, while a turn runs: what Enter does with a message. */
+  runningFollowUpEffect: "queue" | "steer" | null;
   /**
    * The provider's predicted next prompt, shown as the placeholder with a Tab hint. The composer
    * offers it only where the default placeholder would show.
@@ -174,8 +187,12 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
     historyScope,
     threadKey,
     environmentId,
+    isPhoneTier,
     isComposerCollapsedMobile,
     hasComposerHeader,
+    answers,
+    dictation,
+    threadStarted,
     isApprovalLocked,
     resolvedTheme,
     composerMenuOpen,
@@ -215,7 +232,7 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
     activeProposedPlan,
     environmentUnavailable,
     phase,
-    runningFollowUpPlaceholder,
+    runningFollowUpEffect,
     promptSuggestion,
     isConnecting,
     isEditorDisabled,
@@ -230,13 +247,48 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
     onImplementPlanInNewThread,
   } = props;
 
+  const trayReady = useLazyComponentReady(LazyComposerTray, !isPhoneTier, PRELOAD_ONLY);
+  // Nothing written yet, or in one line: the row takes the text's place. Otherwise it stands under it.
+  const listening = !isPhoneTier && dictation.active;
+  const unavailableHint = environmentUnavailable
+    ? `${environmentUnavailable.label} is ${
+        environmentUnavailable.connectionState === "connecting"
+          ? "connecting"
+          : environmentUnavailable.connectionState === "switched-off"
+            ? "switched off"
+            : "disconnected"
+      }`
+    : null;
+
   return (
     <div
-      className={cn(
-        "relative px-3 pb-2 sm:px-4",
-        hasComposerHeader ? "pt-2.5 sm:pt-3" : "pt-3.5 sm:pt-4",
-      )}
+      className={
+        isPhoneTier
+          ? cn(
+              "relative px-3 pb-2 sm:px-4",
+              hasComposerHeader ? "pt-2.5 sm:pt-3" : "pt-3.5 sm:pt-4",
+            )
+          : "contents"
+      }
     >
+      {trayReady && !isPhoneTier ? (
+        <LazyComposerTray
+          threadKey={threadKey}
+          leading={leadingContextChips}
+          sourceControlContexts={composerSourceControlContexts}
+          onRemoveSourceControlContext={onRemoveSourceControlContext}
+          references={composerFileReferences}
+          onRemoveReference={onRemoveFileReference}
+          theme={resolvedTheme}
+          attachments={composerImages}
+          notSaved={nonPersistedComposerImageIdSet}
+          uploads={fileUploadRecords}
+          onExpandImage={onExpandImage}
+          onRemove={onRemoveImage}
+          onRetry={onRetryFileUpload}
+          onReattach={onReattachFile}
+        />
+      ) : null}
       <ComposerCommandMenuOverlay
         open={composerMenuOpen && !isApprovalLocked}
         items={composerMenuItems}
@@ -252,7 +304,8 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
         onSelect={onSelectComposerItem}
       />
 
-      {!isComposerCollapsedMobile &&
+      {isPhoneTier &&
+        !isComposerCollapsedMobile &&
         !isApprovalLocked &&
         pendingUserInputCount === 0 &&
         (leadingContextChips ||
@@ -278,7 +331,8 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
           </div>
         )}
 
-      {!isComposerCollapsedMobile &&
+      {isPhoneTier &&
+        !isComposerCollapsedMobile &&
         !isApprovalLocked &&
         pendingUserInputCount === 0 &&
         composerImages.length > 0 && (
@@ -353,7 +407,13 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
           </div>
         )}
 
-      <div className={cn("relative", showCollapsedSendAction && "flex items-center gap-2")}>
+      <div
+        className={cn(
+          isPhoneTier ? "relative" : "composer-text",
+          showCollapsedSendAction && "flex items-center gap-2",
+        )}
+        data-listening={listening ? (prompt.length === 0 ? "instead" : "beside") : undefined}
+      >
         {/* Stable wrapper: the editor keeps the same position in the tree
             across collapse and expand, so the activating tap's focus is never
             lost to a remount. */}
@@ -397,35 +457,40 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
             placeholder={
               promptSuggestion !== null
                 ? promptSuggestion
-                : isApprovalLocked
-                  ? // The full approval detail renders as a scrollable block in the
-                    // pending-approval panel; the clipped placeholder only carries
-                    // the generic hint.
-                    "Resolve this approval request to continue"
-                  : activePendingProgress
-                    ? // Collapsed keeps its own shorter wording: the one-line
-                      // presentation cannot show the expanded hint.
-                      isComposerCollapsedMobile
-                      ? "Write custom answer"
-                      : "Type your own answer, or leave this blank to use the selected option"
+                : !isPhoneTier
+                  ? answers !== null
+                    ? answers === "approval"
+                      ? "What to do instead"
+                      : "Your own answer"
                     : showPlanFollowUpPrompt && activeProposedPlan
-                      ? isComposerCollapsedMobile
-                        ? "Add plan feedback"
-                        : "Add feedback to refine the plan, or leave this blank to implement it"
-                      : environmentUnavailable
-                        ? `${environmentUnavailable.label} is ${
-                            environmentUnavailable.connectionState === "connecting"
-                              ? "connecting"
-                              : environmentUnavailable.connectionState === "switched-off"
-                                ? "switched off"
-                                : "disconnected"
-                          }`
-                        : phase === "disconnected"
-                          ? "Ask for follow-up changes or attach images"
-                          : phase === "running" &&
-                              !isComposerCollapsedMobile &&
-                              runningFollowUpPlaceholder !== null
-                            ? runningFollowUpPlaceholder
+                      ? "Say what to change, or implement it"
+                      : (unavailableHint ??
+                        (runningFollowUpEffect === "steer"
+                          ? "Add something to this turn"
+                          : runningFollowUpEffect === "queue"
+                            ? "Add something for later"
+                            : threadStarted
+                              ? "Reply"
+                              : "Ask anything, @ for files, / for commands"))
+                  : isApprovalLocked
+                    ? // The full approval detail renders as a scrollable block in the
+                      // pending-approval panel; the clipped placeholder only carries
+                      // the generic hint.
+                      "Resolve this approval request to continue"
+                    : activePendingProgress
+                      ? // Collapsed keeps its own shorter wording: the one-line
+                        // presentation cannot show the expanded hint.
+                        isComposerCollapsedMobile
+                        ? "Write custom answer"
+                        : "Type your own answer, or leave this blank to use the selected option"
+                      : showPlanFollowUpPrompt && activeProposedPlan
+                        ? isComposerCollapsedMobile
+                          ? "Add plan feedback"
+                          : "Add feedback to refine the plan, or leave this blank to implement it"
+                        : unavailableHint !== null
+                          ? unavailableHint
+                          : phase === "disconnected"
+                            ? "Ask for follow-up changes or attach images"
                             : isComposerCollapsedMobile
                               ? "Ask anything..."
                               : "Ask anything, @tag files/folders, or use / to show available commands"
@@ -476,6 +541,7 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
           </div>
         ) : null}
       </div>
+      {listening && trayReady ? <LazyDictationRow dictation={dictation} /> : null}
     </div>
   );
 });
@@ -493,29 +559,17 @@ const ComposerFileAttachmentRow = memo(function ComposerFileAttachmentRow({
   onRetry: (imageId: string) => void;
   onReattach: (imageId: string) => void;
 }) {
-  // A byte-less row without an engine record can still carry a valid upload
-  // token (rolled-back send or stash snapshot); only genuinely unattached
-  // files need the "attach again" flow.
-  const hasValidUploadToken =
-    image.uploadToken !== undefined &&
-    image.expiresAt !== undefined &&
-    isFileUploadTokenUsable(image.expiresAt, Date.now());
-  // A saved draft's file whose bytes are still loading is not missing them.
-  const needsReattach =
-    status === undefined
-      ? image.file === null && !image.bytesPending && !hasValidUploadToken
-      : status.kind === "needsReattach";
-  const isUploading = status?.kind === "uploading" || status?.kind === "pending";
-  const isUploaded = status?.kind === "uploaded";
+  const state = describeComposerFileUpload(image, status, Date.now());
+  const needsReattach = state === "reattach";
+  const isUploading = state === "uploading";
+  const isUploaded = state === "uploaded";
   const progress = status?.kind === "uploading" ? status.progress : null;
   const isPastedText = isPastedTextAttachment(image);
   const KindIcon = isPastedText ? ClipboardPasteIcon : FileIcon;
   return (
     <div
       className="relative flex h-16 min-w-44 max-w-56 items-center gap-2 overflow-hidden rounded-lg border border-border/80 bg-background px-3 py-2"
-      data-composer-file-state={
-        needsReattach ? "reattach" : isUploading ? "uploading" : isUploaded ? "uploaded" : "ready"
-      }
+      data-composer-file-state={state}
     >
       <KindIcon className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">

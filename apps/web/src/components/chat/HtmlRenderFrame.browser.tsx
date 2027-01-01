@@ -24,7 +24,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry
 import { readHtmlRenderTheme } from "../../themes/htmlRenderTheme";
 import { THEME_STYLE_ELEMENT_ID } from "../../themes/registry";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
-import { useHtmlRenderMessages } from "./HtmlRenderMessageConfirmation";
+import { useHtmlRenderMessages } from "./useHtmlRenderMessages";
 import { __resetHtmlRenderMessagesForTests } from "./htmlRenderMessages";
 import { __resetHtmlRenderSourceCacheForTests } from "./useHtmlRenderSource";
 import { HTML_RENDER_FRAME_FILE } from "@ryco/shared/htmlRenderFrame";

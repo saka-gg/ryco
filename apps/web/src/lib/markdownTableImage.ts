@@ -68,8 +68,9 @@ function readTableStyle(element: HTMLTableElement): TableStyle {
   return {
     header: cellStyle(header),
     body: cellStyle(body),
-    borderColor: body.borderTopColor,
-    borderWidth: Number.parseFloat(body.borderTopWidth) || 0,
+    // The rule under the header: a table's last row draws none of its own.
+    borderColor: header.borderBottomColor,
+    borderWidth: Number.parseFloat(header.borderBottomWidth) || 0,
     paddingX: Number.parseFloat(body.paddingLeft) || 0,
     paddingY: Number.parseFloat(body.paddingTop) || 0,
     lineHeight: Number.isFinite(lineHeight) ? lineHeight : fontSize * 1.4,

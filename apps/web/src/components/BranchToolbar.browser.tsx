@@ -71,12 +71,18 @@ vi.mock("./BranchToolbarEnvModeSelector", () => ({ BranchToolbarEnvModeSelector:
 vi.mock("./ProjectSwitcher", () => ({ ProjectSwitcher: () => null }));
 
 import { BranchToolbar } from "./BranchToolbar";
+import "../index.css";
+import "./composerDeck/composerLow.css";
 
-function Toolbar(props: { readonly terminalOpen: boolean }) {
+function Toolbar(props: {
+  readonly terminalOpen: boolean;
+  readonly threadId?: ThreadId;
+  readonly device?: string;
+}) {
   return (
     <BranchToolbar
       environmentId={ENVIRONMENT_ID}
-      threadId={THREAD_ID}
+      threadId={props.threadId ?? THREAD_ID}
       draftId={DRAFT_ID}
       envLocked={false}
       terminalAvailable
@@ -85,6 +91,7 @@ function Toolbar(props: { readonly terminalOpen: boolean }) {
       onToggleTerminal={() => undefined}
       terminalCount={1}
       runningTerminalCount={0}
+      device={props.device ? { environmentId: ENVIRONMENT_ID, label: props.device } : undefined}
     />
   );
 }
@@ -121,4 +128,44 @@ describe("BranchToolbar intent preloads", () => {
       await screen.unmount();
     }
   });
+});
+
+it("eases to its new width when one of its parts changes", async () => {
+  const other = ThreadId.make("thread-branch-toolbar-other");
+  const screen = await render(<Toolbar terminalOpen={false} device="Mini" />);
+  try {
+    const capsule = page.getByTestId("composer-env").element() as HTMLElement;
+    const width = () => capsule.getBoundingClientRect().width;
+    const durations = () =>
+      capsule.getAnimations().map((move) => move.effect?.getTiming().duration);
+    const frames = async (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) await new Promise(requestAnimationFrame);
+    };
+    // Its font may still come in.
+    await document.fonts.ready;
+    await vi.waitFor(() => expect(durations()).toEqual([]));
+    const before = width();
+    await screen.rerender(<Toolbar terminalOpen={false} device="The studio" />);
+    await vi.waitFor(() => expect(durations()).toEqual([380]));
+    await vi.waitFor(() => expect(durations()).toEqual([]));
+    expect(width()).toBeGreaterThan(before + 10);
+
+    // Another thread's row is there at once, also over a move that is still running.
+    await screen.rerender(<Toolbar terminalOpen={false} device="Mini" />);
+    await vi.waitFor(() => expect(durations()).toEqual([380]));
+    await screen.rerender(<Toolbar terminalOpen={false} device="The laptop" threadId={other} />);
+    for (let frame = 0; frame < 4; frame += 1) {
+      expect(durations()).toEqual([]);
+      await frames(1);
+    }
+
+    // The room around it having changed first does not take the next move away.
+    capsule.parentElement!.parentElement!.style.width = "390px";
+    await frames(4);
+    expect(durations()).toEqual([]);
+    await screen.rerender(<Toolbar terminalOpen={false} device="Mini" threadId={other} />);
+    await vi.waitFor(() => expect(durations()).toEqual([380]));
+  } finally {
+    await screen.unmount();
+  }
 });

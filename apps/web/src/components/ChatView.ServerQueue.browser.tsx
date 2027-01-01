@@ -14,7 +14,7 @@ import {
 } from "@ryco/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 import { selectThreadFollowUpQueue } from "@ryco/client-runtime/state/message-queue";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -38,6 +38,7 @@ import {
   waitForComposerText,
   waitForLayout,
 } from "./ChatView.browser.helpers";
+import { deckChip, openDeckPanel } from "./composerDeck/deckTestQueries";
 
 // Hoisted per suite: a mock registered from the shared helpers runs after this file's static imports.
 vi.mock("../lib/gitStatusState", () => import("../../test/gitStatusStateMock"));
@@ -198,6 +199,13 @@ async function submit(text: string) {
   );
 }
 
+const waitForChip = () =>
+  vi.waitFor(() => {
+    const chip = deckChip("queue");
+    expect(chip).not.toBeNull();
+    return chip!;
+  });
+
 const nodeQueue = () => selectThreadFollowUpQueue(useStore.getState(), THREAD_REF);
 
 describe("ChatView with a node that keeps the follow-up queue", () => {
@@ -216,6 +224,7 @@ describe("ChatView with a node that keeps the follow-up queue", () => {
       expect(harness.ofType("thread.turn.start")).toEqual([]);
       expect(useMessageQueueStore.getState().queuesByThreadKey[THREAD_KEY] ?? []).toEqual([]);
       await waitForComposerText("");
+      await openDeckPanel("queue");
       await expect
         .element(page.getByRole("button", { name: /^Edit queued message 1 of 1: Fix the/ }))
         .toBeVisible();
@@ -249,11 +258,19 @@ describe("ChatView with a node that keeps the follow-up queue", () => {
       followUpQueue: { entries: [nodeEntry("node-entry", { revision: 2 })], hold: null },
     });
     try {
+      await openDeckPanel("queue");
       const edit = page.getByRole("button", { name: /^Edit queued message 1 of 1/ });
       await expect.element(edit).toBeEnabled();
       await edit.click();
       await waitForComposerText("Queued on the node: node-entry");
-      await expect.element(page.getByText("Editing")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: /^Cancel editing/ })).toBeVisible();
+      // Said on the line too: closed, nothing else tells that sending replaces a queued message.
+      (await waitForComposerEditor()).focus();
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() =>
+        expect(deckChip("queue")?.getAttribute("aria-expanded")).toBe("false"),
+      );
+      expect(deckChip("queue")?.textContent).toContain("Editing");
 
       await submit("Queued on the node, edited");
       await vi.waitFor(() => expect(harness.ofType("thread.queue.edit")).toHaveLength(1), {
@@ -279,6 +296,7 @@ describe("ChatView with a node that keeps the follow-up queue", () => {
       followUpQueue: { entries: [nodeEntry("steer-me")], hold: null },
     });
     try {
+      await openDeckPanel("queue");
       const steer = page.getByRole("button", {
         name: /Steer queued message.*into the active turn/,
       });
@@ -310,6 +328,8 @@ describe("ChatView with a node that keeps the follow-up queue", () => {
       followUpQueue: { entries: [nodeEntry("held")], hold },
     });
     try {
+      expect((await waitForChip()).getAttribute("aria-label")).toBe("1 on hold, Paused after Stop");
+      await openDeckPanel("queue");
       const resume = page.getByRole("button", { name: "Resume queued messages" });
       await expect.element(resume).toBeVisible();
       await resume.click();
@@ -415,13 +435,9 @@ describe("ChatView with a node that keeps the follow-up queue", () => {
       await waitForComposerText("");
       expect(document.body.textContent).not.toContain("Not queued");
       // While its add is on its way it cannot be edited or steered: either could make a copy.
+      const panel = await openDeckPanel("queue");
       await expect.element(page.getByText("Queuing…")).toBeVisible();
-      await expect
-        .element(page.getByRole("button", { name: /^Edit queued message 1 of 1: Lost reply/ }))
-        .toBeDisabled();
-      expect(
-        document.querySelector('button[aria-label^="Steer queued message 1 of 1"]'),
-      ).toBeNull();
+      expect(panel.querySelector('button[aria-label*="queued message 1 of 1"]')).toBeNull();
 
       releaseMove();
       await vi.waitFor(() =>
@@ -445,6 +461,7 @@ describe("ChatView with a node that keeps the follow-up queue", () => {
       followUpQueue: { entries: [nodeEntry("node-entry", { revision: 2 })], hold: null },
     });
     try {
+      await openDeckPanel("queue");
       await page.getByRole("button", { name: /^Edit queued message 1 of 1/ }).click();
       await waitForComposerText("Queued on the node: node-entry");
       useComposerDraftStore.getState().setPrompt(THREAD_REF, "My edit");

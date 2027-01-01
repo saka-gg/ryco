@@ -1107,6 +1107,7 @@ export const ThreadActivityKind = /* @__PURE__ */ Schema.Literals([
   // Session and context state.
   "context-window.updated",
   "context-compaction",
+  "context-compaction.unfinished",
   "context-handoff",
   "fast-mode.state",
   "background-work.session-boundary",

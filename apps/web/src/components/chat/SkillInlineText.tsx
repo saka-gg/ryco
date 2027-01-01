@@ -12,6 +12,7 @@ import {
 import { matchThreadMentions } from "../../composer-editor-mentions";
 import { ThreadMentionChip } from "./ThreadMentionChip";
 import { QuoteCitationChip } from "./QuoteCitationChip";
+import { WordFadeContext } from "./wordFadeContext";
 import { QuoteCitationContext, type QuoteCitationRenderContext } from "./quoteCitationContext";
 import {
   renderThreadMessageSearchHighlightedText,
@@ -33,9 +34,10 @@ function renderInlineTextSegment(input: {
   text: string;
   start: number;
   highlight: SkillInlineTextSearchHighlight | undefined;
+  fadeWords: boolean;
 }): ReactNode {
   if (!input.highlight) {
-    return input.text;
+    return input.fadeWords ? renderFadingWords(input.text, input.start) : input.text;
   }
   return renderThreadMessageSearchHighlightedText({
     text: input.text,
@@ -44,6 +46,19 @@ function renderInlineTextSegment(input: {
     cursor: input.highlight.cursor,
     keyPrefix: `${input.highlight.keyPrefix}:${input.start}`,
   });
+}
+
+/** Each word as an element of its own, keyed by its offset so it stays put while text follows. */
+function renderFadingWords(text: string, start: number): ReactNode {
+  return Array.from(text.matchAll(/\s+|\S+/gu), (match) =>
+    match[0].trim().length === 0 ? (
+      match[0]
+    ) : (
+      <span key={start + match.index} className="md-word">
+        {match[0]}
+      </span>
+    ),
+  );
 }
 
 type InlineChipMatch =
@@ -105,6 +120,7 @@ export function SkillInlineText(props: {
   searchHighlight?: SkillInlineTextSearchHighlight | undefined;
 }) {
   const quoteCitations = use(QuoteCitationContext);
+  const fadeWords = use(WordFadeContext);
   const nodes: ReactNode[] = [];
   let cursor = 0;
 
@@ -121,6 +137,7 @@ export function SkillInlineText(props: {
           text: props.text.slice(cursor, match.start),
           start: cursor,
           highlight: props.searchHighlight,
+          fadeWords,
         }),
       );
     }
@@ -156,6 +173,7 @@ export function SkillInlineText(props: {
           text: props.text,
           start: 0,
           highlight: props.searchHighlight,
+          fadeWords,
         })}
       </>
     );
@@ -166,6 +184,7 @@ export function SkillInlineText(props: {
         text: props.text.slice(cursor),
         start: cursor,
         highlight: props.searchHighlight,
+        fadeWords,
       }),
     );
   }

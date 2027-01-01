@@ -53,6 +53,8 @@ export interface ComposerSendOptions {
 export interface ChatComposerHandle {
   collapseForReading: () => void;
   focusAtEnd: () => void;
+  /** After a pick in one of the composer's menus: back to the text, unless it rests in one line. */
+  focusIfOpen: () => void;
   focusAt: (cursor: number) => void;
   openModelPicker: () => void;
   toggleModelPicker: () => void;
@@ -125,7 +127,6 @@ export interface ChatComposerProps {
   activeThreadSessionProviderInstanceId: ProviderInstanceId | null | undefined;
   activeThreadStarted: boolean;
   isServerThread: boolean;
-  activeThreadGoal: Thread["goal"];
 
   // Session phase
   phase: SessionPhase;
@@ -216,14 +217,6 @@ export interface ChatComposerProps {
    */
   phoneThreadDock: PhoneThreadDockProps | null;
 
-  /**
-   * The thread's delegation dock (its delegated threads and Agent Control),
-   * docked at the top of the composer surface. `null` on the phone tier and
-   * without a thread; serializable so `memo` holds, and the dock reads its own
-   * state.
-   */
-  delegationDock: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
-
   // Misc
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -288,6 +281,8 @@ export interface ChatComposerProps {
     options?: ReadonlyArray<ProviderOptionSelection>,
     meta?: ModelPickMeta,
   ) => void;
+  /** Takes back a pick that would hand the chat to another provider on the next send. */
+  onCancelContextHandoff: () => void;
   toggleInteractionMode: () => void;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
   handleInteractionModeChange: (mode: ProviderInteractionMode) => void;
@@ -297,9 +292,4 @@ export interface ChatComposerProps {
   scheduleComposerFocus: () => void;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   onExpandImage: (preview: ExpandedImagePreview) => void;
-  onGoalBudgetChange: (tokenBudget: number | null) => Promise<boolean>;
-  onRetryGoal: () => void;
-  onEditGoal: () => void;
-  onGoalStatusChange: (status: ThreadGoalStatus) => void;
-  onClearGoal: () => void;
 }

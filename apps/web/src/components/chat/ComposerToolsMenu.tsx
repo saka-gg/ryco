@@ -61,7 +61,6 @@ export const ComposerToolsMenu = memo(function ComposerToolsMenu(props: {
   readonly running: boolean;
   readonly disabled: boolean;
   readonly disabledReason?: string | null | undefined;
-  readonly compact?: boolean;
 }) {
   const supported = useEnvironmentServerConfigSelector(props.environmentId, agentToolsSupported);
   const threadOverrides = useStore((state) =>
@@ -186,11 +185,10 @@ export const ComposerToolsMenu = memo(function ComposerToolsMenu(props: {
       <MenuTrigger
         render={
           <Button
-            size={props.compact ? "icon-xs" : "xs"}
+            size="icon-xs"
             variant="ghost"
             className={cn(
-              "shrink-0 gap-1 px-1.5 font-medium text-muted-foreground/80 hover:text-foreground/80",
-              props.compact && "px-1",
+              "composer-when-open shrink-0 font-medium text-muted-foreground/80 hover:text-foreground/80",
             )}
             aria-label="Tools for this thread"
             title="MCP servers and skills for this thread"
@@ -198,7 +196,6 @@ export const ComposerToolsMenu = memo(function ComposerToolsMenu(props: {
         }
       >
         <WrenchIcon className="size-4" />
-        {props.compact ? null : <span>Tools</span>}
       </MenuTrigger>
       <MenuPopup align="start" className="w-72 max-w-[calc(100vw-2rem)]">
         {loading && list === null ? (

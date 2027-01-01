@@ -1,4 +1,4 @@
-import { hasActivityKind } from "@ryco/shared/threadActivityPayloads";
+import { isCompactedContextActivity } from "@ryco/shared/threadActivityPayloads";
 import type { ClaudeResumeGuard, OrchestrationThread } from "@ryco/contracts";
 import { CommandId, MessageId } from "@ryco/contracts/base-schemas";
 import {
@@ -184,8 +184,7 @@ export async function reviewClaudeResumeBeforeSend(
         snapshot.latestTurn.state !== "running"
       ) {
         const confirmed = snapshot.activities.some(
-          (activity) =>
-            hasActivityKind(activity, "context-compaction") && activity.turnId === turnId,
+          (activity) => isCompactedContextActivity(activity) && activity.turnId === turnId,
         );
         if (snapshot.latestTurn.state !== "completed" || !confirmed) {
           throw new ClaudeResumeReviewError(
