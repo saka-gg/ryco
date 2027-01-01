@@ -124,6 +124,7 @@ function AppsOverview({
         <HubAppSheet
           key={opened.connectionId}
           connection={opened}
+          laterPermissions={overview.laterPermissions}
           nodes={nodes}
           fromTop={openApp?.fromTop ?? null}
           open
@@ -136,6 +137,7 @@ function AppsOverview({
         <HubAppTokenDialog
           key={tokenAttempt}
           mcpUrl={mcpUrl}
+          laterPermissions={overview.laterPermissions}
           nodes={nodes}
           accountLabels={keepsAccountLabels(connections)}
           open={creatingToken}

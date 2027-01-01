@@ -1,6 +1,7 @@
 # Connected apps: the queue, events and commands
 
-Status: proposed (2026-12-31)
+Status: part 1 is built on the node and in the clients, its Hub side is open; parts 2 and 3 are
+proposed (2026-12-31)
 
 ## Goal
 
@@ -29,66 +30,27 @@ Hub. 3 carries the most risk.
 
 ## Shared groundwork
 
-**Telling the Hub what a node knows.** `HubAppPermission` is a closed list inside every
-`HubAppCall`. A Hub that sent a new permission to today's nodes would have _every_ request of that
-app refused as unreadable, not only the new ones. So, before any permission is added:
+**New permissions.** Done with the queue: they travel in `morePermissions`, apart from the closed
+`permissions` list, so neither an older node nor an older desktop app refuses anything
+([hub-apps.md](../hub-apps.md), "Permissions added later"). Each later part adds its permission to
+`HUB_APP_LATER_PERMISSIONS`. A node answers `unsupported` with words for the person to an operation it
+does not know, so the Hub needs no list of what each node can do.
 
-- `node.hub-apps.policy` gains an optional `operations` (the operations this node answers) and
-  `permissions` (the permissions it can read). Without them, the Hub assumes exactly today's lists.
-- The node adds the new fields only after `ready` acknowledged a new relay feature,
-  `hub-apps-operations`; an older Hub gets the frame it knows.
-- The Hub leaves out of a call every permission that node did not name, and answers "update Ryco on
-  this device" itself for an operation the node did not name.
-- Hub account API: the desktop app has its own release and decodes `HubAppsOverview`. Permissions it
-  does not know must be shown as "unknown, update Ryco" and sent back unchanged, not fail the page.
-  This tolerance ships one release before the first new permission.
-
-**A person's view of it.** Each new permission needs its switch in `HubAppAccessEditor.tsx`, what it
-needs in `hubAppAccess.logic.ts` (`NEEDS`), and words in the `en` and `de` catalogs. None joins
-`DEFAULT_HUB_APP_ACCESS`; an app connected today gains nothing by itself.
+**A person's view of it.** For each one: what it depends on, in `hubAppAccess.logic.ts` (`LATER_NEEDS`)
+and on the node in `admitConnectedApp.ts`, a sentence for the connect page, and words in the `en` and
+`de` catalogs. None joins `DEFAULT_HUB_APP_ACCESS`; an app connected today gains nothing by itself.
 
 ## 1. The queue
 
-### Tools
+Built in this repository; how it works is in [hub-apps.md](../hub-apps.md), "The queue". The Hub still
+has to:
 
-| Tool           | Change                                                                                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_thread`  | First page also returns `queue`: why it waits, if it does, and its messages in order (id, text, who queued it, whether it is this app's, state, time)                        |
-| `list_threads` | `queued`: how many messages wait                                                                                                                                             |
-| `send_message` | A queued message's answer says how many messages are ahead of it                                                                                                             |
-| `clear_queue`  | New. `messages`: the ids to remove; left out, all of this app's own. `everyone: true`: the person's and other agents' too, needs the new permission. Answers what it removed |
-
-An older node answers `read_thread` without `queue`. The Hub passes that on as "this device cannot
-say", never as an empty queue.
-
-### On the node
-
-- **Who queued it.** An app's queued message has `author: "agent"` and no owner today: only an agent
-  in a chat is recorded (`queuedBy`). `QueuedFollowUp`, `thread.queue.add`, `.edit` and `.remove` gain
-  `queuedByIntegration`, server-only like `queuedBy` (stripped from every client command), set in
-  `AgentControlExecution` from the proposal's principal. The queue row stores its entry as JSON, so
-  there is no migration.
-- An entry a person edits becomes theirs, as it does for agents. An entry queued before the update
-  has no owner and counts as someone else's.
-- **Removing.** A new plan kind, `removeQueued` (thread, ids, `scope: "own" | "everyone"`), through the
-  same validated, idempotent path as `stop_thread`: runs at once with approvals `none`, else waits.
-  The decider checks ownership again, so a change between the read and the removal cannot slip
-  through. A message already being steered into a turn stays. One that was sent meanwhile is reported
-  as gone; the rest are still removed.
-- Like stopping, it works on threads that run above the app's ceiling (`reachesAnyRuntimeMode`): it
-  gives the agent nothing to do.
-- Queue text goes through the same redaction as `ryco_queue_list` (`toMcpFollowUpQueue`), and counts
-  toward the answer's text budget.
-- The chat gets a note, "ChatGPT removed 2 queued messages" (`integrationRecorder.ts`).
-- New permission `queue:write`, "Remove your queued messages", for `everyone`. It needs `threads:write`.
-
-The directly paired MCP server (`ExternalMcp`) shows the queue in `ryco_read_thread` already. It
-stays approval-only and gets no clear tool here.
-
-### Tests
-
-Ownership per app, per chat and per link; a person's edit; a steering entry; a retry of the same
-request id; an app limited to other projects; an old node behind a new Hub and the reverse.
+- Show `queue` in `read_thread`, `queued` in every thread and `ahead` in `send_message`. Without
+  `queue` from an older node, say that this device cannot tell.
+- Serve `clear_queue` over `threads.queue.clear`: `messages` are `messageIds`, `everyone: true` is
+  `scope: "everyone"`.
+- Store and send `morePermissions`, name `queue:write` in `laterPermissions`, and keep what an update
+  without the field leaves out.
 
 ## 2. Events
 

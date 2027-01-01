@@ -37,6 +37,7 @@ import {
   type SourceControlSetPullRequestWatchResult,
   type ThreadDelegatedCreateCommand,
   type ThreadQueueAddCommand,
+  type ThreadQueueRemoveCommand,
   type ThreadTurnStartCommand,
 } from "@ryco/contracts";
 import { Cause, Duration, Effect, Layer, Option, Stream } from "effect";
@@ -309,6 +310,9 @@ const executionReceipt = (operation: AgentControlOperation): AgentControlExecuti
   ...(operation.state.device === undefined ? {} : { device: operation.state.device }),
   worktreeIds: operation.state.resources.worktreeIds,
   ...(operation.state.delivery === undefined ? {} : { delivery: operation.state.delivery }),
+  ...(operation.state.removedMessageIds === undefined
+    ? {}
+    : { removedMessageIds: operation.state.removedMessageIds }),
   ...(operation.state.interrupt === undefined ? {} : { interrupt: operation.state.interrupt }),
   ...(operation.state.worktreeHandoff === undefined
     ? {}
@@ -434,6 +438,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const worktreeHandoffRuns = Effect.promise(() => import("../worktreeHandoffRuns.ts"));
     /** Approved pull request actions (`pullRequestActions.ts`), on first use. */
     const pullRequestActions = Effect.promise(() => import("../pullRequestActions.ts"));
+    /** A connected app's removal of queued messages (`queuedMessageRemoval.ts`), on first use. */
+    const queuedMessageRemoval = Effect.promise(() => import("../queuedMessageRemoval.ts"));
     const queuedIn = (threadId: ThreadId) =>
       engine.getReadModel === undefined
         ? Effect.succeed([])
@@ -746,8 +752,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             | ThreadDelegatedCreateCommand
             /** A turn start whose attachments the server already stored (handed-over artifacts). */
             | { readonly stored: ThreadTurnStartCommand }
-            /** A follow-up the node queues as the agent's (`author` is server-only). */
-            | { readonly queued: ThreadQueueAddCommand },
+            /** A follow-up queued or removed for an agent or integration (server-only fields). */
+            | { readonly queued: ThreadQueueAddCommand | ThreadQueueRemoveCommand },
           updateState?: (state: AgentControlOperationState) => AgentControlOperationState,
         ) =>
           Effect.gen(function* () {
@@ -1985,10 +1991,13 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           return operation;
         }
 
-        if (proposal.plan.kind !== "sendMessage" && proposal.plan.kind !== "interruptThread") {
-          if (proposal.plan.kind !== "updateThread") {
-            return yield* Effect.fail(new Error("Unsupported Agent Control action."));
-          }
+        if (
+          proposal.plan.kind !== "sendMessage" &&
+          proposal.plan.kind !== "interruptThread" &&
+          proposal.plan.kind !== "removeQueuedMessages" &&
+          proposal.plan.kind !== "updateThread"
+        ) {
+          return yield* Effect.fail(new Error("Unsupported Agent Control action."));
         }
 
         yield* checkpoint({
@@ -2081,10 +2090,12 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
                 commandId: commandIdFor(operation.operationId, "follow-up-queue"),
                 threadId: plan.threadId,
                 author: "agent",
-                // Its chat's agent may edit or remove it later (`ryco_queue_*`).
+                // Its chat's agent (`ryco_queue_*`) or its app may remove it later.
                 ...(proposal.principal.kind === "provider-session"
                   ? { queuedBy: proposal.principal.threadId }
-                  : {}),
+                  : proposal.principal.kind === "external-integration"
+                    ? { queuedByIntegration: proposal.principal.integrationId }
+                    : {}),
                 entry: {
                   messageId,
                   text: plan.text,
@@ -2158,6 +2169,28 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               settledActiveTurnId: settled.session?.activeTurnId ?? null,
             },
           });
+          return operation;
+        }
+
+        if (proposal.plan.kind === "removeQueuedMessages") {
+          const plan = proposal.plan;
+          const { removeQueuedMessages } = yield* queuedMessageRemoval;
+          const removedMessageIds = yield* removeQueuedMessages({
+            plan,
+            principal: proposal.principal,
+            queued: queuedIn(plan.threadId),
+            remove: (command, attempt) =>
+              dispatch("queued-messages-removed", {
+                queued: {
+                  type: "thread.queue.remove",
+                  commandId: commandIdFor(operation.operationId, `queue-remove-${attempt}`),
+                  threadId: plan.threadId,
+                  createdAt: new Date().toISOString(),
+                  ...command,
+                },
+              }),
+          });
+          yield* checkpoint({ ...operation.state, removedMessageIds: [...removedMessageIds] });
           return operation;
         }
 

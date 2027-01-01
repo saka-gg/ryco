@@ -157,10 +157,11 @@ it.effect("strips server-only fields from a client's queued follow-up, its origi
       origin: { connection: "remote", linkedNodeLabel: "Mac mini" },
       author: "agent",
       queuedBy: "thread-other",
+      queuedByIntegration: "app",
       createdAt: "2026-12-12T00:00:00.000Z",
     });
     assert.strictEqual(parsed.type, "thread.queue.add");
-    for (const field of ["origin", "author", "queuedBy"]) {
+    for (const field of ["origin", "author", "queuedBy", "queuedByIntegration"]) {
       assert.isFalse(Object.hasOwn(parsed, field), field);
     }
   }),

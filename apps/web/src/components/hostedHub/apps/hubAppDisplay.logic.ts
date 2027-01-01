@@ -110,6 +110,7 @@ const TOOLS = [
   "send_message",
   "stop_thread",
   "update_thread",
+  "clear_queue",
   "check_request",
   "add_project",
   "update_project",

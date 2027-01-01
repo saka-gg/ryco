@@ -33,6 +33,9 @@ import {
   hubAppMayUseNode,
   hubAppNodeCeilingNote,
   hubAppProjectLimit,
+  hasHubAppLaterPermission,
+  offeredLaterPermissions,
+  setHubAppLaterPermission,
   setHubAppNodeScopeKind,
   setHubAppNodeSelected,
   setHubAppPermission,
@@ -53,6 +56,7 @@ export function HubAppAccessEditor({
   nodes,
   onChange,
   requested = NOTHING_REQUESTED,
+  laterPermissions,
   disabled = false,
 }: {
   readonly access: HubAppAccess;
@@ -60,6 +64,8 @@ export function HubAppAccessEditor({
   readonly onChange: (next: HubAppAccess) => void;
   /** Permissions the app asked for that are off: marked, never turned on for the person. */
   readonly requested?: ReadonlySet<HubAppPermission>;
+  /** The later permissions this Hub can give; an older one names none, and none is shown. */
+  readonly laterPermissions: ReadonlyArray<string> | undefined;
   readonly disabled?: boolean;
 }) {
   const t = useTranslation(hubAppsMessages);
@@ -81,6 +87,19 @@ export function HubAppAccessEditor({
               disabled={disabled}
               onCheckedChange={(allowed) =>
                 onChange(setHubAppPermission(access, permission, allowed))
+              }
+            />
+          ))}
+          {offeredLaterPermissions(laterPermissions).map((permission) => (
+            <PermissionRow
+              key={permission}
+              label={t(`permission.${permission}.label`)}
+              description={t(`permission.${permission}.description`)}
+              checked={hasHubAppLaterPermission(access, permission)}
+              askedFor={false}
+              disabled={disabled}
+              onCheckedChange={(allowed) =>
+                onChange(setHubAppLaterPermission(access, permission, allowed))
               }
             />
           ))}

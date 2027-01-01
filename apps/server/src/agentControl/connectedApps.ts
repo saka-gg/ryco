@@ -64,6 +64,8 @@ export const isRoutineConnectedAppPlan = (plan: AgentControlActionPlan): boolean
       return plan.node === undefined;
     case "updateThread":
       return plan.node === undefined && keepsThreadIdle(plan);
+    case "removeQueuedMessages":
+      return true;
     case "updateProject":
       return changesOnlyProjectMetadata(plan);
     default:

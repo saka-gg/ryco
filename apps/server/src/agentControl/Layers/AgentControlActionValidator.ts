@@ -115,6 +115,7 @@ const targetThreadIds = (plan: AgentControlActionPlan): ReadonlyArray<string> =>
     case "sendMessage":
     case "interruptThread":
     case "updateThread":
+    case "removeQueuedMessages":
     case "deviceControlConsent":
     case "terminalControlConsent":
     case "pullRequestWatch":
@@ -369,20 +370,35 @@ const isThreadControlPlan = (
   plan: AgentControlActionPlan,
 ): plan is Extract<
   AgentControlActionPlan,
-  { kind: "sendMessage" | "interruptThread" | "updateThread" }
-> => plan.kind === "sendMessage" || plan.kind === "interruptThread" || plan.kind === "updateThread";
+  { kind: "sendMessage" | "interruptThread" | "updateThread" | "removeQueuedMessages" }
+> =>
+  plan.kind === "sendMessage" ||
+  plan.kind === "interruptThread" ||
+  plan.kind === "updateThread" ||
+  plan.kind === "removeQueuedMessages";
+
+/** Taking out what someone else queued needs its own grant, on top of thread control. */
+const lacksQueueGrant = (
+  integration: Pick<AgentControlExternalIntegration, "capabilities">,
+  plan: AgentControlActionPlan,
+): boolean =>
+  plan.kind === "removeQueuedMessages" &&
+  plan.scope === "everyone" &&
+  !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalManageQueue);
 
 /**
- * Stopping, naming, filing or re-modelling a thread gives its agent nothing to do, so a connected
- * app may do it whatever mode the thread runs in; the person let it manage their threads. A
- * message runs in the thread's own mode and stays within the app's ceiling.
+ * Stopping, naming, filing or re-modelling a thread, or emptying its queue, gives its agent nothing
+ * to do, so a connected app may do it whatever mode the thread runs in; the person let it manage
+ * their threads. A message runs in the thread's own mode and stays within the app's ceiling.
  */
 const reachesAnyRuntimeMode = (
   integration: Pick<AgentControlExternalIntegration, "hubConnectionId"> | undefined,
   plan: AgentControlActionPlan,
 ): boolean =>
   integration?.hubConnectionId !== undefined &&
-  (plan.kind === "interruptThread" || (plan.kind === "updateThread" && keepsThreadIdle(plan)));
+  (plan.kind === "interruptThread" ||
+    plan.kind === "removeQueuedMessages" ||
+    (plan.kind === "updateThread" && keepsThreadIdle(plan)));
 
 /** An external integration's evidence, with what a connected app adds to it. */
 const externalPrincipal = (
@@ -627,6 +643,7 @@ const validatePlanAgainstSnapshot = (input: {
       input.plan.kind !== "sendMessage" &&
       input.plan.kind !== "interruptThread" &&
       input.plan.kind !== "updateThread" &&
+      input.plan.kind !== "removeQueuedMessages" &&
       input.plan.kind !== "pullRequestWatch"
     ) {
       return yield* fail("invalid-plan", "This action is not a thread control plan.");
@@ -700,6 +717,8 @@ const validatePlanAgainstSnapshot = (input: {
     }
     // The pull request itself is resolved (and linked, or discovered) by the watch when it runs.
     if (input.plan.kind === "pullRequestWatch") return;
+    // The queue itself is read, and each message checked, when they are removed.
+    if (input.plan.kind === "removeQueuedMessages") return;
 
     if (input.plan.kind === "interruptThread") {
       const activeTurnId = target.session?.activeTurnId ?? null;
@@ -1567,6 +1586,9 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
               "External thread control authority is absent.",
             );
           }
+          if (lacksQueueGrant(input.integration, plan)) {
+            return yield* fail("privilege-escalation", "Queue authority is absent.");
+          }
           const { snapshot, providers } = yield* loadState([plan.threadId]);
           const target = snapshot.threads.find((thread) => thread.id === plan.threadId);
           // An out-of-scope target is reported exactly like a missing one.
@@ -1855,6 +1877,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         if (
           !scopeAllowed ||
           !integration.capabilities.includes(externalCapability) ||
+          lacksQueueGrant(integration, proposal.plan) ||
           (requiresTaskCapability &&
             !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalCreateTask)) ||
           (requiresThreadControl &&

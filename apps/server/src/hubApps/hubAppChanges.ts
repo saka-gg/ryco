@@ -11,12 +11,15 @@ import { createHash } from "node:crypto";
 import { basename, isAbsolute, resolve } from "node:path";
 
 import {
+  AGENT_CONTROL_CAPABILITIES,
   AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS,
+  AGENT_CONTROL_QUEUED_MESSAGE_PREVIEW_MAX_CHARS,
   AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES,
   AgentControlRequestId,
   ProjectId,
   type AgentControlActionPlan,
   type AgentControlProposal,
+  type MessageId,
   type ModelSelection,
   type OrchestrationThreadShell,
   type ProjectId as ProjectIdType,
@@ -31,6 +34,7 @@ import type {
   HubAppRequestsReadInput,
   HubAppRequestState,
   HubAppSpeed,
+  HubAppThreadsQueueClearInput,
   HubAppThreadsSendInput,
   HubAppThreadsStartInput,
   HubAppThreadsStopInput,
@@ -47,7 +51,11 @@ import {
   sendMessagePlan,
   updateThreadPlan,
 } from "../agentControl/Mcp/controlPlans.ts";
+import { readThreadMessages } from "../agentControl/Mcp/threadReads.ts";
+import { messageIdFrom } from "../agentControl/integrationMessages.ts";
+import { operationSlug } from "../agentControl/operationSlug.ts";
 import { agentControlRiskTagsForPlan } from "../agentControl/proposalPresentation.ts";
+import { isRemovableBy } from "../agentControl/queuedMessageRemoval.ts";
 import { agentControlExternalCeiling } from "../agentControl/Services/AgentControlActionValidator.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import { resolveProjectPreferences } from "../project/projectPreferences.ts";
@@ -70,7 +78,7 @@ import {
   visibleProjects,
   type HubAppRequestContext,
 } from "./hubAppRequest.ts";
-import { isProjectRepository, toHubAppProject } from "./hubAppViews.ts";
+import { boundedText, isProjectRepository, toHubAppProject } from "./hubAppViews.ts";
 
 /** How long an answer waits for a change that runs at once: most worktrees are made by then. */
 const CHANGE_WAIT_MS = 20_000;
@@ -135,6 +143,8 @@ const promptSummary = (context: HubAppRequestContext, plan: AgentControlActionPl
               ? "rename a thread"
               : "change a thread's model",
       );
+    case "removeQueuedMessages":
+      return asks(`remove ${countOf(plan.messages.length, "queued message")} from a thread`);
     case "createProject":
       return asks("add a project");
     case "updateProject":
@@ -208,7 +218,8 @@ export const targetThreadId = (proposal: AgentControlProposal): ThreadId | undef
   if (
     plan.kind === "sendMessage" ||
     plan.kind === "interruptThread" ||
-    plan.kind === "updateThread"
+    plan.kind === "updateThread" ||
+    plan.kind === "removeQueuedMessages"
   ) {
     return plan.threadId;
   }
@@ -216,6 +227,31 @@ export const targetThreadId = (proposal: AgentControlProposal): ThreadId | undef
     ? (result.createdThreadIds?.[0] ?? result.execution?.affectedThreadIds[0])
     : undefined;
 };
+
+/** The message a start or send wrote, named as the executor named it; null before it did. */
+export const sentMessageId = ({
+  plan,
+  principal,
+  result,
+}: AgentControlProposal): MessageId | null =>
+  (plan.kind === "createThreads" || plan.kind === "sendMessage") &&
+  principal.kind === "external-integration" &&
+  result?.execution !== undefined
+    ? messageIdFrom(
+        principal,
+        operationSlug(result.execution.operationId),
+        plan.kind === "createThreads" ? "create-0" : "send-message",
+      )
+    : null;
+
+/** The thread's queue now. */
+const readQueue = ({ deps }: HubAppRequestContext, threadId: ThreadId) =>
+  Effect.map(
+    readThreadMessages(deps.projections, { threadId, limit: 1, cursor: undefined }),
+    ({ followUpQueue }) => followUpQueue?.entries ?? [],
+  );
+
+const countOf = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** The recorded reason without the words that only place it in Agent Control. */
 const plainReason = (message: string): string => {
@@ -225,13 +261,18 @@ const plainReason = (message: string): string => {
 
 const RETRY_WITH_NEW_ID = "Use a new requestId to ask again.";
 
+type FoundOutcome = Partial<
+  Pick<HubAppRequest, "thread" | "project" | "ahead" | "removedMessageIds">
+>;
+
 const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal) =>
   Effect.gen(function* () {
     const answer = (
       state: HubAppRequestState,
       message: string,
-      found: Partial<Pick<HubAppRequest, "thread" | "project">> = {},
+      found: FoundOutcome = {},
     ): HubAppRequest => ({
+      ...found,
       requestId: proposal.requestId,
       state,
       message,
@@ -273,11 +314,7 @@ const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal
 const describeDone = (
   context: HubAppRequestContext,
   proposal: AgentControlProposal,
-  answer: (
-    state: HubAppRequestState,
-    message: string,
-    found?: Partial<Pick<HubAppRequest, "thread" | "project">>,
-  ) => HubAppRequest,
+  answer: (state: HubAppRequestState, message: string, found?: FoundOutcome) => HubAppRequest,
 ) =>
   Effect.gen(function* () {
     const { plan } = proposal;
@@ -318,14 +355,36 @@ const describeDone = (
           { thread },
         );
       }
-      case "sendMessage":
+      case "sendMessage": {
+        if (proposal.result?.execution?.delivery === "steered") {
+          return answer("done", `${title} got the message in its running turn.`, { thread });
+        }
+        const messageId = sentMessageId(proposal);
+        const ahead = (yield* readQueue(context, plan.threadId)).findIndex(
+          (entry) => entry.messageId === messageId,
+        );
         return answer(
           "done",
-          proposal.result?.execution?.delivery === "steered"
-            ? `${title} got the message in its running turn.`
+          ahead > 0
+            ? `${title} has the message in its queue, after ${countOf(ahead, "other")}.`
             : `${title} has the message in its queue and takes it as soon as it is free.`,
-          { thread },
+          // A retry may find it sent: then it is nowhere in the queue.
+          { thread, ...(ahead < 0 ? {} : { ahead }) },
         );
+      }
+      case "removeQueuedMessages": {
+        const removedMessageIds = proposal.result?.execution?.removedMessageIds ?? [];
+        const missed = plan.messages.length - removedMessageIds.length;
+        return answer(
+          "done",
+          `Removed ${countOf(removedMessageIds.length, "queued message")} from ${title}.${
+            missed === 0
+              ? ""
+              : ` ${missed === 1 ? "One was" : `${missed} were`} sent or removed before that.`
+          }`,
+          { thread, removedMessageIds },
+        );
+      }
       case "interruptThread":
         return answer("done", `Stopped ${title}.`, { thread });
       default:
@@ -357,6 +416,9 @@ const ceilingOf = ({ integration }: HubAppRequestContext): RuntimeMode =>
 
 const RAISE_CEILING =
   'To allow more, raise "Threads run with" for this app on the Hub, under Apps, and in Ryco on this device, under Settings → Connected apps.';
+
+const ALLOW_QUEUE =
+  'To allow more, turn on "Remove your queued messages" for this app on the Hub, under Apps, and ask for everyone\'s messages.';
 
 export const startThread = (context: HubAppRequestContext, input: HubAppThreadsStartInput) =>
   Effect.gen(function* () {
@@ -500,6 +562,76 @@ export const stopThread = (context: HubAppRequestContext, input: HubAppThreadsSt
         threadId: thread.id,
       }),
     );
+  });
+
+/**
+ * Takes messages out of the queue: this app's own, or with the grant for it anyone's. Which ones is
+ * settled now, so a person who approves it later approves these and none queued meanwhile.
+ */
+export const clearQueue = (context: HubAppRequestContext, input: HubAppThreadsQueueClearInput) =>
+  Effect.gen(function* () {
+    const { integration } = context;
+    const scope = input.scope ?? "own";
+    const named = input.messageIds === undefined ? null : new Set<string>(input.messageIds);
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) =>
+        plan.kind === "removeQueuedMessages" &&
+        plan.threadId === input.threadId &&
+        plan.scope === scope &&
+        (named === null || plan.messages.every(({ messageId }) => named.has(messageId))),
+    );
+    if (earlier !== null) return earlier;
+    if (
+      scope === "everyone" &&
+      !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalManageQueue)
+    ) {
+      return yield* failCall(
+        "refused",
+        `This app may only remove messages it queued itself. ${ALLOW_QUEUE}`,
+      );
+    }
+    const thread = yield* requireThread(context, input.threadId);
+    yield* refuseArchived(thread);
+    const entries = (yield* readQueue(context, thread.id)).filter(
+      (entry) => named === null || named.has(entry.messageId),
+    );
+    const waiting = entries.filter((entry) =>
+      isRemovableBy(entry, integration.integrationId, scope),
+    );
+    const others = entries.filter(
+      (entry) =>
+        !isRemovableBy(entry, integration.integrationId, scope) && entry.status !== "steering",
+    );
+    if (named !== null && others.length > 0) {
+      return yield* failCall(
+        "refused",
+        `${others.length === 1 ? "One of these messages was" : `${others.length} of these messages were`} not queued by this app, so nothing was removed. ${ALLOW_QUEUE}`,
+      );
+    }
+    if (waiting.length === 0) {
+      return {
+        requestId: input.requestId,
+        state: "done",
+        message:
+          others.length === 0
+            ? `Nothing to remove waits in the queue of "${thread.title}".`
+            : `Nothing this app queued waits in the queue of "${thread.title}". ${countOf(others.length, "message")} of others ${others.length === 1 ? "stays" : "stay"}.`,
+        thread: yield* viewThread(context, thread),
+        project: null,
+        removedMessageIds: [],
+      } satisfies HubAppRequest;
+    }
+    return yield* submit(context, input.requestId, {
+      kind: "removeQueuedMessages",
+      threadId: thread.id,
+      scope,
+      messages: waiting.map((entry) => ({
+        messageId: entry.messageId,
+        preview: boundedText(entry.text, AGENT_CONTROL_QUEUED_MESSAGE_PREVIEW_MAX_CHARS).text,
+      })),
+    });
   });
 
 export const updateThread = (context: HubAppRequestContext, input: HubAppThreadsUpdateInput) =>
