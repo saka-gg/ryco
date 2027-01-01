@@ -179,7 +179,8 @@ it("rests in one line with its model and its words, and opens without moving a c
     await userEvent.click(editor());
     await expectShape("open");
     expect(places()).toEqual(atRest);
-    expect(button(/^Tools for/)!.getBoundingClientRect().width).toBe(36);
+    expect(button(/^Tools for/)!.getBoundingClientRect().width).toBe(30);
+    expect(button(/^Runtime mode/)!.getBoundingClientRect().width).toBe(30);
     expect(editor().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       button(/^Dictate/)!.getBoundingClientRect().top,
     );
@@ -395,7 +396,12 @@ it("fits a narrow pane, and always says where it runs", async () => {
   try {
     const capsule = () => page.getByTestId("composer-env").element().getBoundingClientRect();
     const middle = (box: DOMRect) => box.left + box.width / 2;
-    expect(middle(capsule())).toBeCloseTo(middle(card().getBoundingClientRect()), 0);
+    const terminal = () =>
+      page
+        .getByRole("button", { name: "Toggle terminal drawer" })
+        .element()
+        .getBoundingClientRect();
+    expect(middle(terminal())).toBeCloseTo(middle(card().getBoundingClientRect()), 0);
     expect(capsule().height).toBeCloseTo(34, 0);
 
     await mounted.setContainerSize({ width: 740, height: 900 });
@@ -404,7 +410,7 @@ it("fits a narrow pane, and always says where it runs", async () => {
     expect(button(/^Dictate/)!.getBoundingClientRect().width).toBe(0);
     expect(editor().getBoundingClientRect().width).toBeGreaterThanOrEqual(60);
     const env = page.getByTestId("composer-env");
-    await expect.element(env.getByText("Open Terminal")).toBeVisible();
+    expect(middle(terminal())).toBeCloseTo(middle(card().getBoundingClientRect()), 0);
     await expect.element(env.getByText("main")).toBeVisible();
     expect(capsule().width).toBeLessThanOrEqual(card().getBoundingClientRect().width);
 
@@ -415,6 +421,52 @@ it("fits a narrow pane, and always says where it runs", async () => {
       expect(control.getBoundingClientRect().right).toBeLessThanOrEqual(end);
     }
   } finally {
+    await mounted.cleanup();
+  }
+});
+
+it("slides the terminal in and out with the composer on top of it", async () => {
+  const mounted = await mountAtRest();
+  try {
+    const drawer = () => document.querySelector<HTMLElement>(".thread-terminal-drawer");
+    const toggle = () =>
+      page.getByRole("button", { name: "Toggle terminal drawer" }).element() as HTMLElement;
+    const bottoms: number[] = [];
+    let watching = true;
+    const watch = () => {
+      if (!watching) return;
+      bottoms.push(card().getBoundingClientRect().bottom);
+      requestAnimationFrame(watch);
+    };
+    const atRest = card().getBoundingClientRect().bottom;
+    toggle().click();
+    await vi.waitFor(() => expect(drawer()).not.toBeNull());
+    await vi.waitFor(() => {
+      expect(drawer()!.parentElement!.getAnimations()).toEqual([]);
+      expect(card().getBoundingClientRect().bottom).toBeLessThan(atRest - 100);
+    });
+
+    const open = card().getBoundingClientRect().bottom;
+    watch();
+    toggle().click();
+    await vi.waitFor(() => expect(drawer()).toBeNull());
+    watching = false;
+    expect(card().getBoundingClientRect().bottom).toBeCloseTo(atRest, 0);
+    // On its way, rather than there at once, and never back up.
+    expect(bottoms.some((at) => at > open + 20 && at < atRest - 20)).toBe(true);
+    for (const [index, at] of bottoms.entries()) {
+      expect(at).toBeGreaterThanOrEqual((bottoms[index - 1] ?? open) - 1);
+    }
+
+    // With reduced motion it is gone at once.
+    document.documentElement.style.setProperty("--app-motion-duration-stack", "0ms");
+    toggle().click();
+    await vi.waitFor(() => expect(card().getBoundingClientRect().bottom).toBeCloseTo(open, 0));
+    toggle().click();
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+    expect(card().getBoundingClientRect().bottom).toBeCloseTo(atRest, 0);
+  } finally {
+    document.documentElement.style.removeProperty("--app-motion-duration-stack");
     await mounted.cleanup();
   }
 });

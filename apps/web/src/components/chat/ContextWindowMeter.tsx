@@ -85,7 +85,6 @@ export function ContextWindowMeter(props: ContextWindowMeterProps) {
   const radius = 9.75;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (normalizedPercentage / 100) * circumference;
-  const wide = hasAccountDetails(account) || account?.checkCliProxyRoute === true;
   // Held here, not in the popup body, so closing and reopening the popup keeps it.
   const [compacting, setCompacting] = useState(false);
   const onCompactNow = () => {
@@ -174,7 +173,7 @@ export function ContextWindowMeter(props: ContextWindowMeterProps) {
         surface="glass"
         side="top"
         align="end"
-        className={cn("max-w-none py-2", wide ? "w-72 phone:w-64" : "w-64")}
+        className="w-72 max-w-none py-2 phone:w-64"
         // The inset lives on the viewport: when content changes while open (a hub read
         // landing), Base UI sizes the content from the popup width minus this padding only.
         viewportClassName="[--viewport-inline-padding:--spacing(5)]"

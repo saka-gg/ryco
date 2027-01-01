@@ -24,7 +24,7 @@ export default {
     "Bevor ein Senden eine große, ruhende Claude-Unterhaltung fortsetzt, fragen, ob mit vollem Kontext weitergemacht oder zuerst komprimiert werden soll. Gilt für dieses Gerät.",
   "wideLabels.title": "Breite Beschriftungen im Eingabefeld einklappen",
   "wideLabels.description":
-    "Lange Modus-Beschriftungen im Eingabefeld nur beim Überfahren oder Fokussieren zeigen.",
+    "Zugriff und Modus im Eingabefeld nur als Symbole zeigen, ohne ihre Namen.",
   "buildMode.title": "Immer den Build-Modus verwenden",
   "buildMode.description":
     "Die Modusauswahl im Eingabefeld ausblenden und jeden Turn im Build-Modus senden.",

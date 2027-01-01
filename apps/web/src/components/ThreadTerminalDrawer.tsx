@@ -1807,7 +1807,7 @@ export default function ThreadTerminalDrawer({
       className={
         isPanelLayout
           ? "app-content-surface thread-terminal-drawer relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
-          : "app-content-surface thread-terminal-drawer relative flex min-w-0 shrink-0 animate-[terminal-drawer-in_220ms_ease-out] flex-col overflow-hidden border-border/80 border-t bg-background"
+          : "app-content-surface thread-terminal-drawer relative flex min-w-0 shrink-0 flex-col overflow-hidden border-border/80 border-t bg-background"
       }
       style={isPanelLayout ? undefined : { height: `${drawerHeight}px` }}
     >

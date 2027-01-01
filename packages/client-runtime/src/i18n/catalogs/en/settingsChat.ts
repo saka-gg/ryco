@@ -19,7 +19,8 @@ export const settingsChatMessages = defineMessages("settingsChat", {
   "resumeReview.description":
     "Before a send resumes a large Claude conversation that sat idle, ask whether to continue with full context or compact it first. Applies to this device.",
   "wideLabels.title": "Auto-collapse wide composer labels",
-  "wideLabels.description": "Show long composer mode labels only on hover or focus.",
+  "wideLabels.description":
+    "Show the composer's access and mode controls as icons, without their names.",
   "buildMode.title": "Always use Build mode",
   "buildMode.description":
     "Hide the mode selector in the composer and send every turn in Build mode.",

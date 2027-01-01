@@ -229,3 +229,47 @@ it("zooms and pans an expanded image inside its box, from buttons, keys, pinch a
     await screen.unmount();
   }
 });
+
+it("takes the image back to where it was pressed when it closes", async () => {
+  await page.viewport(1200, 800);
+  const onClose = vi.fn();
+  const src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="100%" height="100%" fill="teal"/></svg>`)}`;
+  const tile = document.createElement("button");
+  tile.style.cssText = "position:fixed;left:80px;top:500px;width:120px;height:90px";
+  document.body.append(tile);
+  const screen = await render(
+    <ExpandedImageDialog
+      preview={{
+        index: 0,
+        images: [{ name: "chart.svg", src, width: 800, height: 400 }],
+        from: tile,
+      }}
+      onClose={onClose}
+      contained
+    />,
+  );
+  try {
+    await expect.element(page.getByRole("img", { name: "chart.svg" })).toBeVisible();
+    const dialog = page.getByRole("dialog").element();
+    await vi.waitFor(() => expect(dialog.getAnimations()).toEqual([]));
+    const box = document.querySelector<HTMLElement>("[data-image-zoom]")!;
+    await userEvent.keyboard("{Escape}");
+    const [travel] = box.getAnimations();
+    expect(travel).toBeDefined();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(tile.style.visibility).toBe("hidden");
+    travel!.pause();
+    travel!.currentTime = 339.9;
+    const at = box.getBoundingClientRect();
+    // As high as its place and centred on it: the place shows it cropped at the sides.
+    expect(at.height).toBeCloseTo(90, 0);
+    expect(at.top).toBeCloseTo(500, 0);
+    expect(at.left + at.width / 2).toBeCloseTo(140, 0);
+    travel!.play();
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(tile.style.visibility).toBe("");
+  } finally {
+    await screen.unmount();
+    tile.remove();
+  }
+});

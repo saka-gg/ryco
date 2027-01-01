@@ -44,9 +44,13 @@ export function ViewerSheet(props: {
       role="dialog"
       aria-modal="true"
       aria-label={props.label}
-      className="absolute inset-x-0 top-[max(0px,calc(var(--chat-header-clearance,0px)-8px))] bottom-0 z-50 flex flex-col overflow-hidden bg-background outline-none"
+      className="absolute inset-x-0 top-[max(0px,calc(var(--chat-header-clearance,0px)-8px))] bottom-0 z-50 flex flex-col overflow-hidden outline-none"
     >
-      <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-4 text-[13px]">
+      <div aria-hidden data-view-ground="" className="absolute inset-0 -z-10 bg-background" />
+      <div
+        data-view-chrome=""
+        className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-4 text-[13px]"
+      >
         {props.title}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {props.actions}

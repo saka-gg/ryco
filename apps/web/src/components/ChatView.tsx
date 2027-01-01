@@ -325,6 +325,7 @@ import {
 } from "./chat/ChatComposer";
 import { noteComposerModelSelectionPicked } from "./chat/liveThreadModelSelection";
 import { PersistentThreadTerminalDrawer } from "./chat/ChatTerminalShell";
+import { TERMINAL_SLIDE_UNMOUNT_MS } from "./chat/TerminalSlide";
 import type { LinkedWorktreeItem } from "./worktrees/LinkedWorktreeItemDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { HeldSendTimelineContext, type HeldSendTimelineValue } from "./chat/HeldSendStatus";
@@ -1564,13 +1565,32 @@ export default function ChatView(props: ChatViewProps) {
       return threadIds;
     }, [activeLatestTurn?.sourceProposedPlan?.threadId, activeThread?.id]),
   );
+  // A terminal that closes slides away first (TerminalSlide).
+  const terminalLeaving = useDelayedUnmount(terminalState.terminalOpen, TERMINAL_SLIDE_UNMOUNT_MS);
+  const terminalMounted = terminalState.terminalOpen || terminalLeaving;
+  // Whether the reader saw it open, as opposed to a chat that came with it open.
+  const [terminalSeen, setTerminalSeen] = useState({
+    threadKey: activeThreadKey,
+    open: terminalState.terminalOpen,
+    changed: false,
+  });
+  if (
+    terminalSeen.threadKey !== activeThreadKey ||
+    terminalSeen.open !== terminalState.terminalOpen
+  ) {
+    setTerminalSeen({
+      threadKey: activeThreadKey,
+      open: terminalState.terminalOpen,
+      changed: terminalSeen.threadKey === activeThreadKey,
+    });
+  }
   useEffect(() => {
     setMountedTerminalThreadKeys((currentThreadIds) => {
       const nextThreadIds = reconcileMountedTerminalThreadIds({
         currentThreadIds,
         openThreadIds: existingOpenTerminalThreadKeys,
         activeThreadId: activeThreadKey,
-        activeThreadTerminalOpen: Boolean(activeThreadKey && terminalState.terminalOpen),
+        activeThreadTerminalOpen: Boolean(activeThreadKey && terminalMounted),
         maxHiddenThreadCount: MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
       });
       return currentThreadIds.length === nextThreadIds.length &&
@@ -1578,7 +1598,7 @@ export default function ChatView(props: ChatViewProps) {
         ? currentThreadIds
         : nextThreadIds;
     });
-  }, [activeThreadKey, existingOpenTerminalThreadKeys, terminalState.terminalOpen]);
+  }, [activeThreadKey, existingOpenTerminalThreadKeys, terminalMounted]);
   // An idle app unmounts the drawers of hidden threads: their scrollback is the
   // largest thing a thread keeps outside the JS heap, and the server has it.
   useEffect(
@@ -8556,11 +8576,13 @@ export default function ChatView(props: ChatViewProps) {
               </div>
             )}
             {!isGitRepo && threadDevice ? (
-              <ComposerToolbarRow scope={threadId}>
-                <ExecutionTargetLabel
-                  environmentId={threadDevice.environmentId}
-                  label={threadDevice.label}
-                />
+              <ComposerToolbarRow>
+                <div data-env-part="middle" className="contents">
+                  <ExecutionTargetLabel
+                    environmentId={threadDevice.environmentId}
+                    label={threadDevice.label}
+                  />
+                </div>
               </ComposerToolbarRow>
             ) : null}
           </div>
@@ -8727,6 +8749,8 @@ export default function ChatView(props: ChatViewProps) {
             terminalState.terminalOpen &&
             terminalCapability.allowed
           }
+          inView={paneFocused && mountedThreadKey === activeThreadKey && terminalCapability.allowed}
+          slidesIn={mountedThreadKey === activeThreadKey && terminalSeen.changed}
           launchContext={
             mountedThreadKey === activeThreadKey ? (activeTerminalLaunchContext ?? null) : null
           }

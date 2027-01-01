@@ -23,6 +23,7 @@ import {
   ModelEsque,
   getTriggerDisplayModelLabel,
   getTriggerDisplayModelName,
+  withoutProviderPrefix,
 } from "./providerIconUtils";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { boundedDisabledReason } from "~/lib/boundedReason";
@@ -154,7 +155,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const selectedModel =
     selectedInstanceOptions.find((option) => option.slug === props.model) ??
     selectedInstanceOptions[0];
-  const triggerTitle = selectedModel ? getTriggerDisplayModelName(selectedModel) : props.model;
+  const fullTitle = selectedModel ? getTriggerDisplayModelName(selectedModel) : props.model;
+  // The tooltip keeps the whole name.
+  const triggerTitle =
+    activeEntry && !isPhoneTier
+      ? withoutProviderPrefix(fullTitle, activeEntry.driverKind)
+      : fullTitle;
   const triggerSubtitle = selectedModel?.isUnavailable ? "Unavailable" : selectedModel?.subProvider;
   const triggerLabel = selectedModel ? getTriggerDisplayModelLabel(selectedModel) : props.model;
   const duplicateDriverCount = props.instanceEntries.filter(

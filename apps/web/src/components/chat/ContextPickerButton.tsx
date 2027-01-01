@@ -61,7 +61,7 @@ export function ContextPickerButton(props: {
                 props.plus ? (
                   <button
                     type="button"
-                    className="composer-tool"
+                    className="composer-tool composer-add"
                     aria-label="Add context"
                     onPointerEnter={markWanted}
                     onFocus={markWanted}

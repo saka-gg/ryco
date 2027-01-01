@@ -159,15 +159,13 @@ export function pruneHostPressureDismissals(
   return entries.length === dismissals.entries.length ? dismissals : { entries };
 }
 
-export type HostResourceMeterKey = "cpu" | "memory" | "disk";
+export type HostResourceMeterKey = "cpu" | "gpu" | "memory" | "disk";
 
-/** One row of a machine-load view: a bar and its words. */
+/** One figure of a machine-load view. */
 export interface HostResourceMeter {
   readonly key: HostResourceMeterKey;
   readonly label: string;
-  /** How full the bar is, 0-100. */
-  readonly percent: number;
-  /** The figure next to the label, such as "42% busy" or "120 GB free". */
+  /** The figure on its own, such as "42% CPU", "10/64 GB" or "93 GB free". */
   readonly headline: string;
   readonly detail: string;
   readonly level: HostPressureLevel;
@@ -175,10 +173,17 @@ export interface HostResourceMeter {
 
 const clampPercent = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
 
+/** "10/64 GB", or "900 MB/64 GB" where the two are counted in different units. */
+function formatShareOf(used: number, total: number): string {
+  const [usedText, totalText] = [formatBytes(used), formatBytes(total)];
+  const unit = totalText.slice(totalText.lastIndexOf(" "));
+  return `${usedText.endsWith(unit) ? usedText.slice(0, -unit.length) : usedText}/${totalText}`;
+}
+
 /**
- * CPU, memory and disk rows for a host sample. CPU shows the busy share when the node measured
- * one (from its second sample on), else the load per CPU; a row the sample cannot fill is left
- * out.
+ * CPU, GPU, memory and disk figures of a host sample. CPU is the busy share when the node measured
+ * one (from its second sample on), else the load per CPU; a figure the sample does not hold is
+ * left out.
  */
 export function hostResourceMeters(
   resources: DiagnosticsHostResources,
@@ -188,17 +193,25 @@ export function hostResourceMeters(
   const busy = resources.cpuUtilizationPercent;
   const load = resources.loadAveragePerCpu;
   if (busy !== undefined || load !== undefined) {
-    const percent = clampPercent(busy ?? (load ?? 0) * 100);
     meters.push({
       key: "cpu",
       label: "CPU",
-      percent,
-      headline: busy !== undefined ? `${percent}% busy` : `${percent}% load`,
+      headline: `${clampPercent(busy ?? (load ?? 0) * 100)}% CPU`,
       detail:
         load !== undefined
-          ? `Load ${(load * resources.cpuCount).toFixed(1)} on ${resources.cpuCount} cores`
+          ? `load ${(load * resources.cpuCount).toFixed(1)} on ${resources.cpuCount} cores`
           : `${resources.cpuCount} cores`,
       level: pressure?.cpu.level ?? "none",
+    });
+  }
+  if (resources.gpuUtilizationPercent !== undefined) {
+    const percent = clampPercent(resources.gpuUtilizationPercent);
+    meters.push({
+      key: "gpu",
+      label: "GPU",
+      headline: `${percent}% GPU`,
+      detail: `${percent}% busy`,
+      level: "none",
     });
   }
   if (resources.totalMemoryBytes > 0) {
@@ -206,8 +219,7 @@ export function hostResourceMeters(
     meters.push({
       key: "memory",
       label: "Memory",
-      percent: clampPercent((used / resources.totalMemoryBytes) * 100),
-      headline: `${formatBytes(used)} of ${formatBytes(resources.totalMemoryBytes)}`,
+      headline: formatShareOf(used, resources.totalMemoryBytes),
       detail: `${formatBytes(resources.availableMemoryBytes)} available`,
       level: pressure?.memory.level ?? "none",
     });
@@ -217,13 +229,11 @@ export function hostResourceMeters(
     resources.diskTotalBytes !== undefined &&
     resources.diskTotalBytes > 0
   ) {
-    const used = Math.max(0, resources.diskTotalBytes - resources.diskFreeBytes);
     meters.push({
       key: "disk",
       label: "Disk",
-      percent: clampPercent((used / resources.diskTotalBytes) * 100),
       headline: `${formatBytes(resources.diskFreeBytes)} free`,
-      detail: `of ${formatBytes(resources.diskTotalBytes)}`,
+      detail: `${formatBytes(resources.diskFreeBytes)} of ${formatBytes(resources.diskTotalBytes)} free`,
       level: pressure?.disk.level ?? "none",
     });
   }

@@ -826,9 +826,15 @@ describe("ChatView Workspace (full app)", () => {
         { timeout: 8_000, interval: 16 },
       );
 
-      // An idle shell closes at once.
+      // Opened again while it still slides away, it starts a new shell.
+      const opens = () =>
+        wsRequests.filter((request) => request._tag === WS_METHODS.terminalOpen).length;
+      const opened = opens();
       confirm.mockClear();
       useTerminalStateStore.getState().setTerminalOpen(THREAD_REF, true);
+      await vi.waitFor(() => expect(opens()).toBe(opened + 1), { timeout: 8_000, interval: 16 });
+
+      // An idle shell closes at once.
       const idleCloseButton = await waitForElement(
         () => document.querySelector<HTMLButtonElement>('button[aria-label^="Close Terminal"]'),
         "Unable to find the Close Terminal button again.",

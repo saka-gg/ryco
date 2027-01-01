@@ -53,3 +53,12 @@ export function getTriggerDisplayModelName(model: ModelEsque): string {
 export function getTriggerDisplayModelLabel(model: ModelEsque): string {
   return getSharedModelDisplayLabel(model, { preferShortName: true });
 }
+
+/**
+ * A model's name beside its provider's mark. Every OpenAI model is a GPT, so there the prefix says
+ * nothing: `GPT-5.6-Sol` reads `5.6 Sol`.
+ */
+export function withoutProviderPrefix(name: string, driverKind: ProviderDriverKind): string {
+  const [, rest] = (driverKind === "codex" && /^GPT-(\d.*)$/u.exec(name)) || [];
+  return rest?.replace(/-(?=[A-Z])/gu, " ") ?? name;
+}

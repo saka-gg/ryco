@@ -26,8 +26,3 @@ function formatThreadTerminalLabel(count: number, runningCount: number): string 
     ? `${count} terminals open · ${runningCount} running`
     : `${count} terminals open`;
 }
-
-/** `Terminal running` or `2 terminals running`. */
-export function formatTerminalRunningLine(runningCount: number): string {
-  return runningCount === 1 ? "Terminal running" : `${runningCount} terminals running`;
-}

@@ -1,7 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { GitBranchIcon, LockIcon, TerminalSquareIcon } from "lucide-react";
-import { memo, useCallback, useMemo, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { cn } from "../lib/utils";
@@ -21,7 +21,6 @@ import { useEasedWidth } from "./composerDeck/useEasedWidth";
 import { ExecutionTargetLabel } from "./chat/ExecutionTargetSelect";
 import { RollingText } from "./chat/RollingText";
 import { TERMINAL_RUNNING_TONE, TerminalRunningDot } from "./ThreadTerminalStatus";
-import { formatTerminalRunningLine } from "./ThreadTerminalStatus.logic";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
@@ -79,23 +78,47 @@ export interface ThreadDevice {
 
 /**
  * The row under the composer; a thread outside git renders just its device. Off the phone tier its
- * parts share one capsule, which eases to its new width when one of them changes.
+ * parts share one capsule with its middle part right under the composer's middle.
  */
-export function ComposerToolbarRow({
-  scope,
-  children,
-}: {
-  /** Whose row it is; another thread's is there at once. */
-  readonly scope: string;
-  readonly children: ReactNode;
-}) {
-  const capsule = useEasedWidth(scope);
+export function ComposerToolbarRow({ children }: { readonly children: ReactNode }) {
   return (
     <div className="composer-env-row mx-auto flex w-full max-w-(--chat-composer-max-width) items-center gap-1 px-2.5 pb-3 pt-1 sm:px-3">
-      <div ref={capsule} className="composer-env" data-testid="composer-env">
+      <div className="composer-env" data-testid="composer-env">
         {children}
       </div>
     </div>
+  );
+}
+
+/** What stands beside the capsule's middle; it eases to its new width when its content changes. */
+function ToolbarSide(props: {
+  readonly part: "start" | "end";
+  /** Whose row it is; another thread's is there at once. */
+  readonly scope: string;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  const ref = useEasedWidth(props.scope);
+  return (
+    <div ref={ref} data-env-part={props.part} className={props.className}>
+      {props.children}
+    </div>
+  );
+}
+
+/** A word of a button that comes and goes; on its way out it still says what it said. */
+function ToggledWord(props: { readonly text: string | null; readonly className?: string }) {
+  const [said, setSaid] = useState(props.text);
+  if (props.text !== null && props.text !== said) setSaid(props.text);
+  const shown = props.text !== null;
+  return (
+    <span
+      className={cn("env-word", props.className)}
+      data-on={shown ? "true" : "false"}
+      aria-hidden={shown ? undefined : true}
+    >
+      <span>{props.text ?? said}</span>
+    </span>
   );
 }
 
@@ -180,9 +203,13 @@ export const BranchToolbar = memo(function BranchToolbar({
   if (!hasActiveThread || !activeProject) return null;
 
   return (
-    <ComposerToolbarRow scope={threadId}>
+    <ComposerToolbarRow>
       {contextControlsHoisted ? null : (
-        <div className="flex min-w-0 shrink items-center gap-0.5">
+        <ToolbarSide
+          part="start"
+          scope={threadId}
+          className="flex min-w-0 shrink items-center gap-0.5"
+        >
           {/* A started thread already names its project in the header breadcrumb;
               only a draft keeps the switcher, since it can still move. */}
           {canChooseEnvMode && draftId ? (
@@ -216,10 +243,15 @@ export const BranchToolbar = memo(function BranchToolbar({
               New worktree
             </span>
           ) : null}
-        </div>
+        </ToolbarSide>
       )}
 
-      <div className="flex flex-1 items-center justify-center gap-1 phone:hidden">
+      <div
+        // Another thread's terminal says what it says at once.
+        key={threadId}
+        data-env-part="middle"
+        className="flex flex-1 items-center justify-center gap-1 phone:hidden"
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -243,23 +275,27 @@ export const BranchToolbar = memo(function BranchToolbar({
                   <TerminalSquareIcon className="size-3" />
                   {runningTerminalCount > 0 && <TerminalRunningDot className="ring-background" />}
                 </span>
-                <span>{terminalOpen ? "Close Terminal" : "Open Terminal"}</span>
-                {terminalCount >= 2 && (
-                  <span
+                <span className="inline-flex min-w-0">
+                  <RollingText
+                    text={terminalOpen ? "Close" : "Open"}
+                    direction={terminalOpen ? 1 : -1}
+                  />
+                  <span className="whitespace-pre"> Terminal</span>
+                  <ToggledWord
                     className="text-muted-foreground/70 tabular-nums"
-                    aria-label={`${terminalCount} open terminals`}
-                  >
-                    · {terminalCount}
-                  </span>
-                )}
-                {runningTerminalCount > 0 && (
-                  <span
+                    text={terminalCount >= 2 ? ` · ${terminalCount}` : null}
+                  />
+                  <ToggledWord
                     className={cn("tabular-nums", TERMINAL_RUNNING_TONE)}
-                    aria-label={formatTerminalRunningLine(runningTerminalCount)}
-                  >
-                    · {terminalCount >= 2 ? `${runningTerminalCount} running` : "running"}
-                  </span>
-                )}
+                    text={
+                      runningTerminalCount === 0
+                        ? null
+                        : terminalCount >= 2
+                          ? ` · ${runningTerminalCount} running`
+                          : " · running"
+                    }
+                  />
+                </span>
               </Button>
             }
           />
@@ -274,7 +310,11 @@ export const BranchToolbar = memo(function BranchToolbar({
       </div>
 
       {contextControlsHoisted ? null : (
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-0.5 md:ml-auto md:flex-none">
+        <ToolbarSide
+          part="end"
+          scope={threadId}
+          className="flex min-w-0 flex-1 items-center justify-end gap-0.5 md:ml-auto md:flex-none"
+        >
           {worktreeLaunch ? (
             <span
               className={LOCKED_TOOLBAR_LABEL_CLASS_NAME}
@@ -305,7 +345,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
             />
           )}
-        </div>
+        </ToolbarSide>
       )}
     </ComposerToolbarRow>
   );

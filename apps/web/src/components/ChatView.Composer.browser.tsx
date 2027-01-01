@@ -1563,8 +1563,7 @@ describe("ChatView Composer (full app)", () => {
     });
 
     try {
-      const runtimeModeSelect = await waitForButtonByText("Full access");
-      runtimeModeSelect.click();
+      await page.getByRole("combobox", { name: "Runtime mode: Full access" }).click();
 
       expect((await waitForSelectItemContainingText("Supervised")).textContent).toContain(
         "Ask before commands and file changes",
@@ -2319,7 +2318,7 @@ describe("ChatView Composer (full app)", () => {
       );
       await picker.click();
       await page.getByRole("button", { name: "Codex", exact: true }).click();
-      await page.getByText("GPT-5.1", { exact: true }).click();
+      await page.getByText("5.1", { exact: true }).click();
       await waitForLayout();
 
       expect(document.querySelector('[data-pending-context-handoff="true"]')).toBeNull();
@@ -2394,7 +2393,7 @@ describe("ChatView Composer (full app)", () => {
       );
       await picker.click();
       await page.getByRole("button", { name: "Codex", exact: true }).click();
-      await page.getByText("GPT-5.1", { exact: true }).click();
+      await page.getByText("5.1", { exact: true }).click();
 
       // Stored on the thread without a send, so every client of the node shows it.
       await vi.waitFor(
@@ -2426,8 +2425,8 @@ describe("ChatView Composer (full app)", () => {
             ],
           ).toMatchObject({ model: "gpt-5" });
           const trigger = findComposerProviderModelPicker();
-          expect(trigger?.textContent).toContain("GPT-5");
-          expect(trigger?.textContent).not.toContain("GPT-5.1");
+          expect(trigger?.textContent).toContain("5");
+          expect(trigger?.textContent).not.toContain("5.1");
         },
         { timeout: 8_000, interval: 16 },
       );

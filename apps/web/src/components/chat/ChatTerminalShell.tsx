@@ -17,7 +17,9 @@ import {
 } from "../../storeSelectors";
 import { closeThreadTerminal } from "../../terminalClose";
 import { prepareThreadTerminal, resolveThreadTerminalLaunch } from "../../terminalPrepare";
+import { useDelayedUnmount } from "../../hooks/useDelayedUnmount";
 import { useLazyComponentReady } from "../../lib/preloadableLazy";
+import { TERMINAL_SLIDE_UNMOUNT_MS, TerminalSlide } from "./TerminalSlide";
 import { LazyThreadTerminalDrawer as ThreadTerminalDrawer } from "../../workspacePanelPreload";
 
 export type PersistentTerminalLaunchContext = {
@@ -29,6 +31,10 @@ export interface PersistentThreadTerminalDrawerProps {
   threadRef: { environmentId: EnvironmentId; threadId: ThreadId };
   threadId: ThreadId;
   visible: boolean;
+  /** Its chat is the one in view, whether the terminal is open or not. */
+  inView: boolean;
+  /** Opened in front of the reader, rather than with a chat that had it open. */
+  slidesIn: boolean;
   launchContext: PersistentTerminalLaunchContext | null;
   focusRequestId: number;
   splitShortcutLabel: string | undefined;
@@ -44,6 +50,8 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   threadRef,
   threadId,
   visible,
+  inView,
+  slidesIn,
   launchContext,
   focusRequestId,
   splitShortcutLabel,
@@ -91,6 +99,12 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     [hasLaunchContext, launchCwd, launchWorktreePath, projectCwd, worktreePath],
   );
   const drawerOpen = Boolean(project && terminalState.terminalOpen && launch);
+  const drawerMounted = useDelayedUnmount(drawerOpen, TERMINAL_SLIDE_UNMOUNT_MS);
+  // Each opening starts afresh, also over a terminal that is still on its way out.
+  const [opening, setOpening] = useState({ open: drawerOpen, count: 0 });
+  if (opening.open !== drawerOpen) {
+    setOpening({ open: drawerOpen, count: opening.count + (drawerOpen ? 1 : 0) });
+  }
   const activeTerminalId = terminalState.activeTerminalId;
   const activeTerminalShell = selectThreadTerminalShell(terminalState, activeTerminalId);
   const terminalShells = useEnvironmentTerminalShells(threadRef.environmentId);
@@ -159,6 +173,12 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
 
   const closeTerminal = useCallback(
     (terminalId: string) => {
+      // One on its way out hears that its shell ended, which closing it asked for.
+      const { terminalOpen } = selectThreadTerminalState(
+        useTerminalStateStore.getState().terminalStateByThreadKey,
+        threadRef,
+      );
+      if (!terminalOpen) return;
       closeThreadTerminal({
         threadRef,
         terminalId,
@@ -182,7 +202,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     [onAddTerminalContext, visible],
   );
 
-  if (!drawerOpen || !launch) {
+  if (!drawerOpen && !drawerMounted) {
     return null;
   }
 
@@ -196,10 +216,11 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   );
 
   return (
-    <div className={visible ? undefined : "hidden"}>
-      {drawerReady ? (
+    <TerminalSlide open={drawerOpen} slidesIn={slidesIn} hidden={!inView}>
+      {!launch ? null : drawerReady ? (
         <Suspense fallback={loadingRow}>
           <ThreadTerminalDrawer
+            key={opening.count}
             threadRef={threadRef}
             threadId={threadId}
             cwd={launch.cwd}
@@ -231,6 +252,6 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       ) : (
         loadingRow
       )}
-    </div>
+    </TerminalSlide>
   );
 });

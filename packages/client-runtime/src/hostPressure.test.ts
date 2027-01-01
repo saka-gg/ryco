@@ -169,12 +169,13 @@ describe("dismissals", () => {
 describe("hostResourceMeters", () => {
   const GiB = 1024 ** 3;
 
-  it("fills CPU, memory and disk rows with their pressure levels", () => {
-    const meters = hostResourceMeters({
+  it("says CPU, GPU, memory and disk in a figure each, with their pressure levels", () => {
+    const resources: DiagnosticsHostResources = {
       cpuCount: 8,
       totalMemoryBytes: 16 * GiB,
       availableMemoryBytes: 4 * GiB,
       cpuUtilizationPercent: 42.4,
+      gpuUtilizationPercent: 7,
       loadAveragePerCpu: 0.5,
       diskFreeBytes: 10 * GiB,
       diskTotalBytes: 100 * GiB,
@@ -183,33 +184,37 @@ describe("hostResourceMeters", () => {
         cpu: { level: "none" },
         disk: { level: "elevated", since: EPISODE },
       },
-    });
-    expect(meters).toEqual([
+    };
+    expect(hostResourceMeters(resources)).toEqual([
       {
         key: "cpu",
         label: "CPU",
-        percent: 42,
-        headline: "42% busy",
-        detail: "Load 4.0 on 8 cores",
+        headline: "42% CPU",
+        detail: "load 4.0 on 8 cores",
         level: "none",
       },
+      { key: "gpu", label: "GPU", headline: "7% GPU", detail: "7% busy", level: "none" },
       {
         key: "memory",
         label: "Memory",
-        percent: 75,
-        headline: "12 GB of 16 GB",
+        headline: "12/16 GB",
         detail: "4.0 GB available",
         level: "none",
       },
       {
         key: "disk",
         label: "Disk",
-        percent: 90,
         headline: "10 GB free",
-        detail: "of 100 GB",
+        detail: "10 GB of 100 GB free",
         level: "elevated",
       },
     ]);
+    // Counted in different units, each says its own.
+    expect(
+      hostResourceMeters({ ...resources, availableMemoryBytes: 15.5 * GiB }).find(
+        (meter) => meter.key === "memory",
+      )?.headline,
+    ).toBe("512 MB/16 GB");
   });
 
   it("leaves out what an older node or a first sample cannot fill", () => {

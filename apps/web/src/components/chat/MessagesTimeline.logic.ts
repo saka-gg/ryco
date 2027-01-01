@@ -187,6 +187,14 @@ export function isTimelineScrolledToEnd(metrics: TimelineScrollMetrics): boolean
 /** How far short of its end a pinned transcript may rest (sub-pixel offsets). */
 const TIMELINE_END_PIN_EPSILON_PX = 1;
 
+/** Whether the transcript rested at its end until its viewport became shorter than `height`. */
+export function leftEndByShrinking(metrics: TimelineScrollMetrics, height: number): boolean {
+  const { scrollTop, scrollHeight, clientHeight } = metrics;
+  return (
+    clientHeight < height && scrollHeight - scrollTop - height <= TIMELINE_END_PIN_EPSILON_PX + 1
+  );
+}
+
 /**
  * Corrective passes one end pin may take. Growth that outlasts them is left to
  * the list's own live follow, so a transcript that never stops growing cannot

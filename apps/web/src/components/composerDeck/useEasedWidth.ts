@@ -11,14 +11,17 @@ const WIDTH_MS = 380;
 
 /**
  * A ref for the box. A width that follows the room around it is taken over at once, and so is the
- * width of another `scope`: that is different content, not content that changed.
+ * width of another `scope`: that is different content, not content that changed. The room is what
+ * the parent and the boxes beside it leave.
  */
 export function useEasedWidth(scope: string) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
-    if (box === null || typeof ResizeObserver === "undefined") return;
-    const room = () => box.parentElement?.clientWidth ?? 0;
+    const parent = box?.parentElement ?? null;
+    if (box === null || parent === null || typeof ResizeObserver === "undefined") return;
+    const beside = [...parent.children].filter((child) => child !== box);
+    const room = () => beside.reduce((left, child) => left - child.clientWidth, parent.clientWidth);
     let width = box.offsetWidth;
     let around = room();
     let move: Animation | null = null;
@@ -29,21 +32,23 @@ export function useEasedWidth(scope: string) {
       const roomChanged = around !== room();
       around = room();
       if (from === 0 || width === 0 || from === width || roomChanged || deckMotionOff()) return;
+      box.dataset.moving = "";
       move = deckAnimate(box, [{ width: `${from}px` }, { width: `${width}px` }], {
         duration: WIDTH_MS,
       });
       // What changed on the way is where it goes next.
       move.onfinish = () => {
         move = null;
+        delete box.dataset.moving;
         follow();
       };
     };
     const observer = new ResizeObserver(follow);
-    observer.observe(box);
-    if (box.parentElement) observer.observe(box.parentElement);
+    for (const element of [box, parent, ...beside]) observer.observe(element);
     return () => {
       observer.disconnect();
       move?.cancel();
+      delete box.dataset.moving;
     };
   }, [scope]);
   return ref;

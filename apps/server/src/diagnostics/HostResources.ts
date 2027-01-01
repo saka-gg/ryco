@@ -1,5 +1,5 @@
 /**
- * A cheap sample of the node's machine: memory, CPU and free disk, each with a pressure level
+ * A cheap sample of the node's machine: memory, CPU, GPU and free disk, all but the GPU with a pressure level
  * (`none` / `elevated` / `severe`) that has hysteresis, so a value hovering at a threshold does
  * not flap.
  *
@@ -20,6 +20,8 @@
  * pressure). Windows has no load average; there the busy share since the previous sample stands
  * in for it.
  *
+ * GPU: the busiest one's share where the system tells (`gpuLoad.ts`); shown, never a warning.
+ *
  * Disk: `statfs` on each data directory (state and worktrees); the fullest volume counts.
  *
  * The server's `HostResources` service (`HostResourcesService.ts`) loads this module with the
@@ -36,6 +38,7 @@ import type {
   HostPressureReading,
 } from "@ryco/contracts";
 import { readVolumeSpace, type VolumeSpace } from "../volumeSpace.ts";
+import { readGpuLoad } from "./gpuLoad.ts";
 
 export const HOST_RESOURCES_MIN_SAMPLE_INTERVAL_MS = 5_000;
 /** A previous sample older than this carries no hysteresis, episode or CPU baseline. */
@@ -159,6 +162,8 @@ export interface HostResourceReaders {
   readonly readCpuTimes: () => CpuTimes;
   /** The one-minute load average, or null where the platform has none. */
   readonly loadAverage: () => number | null;
+  /** The busiest GPU's share (0-100), or null where none can be read. */
+  readonly readGpuLoad: () => Promise<number | null>;
   readonly readVolume: (directory: string) => Promise<VolumeSpace>;
   readonly now: () => number;
 }
@@ -210,6 +215,7 @@ export const nodeHostResourceReaders: HostResourceReaders = {
   readMemory: readHostMemory,
   readCpuTimes,
   loadAverage: () => (process.platform === "win32" ? null : (NodeOS.loadavg()[0] ?? null)),
+  readGpuLoad,
   readVolume: readVolumeSpace,
   now: Date.now,
 };
@@ -257,9 +263,10 @@ export function makeHostResourcesSampler(options: {
   };
 
   const takeSample = async (): Promise<DiagnosticsHostResources> => {
-    const [memory, volume] = await Promise.all([
+    const [memory, volume, gpuLoad] = await Promise.all([
       readers.readMemory().catch(() => null),
       readFullestVolume(),
+      readers.readGpuLoad().catch(() => null),
     ]);
     const nowMs = readers.now();
     const sampledAt = new Date(nowMs).toISOString();
@@ -310,6 +317,7 @@ export function makeHostResourcesSampler(options: {
       availableMemoryBytes: Math.max(0, Math.round(memory?.availableMemoryBytes ?? 0)),
       sampledAt,
       ...(utilization !== null ? { cpuUtilizationPercent: finiteRound(utilization * 100, 1) } : {}),
+      ...(gpuLoad !== null ? { gpuUtilizationPercent: gpuLoad } : {}),
       ...(loadAveragePerCpu !== null
         ? { loadAveragePerCpu: finiteRound(loadAveragePerCpu, 3) }
         : {}),
