@@ -46,6 +46,7 @@ import {
   type CodexHomeLayout,
 } from "../provider/Drivers/CodexHomeLayout.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/Layers/ProviderInstanceRegistryHydration.ts";
+import { codexAppServerArgs } from "../provider/codexApiEndpoint.ts";
 import { loadCodexAppServerModule } from "../provider/codexAppServerModule.ts";
 import { makeServerListCache } from "./serverListCache.ts";
 import {
@@ -674,7 +675,7 @@ export const makeCodexMcpService = Effect.gen(function* () {
         const clientContext = yield* Layer.build(
           codexAppServer.CodexClient.layerCommand({
             command: workspace.codexSettings.binaryPath,
-            args: ["app-server"],
+            args: codexAppServerArgs(workspace.processEnv),
             cwd: serverConfig.cwd,
             env: runtimeEnvFor(workspace),
             timeoutOrElse: timeoutWhileResponsiveOrElse,

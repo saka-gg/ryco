@@ -178,6 +178,7 @@ describe("tolerant proposal views", () => {
         "pullRequestAction",
         "createWorktree",
         "linkedQueueChange",
+        "removeQueuedMessages",
       ].toSorted(),
     ).toEqual([...AgentControlActionKind.literals].toSorted());
   });

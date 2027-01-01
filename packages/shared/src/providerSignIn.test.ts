@@ -186,6 +186,17 @@ describe("canOfferProviderSignIn", () => {
     expect(offer(fullSnapshot("codex", { status: "unknown" }))).toBe(false);
   });
 
+  it("leaves a Codex with its own API endpoint alone, even while the endpoint refuses it", () => {
+    const refused = fullSnapshot("codex", { status: "unknown" }, { status: "error" });
+    const codex = (config: unknown): ProviderInstanceConfig => ({
+      driver: ProviderDriverKind.make("codex"),
+      config,
+    });
+    expect(offer(refused, codex({ apiBaseUrl: "http://127.0.0.1:8317/v1" }))).toBe(false);
+    expect(offer(refused, codex({ apiBaseUrl: " " }))).toBe(true);
+    expect(offer(refused, codex(null))).toBe(true);
+  });
+
   it("offers a Claude instance that started without an account", () => {
     expect(offer(fullSnapshot("claudeAgent", { status: "authenticated" }))).toBe(true);
     expect(

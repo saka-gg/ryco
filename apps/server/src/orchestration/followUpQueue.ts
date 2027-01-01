@@ -228,6 +228,9 @@ const queuedByAgentOf = (
   linkId: string | undefined,
 ): boolean =>
   entry.author === "agent" && entry.queuedBy === chat && entry.queuedByLinkId === linkId;
+/** What a removal that wants all of its messages or none says when one is out of reach. */
+const NOT_ALL_REMOVABLE =
+  "One of these follow-ups is no longer queued, is being sent, or was queued by someone else.";
 const record = (...drafts: ReadonlyArray<FollowUpQueueDraft>): FollowUpQueueDecision => ({
   drafts,
 });
@@ -431,6 +434,9 @@ function addedEntry(command: ThreadQueueAddCommand, thread: Thread): QueuedFollo
             ? {}
             : { queuedByLinkId: command.queuedByLinkId }),
         }
+      : {}),
+    ...(command.author === "agent" && command.queuedByIntegration !== undefined
+      ? { queuedByIntegration: command.queuedByIntegration }
       : {}),
     // Where it was queued from (the connection edge's stamp), for the turn that sends it.
     ...(command.origin === undefined ? {} : { origin: command.origin }),
@@ -685,6 +691,20 @@ function decideQueueCommand(
         })
       ) {
         return refuse(NOT_THE_AGENTS);
+      }
+      const { queuedByIntegration } = command;
+      if (
+        (queuedByIntegration !== undefined || command.unsentOnly === true) &&
+        !command.messageIds.every((messageId) => {
+          const entry = entryOf(messageId);
+          return (
+            entry !== undefined &&
+            entry.status !== "steering" &&
+            (queuedByIntegration === undefined || entry.queuedByIntegration === queuedByIntegration)
+          );
+        })
+      ) {
+        return refuse(NOT_ALL_REMOVABLE);
       }
       return record(
         ...removedDrafts(thread.id, queue, command.messageIds, "user", command.createdAt),

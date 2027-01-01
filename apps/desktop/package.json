@@ -5,7 +5,7 @@
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
-    "dev": "bun run build:native:dev && bun run --parallel dev:bundle dev:electron",
+    "dev": "bun run build:native:dev && bun run --cwd ../server build:dev && bun run --parallel dev:bundle dev:electron",
     "dev:bundle": "tsdown --watch",
     "dev:electron": "node scripts/dev-electron.mjs",
     "build": "bun run build:native && bun run build:bundle",

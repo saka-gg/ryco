@@ -1022,7 +1022,8 @@ ceilings (`ServerSettings.hubApps`), and it has no credential here. It differs i
 - With approvals off on both sides, its principal carries `routine`, and the routine changes listed in
   `agentControl/connectedApps.ts` run without waiting. Execution checks that both sides still allow it.
 - It alone may be granted `external.runtime.auto-accept-edits`, `external.runtime.auto`,
-  `external.projects.manage` (adding a project always waits for approval) and `external.routine`.
+  `external.projects.manage` (adding a project always waits for approval), `external.queue.manage`
+  (remove queued messages it did not queue itself) and `external.routine`.
 
 Revoking it blocks the app on this node; deleting it forgets it, and its next request makes a new one.
 

@@ -1,4 +1,5 @@
 import type {
+  ProviderDriverKind,
   ProviderInstanceId,
   EnvironmentId,
   ClaudeCacheObservation,
@@ -28,11 +29,12 @@ const preloadContextWindowDetails = () => void LazyContextWindowDetails.preload(
 export interface ContextWindowAccount {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind;
   readonly displayName: string;
   /** The login or plan, such as "Claude Max Subscription". */
   readonly label: string | undefined;
   readonly email: string | undefined;
-  /** A Claude instance on a node with an enabled CLIProxyAPI hub, which may route it. */
+  /** A Claude or Codex instance on a node with an enabled CLIProxyAPI hub, which may route it. */
   readonly checkCliProxyRoute: boolean;
 }
 

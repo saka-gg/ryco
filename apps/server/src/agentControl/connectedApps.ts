@@ -12,6 +12,7 @@ import {
   AGENT_CONTROL_CAPABILITIES,
   type AgentControlActionPlan,
   type AgentControlCapability,
+  type AgentControlTargetThreadSnapshot,
   type HubAppsSettings,
   type RuntimeMode,
 } from "@ryco/contracts";
@@ -64,12 +65,39 @@ export const isRoutineConnectedAppPlan = (plan: AgentControlActionPlan): boolean
       return plan.node === undefined;
     case "updateThread":
       return plan.node === undefined && keepsThreadIdle(plan);
+    case "removeQueuedMessages":
+      return true;
     case "updateProject":
       return changesOnlyProjectMetadata(plan);
     default:
       return false;
   }
 };
+
+/**
+ * A connected app's stop of a thread that ran no turn when it asked (`targets`, the evidence kept
+ * with the request, say so). It stays that, also when a turn began since.
+ */
+export const stopsNothing = (
+  plan: AgentControlActionPlan,
+  targets: ReadonlyArray<AgentControlTargetThreadSnapshot> | undefined,
+): boolean =>
+  plan.kind === "interruptThread" &&
+  plan.node === undefined &&
+  plan.turnId === undefined &&
+  targets?.some((target) => target.threadId === plan.threadId && target.activeTurnId === null) ===
+    true;
+
+/**
+ * A change that changes nothing is only the record of its answer, so a retry finds that instead of
+ * what came since. Nobody is asked to approve it.
+ */
+export const changesNothing = (
+  plan: AgentControlActionPlan,
+  targets: ReadonlyArray<AgentControlTargetThreadSnapshot> | undefined,
+): boolean =>
+  (plan.kind === "removeQueuedMessages" && plan.messages.length === 0) ||
+  stopsNothing(plan, targets);
 
 /**
  * Whether an update only names, files or re-models a thread. A goal starts turns by itself, and

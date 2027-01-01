@@ -145,6 +145,8 @@ export const CODEX_AGENT_CONTROL_INSTRUCTIONS =
 export interface CodexAdapterLiveOptions {
   readonly instanceId?: ProviderInstanceId;
   readonly environment?: NodeJS.ProcessEnv;
+  /** Replaces `environment` for sessions where it can change: read just before each start. */
+  readonly resolveEnvironment?: Effect.Effect<NodeJS.ProcessEnv>;
   readonly agentControl?: CodexAgentControlBridge;
   readonly makeRuntime?: (
     options: CodexSessionRuntimeOptions,
@@ -368,6 +370,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           input.modelSelection?.instanceId === boundInstanceId
             ? codexServiceTierForSelection(input.modelSelection)
             : undefined;
+        const sessionEnvironment = options?.resolveEnvironment
+          ? yield* options.resolveEnvironment
+          : options?.environment;
         const runtimeInput: CodexSessionRuntimeOptions = {
           threadId: input.threadId,
           providerInstanceId: boundInstanceId,
@@ -375,7 +380,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           cwd: input.cwd ?? process.cwd(),
           binaryPath: codexConfig.binaryPath,
           ...(tokenReductionInstructions ? { tokenReductionInstructions } : {}),
-          ...(options?.environment ? { environment: options.environment } : {}),
+          ...(sessionEnvironment ? { environment: sessionEnvironment } : {}),
           ...(codexConfig.homePath ? { homePath: codexConfig.homePath } : {}),
           ...(agentControlInjection ? { agentControl: agentControlInjection } : {}),
           ...(input.agentTools ? { agentTools: input.agentTools } : {}),

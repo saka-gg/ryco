@@ -1383,6 +1383,12 @@ const FollowUpQueueEntryContentFields = {
  * One queued follow-up of a thread's server-owned queue. Its `messageId` becomes the user
  * message of the turn it starts, so a client that queued it can tell when it was sent.
  */
+/**
+ * An `AgentControlIntegrationId` as the queue keeps it; `agentControl.ts` builds on this module, so
+ * its brand cannot be used here.
+ */
+const QueuingIntegrationId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+
 export const QueuedFollowUp = Schema.Struct({
   messageId: MessageId,
   ...FollowUpQueueEntryContentFields,
@@ -1402,6 +1408,8 @@ export const QueuedFollowUp = Schema.Struct({
   queuedBy: Schema.optional(ThreadId),
   /** When set, queuedBy names a chat on this authenticated inbound link. */
   queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  /** The integration (a connected app or a paired MCP client) that queued it (`author: "agent"`). */
+  queuedByIntegration: Schema.optional(QueuingIntegrationId),
   /**
    * Server-only, a person's entry: the chat's stored model selection when the entry got its model
    * (queued, or edited to another model). Its turn makes the entry's model the chat's only while
@@ -2976,6 +2984,8 @@ export const ThreadQueueAddCommand = Schema.Struct({
   queuedBy: Schema.optional(ThreadId),
   /** When set, queuedBy names a chat on this authenticated inbound link. */
   queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  /** Server-only: the integration that queued it (`QueuedFollowUp.queuedByIntegration`). */
+  queuedByIntegration: Schema.optional(QueuingIntegrationId),
   /** Server-only: normalization found `entry.messageId` already a message of the thread. */
   alreadySent: Schema.optional(Schema.Literal(true)),
   /**
@@ -3051,7 +3061,7 @@ const FollowUpQueueRemoveFields = {
   createdAt: IsoDateTime,
 };
 /** Removes entries; ids no longer queued are skipped. */
-const ThreadQueueRemoveCommand = Schema.Struct({
+export const ThreadQueueRemoveCommand = Schema.Struct({
   ...FollowUpQueueRemoveFields,
   /**
    * Server-only: an agent's removal (Agent Control): all of that chat's agent's own entries,
@@ -3060,7 +3070,15 @@ const ThreadQueueRemoveCommand = Schema.Struct({
   queuedBy: Schema.optional(ThreadId),
   /** When set, queuedBy names a chat on this authenticated inbound link. */
   queuedByLinkId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  /** Server-only: the same for what this integration queued. */
+  queuedByIntegration: Schema.optional(QueuingIntegrationId),
+  /**
+   * Server-only: whoever queued them, all of them while still queued and not being steered, or
+   * nothing. The caller then knows exactly what it removed.
+   */
+  unsentOnly: Schema.optional(Schema.Literal(true)),
 });
+export type ThreadQueueRemoveCommand = typeof ThreadQueueRemoveCommand.Type;
 const ClientThreadQueueRemoveCommand = Schema.Struct(FollowUpQueueRemoveFields);
 
 /** A distinct RPC prevents older peers from silently dropping the ownership precondition. */

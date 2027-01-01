@@ -156,6 +156,8 @@ describe("buildProviderInstanceDetail", () => {
       "binaryPath",
       "homePath",
       "shadowHomePath",
+      "apiBaseUrl",
+      "apiKey",
     ]);
   });
 

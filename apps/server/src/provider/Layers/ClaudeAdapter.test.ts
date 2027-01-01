@@ -10186,15 +10186,18 @@ describe("ClaudeAdapterLive context meter across compaction", () => {
       });
       const hook = harness.getLastCreateQueryInput()?.options.hooks?.PostCompact?.[0]?.hooks[0];
       assert.isDefined(hook);
-      const summarize = (compact_summary: string, extra: Record<string, unknown> = {}) =>
+      const summarize = (compact_summary: string, extra: { readonly agent_id?: string } = {}) =>
         Effect.promise(() =>
           hook!(
             {
               hook_event_name: "PostCompact",
+              session_id: "sdk-session",
+              transcript_path: "/tmp/transcript.jsonl",
+              cwd: "/tmp",
               trigger: "manual",
               compact_summary,
               ...extra,
-            } as never,
+            },
             undefined,
             { signal: new AbortController().signal },
           ),

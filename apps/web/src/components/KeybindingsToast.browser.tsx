@@ -122,6 +122,8 @@ function createBaseServerConfig(): ServerConfig {
           binaryPath: "",
           homePath: "",
           shadowHomePath: "",
+          apiBaseUrl: "",
+          apiKey: "",
           customModels: [],
         },
         claudeAgent: {

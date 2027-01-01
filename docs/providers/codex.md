@@ -195,13 +195,48 @@ click the blurred email to reveal it.
 
 Use display names and accent colors to make accounts easy to tell apart in the model picker.
 
-## I Need A Different API Key Or Endpoint
+## I Want To Use CLIProxyAPI Or Another API Endpoint
 
-Use the provider's Environment variables section in Settings.
+CLIProxyAPI pools several Codex subscriptions behind one address and one key. Fill in two fields
+of a Codex provider in Settings:
 
-This is useful when a Codex-compatible setup needs account-specific variables. Add the variables to
-the provider instance that should receive them, and mark API keys or tokens as sensitive. Sensitive
-values are stored as server secrets and are not sent back to the app after saving.
+```text
+API base URL   http://127.0.0.1:8317/v1
+API key        <a key from the hub's api-keys list>
+```
+
+Any endpoint that speaks OpenAI's Responses API works the same way. Nothing has to be added to
+`config.toml` or `auth.json`, and Ryco changes neither: it passes the endpoint to every Codex
+process it starts for this provider. Codex does not send the ChatGPT login of the same Codex home
+to the endpoint.
+
+- An address without a path gets `/v1`. The address cannot hold credentials or a query.
+- When Ryco checks the provider it asks the endpoint for its models. A rejected key shows as an
+  error on the provider card, an endpoint that does not answer as a warning.
+- The models and their speeds, such as Ultrafast, come from the endpoint when it serves a Codex
+  model catalog, as CLIProxyAPI does. Codex accepts one over `https://`, or over `http://` from the
+  node's own machine. Otherwise it offers its built-in models; add one that is missing as a custom
+  model.
+- The key is stored in plain text in the node's `settings.json`, which only the node's user can
+  read. Clients only see that a key is saved. A saved key never follows the provider to another
+  address: press **Clear** under the key before you change or remove the address, then enter the
+  key again.
+- Codex uses the key for its requests only: the variable is blank in the commands the agent runs.
+
+Existing chats keep working when you set or clear the endpoint of their provider. Codex ties each
+thread to the endpoint it was created with, so Ryco continues such a chat in a copy of the Codex
+thread; the chat in Ryco stays the same one. A persistent goal does not move to the copy: set it
+again. To keep your ChatGPT login next to the hub, add a second Codex provider for the hub instead
+and pick it in the composer; switching a chat between providers is a
+[context handoff](../context-handoffs.md).
+
+See [CLIProxyAPI hubs](./cliproxyapi.md) to watch the usage of the pooled subscriptions.
+
+## I Need Extra Environment Variables
+
+Use the provider's Environment variables section in Settings. Mark tokens as sensitive: sensitive
+values are stored as server secrets and are not sent back to the app after saving. Codex does not
+read an endpoint from variables such as `OPENAI_BASE_URL`; use the fields above.
 
 ## Can I Switch Accounts In An Existing Thread?
 

@@ -2,7 +2,6 @@ import { CompletionReturnRepository } from "../../persistence/Layers/AgentContro
 import { callbackRepositories, pendingCallbackInvalidation } from "../approvalResponses.ts";
 import { derivePendingProviderCallbackRequests } from "@ryco/shared/threadActivity";
 import { ServerConfig } from "../../config.ts";
-import { generatedImageAttachment, generatedImageMessageId } from "../../generatedImage.ts";
 import { mcpAppMessageId, mcpAppSnapshotAttachment } from "../../mcpApps/McpAppSnapshot.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import {
@@ -2270,6 +2269,10 @@ const make = Effect.gen(function* () {
         event.itemId !== undefined &&
         !isSubagentProviderThread
       ) {
+        // Loaded with the first one: most chats never make an image.
+        const { generatedImageAttachment, generatedImageMessageId } = yield* Effect.promise(
+          () => import("../../generatedImage.ts"),
+        );
         yield* deliverItemAttachment({
           event,
           threadId: thread.id,

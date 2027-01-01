@@ -12,6 +12,7 @@ import {
   EyeIcon,
   FolderPenIcon,
   LinkIcon,
+  ListXIcon,
   MonitorSmartphoneIcon,
   PlayIcon,
   ShieldAlertIcon,
@@ -385,6 +386,7 @@ function ConsentForm({
                   access={access}
                   nodes={nodes}
                   requested={requestedButOff(access, requestedPermissions)}
+                  laterPermissions={authorization.laterPermissions}
                   disabled={busy}
                   onChange={setAccess}
                 />
@@ -533,6 +535,7 @@ function IdentityLine({ identity }: { readonly identity: ReturnType<typeof hubCo
 const SENTENCE_ICONS: Readonly<Record<Exclude<HubAppAccessSentence["id"], "mode">, LucideIcon>> = {
   read: EyeIcon,
   write: PlayIcon,
+  queue: ListXIcon,
   manage: FolderPenIcon,
   devices: MonitorSmartphoneIcon,
 };

@@ -3,6 +3,7 @@ import "../../index.css";
 import {
   AuthRpcError,
   EnvironmentId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RuntimeSessionId,
   type CliProxyAccount,
@@ -110,6 +111,7 @@ function account(overrides: Partial<ContextWindowAccount> = {}) {
   return {
     environmentId,
     instanceId,
+    driver: ProviderDriverKind.make("claudeAgent"),
     displayName: "Claude Hub",
     label: "Claude Max Subscription",
     email: "me@example.com",
@@ -380,6 +382,44 @@ describe("ContextWindowMeter account details", () => {
     await reopen();
     await expect.element(page.getByText("Via CLIProxyAPI · Home hub")).toBeVisible();
     expect(readCliProxyHubs).toHaveBeenCalledOnce();
+  });
+
+  it("shows a Codex instance the hub's Codex accounts, not its Claude ones", async () => {
+    const codexHub = hub([instanceId]);
+    serveHubs(async () => ({
+      hubs: [
+        {
+          ...codexHub,
+          accounts: [
+            ...codexHub.accounts,
+            hubAccount({
+              authIndex: "c",
+              provider: "codex",
+              email: "codex@example.com",
+              lastUsedAt: minutesAgo(2),
+              quota: {
+                status: "ok",
+                planType: "pro",
+                checkedAt: new Date().toISOString(),
+                windows: [{ id: "five_hour", usedPercent: 77, windowDurationMins: 300 }],
+              },
+            }),
+          ],
+        },
+      ],
+    }));
+    mounted = await render(
+      <ContextWindowMeter
+        usage={deriveContextWindowUsage([], "200k")}
+        available
+        account={account({ driver: ProviderDriverKind.make("codex"), displayName: "Codex Hub" })}
+      />,
+    );
+    await open();
+
+    await expect.element(page.getByText("Via CLIProxyAPI · Home hub")).toBeVisible();
+    await expect.element(page.getByText("77% used")).toBeVisible();
+    expect(document.body.textContent).not.toContain("42% used");
   });
 
   it("shows a compact loading line until the hub read lands", async () => {

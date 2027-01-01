@@ -201,6 +201,8 @@ export interface AgentControlExternalRepositoryShape {
     readonly integrationId: AgentControlIntegrationId;
     readonly before: IsoDateTime;
     readonly keepNewest: number;
+    /** Records of this tool only bound its rate: those before `before` go, so they crowd out no other. */
+    readonly brief?: { readonly tool: string; readonly before: string } | undefined;
   }) => Effect.Effect<void, AgentControlExternalRepositoryError>;
 }
 

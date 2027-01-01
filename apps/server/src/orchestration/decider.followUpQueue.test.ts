@@ -305,6 +305,63 @@ describe("follow-up queue decider: add", () => {
     ]);
   });
 
+  it("removes an integration's entries for that integration only, or any that is not sent", async () => {
+    const appAdd = (id: string, queuedByIntegration: string) =>
+      addCommand(id, { author: "agent", queuedByIntegration } as Partial<
+        Extract<OrchestrationCommand, { type: "thread.queue.add" }>
+      >);
+    let model = (await apply(modelWith(), appAdd("app-1", "app"))).model;
+    model = (await apply(model, appAdd("other-1", "other"))).model;
+    model = (await apply(model, addCommand("person-1"))).model;
+    const removeOf = (messageIds: ReadonlyArray<string>, extra: object) =>
+      ({
+        type: "thread.queue.remove",
+        commandId: nextCommandId("remove"),
+        threadId,
+        messageIds,
+        createdAt: at(3),
+        ...extra,
+      }) as OrchestrationCommand;
+    const own = { queuedByIntegration: "app" };
+    const unsent = { unsentOnly: true };
+    const left = async (on: typeof model, command: OrchestrationCommand) =>
+      queueOf((await apply(on, command)).model)?.entries.map((entry) => entry.messageId);
+    expect(await left(model, removeOf(["app-1"], own))).toEqual(["other-1", "person-1"]);
+    for (const ids of [["app-1", "other-1"], ["person-1"], ["app-1", "gone"]]) {
+      expect((await refusal(model, removeOf(ids, own))).detail).toContain("queued by someone else");
+    }
+    expect(await left(model, removeOf(["app-1", "person-1"], unsent))).toEqual(["other-1"]);
+    expect((await refusal(model, removeOf(["person-1", "gone"], unsent))).detail).toContain(
+      "no longer queued",
+    );
+    // A person's add never records one, whoever it says queued it.
+    const byPerson = await apply(
+      modelWith(),
+      addCommand("claimed", { queuedByIntegration: "app" } as Partial<
+        Extract<OrchestrationCommand, { type: "thread.queue.add" }>
+      >),
+    );
+    expect(queueOf(byPerson.model)?.entries[0]).not.toHaveProperty("queuedByIntegration");
+    // A person's edit makes the text theirs.
+    const entry = queueOf(model)!.entries[0]!;
+    const edited = await apply(model, {
+      type: "thread.queue.edit",
+      commandId: nextCommandId("edit"),
+      threadId,
+      messageId: entry.messageId,
+      expectedRevision: 1,
+      text: "Mine now",
+      attachments: [],
+      modelSelection: entry.modelSelection,
+      runtimeMode: entry.runtimeMode,
+      interactionMode: entry.interactionMode,
+      createdAt: at(4),
+    } as OrchestrationCommand);
+    expect((await refusal(edited.model, removeOf(["app-1"], own))).detail).toContain(
+      "queued by someone else",
+    );
+  });
+
   it("lets only the node's own agent add keep an Agent Control message id", async () => {
     const agentAdd = addCommand("message-agent-control-op-2-send-message", {
       author: "agent",

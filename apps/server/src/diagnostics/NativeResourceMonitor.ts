@@ -157,6 +157,8 @@ async function resolveBinary(): Promise<string> {
     ),
     path.resolve(import.meta.dirname, "resource-monitor", name),
     path.resolve(import.meta.dirname, "../resource-monitor", name),
+    // The desktop dev build (`dist-dev`) has none of its own; a full build left one next to it.
+    path.resolve(import.meta.dirname, "../dist/resource-monitor", name),
     path.resolve(import.meta.dirname, "../../../../native/resource-monitor/target/release", name),
     path.resolve(import.meta.dirname, "../../../native/resource-monitor/target/release", name),
   ];

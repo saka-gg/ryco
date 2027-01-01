@@ -561,6 +561,11 @@ export interface ProjectionSnapshotQueryShape {
     input: ThreadRunInput,
   ) => Effect.Effect<ThreadRun, ProjectionRepositoryError>;
 
+  /** The question each of these threads asked last, by its activity's id (`newestInputRequests.ts`). */
+  readonly getNewestInputRequests?: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<ReadonlyMap<ThreadId, string>, ProjectionRepositoryError>;
+
   /**
    * Read a single projected message by id without hydrating the thread.
    * Turn start validates the requested message with this instead of loading

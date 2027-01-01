@@ -29,10 +29,12 @@ const inputs = (project: string, threadId: string): Record<HubAppOperation, unkn
   "threads.search": { query: "work", project },
   "threads.wait": { threadIds: [threadId], timeoutSeconds: 0 },
   "threads.changes": { threadId },
+  "events.wait": { watches: [{ watchId: "w", threadIds: [threadId] }], timeoutSeconds: 0 },
   "threads.start": { requestId: "r-start", project, prompt: "Go" },
   "threads.send": { requestId: "r-send", threadId, message: "Go" },
   "threads.stop": { requestId: "r-stop", threadId },
   "threads.update": { requestId: "r-update", threadId, title: "New" },
+  "threads.queue.clear": { requestId: "r-clear", threadId },
   "projects.create": { requestId: "r-create", path: "/nowhere" },
   "projects.update": { requestId: "r-project", project, title: "New" },
   "requests.read": { requestId: "r-none" },
@@ -78,6 +80,7 @@ describe("handleHubAppCall", () => {
       "threads.send",
       "threads.stop",
       "threads.update",
+      "threads.queue.clear",
       "projects.update",
     ] as const) {
       const [code, message] = await node.refused(operation, elsewhere[operation], { access });

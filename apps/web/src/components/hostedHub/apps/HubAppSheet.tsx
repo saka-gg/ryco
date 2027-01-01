@@ -68,12 +68,14 @@ import {
 export function HubAppSheet({
   connection,
   nodes,
+  laterPermissions,
   fromTop = null,
   open,
   onOpenChange,
 }: {
   readonly connection: HubAppConnection;
   readonly nodes: ReadonlyArray<HubAppNode>;
+  readonly laterPermissions: ReadonlyArray<string> | undefined;
   /** Where the row that opened it was: the app's mark and name come from there. */
   readonly fromTop?: number | null;
   readonly open: boolean;
@@ -189,6 +191,7 @@ export function HubAppSheet({
               <HubAppAccessEditor
                 access={access}
                 nodes={nodes}
+                laterPermissions={laterPermissions}
                 disabled={saving}
                 onChange={setAccess}
               />

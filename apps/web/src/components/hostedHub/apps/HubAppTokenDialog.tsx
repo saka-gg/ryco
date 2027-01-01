@@ -44,12 +44,14 @@ const DEFAULT_EXPIRY: Expiry = "90";
 export function HubAppTokenDialog({
   mcpUrl,
   nodes,
+  laterPermissions,
   accountLabels,
   open,
   onOpenChange,
 }: {
   readonly mcpUrl: string;
   readonly nodes: ReadonlyArray<HubAppNode>;
+  readonly laterPermissions: ReadonlyArray<string> | undefined;
   /** This Hub keeps account labels. */
   readonly accountLabels: boolean;
   readonly open: boolean;
@@ -152,6 +154,7 @@ export function HubAppTokenDialog({
                 <HubAppAccessEditor
                   access={access}
                   nodes={nodes}
+                  laterPermissions={laterPermissions}
                   disabled={pending}
                   onChange={setAccess}
                 />

@@ -2,7 +2,11 @@
  * What a person can read afterwards about connected apps: who did what in the chat itself, and the
  * server log (`agentControl/integrationRecorder.ts`, `agentControl/integrationLog.ts`).
  */
-import type { HubAppRequest } from "@ryco/contracts/hub-app-calls";
+import type {
+  HubAppEventsWaitResult,
+  HubAppRequest,
+  HubAppWatchAnswer,
+} from "@ryco/contracts/hub-app-calls";
 import { HUB_APP_OPERATIONS } from "@ryco/contracts/hub-app-calls";
 import { INTEGRATION_ACTION_ACTIVITY_KIND } from "@ryco/contracts/orchestration";
 import { activityIntegrationOf, messageIntegrationOf } from "@ryco/shared/messageIntegration";
@@ -109,6 +113,33 @@ describe("in the chat", () => {
       { via: "app", name: "ChatGPT", brand: null },
     ]);
   });
+
+  it("notes the queued messages an app removed, and nothing when it removed none", async () => {
+    const threadId = await node.addThread("emptied", "ryco");
+    await node.setSession(threadId, "running", "turn-1");
+    const clear = () => node.ok("threads.queue.clear", { requestId: requestId(), threadId });
+    await node.ok("threads.send", { requestId: requestId(), threadId, message: "One" });
+    await node.ok("threads.send", { requestId: requestId(), threadId, message: "Two" });
+    await clear();
+    await clear();
+    // Neither does a stop that had nothing to stop.
+    await node.setSession(threadId, "ready");
+    await node.ok("threads.stop", { requestId: requestId(), threadId });
+    const summaries = async () =>
+      (await node.events(threadId, "thread.activity-appended")).map(
+        ({ activity }) => (activity as { readonly summary: string }).summary,
+      );
+    await vi.waitFor(async () =>
+      expect(await summaries()).toEqual(["ChatGPT removed 2 queued messages"]),
+    );
+    await node.ok("threads.update", { requestId: requestId(), threadId, title: "Last" });
+    await vi.waitFor(async () =>
+      expect(await summaries()).toEqual([
+        "ChatGPT removed 2 queued messages",
+        "ChatGPT renamed this thread to “Last”",
+      ]),
+    );
+  });
 });
 
 describe("in the server log", () => {
@@ -195,6 +226,57 @@ describe("in the server log", () => {
     });
     await node.run(node.settings.updateSettings({ hubApps: { approvals: "none" } }));
     await vi.waitFor(() => expect(lines("connected-apps.setting")).toHaveLength(2));
+  });
+
+  it("has a line for a wait that told something, and none for one that did not", async () => {
+    const threadId = await node.addThread("watched", "ryco");
+    await node.setSession(threadId, "running", "turn-1");
+    const wait = (cursor?: string) =>
+      node.ok<HubAppEventsWaitResult>("events.wait", {
+        watches: [{ watchId: "w", threadIds: [threadId], ...(cursor ? { cursor } : {}) }],
+        timeoutSeconds: 0,
+      });
+    logs.length = 0;
+    const [watch] = (await wait()).watches;
+    expect(lines("integration.request")).toEqual([]);
+    await node.setSession(threadId, "ready");
+    await wait((watch as HubAppWatchAnswer).cursor);
+    expect(lines("integration.request")).toHaveLength(1);
+  });
+
+  it("keeps what an app did, however long it watched since", async () => {
+    const app = (await node.run(node.integrations.list())).integrations.find(
+      ({ integration }) => integration.displayName === "ChatGPT",
+    )!.integration.integrationId;
+    const old = new Date(Date.now() - 120_000).toISOString();
+    for (const tool of ["events.wait", "threads.start"]) {
+      await node.run(
+        node.integrationRows.insertAudit({
+          auditId: `old-${tool}`,
+          integrationId: app,
+          tool,
+          requestId: null,
+          projectId: null,
+          runtimeMode: null,
+          environment: null,
+          proposalId: null,
+          operationId: null,
+          threadId: null,
+          outcome: "request-admitted",
+          createdAt: old,
+        }),
+      );
+    }
+    const threadId = await node.addThread("watched-long", "ryco");
+    await node.ok("events.wait", {
+      watches: [{ watchId: "w", threadIds: [threadId] }],
+      timeoutSeconds: 0,
+    });
+    const rows = await node.run(
+      node.sql<{ readonly id: string }>`
+        SELECT audit_id AS id FROM agent_control_external_audit WHERE audit_id LIKE 'old-%'`,
+    );
+    expect(rows.map(({ id }) => id)).toEqual(["old-threads.start"]);
   });
 
   it("never holds what an app wrote, whatever it asks for", async () => {

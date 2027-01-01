@@ -5,9 +5,11 @@
 
 import {
   DEFAULT_HUB_APP_ACCESS,
+  HUB_APP_LATER_PERMISSIONS,
   HUB_APP_PERMISSIONS,
   type HubAppAccess,
   type HubAppNode,
+  type HubAppLaterPermission,
   type HubAppPermission,
 } from "@ryco/contracts/hub-apps";
 import type { RuntimeMode } from "@ryco/contracts";
@@ -21,6 +23,11 @@ const NEEDS: Readonly<Record<HubAppPermission, ReadonlyArray<HubAppPermission>>>
   "changes:read": ["threads:read"],
   "threads:write": ["projects:read", "threads:read"],
   "projects:write": ["projects:read"],
+};
+
+/** The same for the permissions that came later and travel apart (`morePermissions`). */
+const LATER_NEEDS: Readonly<Record<HubAppLaterPermission, HubAppPermission>> = {
+  "queue:write": "threads:write",
 };
 
 function ordered(permissions: ReadonlySet<HubAppPermission>): ReadonlyArray<HubAppPermission> {
@@ -46,7 +53,47 @@ export function setHubAppPermission(
       if (NEEDS[other].includes(permission)) next.delete(other);
     }
   }
-  return { ...access, permissions: ordered(next) };
+  const permissions = ordered(next);
+  return withMorePermissions({ ...access, permissions }, (later) =>
+    HUB_APP_LATER_PERMISSIONS.every(
+      (known) => known !== later || permissions.includes(LATER_NEEDS[known]),
+    ),
+  );
+}
+
+/** Keeps what `keep` says, and everything this client does not know: that is not its to drop. */
+function withMorePermissions(access: HubAppAccess, keep: (later: string) => boolean): HubAppAccess {
+  return access.morePermissions === undefined
+    ? access
+    : { ...access, morePermissions: access.morePermissions.filter(keep) };
+}
+
+export function hasHubAppLaterPermission(
+  access: HubAppAccess,
+  permission: HubAppLaterPermission,
+): boolean {
+  return access.morePermissions?.includes(permission) === true;
+}
+
+export function setHubAppLaterPermission(
+  access: HubAppAccess,
+  permission: HubAppLaterPermission,
+  allowed: boolean,
+): HubAppAccess {
+  const others = (access.morePermissions ?? []).filter((other) => other !== permission);
+  return allowed
+    ? {
+        ...setHubAppPermission(access, LATER_NEEDS[permission], true),
+        morePermissions: [...others, permission],
+      }
+    : { ...access, morePermissions: others };
+}
+
+/** The later permissions a person can decide on here: the Hub gives them and this client knows them. */
+export function offeredLaterPermissions(
+  given: ReadonlyArray<string> | undefined,
+): ReadonlyArray<HubAppLaterPermission> {
+  return HUB_APP_LATER_PERMISSIONS.filter((permission) => given?.includes(permission) === true);
 }
 
 /**
@@ -155,6 +202,7 @@ export function sameHubAppAccess(left: HubAppAccess, right: HubAppAccess): boole
 function canonicalAccess(access: HubAppAccess) {
   return [
     ordered(new Set(access.permissions)),
+    (access.morePermissions ?? []).toSorted(),
     access.maxRuntimeMode,
     access.approvals,
     access.nodeScope.kind === "all" ? "all" : access.nodeScope.nodeIds.toSorted(),
@@ -264,7 +312,7 @@ export function hubAppAccessSummary(
 }
 
 export interface HubAppAccessSentence {
-  readonly id: "read" | "write" | "mode" | "manage" | "devices";
+  readonly id: "read" | "write" | "mode" | "queue" | "manage" | "devices";
   readonly text: string;
   /** Nothing stops this once it is allowed. */
   readonly caution?: boolean;
@@ -311,6 +359,9 @@ export function hubAppAccessSentences(
         ...(access.maxRuntimeMode === "full-access" ? { caution: true } : {}),
       },
     );
+  }
+  if (hasHubAppLaterPermission(access, "queue:write")) {
+    sentences.push({ id: "queue", text: t("may.queue") });
   }
   if (has("projects:write")) sentences.push({ id: "manage", text: t("may.manage") });
   sentences.push({ id: "devices", text: devicesSentence(t, access, nodes) });

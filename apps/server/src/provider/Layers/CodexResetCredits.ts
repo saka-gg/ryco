@@ -10,6 +10,7 @@ import {
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import { expandHomePath } from "../../pathExpansion.ts";
+import { codexAppServerArgs } from "../codexApiEndpoint.ts";
 import { buildCodexInitializeParams } from "../codexInitializeParams.ts";
 import { codexRuntimeBinding } from "../codexRuntimeBinding.ts";
 import {
@@ -135,7 +136,7 @@ export const withResetCreditClient = <A, E, R>(
     const context = yield* Layer.build(
       CodexClient.layerCommand({
         command: input.binaryPath || "codex",
-        args: ["app-server"],
+        args: codexAppServerArgs(input.environment),
         cwd: process.cwd(),
         env: {
           ...input.environment,
