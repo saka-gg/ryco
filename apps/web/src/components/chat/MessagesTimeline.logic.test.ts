@@ -41,6 +41,7 @@ import {
   type TimelineStableState,
   type TimelineStreamingState,
 } from "./MessagesTimeline.logic";
+import { StreamRevealLedger } from "./streamReveal";
 
 // Spied on to count how often the timeline re-validates a page's metadata.
 vi.mock("@ryco/shared/htmlRenderMetadata", async (importOriginal) => {
@@ -743,8 +744,7 @@ describe("deriveMessagesTimelineRows", () => {
         kind: "chapter",
         id: "chapter:assistant-1",
         status: "active",
-        endedAt: null,
-        isLastInTurn: true,
+        turnSettled: false,
       }),
     );
     expect(rows[2]?.kind === "chapter" ? rows[2].entries.map((entry) => entry.id) : []).toEqual([
@@ -760,53 +760,6 @@ describe("deriveMessagesTimelineRows", () => {
       }),
     );
     expect(rows.some((row) => row.kind === "working")).toBe(false);
-  });
-
-  it("keeps a user-collapsed running turn closed as new activity arrives", () => {
-    const turnId = TurnId.make("turn-1");
-    const rows = deriveMessagesTimelineRows({
-      timelineEntries: [
-        {
-          id: "commentary-entry",
-          kind: "message",
-          createdAt: "2026-01-01T00:00:05Z",
-          message: {
-            id: "assistant-1" as never,
-            role: "assistant",
-            text: "Looking.",
-            turnId,
-            createdAt: "2026-01-01T00:00:05Z",
-            streaming: true,
-          },
-        },
-        {
-          id: "new-work-entry",
-          kind: "work",
-          createdAt: "2026-01-01T00:00:08Z",
-          entry: makeWorkEntry({ id: "work-new", turnId }),
-        },
-      ],
-      latestTurn: {
-        turnId,
-        state: "running",
-        startedAt: "2026-01-01T00:00:01Z",
-        completedAt: null,
-      },
-      runningTurnId: turnId,
-      turnFoldExpandedById: { "turn-fold:running:turn-1": false },
-      isWorking: true,
-      activeTurnStartedAt: "2026-01-01T00:00:01Z",
-      turnDiffSummaryByAssistantMessageId: new Map(),
-      revertTurnCountByUserMessageId: new Map(),
-    });
-
-    expect(rows).toEqual([
-      expect.objectContaining({
-        kind: "turn-fold",
-        foldId: "turn-fold:running:turn-1",
-        expanded: false,
-      }),
-    ]);
   });
 
   it("automatically collapses a settled turn and leaves its final response visible", () => {
@@ -883,7 +836,7 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows[1]).toEqual(
       expect.objectContaining({
         kind: "turn-fold",
-        label: "Worked for 40s",
+        label: "Worked 40s",
         expanded: false,
       }),
     );
@@ -1170,7 +1123,7 @@ describe("deriveMessagesTimelineRows", () => {
       latestTurnEndedBySession: true,
     });
     expect(completed).toEqual([
-      expect.objectContaining({ kind: "turn-fold", label: "Worked for 47s" }),
+      expect.objectContaining({ kind: "turn-fold", label: "Worked 47s" }),
     ]);
   });
 
@@ -1399,16 +1352,8 @@ describe("chapter rows", () => {
     const [first, second] = chapters(rows);
     expect(first?.entries.map((entry) => entry.id)).toEqual(["w1", "w2"]);
     expect(second?.entries.map((entry) => entry.id)).toEqual(["w3"]);
-    expect(first).toMatchObject({
-      status: "done",
-      expanded: false,
-      isLastInTurn: false,
-      startedAt: "2026-01-01T00:00:02Z",
-      // A finished chapter runs until the next one starts…
-      endedAt: "2026-01-01T00:00:10Z",
-    });
-    // …and the last one until the turn completed.
-    expect(second).toMatchObject({ isLastInTurn: true, endedAt: "2026-01-01T00:00:21Z" });
+    expect(first).toMatchObject({ status: "done", stepsExpanded: false, turnSettled: true });
+    expect(second).toMatchObject({ status: "done", turnSettled: true });
   });
 
   it("never ends a turn before its last output, even when the stored end is too early", () => {
@@ -1432,9 +1377,8 @@ describe("chapter rows", () => {
       turnFoldExpandedById: { "turn-fold:settled:turn-ch": true },
     });
     expect(rows.find((row) => row.kind === "turn-fold")).toMatchObject({
-      label: "Worked for 1m 49s",
+      label: "Worked 1m 49s",
     });
-    expect(chapters(rows).at(-1)).toMatchObject({ endedAt: "2026-01-01T00:01:50Z" });
   });
 
   it("leaves approval lifecycle rows to the composer's approval card", () => {
@@ -1458,116 +1402,125 @@ describe("chapter rows", () => {
     expect(chapters(rows)[0]?.entries.map((entry) => entry.id)).toEqual(["w1"]);
   });
 
-  describe("earlier steps of a working turn", () => {
-    const runningEntries = [
+  describe("what happened to a turn besides its steps", () => {
+    const approval = (
+      id: string,
+      createdAt: string,
+      about: NonNullable<WorkLogEntry["approval"]>,
+      detail?: string,
+    ) =>
+      work(id, createdAt, {
+        tone: "info",
+        label: about.decision ? "Approval resolved" : "Command approval requested",
+        approvalLifecycle: true,
+        approval: about,
+        ...(detail ? { detail } : {}),
+      });
+    const refusedThenAllowed = [
       userEntry,
-      assistant("c1", "2026-01-01T00:00:02Z", "Looking at the client."),
-      work("w1", "2026-01-01T00:00:03Z"),
-      work("w2", "2026-01-01T00:00:04Z"),
-      assistant("c2", "2026-01-01T00:00:10Z", "Found it; editing."),
-      work("w3", "2026-01-01T00:00:11Z"),
-      assistant("c3", "2026-01-01T00:00:20Z", "Running the tests.", true),
+      assistant("c1", "2026-01-01T00:00:02Z", "Cleaning up."),
+      work("refused", "2026-01-01T00:00:03Z", {
+        toolCallId: "call-1",
+        command: "rm -rf dist",
+        completed: true,
+      }),
+      approval(
+        "asked",
+        "2026-01-01T00:00:04Z",
+        { requestId: "r1", toolCallId: "call-1" },
+        "Bash: rm -rf dist",
+      ),
+      approval("refusal", "2026-01-01T00:00:05Z", { requestId: "r1", decision: "decline" }),
+      work("allowed", "2026-01-01T00:00:06Z", {
+        toolCallId: "call-2",
+        command: "rm -rf dist",
+        completed: true,
+        exitCode: 1,
+      }),
     ];
+    const compaction = (state: "compacting" | "compacted" | "failed") => ({
+      id: `context-compaction:${state}`,
+      kind: "context-compaction" as const,
+      createdAt: "2026-01-01T00:00:07Z",
+      marker: {
+        id: `context-compaction:${state}`,
+        activityId: state,
+        createdAt: "2026-01-01T00:00:07Z",
+        label: "Compacting context",
+        turnId,
+        state,
+        compaction: null,
+      },
+    });
     const running = {
       ...baseInput,
       isWorking: true,
-      activeTurnStartedAt: "2026-01-01T00:00:01Z",
       runningTurnId: turnId,
-      latestTurn: {
-        turnId,
-        state: "running" as const,
-        startedAt: "2026-01-01T00:00:01Z",
-        completedAt: null,
-      },
-      foldEarlierChapters: true,
+      activeTurnStartedAt: "2026-01-01T00:00:01Z",
     };
 
-    it("folds the chapters before the current one into one toggle", () => {
-      const rows = deriveMessagesTimelineRows({ ...running, timelineEntries: runningEntries });
-
-      expect(rows.map((row) => row.id)).toEqual([
-        "user-entry",
-        "turn-fold:running:turn-ch",
-        "work-toggle:earlier-steps:turn-ch",
-        "chapter:c3",
+    it("lets a refusal stand for the call it refused, and only for that one", () => {
+      const steps = (showTurnEvents: boolean) =>
+        chapters(
+          deriveMessagesTimelineRows({
+            ...running,
+            showTurnEvents,
+            timelineEntries: refusedThenAllowed,
+          }),
+        )[0]?.entries.map((entry) => [entry.id, entry.detail ?? entry.command]);
+      // The same command, allowed later, keeps its own failed step.
+      expect(steps(true)).toEqual([
+        ["refusal", "rm -rf dist"],
+        ["allowed", "rm -rf dist"],
       ]);
-      // Two paragraphs and their three steps.
-      expect(rows[2]).toMatchObject({ earlierSteps: true, hiddenCount: 5, expanded: false });
-      expect(chapters(rows)[0]).toMatchObject({ status: "active" });
+      // The frozen phone tier lists the calls as it always did.
+      expect(steps(false)?.map(([id]) => id)).toEqual(["refused", "allowed"]);
     });
 
-    it("lists them again under the toggle once opened, or when a search hit is inside", () => {
-      const opened = deriveMessagesTimelineRows({
-        ...running,
-        timelineEntries: runningEntries,
-        workGroupExpandedById: { "earlier-steps:turn-ch": true },
-      });
-      const ids = [
-        "user-entry",
-        "turn-fold:running:turn-ch",
-        "work-toggle:earlier-steps:turn-ch",
-        "chapter:c1",
-        "chapter:c2",
-        "chapter:c3",
-      ];
-      expect(opened.map((row) => row.id)).toEqual(ids);
-
-      const revealed = deriveMessagesTimelineRows({
-        ...running,
-        timelineEntries: runningEntries,
-        revealedMessageIds: new Set(["c1"]),
-      });
-      expect(revealed.map((row) => row.id)).toEqual(ids);
+    it("shows a compaction that runs or failed, but only a finished one on the phone tier", () => {
+      const kinds = (showTurnEvents: boolean) =>
+        deriveMessagesTimelineRows({
+          ...running,
+          showTurnEvents,
+          timelineEntries: [
+            userEntry,
+            compaction("compacted"),
+            compaction("failed"),
+            compaction("compacting"),
+          ],
+        }).flatMap((row) => (row.kind === "context-compaction" ? [row.marker.state] : []));
+      expect(kinds(true)).toEqual(["compacted", "failed", "compacting"]);
+      expect(kinds(false)).toEqual(["compacted"]);
     });
+  });
 
-    it("leaves a single earlier chapter, the phone tier and a turn the user opened alone", () => {
-      const single = deriveMessagesTimelineRows({
-        ...running,
-        timelineEntries: runningEntries.filter((entry) => !/^(c1|w1|w2)-/.test(entry.id)),
-      });
-      expect(single.map((row) => row.kind)).toEqual(["message", "turn-fold", "chapter", "chapter"]);
-
-      const phone = deriveMessagesTimelineRows({
-        ...running,
-        foldEarlierChapters: false,
-        timelineEntries: runningEntries,
-      });
-      expect(chapters(phone)).toHaveLength(3);
-
-      const settled = {
+  it("folds a compaction away with its turn, but keeps its line in view on the phone tier", () => {
+    const kinds = (showTurnEvents: boolean) =>
+      deriveMessagesTimelineRows({
         ...baseInput,
-        foldEarlierChapters: true,
+        showTurnEvents,
         timelineEntries: [
-          ...runningEntries.slice(0, -1),
-          assistant("c3", "2026-01-01T00:00:20Z", "Running the tests."),
-          work("w4", "2026-01-01T00:00:21Z"),
-          assistant("final", "2026-01-01T00:00:30Z", "Done."),
+          userEntry,
+          work("w1", "2026-01-01T00:00:03Z"),
+          {
+            id: "context-compaction:1",
+            kind: "context-compaction" as const,
+            createdAt: "2026-01-01T00:00:04Z",
+            marker: {
+              id: "context-compaction:1",
+              activityId: "1",
+              createdAt: "2026-01-01T00:00:04Z",
+              label: "Context compacted",
+              turnId,
+              state: "compacted" as const,
+              compaction: null,
+            },
+          },
+          assistant("done", "2026-01-01T00:00:06Z", "Done."),
         ],
-        latestTurn: {
-          turnId,
-          state: "completed" as const,
-          startedAt: "2026-01-01T00:00:01Z",
-          completedAt: "2026-01-01T00:00:31Z",
-        },
-      };
-      const openedByUser = deriveMessagesTimelineRows({
-        ...settled,
-        turnFoldExpandedById: { "turn-fold:settled:turn-ch": true },
-      });
-      expect(chapters(openedByUser)).toHaveLength(3);
-      // Watched to its end, the turn keeps the shape it had while it worked.
-      const watched = deriveMessagesTimelineRows({
-        ...settled,
-        liveSettledTurnIds: new Set([turnId]),
-      });
-      expect(watched.map((row) => row.id)).toEqual([
-        "user-entry",
-        "turn-fold:settled:turn-ch",
-        "work-toggle:earlier-steps:turn-ch",
-        "chapter:c3",
-        "final-entry",
-      ]);
-    });
+      }).map((row) => row.kind);
+    expect(kinds(true)).toEqual(["message", "turn-fold", "message"]);
+    expect(kinds(false)).toEqual(["message", "turn-fold", "context-compaction", "message"]);
   });
 
   describe("a message steered into a working turn", () => {
@@ -1597,7 +1550,6 @@ describe("chapter rows", () => {
         startedAt: "2026-01-01T00:00:01Z",
         completedAt: null,
       },
-      foldEarlierChapters: true,
       showSteerJoins: true,
     };
     const before = [
@@ -1616,10 +1568,19 @@ describe("chapter rows", () => {
         timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
       });
 
-      expect(rows.map((row) => row.kind)).toEqual(["message", "turn-fold", "chapter", "message"]);
-      expect(steerOf(rows)).toEqual({ pickingUp: true });
-      // The step it interrupted is still the turn's live one.
-      expect(chapters(rows)[0]).toMatchObject({ status: "active" });
+      expect(rows.map((row) => row.kind)).toEqual([
+        "message",
+        "turn-fold",
+        "chapter",
+        "message",
+        "chapter",
+      ]);
+      expect(steerOf(rows)).toEqual({ state: "waiting" });
+      // The turn's live line moves below the message, with the step the message interrupted.
+      expect(chapters(rows).map((row) => [row.status, row.entries.length])).toEqual([
+        ["done", 0],
+        ["active", 1],
+      ]);
     });
 
     it("stops waiting at the turn's first output after it and stays on the rail", () => {
@@ -1639,28 +1600,7 @@ describe("chapter rows", () => {
         "message",
         "chapter",
       ]);
-      expect(steerOf(rows)).toEqual({ pickingUp: false });
-    });
-
-    it("keeps a steered message in view under the folded earlier steps", () => {
-      const rows = deriveMessagesTimelineRows({
-        ...running,
-        timelineEntries: [
-          ...before,
-          assistant("c2", "2026-01-01T00:00:04Z", "Found it; editing."),
-          steered("2026-01-01T00:00:05Z"),
-          assistant("c3", "2026-01-01T00:00:07Z", "Capping it.", true),
-        ],
-      });
-
-      expect(rows.map((row) => row.id)).toEqual([
-        "user-entry",
-        "turn-fold:running:turn-ch",
-        "work-toggle:earlier-steps:turn-ch",
-        "steer-entry",
-        "chapter:c3",
-      ]);
-      expect(steerOf(rows)).toEqual({ pickingUp: false });
+      expect(steerOf(rows)).toEqual({ state: "joined", afterMs: 6_000 });
     });
 
     it("is picked up by nobody once the turn has ended", () => {
@@ -1677,7 +1617,7 @@ describe("chapter rows", () => {
         timelineEntries: [...before, steered("2026-01-01T00:00:05Z")],
       });
 
-      expect(steerOf(rows)?.pickingUp).toBe(false);
+      expect(steerOf(rows)).toEqual({ state: "stopped" });
     });
 
     it("stays a plain message where the join is not shown, and for a queued message", () => {
@@ -1746,10 +1686,9 @@ describe("chapter rows", () => {
 
     const [first, second] = chapters(rows);
     expect(first?.entries.map((entry) => entry.id)).toEqual(["t1", "w1"]);
-    expect(first?.startedAt).toBe("2026-01-01T00:00:01Z");
     expect(second?.entries.map((entry) => entry.id)).toEqual(["t2"]);
-    expect(first?.status).toBe("done");
-    expect(second?.status).toBe("active");
+    expect(first).toMatchObject({ status: "done", turnSettled: false });
+    expect(second).toMatchObject({ status: "active", turnSettled: false });
   });
 
   it("opens a chapter without a paragraph when work comes first", () => {
@@ -1765,69 +1704,111 @@ describe("chapter rows", () => {
     ]);
   });
 
-  it("keeps a turn the user watched finish expanded, and folds it on a fresh load", () => {
+  describe("a settled turn", () => {
     const entries = [
       userEntry,
       assistant("c1", "2026-01-01T00:00:02Z", "Looking."),
       work("w1", "2026-01-01T00:00:03Z"),
       assistant("final", "2026-01-01T00:00:09Z", "Done."),
     ];
-    const latestTurn = {
-      turnId,
-      state: "completed" as const,
-      startedAt: "2026-01-01T00:00:01Z",
-      completedAt: "2026-01-01T00:00:10Z",
+    const settled = {
+      ...baseInput,
+      timelineEntries: entries,
+      latestTurn: {
+        turnId,
+        state: "completed" as const,
+        startedAt: "2026-01-01T00:00:01Z",
+        completedAt: "2026-01-01T00:00:10Z",
+      },
     };
-    const watched = deriveMessagesTimelineRows({
-      ...baseInput,
-      timelineEntries: entries,
-      latestTurn,
-      liveSettledTurnIds: new Set([turnId]),
-    });
-    expect(watched.map((row) => row.kind)).toEqual(["message", "turn-fold", "chapter", "message"]);
+    const kinds = (input: Partial<Parameters<typeof deriveMessagesTimelineRows>[0]> = {}) =>
+      deriveMessagesTimelineRows({ ...settled, ...input }).map((row) => row.kind);
+    const folded = ["message", "turn-fold", "message"];
+    const open = ["message", "turn-fold", "chapter", "message"];
 
-    const fresh = deriveMessagesTimelineRows({
-      ...baseInput,
-      timelineEntries: entries,
-      latestTurn,
+    it("folds down to its answer, unless the user was reading in it", () => {
+      expect(kinds()).toEqual(folded);
+      expect(kinds({ keptOpenTurnIds: new Set([turnId]) })).toEqual(open);
+      // Closing it afterwards wins over having been kept open.
+      expect(
+        kinds({
+          keptOpenTurnIds: new Set([turnId]),
+          turnFoldExpandedById: { "turn-fold:settled:turn-ch": false },
+        }),
+      ).toEqual(folded);
     });
-    expect(fresh.map((row) => row.kind)).toEqual(["message", "turn-fold", "message"]);
 
-    // Folding the turn while it ran is a choice that survives it settling.
-    const foldedWhileRunning = deriveMessagesTimelineRows({
-      ...baseInput,
-      timelineEntries: entries,
-      latestTurn,
-      liveSettledTurnIds: new Set([turnId]),
-      turnFoldExpandedById: { "turn-fold:running:turn-ch": false },
+    it("keeps the rows of a fold that is still closing", () => {
+      const rows = deriveMessagesTimelineRows({ ...settled, foldingTurnIds: new Set([turnId]) });
+      expect(rows.map((row) => row.kind)).toEqual(open);
+      expect(rows[1]).toMatchObject({ kind: "turn-fold", expanded: false });
     });
-    expect(foldedWhileRunning.map((row) => row.kind)).toEqual(["message", "turn-fold", "message"]);
+
+    it("opens when a search hit is inside, and stays folded for one in its answer", () => {
+      expect(kinds({ revealedMessageIds: new Set(["c1"]) })).toEqual(open);
+      expect(kinds({ revealedMessageIds: new Set(["final"]) })).toEqual(folded);
+    });
+
+    it("hands its work and its changed files to the header, and none while it runs", () => {
+      const diffSummary = {
+        turnId,
+        completedAt: "2026-01-01T00:00:10Z",
+        files: [{ path: "a.ts", additions: 3, deletions: 1 }],
+        assistantMessageId: MessageId.make("final"),
+      };
+      const header = deriveMessagesTimelineRows({
+        ...settled,
+        turnDiffSummaryByAssistantMessageId: new Map([[MessageId.make("final"), diffSummary]]),
+      })[1];
+      expect(header).toMatchObject({ kind: "turn-fold", diffSummary });
+      expect(header?.kind === "turn-fold" ? header.entries.map((entry) => entry.id) : null).toEqual(
+        ["w1"],
+      );
+
+      const running = deriveMessagesTimelineRows({
+        ...baseInput,
+        isWorking: true,
+        runningTurnId: turnId,
+        activeTurnStartedAt: "2026-01-01T00:00:01Z",
+        timelineEntries: entries.slice(0, -1),
+      })[1];
+      expect(running).toMatchObject({ kind: "turn-fold", status: "running", entries: [] });
+    });
   });
 
-  it("opens a chapter that holds a search hit and honours stored expansion", () => {
-    const input = {
+  it("lists a running turn's chapters even when an old choice folded it", () => {
+    const rows = deriveMessagesTimelineRows({
       ...baseInput,
+      isWorking: true,
+      runningTurnId: turnId,
+      activeTurnStartedAt: "2026-01-01T00:00:01Z",
+      turnFoldExpandedById: { "turn-fold:running:turn-ch": false },
       timelineEntries: [
+        userEntry,
         assistant("c1", "2026-01-01T00:00:02Z", "Looking."),
         work("w1", "2026-01-01T00:00:03Z"),
-        assistant("c2", "2026-01-01T00:00:04Z", "Editing."),
-        work("w2", "2026-01-01T00:00:05Z"),
-        assistant("final", "2026-01-01T00:00:09Z", "Done."),
       ],
-      turnFoldExpandedById: { "turn-fold:settled:turn-ch": true },
-    };
-    const revealed = chapters(
-      deriveMessagesTimelineRows({ ...input, revealedMessageIds: new Set(["c2"]) }),
-    );
-    expect(revealed.map((row) => row.expanded)).toEqual([false, true]);
+    });
+    expect(rows.map((row) => row.kind)).toEqual(["message", "turn-fold", "chapter"]);
+  });
 
-    const stored = chapters(
+  it("honours a chapter's opened steps", () => {
+    const [first, second] = chapters(
       deriveMessagesTimelineRows({
-        ...input,
-        workGroupExpandedById: { "chapter:c1": true, "chapter:c1:steps": true },
+        ...baseInput,
+        timelineEntries: [
+          assistant("c1", "2026-01-01T00:00:02Z", "Looking."),
+          work("w1", "2026-01-01T00:00:03Z"),
+          assistant("c2", "2026-01-01T00:00:04Z", "Editing."),
+          work("w2", "2026-01-01T00:00:05Z"),
+          assistant("final", "2026-01-01T00:00:09Z", "Done."),
+        ],
+        turnFoldExpandedById: { "turn-fold:settled:turn-ch": true },
+        workGroupExpandedById: { "chapter:c1:steps": true },
       }),
     );
-    expect(stored[0]).toMatchObject({ expanded: true, stepsExpanded: true });
+    expect(first?.stepsExpanded).toBe(true);
+    expect(second?.stepsExpanded).toBe(false);
   });
 
   it("preserves an unchanged chapter row across rebuilds", () => {
@@ -2307,7 +2288,7 @@ describe("fork from here", () => {
       workspaceRoot: undefined,
       skills: [],
       activeThreadEnvironmentId: EnvironmentId.make("environment-local"),
-      smoothAssistantText: false,
+      revealLedger: new StreamRevealLedger(),
       highlightedMessageId: null,
       threadMessageSearchQuery: "",
       threadMessageSearchOccurrencesByMessageId: new Map(),
@@ -2743,7 +2724,7 @@ describe("timeline context split", () => {
     "workspaceRoot",
     "skills",
     "activeThreadEnvironmentId",
-    "smoothAssistantText",
+    "revealLedger",
     "highlightedMessageId",
     "threadMessageSearchQuery",
     "threadMessageSearchOccurrencesByMessageId",
@@ -2772,7 +2753,7 @@ describe("timeline context split", () => {
       workspaceRoot: "/repo",
       skills: [],
       activeThreadEnvironmentId: EnvironmentId.make("environment-local"),
-      smoothAssistantText: false,
+      revealLedger: new StreamRevealLedger(),
       highlightedMessageId: null,
       threadMessageSearchQuery: "",
       threadMessageSearchOccurrencesByMessageId: new Map(),
@@ -2910,7 +2891,7 @@ describe("HTML renders in the timeline", () => {
     const reply = rows[3];
     expect(reply?.kind === "message" ? reply.message.id : null).toBe("final");
     expect(reply?.kind === "message" ? reply.showAssistantCopyButton : null).toBe(true);
-    expect(rows[1]).toEqual(expect.objectContaining({ label: "Worked for 6.0s" }));
+    expect(rows[1]).toEqual(expect.objectContaining({ label: "Worked 6s" }));
   });
 
   it("keeps the render above a reply the provider opened before publishing it", () => {
@@ -3117,11 +3098,13 @@ describe("HTML renders in the timeline", () => {
         messageId: "render",
         attachment: renderAttachment("first"),
         htmlRender: { title: "Chart", height: 420 },
+        version: 1,
       },
       {
         messageId: "render",
         attachment: renderAttachment("second"),
         htmlRender: { title: "Chart", height: 420 },
+        version: 2,
       },
     ]);
     expect(
@@ -3341,6 +3324,6 @@ describe("first-send worktree launch rows", () => {
     });
     const fold = rows.find((row) => row.kind === "turn-fold");
     expect(fold?.kind === "turn-fold" ? fold.durationStart : null).toBe("2026-01-01T00:00:00Z");
-    expect(fold?.kind === "turn-fold" ? fold.label : null).toBe("Worked for 30s");
+    expect(fold?.kind === "turn-fold" ? fold.label : null).toBe("Worked 30s");
   });
 });

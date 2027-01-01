@@ -13,8 +13,7 @@ import { HubAppDeviceSwitch } from "../../hostedHub/apps/HubAppDeviceStatus";
 import { HubApps } from "../../hostedHub/apps/HubApps";
 import { HUB_DISCLOSURE_CLASS_NAME, HUB_IN_SETTINGS_PROPS } from "../../hostedHub/shell/HubSection";
 import { Button } from "../../ui/button";
-import { DisclosureChevron } from "../../ui/DisclosureChevron";
-import { DisclosureRegion } from "../../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../../ui/Disclosure";
 import { HubAppsDeviceRows } from "../HubAppsSettings";
 import { SettingsEmpty, SettingsSection, SETTINGS_INSET_CLASS } from "../settingsLayout";
 

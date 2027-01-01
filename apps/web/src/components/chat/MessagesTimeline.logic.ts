@@ -1,5 +1,6 @@
 import {
   formatDuration,
+  isLiveContextCompaction,
   type ContextCompactionTimelineEntry,
   type ContextHandoffTimelineEntry,
   type TimelineEntry,
@@ -21,7 +22,6 @@ import {
   type EnvironmentId,
   type MessageId,
   type OrchestrationLatestTurn,
-  type ProviderDriverKind,
   type ServerProviderSkill,
   type TurnId,
 } from "@ryco/contracts";
@@ -48,7 +48,13 @@ import {
   summarizeToolCallGroup,
   type ToolCallGroupSummary,
 } from "@ryco/client-runtime/state/session";
-import { classifyChapterStep } from "./workChapters.logic";
+import type { StreamRevealLedger } from "./streamReveal";
+import {
+  classifyChapterStep,
+  isImageGenerationEntry,
+  isRunningStep,
+  startsImage,
+} from "./workChapters.logic";
 
 const MIN_COLLAPSIBLE_WORK_LOG_ENTRIES = 2;
 export const TIMELINE_MINIMAP_ITEM_SPACING = 8;
@@ -294,10 +300,10 @@ export interface TimelineStableState {
   skills: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
   activeThreadEnvironmentId: EnvironmentId;
   /**
-   * Whether streaming assistant text is revealed gradually: only when the node streams
-   * token by token. Paragraph and whole-message releases land as finished blocks.
+   * How far each message that arrived in this view has been revealed. Every streaming mode
+   * reveals its text word by word; the mode only decides how much lands at a time.
    */
-  smoothAssistantText: boolean;
+  revealLedger: StreamRevealLedger;
   highlightedMessageId: MessageId | null;
   threadMessageSearchQuery: string;
   threadMessageSearchOccurrencesByMessageId: ReadonlyMap<
@@ -323,8 +329,6 @@ export interface TimelineStableState {
    */
   onReplyToDelegation?: DelegationReplyHandler;
   onForkFromMessage?: (request: TimelineForkRequest, trigger: HTMLButtonElement) => void;
-  /** Driver of the thread's provider, for the live turn header's mark. */
-  providerDriverKind?: ProviderDriverKind | null;
 }
 
 /**
@@ -356,7 +360,7 @@ export function buildTimelineStableState(input: TimelineStableState): TimelineSt
     workspaceRoot: input.workspaceRoot,
     skills: input.skills,
     activeThreadEnvironmentId: input.activeThreadEnvironmentId,
-    smoothAssistantText: input.smoothAssistantText,
+    revealLedger: input.revealLedger,
     highlightedMessageId: input.highlightedMessageId,
     threadMessageSearchQuery: input.threadMessageSearchQuery,
     threadMessageSearchOccurrencesByMessageId: input.threadMessageSearchOccurrencesByMessageId,
@@ -374,7 +378,6 @@ export function buildTimelineStableState(input: TimelineStableState): TimelineSt
       : {}),
     ...(input.onReplyToDelegation ? { onReplyToDelegation: input.onReplyToDelegation } : {}),
     ...(input.onForkFromMessage ? { onForkFromMessage: input.onForkFromMessage } : {}),
-    ...(input.providerDriverKind ? { providerDriverKind: input.providerDriverKind } : {}),
   };
 }
 
@@ -395,18 +398,40 @@ export interface TimelineTurnHtmlRender {
   readonly messageId: MessageId;
   readonly attachment: ChatFileAttachment;
   readonly htmlRender: HtmlRenderMetadata;
+  /** Which version of its page this is: the thread's pages of one title, in order, from 1. */
+  readonly version: number;
 }
 
 /**
  * How a steered message sits in the turn it joined. The turn goes on around the message, so its
  * row says whether the agent has it yet instead of reading as the start of a new turn.
  */
-export interface SteeredMessageJoin {
-  /**
-   * The turn still works and has shown nothing since the message: the agent reads it at its
-   * next step. Ends with the first output after the message, or with the turn.
-   */
-  readonly pickingUp: boolean;
+export type SteeredMessageJoin =
+  /** The turn works and has shown nothing since: the agent reads the message at its next step. */
+  | { readonly state: "waiting" }
+  /** The turn went on after it, this long after the turn started (null when that is unknown). */
+  | { readonly state: "joined"; readonly afterMs: number | null }
+  /** The turn ended without anything after the message. */
+  | { readonly state: "stopped" };
+
+/** What one assistant message published, inside a row that shows several. */
+export interface TimelineAttachmentSource {
+  readonly messageId: MessageId;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+}
+
+/** What a running turn waits for, when no call of its own says so. */
+export type ChapterTail =
+  /** Images are being made; their tiles are in the row above. */
+  | { readonly type: "images"; readonly count: number }
+  /** The agents of the row above work. */
+  | { readonly type: "agents"; readonly spawn: NonNullable<WorkLogEntry["agentSpawn"]> };
+
+/** What a turn came to besides its calls. */
+export interface TurnFoldResults {
+  readonly agents: number;
+  readonly images: number;
+  readonly pages: number;
 }
 
 export type MessagesTimelineRow =
@@ -415,6 +440,8 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       groupedEntries: WorkLogEntry[];
+      /** The turn the row folds away with: a finished batch of agents. */
+      foldTurnId?: TurnId | undefined;
     }
   | {
       kind: "message";
@@ -455,6 +482,12 @@ export type MessagesTimelineRow =
       durationStart: string | null;
       label: string | null;
       expanded: boolean;
+      /** What the settled turn did, for the header's result chips; empty while it runs. */
+      entries: ReadonlyArray<WorkLogEntry>;
+      /** The turn's changed files as its checkpoint counted them. */
+      diffSummary: TurnDiffSummary | undefined;
+      /** What else the settled turn came to, counted for the chips. */
+      results: TurnFoldResults;
     }
   | {
       kind: "work-toggle";
@@ -466,12 +499,6 @@ export type MessagesTimelineRow =
       onlyToolEntries: boolean;
       /** Compact recap of the folded run ("Ran 9 commands, Read 1 file"). */
       summary: ToolCallGroupSummary | null;
-      /**
-       * Folds a running turn's finished chapters ("21 earlier steps") instead
-       * of a run of work entries; `hiddenCount` then counts their paragraphs
-       * and steps.
-       */
-      earlierSteps?: true | undefined;
     }
   | {
       kind: "proposed-plan";
@@ -484,6 +511,42 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       marker: ContextCompactionTimelineEntry;
+      /** The chat is being compacted right now: the row is the turn's live line. */
+      live: boolean;
+      /** The turn the row folds away with. */
+      foldTurnId?: TurnId | undefined;
+    }
+  | {
+      /**
+       * The images and files an agent published while it worked. Like a page they stay in view
+       * when their turn folds; the ones that follow each other share a row.
+       */
+      kind: "attachments";
+      id: string;
+      createdAt: string;
+      turnId: TurnId;
+      sources: ReadonlyArray<TimelineAttachmentSource>;
+      /** Images still being made: their tiles are up before they are. */
+      pendingImages: number;
+    }
+  | {
+      /** The question the agent waits on, answered right where it was asked. */
+      kind: "pending-question";
+      id: string;
+      createdAt: string | null;
+    }
+  | {
+      /** The provider reached its usage limit: what the reader can do about it. */
+      kind: "usage-limit";
+      id: string;
+      createdAt: string | null;
+    }
+  | {
+      /** The thread waited for its usage limit to reset, and went on by itself. */
+      kind: "usage-limit-resumed";
+      id: string;
+      createdAt: string;
+      resetAt: string;
     }
   | {
       kind: "context-handoff";
@@ -526,8 +589,8 @@ export type MessagesTimelineRow =
   | {
       /**
        * One commentary paragraph plus the steps (tool calls, reasoning) that
-       * followed it inside an expanded turn. Finished chapters fold to a single
-       * line; the live one shows its paragraph and a short step ticker.
+       * followed it inside an expanded turn: the paragraph in full, its finished
+       * steps as one line, and what runs now under the live one.
        */
       kind: "chapter";
       id: string;
@@ -537,14 +600,15 @@ export type MessagesTimelineRow =
       message: ChatMessage | null;
       entries: WorkLogEntry[];
       status: "active" | "done";
-      /** User opened a finished chapter (or a search hit lives in it). */
-      expanded: boolean;
-      /** The live chapter shows every step instead of the ticker window. */
+      /** The line over the chapter's steps is open and lists them. */
       stepsExpanded: boolean;
-      isLastInTurn: boolean;
-      startedAt: string;
-      /** Null while the chapter is live. */
-      endedAt: string | null;
+      /** The turn is over: the chapter then lists what it only thought about, too. */
+      turnSettled: boolean;
+      /**
+       * Set on the running turn's last line when what came before it is no step: what the turn
+       * does meanwhile. Null when it simply thinks.
+       */
+      tail?: ChapterTail | null | undefined;
     }
   | {
       /**
@@ -585,18 +649,6 @@ export const MAX_VISIBLE_CHANGED_FILES = 6;
 export function timelineRowItemType(row: MessagesTimelineRow): string {
   return row.kind === "message" ? `message:${row.message.role}` : row.kind;
 }
-
-export function chapterExpansionKey(chapterId: string): string {
-  return chapterId;
-}
-
-/** Expansion key of a turn's "N earlier steps" fold; by turn, so it survives the turn settling. */
-export function earlierStepsExpansionKey(turnId: TurnId): string {
-  return `earlier-steps:${turnId}`;
-}
-
-/** A turn folds the chapters before its latest one once it has this many of them. */
-const MIN_FOLDED_EARLIER_CHAPTERS = 2;
 
 export function chapterStepsExpansionKey(chapterId: string): string {
   return `${chapterId}:steps`;
@@ -777,13 +829,10 @@ interface TurnFold {
   durationStart: string | null;
   label: string | null;
   hiddenEntryIds: ReadonlySet<string>;
+  /** The settled turn's hidden work, for its result chips. */
+  entries: ReadonlyArray<WorkLogEntry>;
+  results: TurnFoldResults;
   expanded: boolean;
-  /**
-   * The outline shows only where the turn got to: it is running, or it stays open because the
-   * user watched it finish. A turn the user opened themselves lists every chapter.
-   */
-  showsLatestOnly: boolean;
-  completedAt: string | null;
 }
 
 function computeElapsedMs(startIso: string, endIso: string): number | null {
@@ -824,7 +873,66 @@ function timelineEntryTurnId(entry: TimelineEntry): TurnId | null {
   if (entry.kind === "work") {
     return entry.entry.turnId ?? null;
   }
+  if (entry.kind === "context-compaction") {
+    return entry.marker.turnId;
+  }
   return null;
+}
+
+/** Each refusal with what it refused, kept while that stays the same so its row does not render again. */
+const refusalSteps = new WeakMap<WorkLogEntry, WorkLogEntry>();
+
+function refusalStep(resolved: WorkLogEntry, detail: string): WorkLogEntry {
+  const known = refusalSteps.get(resolved);
+  if (known?.detail === detail) return known;
+  const step = { ...resolved, detail };
+  refusalSteps.set(resolved, step);
+  return step;
+}
+
+/**
+ * Lets a refusal stand for the call it refused: the refusal names what was asked, and the call,
+ * which never ran, is left out. Calls are matched by the provider's id only, since the same
+ * command may be refused once and allowed later.
+ */
+function withRefusedCalls(entries: ReadonlyArray<TimelineEntry>): ReadonlyArray<TimelineEntry> {
+  const requests = new Map<string, WorkLogEntry>();
+  const refused = new Map<WorkLogEntry, WorkLogEntry>();
+  const refusedCallIds = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== "work" || !entry.entry.approval) continue;
+    const { requestId, decision } = entry.entry.approval;
+    if (decision === undefined) {
+      requests.set(requestId, entry.entry);
+      continue;
+    }
+    const request = decision === "decline" ? requests.get(requestId) : undefined;
+    if (!request) continue;
+    refused.set(entry.entry, request);
+    if (request.approval?.toolCallId) refusedCallIds.add(request.approval.toolCallId);
+  }
+  if (refused.size === 0) return entries;
+  const askedByCallId = new Map<string, string>();
+  const kept = entries.filter((entry) => {
+    if (entry.kind !== "work" || entry.entry.approval) return true;
+    const { toolCallId, command, changedFiles } = entry.entry;
+    if (!toolCallId || !refusedCallIds.has(toolCallId)) return true;
+    const asked = command ?? changedFiles?.[0];
+    if (asked) askedByCallId.set(toolCallId, asked);
+    return false;
+  });
+  return kept.map((entry) => {
+    const request = entry.kind === "work" ? refused.get(entry.entry) : undefined;
+    if (entry.kind !== "work" || !request) return entry;
+    const callId = request.approval?.toolCallId;
+    const asked = (callId ? askedByCallId.get(callId) : undefined) ?? request.detail;
+    return asked ? { ...entry, entry: refusalStep(entry.entry, asked) } : entry;
+  });
+}
+
+/** An assistant message that only carries files: what it published stands without it. */
+function isAttachmentCarrier(message: ChatMessage): boolean {
+  return message.text.trim() === "" && (message.attachments?.length ?? 0) > 0;
 }
 
 function timelineEntryEnd(entry: TimelineEntry): string {
@@ -845,11 +953,18 @@ function deriveTurnFolds(input: {
   /** See `deriveMessagesTimelineRows`' `launchTurnDurationStart`. */
   launchTurnDurationStart: string | null;
   turnFoldExpandedById: Readonly<Record<string, boolean>>;
-  liveSettledTurnIds: ReadonlySet<TurnId>;
+  keptOpenTurnIds: ReadonlySet<TurnId>;
+  revealedMessageIds: ReadonlySet<string>;
+  /** See `deriveMessagesTimelineRows`' `finishedSpawnEntryIds`. */
+  finishedSpawnEntryIds: ReadonlySet<string>;
+  /** Whether a compaction folds away with its turn; the frozen phone tier keeps its line out. */
+  foldCompactions: boolean;
 }): ReadonlyMap<string, TurnFold> {
   interface TurnGroup {
     entries: TimelineEntry[];
     terminalEntry: Extract<TimelineEntry, { kind: "message" }> | null;
+    /** The turn's last text, which stays with a turn that ended on files. */
+    lastTextEntryId: string | null;
     hasStreamingMessage: boolean;
     startBoundary: string | null;
   }
@@ -862,6 +977,7 @@ function deriveTurnFolds(input: {
       pendingUserBoundary = entry.message.createdAt;
       continue;
     }
+    if (entry.kind === "context-compaction" && !input.foldCompactions) continue;
     const turnId = timelineEntryTurnId(entry);
     if (!turnId) continue;
 
@@ -870,6 +986,7 @@ function deriveTurnFolds(input: {
       group = {
         entries: [],
         terminalEntry: null,
+        lastTextEntryId: null,
         hasStreamingMessage: false,
         startBoundary: pendingUserBoundary,
       };
@@ -881,6 +998,7 @@ function deriveTurnFolds(input: {
       if (input.terminalAssistantMessageIds.has(entry.message.id)) {
         group.terminalEntry = entry;
       }
+      if (entry.message.text.trim() !== "") group.lastTextEntryId = entry.id;
       group.hasStreamingMessage ||= entry.message.streaming;
     }
   }
@@ -892,23 +1010,55 @@ function deriveTurnFolds(input: {
     if (!isRunning && group.hasStreamingMessage) continue;
 
     const hiddenEntryIds = new Set<string>();
+    const workEntries: WorkLogEntry[] = [];
+    const agentIds = new Set<string>();
+    let imageCount = 0;
+    let pageCount = 0;
+    let hidesRevealedMessage = false;
+    let hidesWork = false;
+    const keptReplyId =
+      group.terminalEntry && isAttachmentCarrier(group.terminalEntry.message)
+        ? group.lastTextEntryId
+        : null;
     for (const entry of group.entries) {
-      // Agent-spawn CTA rows never fold: workflows outlive their launching
-      // turn (dynamic spawns, background execution), and folding the CTA
-      // when the turn settles makes a still-running fleet invisible.
       if (entry.kind === "work" && entry.entry.agentSpawn !== undefined) {
-        continue;
+        const { agentTaskIds, workflowId } = entry.entry.agentSpawn;
+        for (const taskId of agentTaskIds) if (taskId !== workflowId) agentIds.add(taskId);
+        // Agents outlive the turn that started them (dynamic spawns, background work): their row
+        // folds only once all of them finished, or a fleet at work would be out of sight.
+        if (!input.finishedSpawnEntryIds.has(entry.id)) continue;
       }
       // A published page is part of the answer: a settled turn reads
       // [fold, page, reply], and a live one shows it between its chapters.
       if (entry.kind === "message" && isHtmlRenderOnlyMessage(entry.message)) {
+        pageCount += entry.message.attachments?.length ?? 0;
         continue;
       }
-      if (isRunning || entry.id !== group.terminalEntry?.id) {
+      if (entry.kind === "message") {
+        imageCount += (entry.message.attachments ?? []).filter(isChatImageAttachment).length;
+      }
+      if (isRunning || (entry.id !== group.terminalEntry?.id && entry.id !== keptReplyId)) {
+        hidesWork ||=
+          entry.kind !== "context-compaction" &&
+          !(entry.kind === "message" && isAttachmentCarrier(entry.message));
         hiddenEntryIds.add(entry.id);
+        if (entry.kind === "work") {
+          if (
+            !isRunning &&
+            entry.entry.approvalLifecycle !== true &&
+            entry.entry.agentSpawn === undefined &&
+            !startsImage(entry.entry)
+          ) {
+            workEntries.push(entry.entry);
+          }
+        } else if (entry.kind === "message") {
+          hidesRevealedMessage ||= input.revealedMessageIds.has(entry.message.id);
+        }
       }
     }
-    if (hiddenEntryIds.size === 0) continue;
+    // A turn that settled with nothing to fold away stands without a header. Neither files nor a
+    // compacted chat are work of their own: both stay where they are.
+    if (!isRunning && !hidesWork) continue;
 
     const firstEntry = group.entries[0];
     const lastEntry = group.entries.at(-1);
@@ -926,7 +1076,6 @@ function deriveTurnFolds(input: {
       firstEntry.createdAt;
 
     let label: string | null = null;
-    let effectiveEnd: string | null = null;
     if (!isRunning) {
       const authoritativeEnd =
         input.latestTurn?.turnId === turnId ? input.latestTurn.completedAt : null;
@@ -937,15 +1086,15 @@ function deriveTurnFolds(input: {
         ) ?? timelineEntryEnd(lastEntry);
       // A turn cannot end before its last visible output. Older projections
       // stamped completion at the first finished assistant message, which made
-      // a long turn with an early progress update read "Worked for 4s".
-      effectiveEnd = maxIsoTimestamp(authoritativeEnd, fallbackEnd) ?? fallbackEnd;
+      // a long turn with an early progress update read "Worked 4s".
+      const effectiveEnd = maxIsoTimestamp(authoritativeEnd, fallbackEnd) ?? fallbackEnd;
       const elapsedMs = computeElapsedMs(durationStart, effectiveEnd);
-      const duration = elapsedMs === null ? null : formatDuration(elapsedMs);
+      const duration = elapsedMs === null ? null : formatTurnDuration(elapsedMs);
       const interrupted =
         input.latestTurn?.turnId === turnId && input.latestTurn.state === "interrupted";
       label = !interrupted
         ? duration
-          ? `Worked for ${duration}`
+          ? `Worked ${duration}`
           : "Worked"
         : input.latestTurnEndedBySession
           ? duration
@@ -964,16 +1113,15 @@ function deriveTurnFolds(input: {
       durationStart,
       label,
       hiddenEntryIds,
-      // A turn the user watched finish keeps its chapter outline open (unless
-      // they folded it while it ran); older turns and a fresh load start
-      // folded down to their final answer.
+      entries: workEntries,
+      results: { agents: agentIds.size, images: imageCount, pages: pageCount },
+      // A running turn always lists its work. A settled one is folded down to its
+      // answer unless the user opened it, was reading in it when it settled, or a
+      // search hit or deep link sits inside.
       expanded:
-        input.turnFoldExpandedById[foldId] ??
-        (isRunning ||
-          (input.liveSettledTurnIds.has(turnId) &&
-            (input.turnFoldExpandedById[`turn-fold:running:${turnId}`] ?? true))),
-      showsLatestOnly: isRunning || input.turnFoldExpandedById[foldId] === undefined,
-      completedAt: effectiveEnd,
+        isRunning ||
+        (input.turnFoldExpandedById[foldId] ??
+          (input.keptOpenTurnIds.has(turnId) || hidesRevealedMessage)),
     });
   }
   return foldsByAnchorEntryId;
@@ -1013,10 +1161,6 @@ function isPreludeEntry(entry: WorkLogEntry): boolean {
   return kind === "think" || kind === "note";
 }
 
-function entryStart(entry: WorkLogEntry): string {
-  return entry.startedAt ?? entry.createdAt;
-}
-
 /**
  * Builds chapter rows while the main loop walks the timeline. Every assistant
  * paragraph inside an expanded fold opens a chapter; work entries join the
@@ -1025,15 +1169,12 @@ function entryStart(entry: WorkLogEntry): string {
  */
 class ChapterAccumulator {
   private open: OpenChapter | null = null;
-  private readonly rowsByTurn = new Map<TurnId, ChapterRow[]>();
+  private lastRunning: ChapterRow | null = null;
 
   constructor(
     private readonly options: {
       workGroupExpandedById: Readonly<Record<string, boolean>>;
-      revealedMessageIds: ReadonlySet<string>;
       rows: MessagesTimelineRow[];
-      /** Fold a running turn's finished chapters into one "earlier steps" line. */
-      foldEarlierChapters: boolean;
     },
   ) {}
 
@@ -1075,11 +1216,6 @@ class ChapterAccumulator {
     const anchorId = open.message?.id ?? open.entries[0]?.id;
     if (!anchorId) return;
     const id = `chapter:${anchorId}`;
-    const firstEntry = open.entries[0];
-    const starts = [
-      ...(open.message ? [open.message.createdAt] : []),
-      ...(firstEntry ? [entryStart(firstEntry)] : []),
-    ].toSorted();
     const row: ChapterRow = {
       kind: "chapter",
       id,
@@ -1088,93 +1224,49 @@ class ChapterAccumulator {
       message: open.message,
       entries: open.entries,
       status: "done",
-      expanded:
-        this.options.workGroupExpandedById[chapterExpansionKey(id)] ??
-        (open.message !== null && this.options.revealedMessageIds.has(open.message.id)),
       stepsExpanded: this.options.workGroupExpandedById[chapterStepsExpansionKey(id)] ?? false,
-      isLastInTurn: false,
-      startedAt: starts[0] ?? open.createdAt,
-      endedAt: null,
+      turnSettled: open.fold.status === "settled",
     };
     this.options.rows.push(row);
-    const turnRows = this.rowsByTurn.get(row.turnId);
-    if (turnRows) turnRows.push(row);
-    else this.rowsByTurn.set(row.turnId, [row]);
-  }
-
-  /** Chapter state needs its neighbours: position, live/done, and end time. */
-  finalize(folds: ReadonlyMap<string, TurnFold>) {
-    const foldByTurnId = new Map<TurnId, TurnFold>();
-    for (const fold of folds.values()) foldByTurnId.set(fold.turnId, fold);
-    for (const [turnId, turnRows] of this.rowsByTurn) {
-      const fold = foldByTurnId.get(turnId);
-      turnRows.forEach((row, index) => {
-        const next = turnRows[index + 1];
-        const isLast = next === undefined;
-        row.isLastInTurn = isLast;
-        if (isLast && fold?.status === "running") {
-          row.status = "active";
-          row.endedAt = null;
-          return;
-        }
-        row.endedAt = next ? next.startedAt : (fold?.completedAt ?? chapterLastActivity(row));
-      });
-      if (fold?.showsLatestOnly && this.options.foldEarlierChapters) {
-        this.foldEarlier(fold, turnRows);
-      }
-    }
+    if (open.fold.status === "running") this.lastRunning = row;
   }
 
   /**
-   * While a turn works, only its current chapter stays open: the ones before
-   * it fold into one toggle that leads them. A turn watched to its end keeps
-   * that shape, so settling does not unfold them all at once. A search hit or
-   * deep link inside a folded chapter opens the fold.
+   * The running turn's last chapter is the live one. When something else came after it (a page, a
+   * steered message), the turn's live line moves under that: it is always the last thing.
    */
-  private foldEarlier(fold: TurnFold, turnRows: ReadonlyArray<ChapterRow>) {
-    const earlier = turnRows.slice(0, -1);
-    if (earlier.length < MIN_FOLDED_EARLIER_CHAPTERS) return;
-    const first = earlier[0]!;
-    const groupId = earlierStepsExpansionKey(fold.turnId);
-    const expanded =
-      earlier.some(
-        (row) => row.message !== null && this.options.revealedMessageIds.has(row.message.id),
-      ) ||
-      (this.options.workGroupExpandedById[groupId] ?? false);
-    const hidden = expanded ? null : new Set<MessagesTimelineRow>(earlier);
-    const rows = this.options.rows;
-    const next: MessagesTimelineRow[] = [];
-    for (const row of rows) {
-      if (row === first) {
-        next.push({
-          kind: "work-toggle",
-          id: `work-toggle:${groupId}`,
-          createdAt: first.createdAt,
-          groupId,
-          hiddenCount: earlier.reduce(
-            (count, chapter) => count + chapter.entries.length + (chapter.message ? 1 : 0),
-            0,
-          ),
-          expanded,
-          onlyToolEntries: false,
-          summary: null,
-          earlierSteps: true,
-        });
-      }
-      if (!hidden?.has(row)) next.push(row);
+  finalize(
+    running: { readonly fold: TurnFold; readonly tail: ChapterTail | null } | null,
+    compacting: boolean,
+  ) {
+    const { rows } = this.options;
+    const last = this.lastRunning;
+    // The compaction is the live line.
+    if (compacting) return;
+    if (last && (running === null || rows.at(-1) === last || last.message?.streaming)) {
+      last.status = "active";
+      return;
     }
-    rows.length = 0;
-    for (const row of next) rows.push(row);
+    if (running === null) return;
+    const live = last?.entries.filter(isRunningStep) ?? [];
+    if (last && live.length > 0) {
+      last.entries = last.entries.filter((entry) => !live.includes(entry));
+      if (last.entries.length === 0 && last.message === null) rows.splice(rows.indexOf(last), 1);
+    }
+    const id = `chapter:tail:${running.fold.turnId}`;
+    rows.push({
+      kind: "chapter",
+      id,
+      createdAt: running.fold.createdAt,
+      turnId: running.fold.turnId,
+      message: null,
+      entries: live,
+      status: "active",
+      stepsExpanded: false,
+      turnSettled: false,
+      tail: running.tail,
+    });
   }
-}
-
-function chapterLastActivity(row: ChapterRow): string {
-  let latest = row.message?.completedAt ?? row.message?.createdAt ?? row.startedAt;
-  for (const entry of row.entries) {
-    const at = entry.lastActivityAt ?? entry.createdAt;
-    if (at > latest) latest = at;
-  }
-  return latest;
 }
 
 /**
@@ -1251,9 +1343,11 @@ export function deriveMessagesTimelineRows(input: {
   revertTurnCountByUserMessageId: ReadonlyMap<MessageId, number>;
   /** Per-turn rollback target for the changed-files card's Undo action. */
   undoTurnCountByTurnId?: ReadonlyMap<TurnId, number> | undefined;
-  /** Turns seen running in this view; they stay expanded once they settle. */
-  liveSettledTurnIds?: ReadonlySet<TurnId> | undefined;
-  /** Messages a search or deep link points at — their chapter renders open. */
+  /** Settled turns that stay open: the user was reading in them when they settled. */
+  keptOpenTurnIds?: ReadonlySet<TurnId> | undefined;
+  /** Settled turns whose rows still render while their fold closes over them. */
+  foldingTurnIds?: ReadonlySet<TurnId> | undefined;
+  /** Messages a search or deep link points at: the turn they are folded into opens. */
   revealedMessageIds?: ReadonlySet<string> | undefined;
   /** Offers "Fork from here" (`forkFrom`) on the row that ends each forkable turn. */
   offerFork?: boolean | undefined;
@@ -1273,20 +1367,30 @@ export function deriveMessagesTimelineRows(input: {
    */
   showUserInputExchanges?: boolean | undefined;
   /**
-   * While a turn works, folds its finished chapters into one "N earlier steps" line so only the
-   * current step is open; the frozen phone tier keeps every chapter listed.
-   */
-  foldEarlierChapters?: boolean | undefined;
-  /**
    * Ties each steered message into the turn it joined (`SteeredMessageJoin`); the frozen phone
    * tier keeps it a plain message.
    */
   showSteerJoins?: boolean | undefined;
+  /**
+   * Shows what happened to a turn besides its steps: a compaction that runs or failed, a refused
+   * call, a usage limit's reset. The frozen phone tier shows nothing new.
+   */
+  showTurnEvents?: boolean | undefined;
+  /**
+   * Agent batches (their timeline entries) with nobody at work: they fold away with their turn.
+   * Absent, no batch does: the frozen phone tier keeps them all in view.
+   */
+  finishedSpawnEntryIds?: ReadonlySet<string> | undefined;
+  /** The request the agent waits on, when the transcript is where it is answered. */
+  pendingQuestion?: { readonly requestId: string; readonly createdAt: string } | null | undefined;
+  /** The thread stopped at its usage limit, and the transcript says so. */
+  showUsageLimit?: boolean | undefined;
 }): MessagesTimelineRow[] {
   const nextRows: MessagesTimelineRow[] = [];
-  const sourceEntries = input.showUserInputExchanges
+  const askedEntries = input.showUserInputExchanges
     ? input.timelineEntries
     : withBareUserInputRows(input.timelineEntries);
+  const sourceEntries = input.showTurnEvents ? withRefusedCalls(askedEntries) : askedEntries;
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(sourceEntries);
   const unsettledTurnId = deriveUnsettledTurnId(
     input.latestTurn ?? null,
@@ -1322,27 +1426,45 @@ export function deriveMessagesTimelineRows(input: {
     activeTurnStartedAt: input.activeTurnStartedAt,
     launchTurnDurationStart: input.launchTurnDurationStart ?? null,
     turnFoldExpandedById: input.turnFoldExpandedById ?? {},
-    liveSettledTurnIds: input.liveSettledTurnIds ?? EMPTY_TURN_ID_SET,
+    keptOpenTurnIds: input.keptOpenTurnIds ?? EMPTY_TURN_ID_SET,
+    revealedMessageIds: input.revealedMessageIds ?? EMPTY_STRING_SET,
+    finishedSpawnEntryIds: input.finishedSpawnEntryIds ?? EMPTY_STRING_SET,
+    foldCompactions: input.showTurnEvents === true,
   });
+  const pageVersions = numberPageVersions(htmlRendersByTurn);
+  const diffSummaryByTurnId = new Map<TurnId, TurnDiffSummary>();
+  for (const summary of input.turnDiffSummaryByAssistantMessageId.values()) {
+    diffSummaryByTurnId.set(summary.turnId, summary);
+  }
   const collapsedEntryIds = new Set<string>();
   // Members of an expanded fold render as chapters instead of loose rows.
   const chapterFoldByEntryId = new Map<string, TurnFold>();
   for (const fold of foldsByAnchorEntryId.values()) {
+    const listsChapters = fold.expanded || input.foldingTurnIds?.has(fold.turnId) === true;
     for (const entryId of fold.hiddenEntryIds) {
-      if (fold.expanded) {
+      if (listsChapters) {
         chapterFoldByEntryId.set(entryId, fold);
       } else {
         collapsedEntryIds.add(entryId);
       }
     }
   }
-  let hasRunningFold = false;
+  let runningFold: TurnFold | null = null;
   const chapters = new ChapterAccumulator({
     workGroupExpandedById: input.workGroupExpandedById ?? {},
-    revealedMessageIds: input.revealedMessageIds ?? EMPTY_STRING_SET,
     rows: nextRows,
-    foldEarlierChapters: input.foldEarlierChapters ?? false,
   });
+  const attachments = new AttachmentRows(nextRows);
+  const foldByTurnId = new Map<TurnId, TurnFold>();
+  /** Puts what a folded message published in a row of its own, which stays when the turn folds. */
+  const addAttachments = (fold: TurnFold, message: ChatMessage) => {
+    if (!message.attachments || message.attachments.length === 0) return;
+    chapters.close();
+    attachments.add(fold.turnId, message.createdAt, {
+      messageId: message.id,
+      attachments: message.attachments,
+    });
+  };
 
   for (let index = 0; index < timelineEntries.length; index += 1) {
     const timelineEntry = timelineEntries[index];
@@ -1353,7 +1475,7 @@ export function deriveMessagesTimelineRows(input: {
     const turnFold = foldsByAnchorEntryId.get(timelineEntry.id);
     if (turnFold) {
       chapters.close();
-      hasRunningFold ||= turnFold.status === "running";
+      if (turnFold.status === "running") runningFold = turnFold;
       nextRows.push({
         kind: "turn-fold",
         id: turnFold.foldId,
@@ -1364,10 +1486,20 @@ export function deriveMessagesTimelineRows(input: {
         durationStart: turnFold.durationStart,
         label: turnFold.label,
         expanded: turnFold.expanded,
+        entries: turnFold.entries,
+        diffSummary:
+          turnFold.status === "settled" ? diffSummaryByTurnId.get(turnFold.turnId) : undefined,
+        results: turnFold.results,
       });
+      foldByTurnId.set(turnFold.turnId, turnFold);
     }
 
     if (collapsedEntryIds.has(timelineEntry.id)) {
+      const fold = foldByTurnId.get(timelineEntryTurnId(timelineEntry)!);
+      if (fold && timelineEntry.kind === "message") addAttachments(fold, timelineEntry.message);
+      if (fold && timelineEntry.kind === "work" && startsImage(timelineEntry.entry)) {
+        attachments.expect(fold.turnId, timelineEntry.entry);
+      }
       continue;
     }
 
@@ -1384,18 +1516,46 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    // The limit's reset came and the thread went on by itself.
+    if (
+      input.showTurnEvents &&
+      timelineEntry.kind === "work" &&
+      timelineEntry.entry.resumedAfterLimitAt !== undefined
+    ) {
+      chapters.close();
+      nextRows.push({
+        kind: "usage-limit-resumed",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        resetAt: timelineEntry.entry.resumedAfterLimitAt,
+      });
+      continue;
+    }
+
     const chapterFold = chapterFoldByEntryId.get(timelineEntry.id);
     if (chapterFold) {
-      if (timelineEntry.kind === "work") {
-        // Approvals are answered from the composer's pending card; inside a
-        // chapter they would read as phantom running commands.
-        if (timelineEntry.entry.approvalLifecycle !== true) {
-          chapters.addEntry(chapterFold, timelineEntry.entry);
+      if (timelineEntry.kind === "work" && timelineEntry.entry.agentSpawn === undefined) {
+        const { entry } = timelineEntry;
+        if (entry.approvalLifecycle === true) {
+          // Approvals are answered from the composer's pending card; inside a chapter they would
+          // read as phantom running commands. Only a refusal is news (`withRefusedCalls`).
+          if (input.showTurnEvents && entry.approval?.decision === "decline" && entry.detail) {
+            chapters.addEntry(chapterFold, entry);
+          }
+        } else if (startsImage(entry)) {
+          // The image's tile stands for the call that makes it.
+          chapters.close();
+          attachments.expect(chapterFold.turnId, entry);
+        } else {
+          chapters.addEntry(chapterFold, entry);
         }
         continue;
       }
       if (timelineEntry.kind === "message" && timelineEntry.message.role === "assistant") {
-        chapters.openWithMessage(chapterFold, timelineEntry.message);
+        if (!isAttachmentCarrier(timelineEntry.message)) {
+          chapters.openWithMessage(chapterFold, timelineEntry.message);
+        }
+        addAttachments(chapterFold, timelineEntry.message);
         continue;
       }
     }
@@ -1411,6 +1571,7 @@ export function deriveMessagesTimelineRows(input: {
           nextEntry.kind !== "work" ||
           nextEntry.entry.integration !== undefined ||
           collapsedEntryIds.has(nextEntry.id) ||
+          (nextEntry.entry.agentSpawn === undefined && chapterFoldByEntryId.has(nextEntry.id)) ||
           foldsByAnchorEntryId.has(nextEntry.id)
         ) {
           break;
@@ -1419,12 +1580,15 @@ export function deriveMessagesTimelineRows(input: {
         cursor += 1;
       }
       mergeDirectSpawnEntries(groupedEntries);
+      // Agents of an open turn whose batch finished fold away with it.
+      const foldTurnId = chapterFold?.turnId;
       if (groupedEntries.length < MIN_COLLAPSIBLE_WORK_LOG_ENTRIES) {
         nextRows.push({
           kind: "work",
           id: timelineEntry.id,
           createdAt: timelineEntry.createdAt,
           groupedEntries,
+          ...(foldTurnId ? { foldTurnId } : {}),
         });
       } else {
         const groupId = `work-group:${timelineEntry.id}`;
@@ -1438,6 +1602,7 @@ export function deriveMessagesTimelineRows(input: {
             id: timelineEntry.id,
             createdAt: timelineEntry.createdAt,
             groupedEntries,
+            ...(foldTurnId ? { foldTurnId } : {}),
           });
           index = cursor - 1;
           continue;
@@ -1486,11 +1651,18 @@ export function deriveMessagesTimelineRows(input: {
     }
 
     if (timelineEntry.kind === "context-compaction") {
+      const { marker } = timelineEntry;
+      const live = input.isWorking && isLiveContextCompaction(marker, unsettledTurnId);
+      if (!input.showTurnEvents && marker.state !== "compacted") continue;
+      // A session that died in the middle never said how it ended.
+      if (marker.state === "compacting" && !live) continue;
       nextRows.push({
         kind: "context-compaction",
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
-        marker: timelineEntry.marker,
+        marker,
+        live,
+        ...(chapterFold ? { foldTurnId: chapterFold.turnId } : {}),
       });
       continue;
     }
@@ -1655,37 +1827,174 @@ export function deriveMessagesTimelineRows(input: {
         messageId: render.messageId as MessageId,
         attachment: render.attachment,
         htmlRender: render.htmlRender,
+        version: pageVersions.get(render.attachment.id) ?? 1,
       })),
       ...(replyForkFrom ? { forkFrom: replyForkFrom } : {}),
     });
   }
 
   chapters.close();
-  chapters.finalize(foldsByAnchorEntryId);
+  attachments.finish(input.isWorking ? unsettledTurnId : null);
+  if (input.pendingQuestion) {
+    nextRows.push({
+      kind: "pending-question",
+      id: `pending-question:${input.pendingQuestion.requestId}`,
+      createdAt: input.pendingQuestion.createdAt,
+    });
+  }
+  const last = nextRows.at(-1);
+  const compacting = last?.kind === "context-compaction" && last.live;
+  chapters.finalize(
+    runningFold && !compacting ? { fold: runningFold, tail: tailAfter(nextRows) } : null,
+    compacting,
+  );
   if (input.showSteerJoins) {
-    joinSteeredMessages(nextRows, input.isWorking ? unsettledTurnId : null);
+    joinSteeredMessages(nextRows, {
+      timelineEntries,
+      workingTurnId: input.isWorking ? unsettledTurnId : null,
+      foldByTurnId,
+    });
   }
 
-  if ((input.isWorking || input.showSetupRow) && !hasRunningFold) {
+  if ((input.isWorking || input.showSetupRow) && runningFold === null && !compacting) {
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
       createdAt: input.activeTurnStartedAt,
     });
   }
+  if (input.showUsageLimit) {
+    nextRows.push({ kind: "usage-limit", id: "usage-limit-row", createdAt: null });
+  }
 
   return nextRows;
 }
 
-/** Marks each steered message, and whether its turn has yet to show anything after it. */
-function joinSteeredMessages(rows: MessagesTimelineRow[], workingTurnId: TurnId | null): void {
+/** Builds the rows of what the agents published, and holds the places of images on their way. */
+class AttachmentRows {
+  private open: { readonly index: number; readonly turnId: TurnId; expected: number } | null = null;
+
+  constructor(private readonly rows: MessagesTimelineRow[]) {}
+
+  add(turnId: TurnId, createdAt: string, source: TimelineAttachmentSource) {
+    const row = this.rowFor(turnId, `attachments:${source.messageId}`, createdAt);
+    this.replace({ ...row, sources: [...row.sources, source] });
+  }
+
+  /** An image is being made, or was: its file follows in a message of its own. */
+  expect(turnId: TurnId, entry: WorkLogEntry) {
+    const row = this.rowFor(turnId, `attachments:${entry.id}`, entry.createdAt);
+    this.open!.expected += 1;
+    this.replace(row);
+  }
+
+  /** What was expected and is not here yet is on its way while its turn works, else it never came. */
+  finish(workingTurnId: TurnId | null) {
+    for (let index = this.rows.length - 1; index >= 0; index -= 1) {
+      const row = this.rows[index]!;
+      if (row.kind !== "attachments") continue;
+      const pendingImages = row.turnId === workingTurnId ? row.pendingImages : 0;
+      if (row.sources.length === 0 && pendingImages === 0) this.rows.splice(index, 1);
+      else if (pendingImages !== row.pendingImages) this.rows[index] = { ...row, pendingImages };
+    }
+  }
+
+  private rowFor(turnId: TurnId, id: string, createdAt: string): AttachmentsRow {
+    const lastIndex = this.rows.length - 1;
+    const last = this.rows[lastIndex];
+    // The thought before an image, or between two of them, does not break them up.
+    if (last?.kind === "attachments" && last.turnId === turnId && this.open?.index === lastIndex) {
+      return last;
+    }
+    const row: AttachmentsRow = {
+      kind: "attachments",
+      id,
+      createdAt,
+      turnId,
+      sources: [],
+      pendingImages: 0,
+    };
+    this.open = { index: this.rows.length, turnId, expected: 0 };
+    this.rows.push(row);
+    return row;
+  }
+
+  private replace(row: AttachmentsRow) {
+    const open = this.open!;
+    const images = row.sources.reduce(
+      (count, source) => count + source.attachments.filter(isChatImageAttachment).length,
+      0,
+    );
+    this.rows[open.index] = { ...row, pendingImages: Math.max(0, open.expected - images) };
+  }
+}
+
+type AttachmentsRow = Extract<MessagesTimelineRow, { kind: "attachments" }>;
+
+/** What the running turn does under a row that is no step of it. */
+function tailAfter(rows: ReadonlyArray<MessagesTimelineRow>): ChapterTail | null {
+  const last = rows.at(-1);
+  if (last?.kind === "attachments" && last.pendingImages > 0) {
+    return { type: "images", count: last.pendingImages };
+  }
+  const spawn = last?.kind === "work" ? last.groupedEntries.at(-1)?.agentSpawn : undefined;
+  return spawn ? { type: "agents", spawn } : null;
+}
+
+/** Each page's place among the thread's pages of the same title, by attachment, from 1. */
+function numberPageVersions(
+  rendersByTurn: ReturnType<typeof collectTurnHtmlRenders>,
+): ReadonlyMap<string, number> {
+  const versions = new Map<string, number>();
+  const countByTitle = new Map<string, number>();
+  for (const renders of rendersByTurn.values()) {
+    for (const { attachment, htmlRender } of renders) {
+      const version = (countByTitle.get(htmlRender.title) ?? 0) + 1;
+      countByTitle.set(htmlRender.title, version);
+      versions.set(attachment.id, version);
+    }
+  }
+  return versions;
+}
+
+/** How long a turn took, in the whole seconds its header counted while it worked. */
+export function formatTurnDuration(durationMs: number): string {
+  const seconds = Math.max(1, Math.round(durationMs / 1_000));
+  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1_000);
+}
+
+/** Whether a work row is only its agents' line, which stands among the turn's steps. */
+export function isAgentSpawnWorkRow(row: Extract<MessagesTimelineRow, { kind: "work" }>): boolean {
+  return row.groupedEntries.every((entry) => entry.agentSpawn !== undefined);
+}
+
+/** Marks each steered message with whether, and when, its turn went on after it. */
+function joinSteeredMessages(
+  rows: MessagesTimelineRow[],
+  input: {
+    readonly timelineEntries: ReadonlyArray<TimelineEntry>;
+    readonly workingTurnId: TurnId | null;
+    readonly foldByTurnId: ReadonlyMap<TurnId, TurnFold>;
+  },
+): void {
+  const { timelineEntries, workingTurnId, foldByTurnId } = input;
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
     if (row.kind !== "message" || row.message.role !== "user") continue;
     const turnId = row.message.turnId;
     if (row.message.dispatchMode !== "steer" || !turnId) continue;
-    const pickingUp = turnId === workingTurnId && index === rows.length - 1;
-    rows[index] = { ...row, steer: { pickingUp } };
+    const entryIndex = timelineEntries.findIndex((entry) => entry.id === row.id);
+    const next = timelineEntries.find(
+      (entry, candidate) => candidate > entryIndex && timelineEntryTurnId(entry) === turnId,
+    );
+    const start = foldByTurnId.get(turnId)?.durationStart;
+    const steer: SteeredMessageJoin = next
+      ? {
+          state: "joined",
+          afterMs: start ? computeElapsedMs(start, next.createdAt) : null,
+        }
+      : { state: turnId === workingTurnId ? "waiting" : "stopped" };
+    rows[index] = { ...row, steer };
   }
 }
 
@@ -1701,6 +2010,8 @@ export function messagesOfTimelineRow(row: MessagesTimelineRow): TimelineRowMess
       return { messageId: row.message?.id ?? null };
     case "html-render":
       return { messageId: row.messageId, standsInFor: row.standsInFor ?? null };
+    case "attachments":
+      return { messageId: row.sources[0]?.messageId ?? null };
     default:
       return { messageId: null };
   }
@@ -1723,7 +2034,10 @@ export function timelineRowTurnId(row: MessagesTimelineRow): TurnId | null {
       return row.groupedEntries[0]?.turnId ?? null;
     case "turn-fold":
     case "chapter":
+    case "attachments":
       return row.turnId;
+    case "context-compaction":
+      return row.foldTurnId ?? null;
     default:
       return null;
   }
@@ -1765,7 +2079,12 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.status === bf.status &&
         a.durationStart === bf.durationStart &&
         a.label === bf.label &&
-        a.expanded === bf.expanded
+        a.expanded === bf.expanded &&
+        a.results.agents === bf.results.agents &&
+        a.results.images === bf.results.images &&
+        a.results.pages === bf.results.pages &&
+        a.diffSummary === bf.diffSummary &&
+        areWorkEntriesUnchanged(a.entries, bf.entries)
       );
     }
 
@@ -1777,7 +2096,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.hiddenCount === bw.hiddenCount &&
         a.expanded === bw.expanded &&
         a.onlyToolEntries === bw.onlyToolEntries &&
-        a.earlierSteps === bw.earlierSteps &&
         // The label is derived from the folded run's composition, so it changes
         // exactly when the recap would render differently.
         a.summary?.label === bw.summary?.label
@@ -1790,20 +2108,41 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "work":
       return areWorkRowsUnchanged(a, b as typeof a);
 
-    case "context-compaction":
-      return a.marker === (b as typeof a).marker;
+    case "context-compaction": {
+      const bc = b as typeof a;
+      return a.marker === bc.marker && a.live === bc.live && a.foldTurnId === bc.foldTurnId;
+    }
+
+    case "pending-question":
+    case "usage-limit":
+      return true;
+
+    case "usage-limit-resumed":
+      return a.resetAt === (b as typeof a).resetAt;
+
+    case "attachments": {
+      const ba = b as typeof a;
+      return (
+        a.pendingImages === ba.pendingImages &&
+        a.sources.length === ba.sources.length &&
+        a.sources.every((source, index) => {
+          const other = ba.sources[index]!;
+          return (
+            source.messageId === other.messageId &&
+            areChatAttachmentsUnchanged(source.attachments, other.attachments)
+          );
+        })
+      );
+    }
 
     case "chapter": {
       const bc = b as typeof a;
       if (
         a.createdAt !== bc.createdAt ||
         a.status !== bc.status ||
-        a.expanded !== bc.expanded ||
         a.stepsExpanded !== bc.stepsExpanded ||
-        a.isLastInTurn !== bc.isLastInTurn ||
-        a.startedAt !== bc.startedAt ||
-        a.endedAt !== bc.endedAt ||
-        a.entries.length !== bc.entries.length
+        a.turnSettled !== bc.turnSettled ||
+        !areChapterTailsUnchanged(a.tail ?? null, bc.tail ?? null)
       ) {
         return false;
       }
@@ -1813,9 +2152,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       ) {
         return false;
       }
-      return a.entries.every((entry, index) =>
-        areWorkLogEntriesUnchanged(entry, bc.entries[index]!),
-      );
+      return areWorkEntriesUnchanged(a.entries, bc.entries);
     }
 
     case "context-handoff":
@@ -1862,11 +2199,29 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.revertTurnCount === bm.revertTurnCount &&
         a.assistantUndoTurnCount === bm.assistantUndoTurnCount &&
         a.forkFrom?.messageId === bm.forkFrom?.messageId &&
-        a.steer?.pickingUp === bm.steer?.pickingUp &&
+        areSteerJoinsUnchanged(a.steer, bm.steer) &&
         areTurnHtmlRendersUnchanged(a.turnHtmlRenders, bm.turnHtmlRenders)
       );
     }
   }
+}
+
+function areChapterTailsUnchanged(previous: ChapterTail | null, next: ChapterTail | null): boolean {
+  if (previous === null || next === null) return previous === next;
+  return previous.type === "images"
+    ? next.type === "images" && previous.count === next.count
+    : next.type === "agents" && areAgentSpawnsUnchanged(previous.spawn, next.spawn);
+}
+
+function areSteerJoinsUnchanged(
+  previous: SteeredMessageJoin | undefined,
+  next: SteeredMessageJoin | undefined,
+): boolean {
+  return (
+    previous?.state === next?.state &&
+    (previous?.state !== "joined" ||
+      previous.afterMs === (next as Extract<SteeredMessageJoin, { state: "joined" }>).afterMs)
+  );
 }
 
 function areTurnHtmlRendersUnchanged(
@@ -1881,6 +2236,7 @@ function areTurnHtmlRendersUnchanged(
     const other = next[index]!;
     return (
       render.messageId === other.messageId &&
+      render.version === other.version &&
       areChatAttachmentUnchanged(render.attachment, other.attachment) &&
       htmlRenderMetadataEqual(render.htmlRender, other.htmlRender)
     );
@@ -1924,23 +2280,20 @@ function areWorkRowsUnchanged(
   previous: Extract<MessagesTimelineRow, { kind: "work" }>,
   next: Extract<MessagesTimelineRow, { kind: "work" }>,
 ): boolean {
-  if (previous.createdAt !== next.createdAt) {
+  if (previous.createdAt !== next.createdAt || previous.foldTurnId !== next.foldTurnId) {
     return false;
   }
-  if (previous.groupedEntries.length !== next.groupedEntries.length) {
-    return false;
-  }
-  for (let index = 0; index < previous.groupedEntries.length; index += 1) {
-    const previousEntry = previous.groupedEntries[index];
-    const nextEntry = next.groupedEntries[index];
-    if (!previousEntry || !nextEntry) {
-      return false;
-    }
-    if (!areWorkLogEntriesUnchanged(previousEntry, nextEntry)) {
-      return false;
-    }
-  }
-  return true;
+  return areWorkEntriesUnchanged(previous.groupedEntries, next.groupedEntries);
+}
+
+function areWorkEntriesUnchanged(
+  previous: ReadonlyArray<WorkLogEntry>,
+  next: ReadonlyArray<WorkLogEntry>,
+): boolean {
+  return (
+    previous.length === next.length &&
+    previous.every((entry, index) => areWorkLogEntriesUnchanged(entry, next[index]!))
+  );
 }
 
 function areMessagesUnchanged(previous: ChatMessage, next: ChatMessage): boolean {

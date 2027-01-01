@@ -7,7 +7,6 @@ import type { RememberedThreadReadingAnchor } from "@ryco/client-runtime/state/t
 import {
   type EnvironmentId,
   type MessageId,
-  type ProviderDriverKind,
   type ServerConfig,
   type ServerProviderSkill,
   type TurnId,
@@ -35,18 +34,17 @@ import {
 } from "../../session-logic";
 import { emptyAgentPanelModel, type AgentPanelModel } from "../../threadWorkspaceViewModel";
 import { AgentSpawnRow } from "./AgentSpawnRow";
-import { type TurnDiffSummary } from "../../types";
-import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
+import { summarizeAgentSpawn } from "./agentSpawnRow.logic";
+import { isChatImageAttachment, type TurnDiffSummary } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { TerminalSnippetActions } from "./TerminalSnippetActions";
 import {
+  AppWindowIcon,
   BotIcon,
   CheckIcon,
   ChevronDownIcon,
   CircleAlertIcon,
-  CornerDownRightIcon,
   EyeIcon,
-  FileDiffIcon,
   GitBranchIcon,
   GitForkIcon,
   GlobeIcon,
@@ -65,7 +63,12 @@ import {
 import { Button } from "../ui/button";
 import { MessageAttachments } from "./MessageAttachments";
 import { UserMessageMeta } from "./HeldSendStatus";
-import { EnteringSteerIdsCtx, UserMessageFrame, useEnteringSteerIds } from "./SteeredMessageFrame";
+import {
+  EnteringUserMessageIdsCtx,
+  SteeredMessageNote,
+  UserMessageFrame,
+  useEnteringUserMessageIds,
+} from "./SteeredMessageFrame";
 import {
   isWorktreeLaunchSettingUp,
   resolveWorktreeSetupScriptChip,
@@ -86,12 +89,11 @@ import {
 } from "./worktreeLaunch/WorktreeSetupTimelineContext";
 import { type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { HtmlRenderCards } from "./HtmlRenderCards";
-import { HtmlRenderOpenerProvider } from "./HtmlRenderDialog";
+import { HtmlRenderOpenerProvider, type HtmlRenderOpenRequest } from "./HtmlRenderDialog";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { ProposedPlanCard } from "./ProposedPlanCard";
-import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
+import { ChangedFilesLine } from "./ChangedFilesLine";
 import { IntegrationActionRow, StartedByIntegration } from "./IntegrationMark";
-import { VscodeEntryIcon } from "./VscodeEntryIcon";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { readAloudKey, stopReadAloudInThread } from "../../speech/readAloud";
@@ -103,7 +105,6 @@ import {
   stableTimelineMinimapItems,
   isErroredWorkEntry,
   isTimelineScrolledToEnd,
-  MAX_VISIBLE_CHANGED_FILES,
   deriveMessagesTimelineRows,
   findMessagesTimelineRowIndex,
   messagesOfTimelineRow,
@@ -113,6 +114,7 @@ import {
   resolveTimelineMinimapHeightStyle,
   resolveTimelineMinimapHitStripWidth,
   resolveTimelineMinimapIndexFromPointer,
+  isAgentSpawnWorkRow,
   resolveTimelineMinimapInteractiveWidth,
   resolveTimelineMinimapTopPercent,
   type StableMessagesTimelineRowsState,
@@ -128,11 +130,30 @@ import {
 } from "./MessagesTimeline.logic";
 import { LazyMessageActionsSheet } from "../shell/phone/lazyPhoneThreadSurfaces";
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
+import { ContextCompactionRow } from "./ContextCompactionRow";
 import { ContextHandoffMarkerRow } from "./ContextHandoffMarkerRow";
 import { ForkOriginMarkerRow } from "./ForkOriginMarkerRow";
 import { ModelSwitchMarkerRow } from "./ModelSwitchMarkerRow";
 import { InterThreadMessageRow, type DelegationReplyHandler } from "./InterThreadMessageRow";
 import { UserInputExchangeRow } from "./UserInputExchangeRow";
+import { readExchangeAnswer } from "./userInputExchangeAnswer.logic";
+import { PendingQuestionRow } from "./QuestionBlock";
+import {
+  pendingQuestionKey,
+  useSelectOption,
+  type PendingQuestionControls,
+} from "./usePendingQuestion";
+import { UsageLimitPauseCtx, UsageLimitResumedRow, UsageLimitRow } from "./UsageLimitRow";
+import type { UsageLimitPause } from "./usageLimitBanner";
+import {
+  ImageChoiceCtx,
+  imageChoiceKey,
+  SentImages,
+  TimelineAttachments,
+  type ImageChoice,
+} from "./TimelineImages";
+import { TimelineAgentPanelCtx, TurnWaitCtx, type TurnWait } from "./turnWait";
+import { TurnWorkFold } from "./TurnWorkFold";
 import { THREAD_FORK_COPY } from "@ryco/client-runtime/state/threads";
 import {
   describeModelSwitch,
@@ -159,18 +180,16 @@ import {
   type ParsedTerminalContextEntry,
 } from "~/lib/terminalContext";
 import { BrowserElementChip, FileReferenceChip } from "./FileReferenceChip";
+import { splitPageReferences } from "~/lib/pageReference";
 import { deriveDisplayedUserMessageForTier } from "~/lib/userMessageDisplay";
 import { cn } from "~/lib/utils";
 import { preloadableLazy, useLazyComponentReady } from "~/lib/preloadableLazy";
 import { useUiStateStore } from "~/uiStateStore";
 import { type TimestampFormat } from "@ryco/contracts/settings";
-import { formatTimestamp } from "../../timestampFormat";
+import { formatShortTimestamp, formatTimestamp } from "../../timestampFormat";
 import { usePerfMark, useTimelineRevealMark } from "../../perf/tabSwitchInstrumentation";
 import { visibleSecondTicker } from "../../lib/perf/ticker";
-import {
-  type ActivityPayloadOutput,
-  useActivityPayloadOutput,
-} from "../../rpc/useActivityPayloadOutput";
+import { useWorkEntryOutput, WorkEntryOutputStatus } from "./workEntryOutput";
 
 // Only a very long message the window sent as its head loads these (see MessageTextPreview.tsx).
 const LazyMessageTextPreview = preloadableLazy(() =>
@@ -217,8 +236,7 @@ import {
 } from "./userMessageTerminalContexts";
 import { SkillInlineText, type SkillInlineTextSearchHighlight } from "./SkillInlineText";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../ui/Disclosure";
 import { DISCLOSURE_CLEANUP_BUFFER_MS, DISCLOSURE_TRANSITION_MS } from "../../lib/disclosureMotion";
 import {
   canHtmlRenderSendFromMessage,
@@ -241,11 +259,12 @@ import {
   workEntryPreview,
   workEntryRawCommand,
 } from "./workChapters.logic";
-import { WorkChapterRow } from "./WorkChapterRow";
-import { WINDOW_FILE_ROWS_AFTER, WindowedRows } from "./WindowedRows";
-import { StreamedMessageMarkdown } from "./StreamedMessageMarkdown";
+import { ThinkingLine, WorkChapterRow } from "./WorkChapterRow";
+import { PendingTurnRow, TURN_HEADER_CLASS_NAME, TurnFoldRow, WorkingTimer } from "./TurnFoldRow";
+import { TurnFoldMotionCtx, useTurnFoldMotion } from "./turnFoldMotion";
+import { useStreamRevealLedger } from "./streamReveal";
+import { AfterReveal, StreamedMessageMarkdown } from "./StreamedMessageMarkdown";
 import { useEnvironmentServerConfigSelector } from "../../hooks/useChatsAvailability";
-import { PROVIDER_ICON_BY_PROVIDER } from "./providerIconUtils";
 import {
   useTimelineReadingPosition,
   type ReadingPositionOutcome,
@@ -258,16 +277,14 @@ import { useTimelineRowHeightHints } from "./useTimelineRowHeightHints";
 // do not invalidate the stable context value (theme/cwd/skills/timestampFormat/
 // callbacks). Rows that only read stable state skip re-rendering during
 // streaming. Propagates through LegendList's memo boundaries. `nowIso` is
-// intentionally excluded — self-ticking components (WorkingTimer, LiveElapsed)
+// intentionally excluded — self-ticking components (WorkingTimer, LiveMessageMeta)
 // handle it.
 // ---------------------------------------------------------------------------
 
 const TimelineStreamingCtx = createContext<TimelineStreamingState>(null!);
 const TimelineStableCtx = createContext<TimelineStableState>(null!);
-// The agent fold changes with every activity of a thread with subagents; only
-// spawn CTA rows read it, so it has its own context instead of re-rendering
-// every row through the streaming one.
-const TimelineAgentPanelCtx = createContext<AgentPanelModel>(emptyAgentPanelModel());
+/** The question the turn waits on; it changes with every choice, which only its row shows. */
+const PendingQuestionCtx = createContext<PendingQuestionControls | null>(null);
 function TimelineStableProvider({
   value,
   agentPanelModel,
@@ -325,6 +342,13 @@ const MESSAGE_SEARCH_HIGHLIGHT_DURATION_MS = 1_800;
 const TIMELINE_SCROLLER_GUTTER_CLASS_NAME = "px-3 sm:px-5";
 const MESSAGE_ACTION_BUTTON_CLASS_NAME =
   "size-6 min-w-6 rounded-md border-0 bg-transparent px-0 text-muted-foreground/45 shadow-none transition-[background-color,color,box-shadow] before:hidden hover:bg-foreground/8 hover:text-foreground/75 hover:shadow-sm/5 focus-visible:ring-1 focus-visible:ring-ring/60 disabled:hover:bg-transparent disabled:hover:text-muted-foreground/35";
+/** A reply's actions stay in view, in the tone of the time beside them. */
+const REPLY_ACTION_BUTTON_CLASS_NAME = cn(
+  MESSAGE_ACTION_BUTTON_CLASS_NAME,
+  "text-muted-foreground/80 [&_svg]:size-3.5!",
+);
+/** A user message's actions share the 18px between its bubble and the turn's header. */
+const BUBBLE_ACTION_BUTTON_CLASS_NAME = cn(MESSAGE_ACTION_BUTTON_CLASS_NAME, "size-5 min-w-5");
 
 // ---------------------------------------------------------------------------
 // Props (public API)
@@ -408,8 +432,14 @@ interface MessagesTimelineProps {
    * frozen phone tier, even when passed.
    */
   onForkFromMessage?: (request: TimelineForkRequest, trigger: HTMLButtonElement) => void;
-  /** Driver of the thread's provider; its mark animates on the live turn header. */
-  providerDriverKind?: ProviderDriverKind | null;
+  /** Shows a page over the chat, out of its card; without it a card opens like the page itself. */
+  onOpenPage?: ((request: HtmlRenderOpenRequest) => void) | undefined;
+  /** The question the turn waits on, answered in the timeline. Never on the frozen phone tier. */
+  pendingQuestion?: PendingQuestionControls | null;
+  /** What the running turn waits for the reader to do. */
+  turnWait?: TurnWait | null;
+  /** The usage limit that stopped the thread, said in the timeline. */
+  usageLimitPause?: UsageLimitPause | null;
   /** A first send's worktree setup, which the working row presents. */
   worktreeSetup?: WorktreeSetupTimelineState | null;
   /** See `deriveMessagesTimelineRows`' `launchTurnDurationStart`. */
@@ -472,7 +502,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onInspectContextHandoff,
   onReplyToDelegation,
   onForkFromMessage,
-  providerDriverKind = null,
+  onOpenPage,
+  pendingQuestion = null,
+  turnWait = null,
+  usageLimitPause = null,
   worktreeSetup = null,
   launchTurnDurationStart = null,
   enteringMessageId = null,
@@ -488,10 +521,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const [rememberedAnchor] = useState(readingAnchor);
   // Leaving the thread (or closing its pane) stops a reply of it being read aloud.
   useEffect(() => () => stopReadAloudInThread(routeThreadKey), [routeThreadKey]);
-  const smoothAssistantText = useEnvironmentServerConfigSelector(
-    activeThreadEnvironmentId,
-    selectSmoothsAssistantText,
-  );
+  const revealLedger = useStreamRevealLedger(timelineEntries, detailLive);
   // Model switch dividers name models and efforts from the thread's environment catalog.
   const providerCatalog = useEnvironmentServerConfigSelector(
     activeThreadEnvironmentId,
@@ -507,32 +537,38 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const workGroupExpandedById = useUiStateStore(
     (store) => store.threadWorkGroupExpandedById[routeThreadKey] ?? EMPTY_EXPANSION_OVERRIDES,
   );
-  // Turns seen running in this view keep their chapter outline open once they
-  // settle; a fresh load starts every settled turn folded. A thread reopened
-  // at a remembered row keeps the turns it watched open, so that row is
-  // still there.
+  // A turn folds down to its answer once it settles, unless its reader had left the end to
+  // read in it. A thread reopened at a remembered row keeps the turn that row sits in open,
+  // so the row is still there.
   const runningTurnIdForFolds = isWorking || activeTurnInProgress ? (activeTurnId ?? null) : null;
-  const [observedRunningTurnIds, setObservedRunningTurnIds] = useState<ReadonlySet<TurnId>>(
+  const [keptOpenTurnIds, setKeptOpenTurnIds] = useState<ReadonlySet<TurnId>>(
     () =>
       new Set([
         ...(rememberedAnchor?.watchedTurnIds ?? []),
         // The one the anchor sits in, also when read back after a reload.
         ...(rememberedAnchor?.turnId === undefined ? [] : [rememberedAnchor.turnId]),
-        ...(runningTurnIdForFolds === null ? [] : [runningTurnIdForFolds]),
       ]),
   );
-  useEffect(() => {
-    if (runningTurnIdForFolds === null) return;
-    setObservedRunningTurnIds((current) =>
-      current.has(runningTurnIdForFolds) ? current : new Set([...current, runningTurnIdForFolds]),
-    );
-  }, [runningTurnIdForFolds]);
-  // A search hit or deep link inside a folded chapter opens that chapter.
+  if (
+    runningTurnIdForFolds !== null &&
+    keptOpenTurnIds.has(runningTurnIdForFolds) === liveFollowEnabled
+  ) {
+    const next = new Set(keptOpenTurnIds);
+    if (liveFollowEnabled) next.delete(runningTurnIdForFolds);
+    else next.add(runningTurnIdForFolds);
+    setKeptOpenTurnIds(next);
+  }
+  const { motion: foldMotion, closingTurnIds, observeRows } = useTurnFoldMotion();
+  // A search hit or deep link inside a folded turn opens that turn.
   const revealedMessageIds = useMemo(() => {
     const ids = new Set<string>(threadMessageSearchOccurrencesByMessageId.keys());
     if (targetMessageId !== null) ids.add(targetMessageId);
     return ids;
   }, [threadMessageSearchOccurrencesByMessageId, targetMessageId]);
+  const finishedSpawnEntryIds = useFinishedSpawnEntryIds(timelineEntries, agentPanelModel);
+  const pendingQuestionId = pendingQuestion ? pendingQuestionKey(pendingQuestion.prompt) : null;
+  const pendingQuestionCreatedAt = pendingQuestion?.prompt.createdAt ?? null;
+  const showUsageLimit = usageLimitPause !== null;
   const rawRows = useMemo(
     () =>
       deriveMessagesTimelineRows({
@@ -549,17 +585,29 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         turnDiffSummaryByAssistantMessageId,
         revertTurnCountByUserMessageId,
         undoTurnCountByTurnId,
-        liveSettledTurnIds: observedRunningTurnIds,
+        keptOpenTurnIds,
+        foldingTurnIds: closingTurnIds,
         revealedMessageIds,
         offerFork,
         showForkOrigin: !isPhoneTier,
         ...(isPhoneTier ? {} : { describeModelSwitch: describeModelSwitchMarker }),
         showUserInputExchanges: !isPhoneTier,
-        foldEarlierChapters: !isPhoneTier,
         showSteerJoins: !isPhoneTier,
+        showTurnEvents: !isPhoneTier,
+        ...(isPhoneTier ? {} : { finishedSpawnEntryIds }),
+        pendingQuestion:
+          pendingQuestionId === null || pendingQuestionCreatedAt === null
+            ? null
+            : { requestId: pendingQuestionId, createdAt: pendingQuestionCreatedAt },
+        showUsageLimit,
       }),
     [
-      observedRunningTurnIds,
+      finishedSpawnEntryIds,
+      pendingQuestionId,
+      pendingQuestionCreatedAt,
+      showUsageLimit,
+      keptOpenTurnIds,
+      closingTurnIds,
       revealedMessageIds,
       offerFork,
       isPhoneTier,
@@ -579,8 +627,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       undoTurnCountByTurnId,
     ],
   );
+  observeRows(rawRows);
   const rows = useStableRows(rawRows);
-  const enteringSteerIds = useEnteringSteerIds(rows);
+  const enteringUserMessageIds = useEnteringUserMessageIds(rows, detailLive);
+  const imageChoices = useImageChoices(rows, pendingQuestion);
   const readingPosition = useTimelineReadingPosition({
     listRef,
     routeThreadKey,
@@ -589,7 +639,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     openingAnchor: rememberedAnchor,
     restoreSuppressed: targetMessageId !== null,
     liveFollowEnabled,
-    watchedTurnIds: observedRunningTurnIds,
+    watchedTurnIds: keptOpenTurnIds,
     onResolved: onReadingPositionResolved,
   });
   const {
@@ -656,6 +706,17 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     onIsAtEndChange(isAtEnd);
     return isAtEnd;
   }, [listRef, onIsAtEndChange, readingPositionHoldRef]);
+
+  // Opening something below a finished answer leaves it where it was clicked: the list follows
+  // its end again once the next turn works.
+  const [disclosureHoldsPosition, setDisclosureHoldsPosition] = useState(false);
+  const turnRuns = isWorking || activeTurnInProgress;
+  if (disclosureHoldsPosition && turnRuns) setDisclosureHoldsPosition(false);
+  const holdPositionForDisclosure = (event: MouseEvent<HTMLDivElement>) => {
+    if (turnRuns || !(event.target instanceof Element)) return;
+    const toggle = event.target.closest("[aria-expanded]");
+    if (toggle && !toggle.hasAttribute("aria-haspopup")) setDisclosureHoldsPosition(true);
+  };
 
   const { rememberPosition } = readingPosition;
   const handleScroll = useCallback(() => {
@@ -1059,7 +1120,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         workspaceRoot,
         skills,
         activeThreadEnvironmentId,
-        smoothAssistantText,
+        revealLedger,
         highlightedMessageId,
         threadMessageSearchQuery,
         threadMessageSearchOccurrencesByMessageId,
@@ -1072,7 +1133,6 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         onOpenAgents,
         onOpenAgent,
         onOpenMessageActions,
-        providerDriverKind,
         ...(onInspectContextHandoff ? { onInspectContextHandoff } : {}),
         ...(onReplyToDelegation ? { onReplyToDelegation } : {}),
         ...(offerFork ? { onForkFromMessage } : {}),
@@ -1081,7 +1141,6 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       offerFork,
       onReplyToDelegation,
       onForkFromMessage,
-      providerDriverKind,
       timestampFormat,
       routeThreadKey,
       markdownCwd,
@@ -1089,7 +1148,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       workspaceRoot,
       skills,
       activeThreadEnvironmentId,
-      smoothAssistantText,
+      revealLedger,
       highlightedMessageId,
       threadMessageSearchQuery,
       threadMessageSearchOccurrencesByMessageId,
@@ -1133,9 +1192,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       <TimelineStreamingCtx.Provider value={streamingState}>
         <WorktreeSetupTimelineCtx.Provider value={worktreeSetup}>
           <EnteringMessageIdCtx.Provider value={enteringMessageId}>
-            <HtmlRenderOpenerProvider onOpenInPanel={onOpenHtmlRender}>
+            <HtmlRenderOpenerProvider onOpenInPanel={onOpenHtmlRender} onOpenOverChat={onOpenPage}>
               <div
                 ref={setTimelineViewportElement}
+                onClickCapture={holdPositionForDisclosure}
                 className="relative h-full min-h-0"
                 data-reading-position-hold={readingPosition.hold ?? undefined}
               >
@@ -1177,7 +1237,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                     : {})}
                   // A restore measures its row into place; the list must not
                   // pin its end or shift content under it meanwhile.
-                  maintainScrollAtEnd={liveFollowEnabled && !restoringReadingPosition}
+                  maintainScrollAtEnd={
+                    liveFollowEnabled && !disclosureHoldsPosition && !restoringReadingPosition
+                  }
                   maintainScrollAtEndThreshold={0.1}
                   maintainVisibleContentPosition={!restoringReadingPosition}
                   onScroll={handleScroll}
@@ -1232,9 +1294,83 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     </TimelineStableProvider>
   );
   return (
-    <EnteringSteerIdsCtx.Provider value={enteringSteerIds}>{timeline}</EnteringSteerIdsCtx.Provider>
+    <TurnFoldMotionCtx.Provider value={foldMotion}>
+      <EnteringUserMessageIdsCtx.Provider value={enteringUserMessageIds}>
+        <TurnWaitCtx value={turnWait}>
+          <PendingQuestionCtx value={pendingQuestion}>
+            <UsageLimitPauseCtx value={usageLimitPause}>
+              <ImageChoiceCtx value={imageChoices}>{timeline}</ImageChoiceCtx>
+            </UsageLimitPauseCtx>
+          </PendingQuestionCtx>
+        </TurnWaitCtx>
+      </EnteringUserMessageIdsCtx.Provider>
+    </TurnFoldMotionCtx.Provider>
   );
 });
+
+const NO_SPAWNS: ReadonlySet<string> = new Set();
+
+/** The spawn entries whose agents are all done. Their identity holds while none of them changes. */
+function useFinishedSpawnEntryIds(
+  entries: MessagesTimelineProps["timelineEntries"],
+  model: AgentPanelModel,
+): ReadonlySet<string> {
+  const spawns = useMemo(
+    () =>
+      entries.flatMap((entry) =>
+        entry.kind === "work" && entry.entry.agentSpawn
+          ? [{ id: entry.entry.id, spawn: entry.entry.agentSpawn }]
+          : [],
+      ),
+    [entries],
+  );
+  const finished = useMemo(
+    () =>
+      spawns
+        .filter(({ spawn }) => !summarizeAgentSpawn(spawn, model).live)
+        .map(({ id }) => id)
+        .join("\n"),
+    [spawns, model],
+  );
+  return useMemo(() => (finished === "" ? NO_SPAWNS : new Set(finished.split("\n"))), [finished]);
+}
+
+const NO_IMAGE_CHOICES: ReadonlyArray<ImageChoice> = [];
+
+/** The thread's questions that offer something to pick, for the images that show the options. */
+function useImageChoices(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  pending: PendingQuestionControls | null,
+): ReadonlyArray<ImageChoice> {
+  const selectOption = useSelectOption(pending);
+  return useMemo(() => {
+    const choices: ImageChoice[] = [];
+    for (const row of rows) {
+      if (row.kind !== "user-input-exchange" || row.exchange.cancelled) continue;
+      for (const question of row.exchange.questions) {
+        const { chosen } = readExchangeAnswer(question);
+        if (question.options.length === 0 || chosen.length !== 1) continue;
+        choices.push({
+          labelByKey: new Map(question.options.map((label) => [imageChoiceKey(label), label])),
+          picked: chosen[0]!,
+          onPick: null,
+        });
+      }
+    }
+    const question = pending?.prompt.questions[pending.questionIndex];
+    if (pending && question && question.options.length > 0 && !question.multiSelect) {
+      const selected = pending.answers[question.id]?.selectedOptionLabels?.[0] ?? null;
+      choices.push({
+        labelByKey: new Map(
+          question.options.map((option) => [imageChoiceKey(option.label), option.label]),
+        ),
+        picked: selected,
+        onPick: pending.isResponding ? null : (label) => selectOption(question, label),
+      });
+    }
+    return choices.length === 0 ? NO_IMAGE_CHOICES : choices;
+  }, [pending, rows, selectOption]);
+}
 
 function keyExtractor(item: MessagesTimelineRow) {
   return item.id;
@@ -1495,24 +1631,52 @@ function selectProviderCatalog(
   return config?.providers ?? EMPTY_PROVIDER_CATALOG;
 }
 
-/**
- * Token streaming lands text in network clumps that the reveal smooths. Paragraph and
- * whole-message releases are finished blocks, so they appear at once (and fade in). Nodes
- * that predate the modes stream as before.
- */
-function selectSmoothsAssistantText(config: ServerConfig | null): boolean {
-  if (config?.environment.capabilities.responseStreamingModes !== true) return true;
-  return config.settings.responseStreamingMode === "token";
+/** Whether a work row is laid out as a step of its turn. */
+function isStepWorkRow(row: Extract<TimelineRow, { kind: "work" }>, isPhoneTier: boolean): boolean {
+  return row.foldTurnId !== undefined || (!isPhoneTier && isAgentSpawnWorkRow(row));
 }
 
-function renderChapterEntryPanel(entry: TimelineWorkEntry, panelId: string) {
-  return (
-    <WorkEntryExpandedPanel
-      workEntry={entry}
-      panelId={panelId}
-      headingLabel={toolWorkEntryHeading(entry)}
-    />
-  );
+/** The room a row leaves under itself. The rows of a turn's work space their own content. */
+function timelineRowSpacing(
+  row: TimelineRow,
+  options: { readonly interThread: boolean; readonly isPhoneTier: boolean },
+): string | null {
+  switch (row.kind) {
+    case "chapter":
+    case "turn-fold":
+    case "working":
+    case "pending-question":
+    case "usage-limit":
+    case "context-compaction":
+      return null;
+    case "model-switch":
+    case "context-handoff":
+    case "fork-origin":
+    case "integration-action":
+    case "usage-limit-resumed":
+      return options.isPhoneTier ? "pb-4" : "px-1 pb-[14px]";
+    case "attachments":
+      // The room above also holds the ring of a picked image.
+      return "px-1 pt-2.5 pb-[18px]";
+    case "user-input-exchange":
+      return "pb-[18px]";
+    case "work":
+      return isStepWorkRow(row, options.isPhoneTier) ? null : "pb-0.5";
+    case "html-render":
+      // A turn that ended on its page: the next one starts under it.
+      return row.forkFrom && !options.isPhoneTier ? "pb-[26px]" : "pb-[18px]";
+    case "work-toggle":
+      return "pb-2";
+    case "message":
+      if (row.steer) return "pb-4";
+      if (options.interThread) return "pb-[18px]";
+      if (row.message.role === "user") return null;
+      if (row.message.role === "assistant" && !row.showAssistantCopyButton) return "pb-2";
+      // The next turn starts under this.
+      return options.isPhoneTier ? "pb-4" : "pb-[26px]";
+    default:
+      return "pb-4";
+  }
 }
 
 function TimelineRowContent({ row }: { row: TimelineRow }) {
@@ -1522,7 +1686,8 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
   // object is local — it does not propagate through any context boundary.
   const ctx = { ...use(TimelineStableCtx), ...use(TimelineStreamingCtx) };
   const enteringMessageId = use(EnteringMessageIdCtx);
-  const enteringSteerIds = use(EnteringSteerIdsCtx);
+  const enteringUserMessageIds = use(EnteringUserMessageIdsCtx);
+  const foldMotion = use(TurnFoldMotionCtx);
   // Phone tier: long-press on a message bubble opens the message action
   // sheet with the same copy/revert actions as the desktop hover row.
   const isPhoneTier = usePresentationTier() === "phone";
@@ -1606,28 +1771,16 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
   return (
     <div
       className={cn(
-        row.kind === "work" || row.kind === "chapter"
-          ? row.kind === "chapter"
-            ? null
-            : "pb-0.5"
-          : row.kind === "work-toggle" ||
-              row.kind === "html-render" ||
-              (row.kind === "message" &&
-                row.message.role === "assistant" &&
-                !row.showAssistantCopyButton)
-            ? "pb-2"
-            : "pb-4",
+        timelineRowSpacing(row, { interThread: interThread !== null, isPhoneTier }),
         highlightable
           ? "scroll-mt-12 rounded-xl transition-[background-color,box-shadow] duration-500"
           : null,
         isHighlightedMessage ? "bg-primary/10 ring-1 ring-primary/30" : null,
-        (row.kind === "message" && row.message.role === "assistant") ||
-          (row.kind === "html-render" && row.forkFrom !== undefined)
-          ? "group/assistant"
-          : null,
         row.kind === "message" && row.message.id === enteringMessageId
           ? "worktree-setup-enter"
-          : null,
+          : enteringUserMessageIds.has(row.id) && row.kind === "message" && row.steer === undefined
+            ? "timeline-send"
+            : null,
       )}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
@@ -1635,9 +1788,26 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
       data-message-highlighted={isHighlightedMessage ? "true" : undefined}
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      {row.kind === "work" && <WorkGroupSection groupedEntries={row.groupedEntries} />}
+      {row.kind === "work" && (
+        // One tree with and without a fold: agents keep their state when their batch joins it.
+        <TurnWorkFold
+          motion={
+            row.foldTurnId === undefined ? null : (foldMotion.moving.get(row.foldTurnId) ?? null)
+          }
+        >
+          <div className={isStepWorkRow(row, isPhoneTier) ? "px-1 pb-[14px]" : undefined}>
+            <WorkGroupSection groupedEntries={row.groupedEntries} />
+          </div>
+        </TurnWorkFold>
+      )}
       {row.kind === "work-toggle" && <WorkGroupToggleTimelineRow row={row} />}
-      {row.kind === "turn-fold" && <TurnFoldTimelineRow row={row} />}
+      {row.kind === "turn-fold" && (
+        <TurnFoldRow
+          row={row}
+          routeThreadKey={ctx.routeThreadKey}
+          entering={foldMotion.settled.has(row.turnId)}
+        />
+      )}
       {row.kind === "chapter" && (
         <WorkChapterRow
           row={row}
@@ -1647,14 +1817,42 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           environmentId={ctx.activeThreadEnvironmentId}
           skills={ctx.skills}
           searchHighlight={chapterSearchHighlight}
-          smoothStreaming={ctx.smoothAssistantText}
-          renderEntryPanel={renderChapterEntryPanel}
+          revealLedger={ctx.revealLedger}
+          foldMotion={foldMotion.moving.get(row.turnId) ?? null}
         />
       )}
 
       {row.kind === "context-compaction" && (
-        <ContextCompactionMarkerRow createdAt={row.createdAt} label={row.marker.label} />
+        <TurnWorkFold
+          motion={
+            row.foldTurnId === undefined ? null : (foldMotion.moving.get(row.foldTurnId) ?? null)
+          }
+        >
+          <ContextCompactionRow
+            betweenTurns={!isPhoneTier && !row.live && row.foldTurnId === undefined}
+            row={row}
+            timestamp={formatTimestamp(row.createdAt, ctx.timestampFormat)}
+            markdownCwd={ctx.markdownCwd}
+            environmentId={ctx.activeThreadEnvironmentId}
+          />
+        </TurnWorkFold>
       )}
+
+      {row.kind === "attachments" && (
+        <TimelineAttachments
+          sources={row.sources}
+          pendingImages={row.pendingImages}
+          environmentId={ctx.activeThreadEnvironmentId}
+          threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+          onImageExpand={ctx.onImageExpand}
+        />
+      )}
+
+      {row.kind === "pending-question" && <PendingQuestionTimelineRow />}
+
+      {row.kind === "usage-limit" && <UsageLimitRow />}
+
+      {row.kind === "usage-limit-resumed" && <UsageLimitResumedRow resetAt={row.resetAt} />}
 
       {row.kind === "context-handoff" && (
         <ContextHandoffMarkerRow
@@ -1688,6 +1886,8 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
           environmentId={ctx.activeThreadEnvironmentId}
           threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
           onReplyToDelegation={ctx.onReplyToDelegation}
+          entering={enteringUserMessageIds.has(row.id)}
+          steer={row.steer}
         />
       ) : null}
 
@@ -1730,7 +1930,13 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
         interThread === null &&
         (!agentFold || agentFoldOpen) &&
         (() => {
-          const userImages = row.message.attachments ?? [];
+          const attachments = row.message.attachments ?? [];
+          // The frozen phone tier keeps its images in the bubble.
+          const sentImages = isPhoneTier ? [] : attachments.filter(isChatImageAttachment);
+          const bubbleAttachments =
+            sentImages.length === 0
+              ? attachments
+              : attachments.filter((attachment) => !isChatImageAttachment(attachment));
           const textPreview = messageTextPreviewProps(
             row,
             ctx.activeThreadEnvironmentId,
@@ -1740,18 +1946,28 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
             row.message.text,
             isPhoneTier ? "phone" : "desktop",
           );
+          // The pages it is about head the message.
+          const { about, text, quotes } = splitPageReferences(
+            displayedUserMessage.visibleText,
+            displayedUserMessage.quotes,
+          );
           const terminalContexts = displayedUserMessage.contexts;
           const fileReferences = displayedUserMessage.fileReferences;
           const browserElements = displayedUserMessage.browserElements;
           const hasUserMessageBody =
-            displayedUserMessage.visibleText.trim().length > 0 ||
-            terminalContexts.length > 0 ||
-            displayedUserMessage.quotes.length > 0;
+            text.trim().length > 0 || terminalContexts.length > 0 || quotes.length > 0;
+          const hasBubble =
+            sentImages.length === 0 ||
+            hasUserMessageBody ||
+            bubbleAttachments.length > 0 ||
+            fileReferences.length > 0 ||
+            browserElements.length > 0 ||
+            textPreview !== null;
           const canRevertAgentWork = typeof row.revertTurnCount === "number";
           const startedBy = startingIntegrationOf(row.message);
           const steerJoin = row.steer;
           return (
-            <UserMessageFrame join={steerJoin} entering={enteringSteerIds.has(row.id)}>
+            <UserMessageFrame join={steerJoin} entering={enteringUserMessageIds.has(row.id)}>
               <div
                 className={cn(
                   "group flex min-w-0 max-w-[80%] flex-col items-end",
@@ -1759,79 +1975,102 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                 )}
               >
                 {startedBy ? <StartedByIntegration integration={startedBy} /> : null}
+                {sentImages.length > 0 ? (
+                  <div
+                    className={cn(hasBubble && "mb-1.5")}
+                    {...(hasBubble ? {} : messageLongPress)}
+                  >
+                    <SentImages
+                      images={sentImages}
+                      messageId={row.message.id}
+                      onImageExpand={ctx.onImageExpand}
+                      environmentId={ctx.activeThreadEnvironmentId}
+                      threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+                    />
+                  </div>
+                ) : null}
+                {about.map((title) => (
+                  <p
+                    key={title}
+                    className="mb-1.5 flex max-w-full items-center gap-1.5 px-1 text-xs leading-[18px] text-muted-foreground"
+                    data-message-about-page="true"
+                  >
+                    <AppWindowIcon aria-hidden className="size-3.5 shrink-0" />
+                    <span className="min-w-0 truncate">About {title}</span>
+                  </p>
+                ))}
+                {hasBubble ? (
+                  <div
+                    data-user-message-bubble="true"
+                    className="relative rounded-[20px] bg-foreground/7 px-[15px] py-[9px]"
+                    {...messageLongPress}
+                  >
+                    <MessageAttachments
+                      attachments={bubbleAttachments}
+                      variant="user"
+                      onImageExpand={ctx.onImageExpand}
+                      environmentId={ctx.activeThreadEnvironmentId}
+                      threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+                      messageId={row.message.id}
+                    />
+                    {fileReferences.length > 0 || browserElements.length > 0 ? (
+                      <div
+                        className={cn("flex flex-wrap gap-1", hasUserMessageBody && "mb-1")}
+                        data-user-message-file-references="true"
+                      >
+                        {browserElements.map((element) => (
+                          <BrowserElementChip
+                            key={browserElementReferenceKey(element)}
+                            element={element}
+                          />
+                        ))}
+                        {fileReferences.map((reference) => (
+                          <FileReferenceChip
+                            key={fileReferenceKey(reference)}
+                            reference={reference}
+                            theme={ctx.resolvedTheme}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                    {hasUserMessageBody && (
+                      <QuoteCitationContext
+                        value={
+                          isPhoneTier
+                            ? null
+                            : {
+                                quotes,
+                                currentThreadKey: ctx.routeThreadKey,
+                              }
+                        }
+                      >
+                        <UserMessageQuotes text={text} quotes={quotes}>
+                          <UserMessageBody
+                            cwd={ctx.markdownCwd}
+                            environmentId={ctx.activeThreadEnvironmentId}
+                            text={text}
+                            terminalContexts={terminalContexts}
+                            skills={ctx.skills}
+                            searchHighlight={messageSearchHighlight}
+                          />
+                        </UserMessageQuotes>
+                      </QuoteCitationContext>
+                    )}
+                    {textPreview ? <MessageTextPreviewSlot {...textPreview} /> : null}
+                  </div>
+                ) : null}
                 <div
                   className={cn(
-                    "relative rounded-2xl rounded-br-sm px-3 py-2 transition-[background-color,box-shadow] duration-200",
-                    steerJoin
-                      ? // Quieter than a message that starts a turn: this one joins work in flight.
-                        "bg-foreground/5 ring-1 ring-foreground/8 group-hover:bg-foreground/8"
-                      : "bg-foreground/8 shadow-md/5 group-hover:bg-foreground/10 group-hover:shadow-lg/8",
+                    "flex items-end justify-end gap-2",
+                    steerJoin ? "h-[24px]" : "h-[18px]",
                   )}
-                  {...messageLongPress}
                 >
-                  <MessageAttachments
-                    attachments={userImages}
-                    variant="user"
-                    onImageExpand={ctx.onImageExpand}
-                    environmentId={ctx.activeThreadEnvironmentId}
-                    threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
-                    messageId={row.message.id}
-                  />
-                  {fileReferences.length > 0 || browserElements.length > 0 ? (
-                    <div
-                      className={cn("flex flex-wrap gap-1", hasUserMessageBody && "mb-1")}
-                      data-user-message-file-references="true"
-                    >
-                      {browserElements.map((element) => (
-                        <BrowserElementChip
-                          key={browserElementReferenceKey(element)}
-                          element={element}
-                        />
-                      ))}
-                      {fileReferences.map((reference) => (
-                        <FileReferenceChip
-                          key={fileReferenceKey(reference)}
-                          reference={reference}
-                          theme={ctx.resolvedTheme}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  {hasUserMessageBody && (
-                    <QuoteCitationContext
-                      value={
-                        isPhoneTier
-                          ? null
-                          : {
-                              quotes: displayedUserMessage.quotes,
-                              currentThreadKey: ctx.routeThreadKey,
-                            }
-                      }
-                    >
-                      <UserMessageQuotes
-                        text={displayedUserMessage.visibleText}
-                        quotes={displayedUserMessage.quotes}
-                      >
-                        <UserMessageBody
-                          cwd={ctx.markdownCwd}
-                          environmentId={ctx.activeThreadEnvironmentId}
-                          text={displayedUserMessage.visibleText}
-                          terminalContexts={terminalContexts}
-                          skills={ctx.skills}
-                          searchHighlight={messageSearchHighlight}
-                        />
-                      </UserMessageQuotes>
-                    </QuoteCitationContext>
-                  )}
-                  {textPreview ? <MessageTextPreviewSlot {...textPreview} /> : null}
-                </div>
-                <div className="mt-1 flex items-center justify-end gap-2">
-                  <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 phone:opacity-100">
+                  <div className="-mt-0.5 flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 phone:opacity-100">
                     {displayedUserMessage.copyText &&
                       (textPreview ? (
                         <MessageTextPreviewSlot
                           {...textPreview}
-                          className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
+                          className={BUBBLE_ACTION_BUTTON_CLASS_NAME}
                           toCopyText={userMessageCopyText}
                         />
                       ) : (
@@ -1839,7 +2078,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                           text={displayedUserMessage.copyText}
                           size="icon-xs"
                           variant="ghost"
-                          className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
+                          className={BUBBLE_ACTION_BUTTON_CLASS_NAME}
                           ariaLabel="Copy message"
                         />
                       ))}
@@ -1848,7 +2087,7 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                         type="button"
                         size="icon-xs"
                         variant="ghost"
-                        className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
+                        className={BUBBLE_ACTION_BUTTON_CLASS_NAME}
                         disabled={ctx.isRevertingCheckpoint || ctx.isWorking}
                         onClick={() => ctx.onRevertUserMessage(row.message.id)}
                         title={EDIT_FROM_HERE_COPY.action}
@@ -1859,18 +2098,21 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                     )}
                   </div>
                   <UserMessageMeta messageId={row.message.id}>
-                    <p className="flex items-center justify-end gap-1 text-right text-[11px] text-muted-foreground/50">
-                      {steerJoin ? (
-                        <CornerDownRightIcon
-                          className="size-3 text-muted-foreground/60"
-                          aria-hidden
-                        />
-                      ) : null}
-                      <span>
-                        {row.message.dispatchMode === "steer" ? "Steered · " : ""}
-                        {formatTimestamp(row.message.createdAt, ctx.timestampFormat)}
+                    {steerJoin ? (
+                      <span
+                        title={formatTimestamp(row.message.createdAt, ctx.timestampFormat)}
+                        data-steered-at={row.message.createdAt}
+                      >
+                        <SteeredMessageNote join={steerJoin} />
                       </span>
-                    </p>
+                    ) : (
+                      <p className="text-right text-[11px] text-muted-foreground/50 opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 phone:opacity-100">
+                        <span title={formatTimestamp(row.message.createdAt, ctx.timestampFormat)}>
+                          {row.message.dispatchMode === "steer" ? "Steered · " : ""}
+                          {formatShortTimestamp(row.message.createdAt, ctx.timestampFormat)}
+                        </span>
+                      </p>
+                    )}
                   </UserMessageMeta>
                 </div>
               </div>
@@ -1896,10 +2138,15 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
             ctx.onForkFromMessage !== undefined && !isPhoneTier && !assistantResponseStillInProgress
               ? row.forkFrom
               : undefined;
-          const canForkReply = forkFrom !== undefined;
+          const canCopy = assistantCopyState.visible;
+          const messageMeta = formatMessageMeta(
+            row.message.createdAt,
+            formatElapsed(row.durationStart, row.message.completedAt),
+            ctx.timestampFormat,
+          );
           return (
             <>
-              <div className="min-w-0 px-1 py-0.5" {...messageLongPress}>
+              <div className="min-w-0 px-1" {...messageLongPress}>
                 <div
                   tabIndex={-1}
                   data-selection-message-id={
@@ -1908,100 +2155,137 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
                 >
                   <StreamedMessageMarkdown
                     routeThreadKey={ctx.routeThreadKey}
-                    streamingMessageId={row.message.streaming ? row.message.id : null}
+                    message={row.message}
                     allowTerminalInsertion
                     text={messageText}
                     cwd={ctx.markdownCwd}
                     environmentId={ctx.activeThreadEnvironmentId}
                     isStreaming={assistantResponseStillInProgress}
-                    smoothStreaming={ctx.smoothAssistantText}
+                    revealLedger={ctx.revealLedger}
                     skills={ctx.skills}
                     searchHighlight={messageSearchHighlight}
                   />
                 </div>
                 {textPreview ? <MessageTextPreviewSlot {...textPreview} /> : null}
-                <MessageAttachments
-                  attachments={row.message.attachments ?? []}
-                  onImageExpand={ctx.onImageExpand}
-                  environmentId={ctx.activeThreadEnvironmentId}
-                  threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
-                  messageId={row.message.id}
-                  messageRole={row.message.role}
-                />
-                {!assistantResponseStillInProgress && row.turnHtmlRenders && (
-                  <HtmlRenderCards
+                {isPhoneTier ? (
+                  <MessageAttachments
+                    attachments={row.message.attachments ?? []}
+                    onImageExpand={ctx.onImageExpand}
                     environmentId={ctx.activeThreadEnvironmentId}
                     threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
-                    renders={row.turnHtmlRenders}
-                    appearance={ctx.resolvedTheme}
-                    // A turn's pages are on this thread's agent's messages.
-                    onAgentMessages
+                    messageId={row.message.id}
+                    messageRole={row.message.role}
                   />
-                )}
-                {!assistantResponseStillInProgress && (
-                  <AssistantChangedFilesSection
-                    turnSummary={row.assistantTurnDiffSummary}
-                    undoTurnCount={row.assistantUndoTurnCount}
-                    routeThreadKey={ctx.routeThreadKey}
-                    resolvedTheme={ctx.resolvedTheme}
-                    openDiffTurnId={ctx.openDiffTurnId}
-                    onOpenTurnDiff={ctx.onOpenTurnDiff}
-                    onCloseDiff={ctx.onCloseDiff}
-                  />
-                )}
-                <div className="mt-1.5 flex items-center gap-2">
-                  <p className="text-[10px] text-muted-foreground/30">
-                    {row.message.streaming ? (
-                      <LiveMessageMeta
-                        createdAt={row.message.createdAt}
-                        durationStart={row.durationStart}
-                        timestampFormat={ctx.timestampFormat}
-                      />
-                    ) : (
-                      formatMessageMeta(
-                        row.message.createdAt,
-                        formatElapsed(row.durationStart, row.message.completedAt),
-                        ctx.timestampFormat,
-                      )
-                    )}
-                  </p>
-                  {assistantCopyState.visible || canForkReply ? (
-                    <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[data-reading=true]]:opacity-100 phone:opacity-100">
-                      {assistantCopyState.visible && !row.message.streaming && !isPhoneTier ? (
-                        <ReadAloudButton
-                          messageKey={readAloudKey(ctx.routeThreadKey, row.message.id)}
-                          markdown={assistantCopyState.text ?? ""}
-                          className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
-                        />
-                      ) : null}
-                      {assistantCopyState.visible ? (
-                        textPreview ? (
-                          <MessageTextPreviewSlot
-                            {...textPreview}
-                            className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
-                            ariaLabel="Copy response"
-                            toCopyText={identityText}
+                ) : row.message.attachments?.length ? (
+                  <div className="mt-3">
+                    <TimelineAttachments
+                      sources={[
+                        { messageId: row.message.id, attachments: row.message.attachments },
+                      ]}
+                      pendingImages={0}
+                      environmentId={ctx.activeThreadEnvironmentId}
+                      threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+                      onImageExpand={ctx.onImageExpand}
+                    />
+                  </div>
+                ) : null}
+                {/* The frozen phone tier keeps its foot: there at once, with the turn's time. */}
+                <AfterReveal
+                  messageId={row.message.id}
+                  revealLedger={ctx.revealLedger}
+                  immediate={isPhoneTier}
+                >
+                  {(justRevealed) => {
+                    const entering =
+                      justRevealed ||
+                      (row.message.turnId != null && foldMotion.settled.has(row.message.turnId));
+                    return (
+                      <>
+                        {!assistantResponseStillInProgress && row.turnHtmlRenders && (
+                          <HtmlRenderCards
+                            environmentId={ctx.activeThreadEnvironmentId}
+                            threadId={parseScopedThreadKey(ctx.routeThreadKey)?.threadId}
+                            renders={row.turnHtmlRenders}
+                            large={!isPhoneTier}
+                            entering={entering}
+                            appearance={ctx.resolvedTheme}
+                            // A turn's pages are on this thread's agent's messages.
+                            onAgentMessages
                           />
-                        ) : (
-                          <MessageCopyButton
-                            text={assistantCopyState.text ?? ""}
-                            size="icon-xs"
-                            variant="ghost"
-                            className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
-                            ariaLabel="Copy response"
+                        )}
+                        {!assistantResponseStillInProgress && (
+                          <ChangedFilesLine
+                            turnSummary={row.assistantTurnDiffSummary}
+                            undoTurnCount={row.assistantUndoTurnCount}
+                            undoDisabled={ctx.isRevertingCheckpoint}
+                            routeThreadKey={ctx.routeThreadKey}
+                            openDiffTurnId={ctx.openDiffTurnId}
+                            entering={entering}
+                            onOpenTurnDiff={ctx.onOpenTurnDiff}
+                            onCloseDiff={ctx.onCloseDiff}
+                            onUndoTurn={ctx.onUndoTurn}
                           />
-                        )
-                      ) : null}
-                      {forkFrom ? (
-                        <ForkFromReplyButton
-                          request={forkFrom}
-                          disabled={ctx.isRevertingCheckpoint}
-                          onFork={ctx.onForkFromMessage}
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
+                        )}
+                        <div
+                          className={cn(
+                            "mt-2.5 flex h-[18px] items-center text-xs text-muted-foreground/80 tabular-nums",
+                            entering && "timeline-rise",
+                          )}
+                        >
+                          {canCopy || forkFrom ? (
+                            <div className="mr-[5px] -ml-[5px] flex items-center">
+                              {canCopy ? (
+                                textPreview ? (
+                                  <MessageTextPreviewSlot
+                                    {...textPreview}
+                                    className={REPLY_ACTION_BUTTON_CLASS_NAME}
+                                    ariaLabel="Copy response"
+                                    toCopyText={identityText}
+                                  />
+                                ) : (
+                                  <MessageCopyButton
+                                    text={assistantCopyState.text ?? ""}
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    className={REPLY_ACTION_BUTTON_CLASS_NAME}
+                                    ariaLabel="Copy response"
+                                  />
+                                )
+                              ) : null}
+                              {forkFrom ? (
+                                <ForkFromReplyButton
+                                  request={forkFrom}
+                                  disabled={ctx.isRevertingCheckpoint}
+                                  onFork={ctx.onForkFromMessage}
+                                />
+                              ) : null}
+                              {canCopy && !row.message.streaming && !isPhoneTier ? (
+                                <ReadAloudButton
+                                  messageKey={readAloudKey(ctx.routeThreadKey, row.message.id)}
+                                  markdown={assistantCopyState.text ?? ""}
+                                  className={REPLY_ACTION_BUTTON_CLASS_NAME}
+                                />
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {row.message.streaming ? (
+                            <LiveMessageMeta
+                              createdAt={row.message.createdAt}
+                              durationStart={row.durationStart}
+                              timestampFormat={ctx.timestampFormat}
+                            />
+                          ) : (
+                            <span title={messageMeta}>
+                              {isPhoneTier
+                                ? messageMeta
+                                : formatShortTimestamp(row.message.createdAt, ctx.timestampFormat)}
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    );
+                  }}
+                </AfterReveal>
               </div>
             </>
           );
@@ -2037,19 +2321,24 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
             ctx.activeTurnId !== null &&
             row.assistantTurnDiffSummary?.turnId === ctx.activeTurnId
           ) && (
-            <AssistantChangedFilesSection
+            <ChangedFilesLine
               turnSummary={row.assistantTurnDiffSummary}
               undoTurnCount={row.assistantUndoTurnCount}
+              undoDisabled={ctx.isRevertingCheckpoint}
               routeThreadKey={ctx.routeThreadKey}
-              resolvedTheme={ctx.resolvedTheme}
               openDiffTurnId={ctx.openDiffTurnId}
+              entering={
+                row.assistantTurnDiffSummary !== undefined &&
+                foldMotion.settled.has(row.assistantTurnDiffSummary.turnId)
+              }
               onOpenTurnDiff={ctx.onOpenTurnDiff}
               onCloseDiff={ctx.onCloseDiff}
+              onUndoTurn={ctx.onUndoTurn}
             />
           )}
           {/* A turn that ended on its pages forks from here (never on the frozen phone tier). */}
           {row.forkFrom && ctx.onForkFromMessage && !isPhoneTier ? (
-            <div className="mt-1.5 flex items-center gap-1.5 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100">
+            <div className="mt-2.5 -ml-[5px] flex items-center">
               <ForkFromReplyButton
                 request={row.forkFrom}
                 disabled={ctx.isRevertingCheckpoint}
@@ -2065,81 +2354,17 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
   );
 }
 
-// The settled turn's disclosure and its live twin share one label tone and
-// size, so a turn folding shut is a status change rather than a change of
-// shape. While the turn runs, the provider's mark sits beside it.
-const TURN_FOLD_LABEL_CLASS_NAME = "text-[13px] text-muted-foreground/70 tabular-nums";
-
-function TurnFoldMark({ running }: { running: boolean }) {
-  const { providerDriverKind } = use(TimelineStableCtx);
-  if (!running) return null;
-  const Mark = providerDriverKind ? PROVIDER_ICON_BY_PROVIDER[providerDriverKind] : undefined;
-  return Mark ? <Mark aria-hidden className="size-3.5 shrink-0" /> : null;
+function PendingQuestionTimelineRow() {
+  const pending = use(PendingQuestionCtx);
+  return pending ? (
+    <PendingQuestionRow key={pendingQuestionKey(pending.prompt)} {...pending} />
+  ) : null;
 }
 
-function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
-  const { routeThreadKey } = use(TimelineStableCtx);
-  const setExpanded = useUiStateStore((store) => store.setThreadTurnFoldExpanded);
-  const running = row.status === "running";
-
-  return (
-    <div className="pt-1 pb-1" data-turn-fold-status={row.status}>
-      <button
-        type="button"
-        aria-expanded={row.expanded}
-        onClick={() => setExpanded(routeThreadKey, row.foldId, !row.expanded)}
-        className={cn(
-          TURN_FOLD_LABEL_CLASS_NAME,
-          "-mx-2 flex h-[30px] w-[calc(100%+1rem)] cursor-pointer select-none items-center gap-2 rounded-lg px-2 text-left transition-colors duration-200 hover:bg-accent/50 hover:text-muted-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        )}
-      >
-        <TurnFoldMark running={running} />
-        <span className="min-w-0 truncate">
-          {running ? (
-            <>
-              Working
-              {row.durationStart ? (
-                <>
-                  {" for "}
-                  <WorkingTimer createdAt={row.durationStart} />
-                </>
-              ) : null}
-            </>
-          ) : (
-            (row.label ?? "Worked")
-          )}
-        </span>
-        <DisclosureChevron open={row.expanded} className="size-3 text-muted-foreground/55" />
-      </button>
-    </div>
-  );
-}
-
-/**
- * The live twin of a settled turn's "Worked for …" disclosure before anything
- * has streamed: the same header counting up, over a "Thinking" line so an agent
- * that has not emitted yet reads as busy.
- */
 function PendingWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
   const worktreeSetup = use(WorktreeSetupTimelineCtx);
   if (worktreeSetup) return <WorktreeLaunchWorkingRow row={row} setup={worktreeSetup} />;
-  return (
-    <div className="pt-1 pb-2">
-      <div className={cn(TURN_FOLD_LABEL_CLASS_NAME, "flex h-[30px] items-center gap-2")}>
-        <TurnFoldMark running />
-        <span>
-          Working
-          {row.createdAt ? (
-            <>
-              {" for "}
-              <WorkingTimer createdAt={row.createdAt} />
-            </>
-          ) : null}
-        </span>
-      </div>
-      <div className="flex h-[30px] items-center text-[13px] font-medium">Thinking</div>
-    </div>
-  );
+  return <PendingTurnRow startedAt={row.createdAt} />;
 }
 
 // A thread view that mounts this soon after the hand-off (it replaces the
@@ -2290,28 +2515,22 @@ function WorktreeLaunchWorkingRow({
       : showsSetup
         ? "Setting up worktree…"
         : "Working";
-  const mark = failed ? "failed" : showsSetup ? "fork" : "provider";
+  const mark = failed ? "failed" : showsSetup ? "fork" : null;
   const chip = showsSetup ? null : resolveWorktreeSetupScriptChip(launch);
 
   return (
     <div
-      className="pt-1 pb-2"
+      className="px-1 pb-[14px]"
       data-testid="worktree-setup-row"
       data-worktree-launch-phase={launch.phase}
     >
-      <div
-        className={cn(
-          TURN_FOLD_LABEL_CLASS_NAME,
-          "flex h-[30px] items-center gap-2",
-          failed && "text-destructive",
-        )}
-      >
-        <span className="worktree-setup-mark relative grid size-4 shrink-0 place-items-center">
+      <div className={cn(TURN_HEADER_CLASS_NAME, failed && "text-destructive")}>
+        <span
+          className="worktree-setup-mark relative grid h-4 w-4 shrink-0 place-items-center"
+          data-gone={mark === null}
+        >
           <span data-shown={mark === "fork"} className="absolute grid place-items-center">
             <WorktreeForkGlyph />
-          </span>
-          <span data-shown={mark === "provider"} className="absolute grid place-items-center">
-            <TurnFoldMark running />
           </span>
           <span data-shown={mark === "failed"} className="absolute grid place-items-center">
             <SetupFailedGlyph size={14} />
@@ -2320,7 +2539,8 @@ function WorktreeLaunchWorkingRow({
         <span aria-live="polite" className="min-w-0">
           <RollingText text={label} />
           {!failed && row.createdAt ? (
-            <span className="ml-1.5 text-muted-foreground/50">
+            <span className="tabular-nums">
+              {" "}
               <WorkingTimer createdAt={row.createdAt} />
             </span>
           ) : null}
@@ -2351,9 +2571,11 @@ function WorktreeLaunchWorkingRow({
           </Button>
         </div>
       ) : (
-        <div className="flex h-[30px] items-center text-[13px] font-medium">
+        <div className="mt-2 h-6">
           {showsSetup ? null : (
-            <span className={cn(hadSetup && "worktree-setup-enter")}>Thinking</span>
+            <div className={cn(hadSetup && "worktree-setup-enter")}>
+              <ThinkingLine />
+            </div>
           )}
         </div>
       )}
@@ -2365,23 +2587,6 @@ function WorktreeLaunchWorkingRow({
 // Self-ticking labels update their own text nodes so elapsed-time display does
 // not create a React commit every second while a response is streaming.
 // ---------------------------------------------------------------------------
-
-/** Live "Working for Xs" label. */
-function WorkingTimer({ createdAt }: { createdAt: string }) {
-  const textRef = useRef<HTMLSpanElement>(null);
-  const initialText = formatWorkingTimerNow(createdAt);
-
-  useEffect(() => {
-    const updateText = (nowMs: number) => {
-      if (textRef.current) {
-        textRef.current.textContent = formatWorkingTimerNow(createdAt, nowMs);
-      }
-    };
-    return visibleSecondTicker.subscribe(updateText);
-  }, [createdAt]);
-
-  return <span ref={textRef}>{initialText}</span>;
-}
 
 /** Live timestamp + elapsed duration for a streaming assistant message. */
 function LiveMessageMeta({
@@ -2502,7 +2707,7 @@ const AgentSpawnCtaRow = memo(function AgentSpawnCtaRow(props: { workEntry: Time
   const agentPanelModel = use(TimelineAgentPanelCtx);
   const { routeThreadKey, onOpenAgents, onOpenAgent } = use(TimelineStableCtx);
   const expanded = useUiStateStore(
-    (store) => store.threadWorkEntryExpandedById[routeThreadKey]?.[workEntry.id] ?? false,
+    (store) => store.threadWorkEntryExpandedById[routeThreadKey]?.[workEntry.id],
   );
   const setExpanded = useUiStateStore((store) => store.setThreadWorkEntryExpanded);
   const onExpandedChange = useCallback(
@@ -2531,24 +2736,6 @@ function WorkGroupToggleTimelineRow({
 }) {
   const { routeThreadKey } = use(TimelineStableCtx);
   const setExpanded = useUiStateStore((store) => store.setThreadWorkGroupExpanded);
-  if (row.earlierSteps) {
-    // Styled like a live chapter's own "N steps done" toggle, which it
-    // continues one level up.
-    return (
-      <button
-        type="button"
-        aria-expanded={row.expanded}
-        onClick={() => setExpanded(routeThreadKey, row.groupId, !row.expanded)}
-        data-earlier-steps-toggle="true"
-        className="flex h-6 cursor-pointer items-center gap-1.5 rounded-sm text-[13px] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-      >
-        {row.expanded
-          ? "Hide earlier steps"
-          : `${row.hiddenCount} earlier ${row.hiddenCount === 1 ? "step" : "steps"}`}
-        <DisclosureChevron open={row.expanded} className="size-3" />
-      </button>
-    );
-  }
   const labelNoun = row.onlyToolEntries
     ? row.hiddenCount === 1
       ? "tool call"
@@ -2587,267 +2774,6 @@ function WorkGroupToggleTimelineRow({
   );
 }
 
-const ContextCompactionMarkerRow = memo(function ContextCompactionMarkerRow({
-  createdAt,
-  label,
-}: {
-  createdAt: string;
-  label: string;
-}) {
-  const { timestampFormat } = use(TimelineStableCtx);
-  const timestamp = formatTimestamp(createdAt, timestampFormat);
-
-  return (
-    <div className="flex items-center gap-3 py-1.5" aria-label={`${label} at ${timestamp}`}>
-      <span className="h-px flex-1 bg-border/55" />
-      <span className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border border-border/60 bg-muted/35 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground/75">
-        <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/35" />
-        <span className="truncate">{label}</span>
-        <span className="shrink-0 font-normal normal-case tracking-normal text-muted-foreground/45">
-          {timestamp}
-        </span>
-      </span>
-      <span className="h-px flex-1 bg-border/55" />
-    </div>
-  );
-});
-
-/** Subscribes directly to the UI state store for expand/collapse state,
- *  so toggling re-renders only this component — not the entire list. */
-const AssistantChangedFilesSection = memo(function AssistantChangedFilesSection({
-  turnSummary,
-  undoTurnCount,
-  routeThreadKey,
-  resolvedTheme,
-  openDiffTurnId,
-  onOpenTurnDiff,
-  onCloseDiff,
-}: {
-  turnSummary: TurnDiffSummary | undefined;
-  undoTurnCount: number | undefined;
-  routeThreadKey: string;
-  resolvedTheme: "light" | "dark";
-  openDiffTurnId: TurnId | null;
-  onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
-  onCloseDiff: () => void;
-}) {
-  if (!turnSummary) return null;
-  const checkpointFiles = turnSummary.files;
-  if (checkpointFiles.length === 0) return null;
-
-  return (
-    <AssistantChangedFilesSectionInner
-      turnSummary={turnSummary}
-      checkpointFiles={checkpointFiles}
-      undoTurnCount={undoTurnCount}
-      routeThreadKey={routeThreadKey}
-      resolvedTheme={resolvedTheme}
-      openDiffTurnId={openDiffTurnId}
-      onOpenTurnDiff={onOpenTurnDiff}
-      onCloseDiff={onCloseDiff}
-    />
-  );
-});
-
-/** Inner component that only mounts when there are actual changed files,
- *  so the store subscription is unconditional (no hooks after early return). */
-function AssistantChangedFilesSectionInner({
-  turnSummary,
-  checkpointFiles,
-  undoTurnCount,
-  routeThreadKey,
-  resolvedTheme,
-  openDiffTurnId,
-  onOpenTurnDiff,
-  onCloseDiff,
-}: {
-  turnSummary: TurnDiffSummary;
-  checkpointFiles: TurnDiffSummary["files"];
-  undoTurnCount: number | undefined;
-  routeThreadKey: string;
-  resolvedTheme: "light" | "dark";
-  openDiffTurnId: TurnId | null;
-  onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
-  onCloseDiff: () => void;
-}) {
-  const { onUndoTurn } = use(TimelineStableCtx);
-  const { isRevertingCheckpoint } = use(TimelineStreamingCtx);
-  const expanded = useUiStateStore(
-    (store) => store.threadChangedFilesExpandedById[routeThreadKey]?.[turnSummary.turnId] ?? true,
-  );
-  const setExpanded = useUiStateStore((store) => store.setThreadChangedFilesExpanded);
-  const [fileListExpanded, setFileListExpanded] = useState(false);
-
-  const summaryStat = summarizeTurnDiffStats(checkpointFiles);
-  const diffOpenForTurn = openDiffTurnId === turnSummary.turnId;
-  const editedFilesLabel = `Edited ${checkpointFiles.length} ${
-    checkpointFiles.length === 1 ? "file" : "files"
-  }`;
-  const visibleFiles = fileListExpanded
-    ? checkpointFiles
-    : checkpointFiles.slice(0, MAX_VISIBLE_CHANGED_FILES);
-  const overflowCount = checkpointFiles.length - visibleFiles.length;
-  const canUndo = undoTurnCount !== undefined;
-
-  return (
-    <div className="chat-final-diff-section mt-2 mb-1 overflow-hidden rounded-[0.65rem] border border-border/70">
-      <div
-        className={cn(
-          "flex items-center justify-between gap-3 bg-muted/40 px-3 py-1.5",
-          expanded && "border-b border-border/70",
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <FileDiffIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
-          <div className="min-w-0">
-            <div className="truncate text-[12px] text-foreground/92">{editedFilesLabel}</div>
-            {hasNonZeroStat(summaryStat) && (
-              <div className="text-[12px] tabular-nums">
-                <DiffStatLabel
-                  additions={summaryStat.additions}
-                  deletions={summaryStat.deletions}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {canUndo && (
-            <button
-              type="button"
-              data-changed-files-undo="true"
-              disabled={isRevertingCheckpoint}
-              className="flex items-center gap-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-              onClick={() => onUndoTurn(undoTurnCount)}
-            >
-              Undo
-              <Undo2Icon className="size-3" aria-hidden />
-            </button>
-          )}
-          <button
-            type="button"
-            className="text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-            onClick={() => {
-              if (diffOpenForTurn) {
-                onCloseDiff();
-                return;
-              }
-              onOpenTurnDiff(turnSummary.turnId, checkpointFiles[0]?.path);
-            }}
-          >
-            {diffOpenForTurn ? "Close diff" : "Review changes"}
-          </button>
-          <button
-            type="button"
-            data-scroll-anchor-ignore
-            aria-expanded={expanded}
-            aria-label={expanded ? "Collapse changed files list" : "Expand changed files list"}
-            className="inline-flex items-center justify-center rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-foreground/5 hover:text-foreground/80"
-            onClick={() => setExpanded(routeThreadKey, turnSummary.turnId, !expanded)}
-          >
-            <DisclosureChevron open={expanded} className="size-3.5" />
-          </button>
-        </div>
-      </div>
-      <DisclosureRegion open={expanded}>
-        {visibleFiles.length > WINDOW_FILE_ROWS_AFTER ? (
-          // "Show more" on a huge checkpoint renders only the rows in view.
-          <WindowedRows
-            rows={visibleFiles}
-            rowKey={changedFileRowKey}
-            renderRow={(file) => (
-              <ChangedFileRow
-                file={file}
-                first={file === visibleFiles[0]}
-                windowed
-                resolvedTheme={resolvedTheme}
-                onOpen={() => onOpenTurnDiff(turnSummary.turnId, file.path)}
-              />
-            )}
-            virtualized
-            rowStrideClassName={WINDOWED_CHANGED_FILE_ROW_HEIGHT_CLASS}
-          />
-        ) : (
-          visibleFiles.map((file, index) => (
-            <ChangedFileRow
-              key={file.path}
-              file={file}
-              first={index === 0}
-              resolvedTheme={resolvedTheme}
-              onOpen={() => onOpenTurnDiff(turnSummary.turnId, file.path)}
-            />
-          ))
-        )}
-        {overflowCount > 0 || fileListExpanded ? (
-          <button
-            type="button"
-            data-scroll-anchor-ignore
-            aria-expanded={fileListExpanded}
-            className="flex w-full items-center gap-1.5 border-t border-border/70 px-3 py-2 text-[12px] text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-            onClick={() => setFileListExpanded(!fileListExpanded)}
-          >
-            <DisclosureChevron open={fileListExpanded} className="size-3.5" />
-            <span>
-              {fileListExpanded
-                ? "Show less"
-                : `Show ${overflowCount} more ${overflowCount === 1 ? "file" : "files"}`}
-            </span>
-          </button>
-        ) : null}
-      </DisclosureRegion>
-    </div>
-  );
-}
-
-// A changed-file row's height with its divider, fixed so a windowed list can lay rows out.
-const WINDOWED_CHANGED_FILE_ROW_HEIGHT_CLASS = "h-[35px]";
-const changedFileRowKey = (file: TurnDiffSummary["files"][number]) => file.path;
-
-/** One file in the changed-files card: icon, path, and its own +N/-M. */
-function ChangedFileRow(props: {
-  file: TurnDiffSummary["files"][number];
-  /** The first row draws no divider above it. */
-  first: boolean;
-  /** In a windowed list, where every row is the same height. */
-  windowed?: boolean;
-  resolvedTheme: "light" | "dark";
-  onOpen: () => void;
-}) {
-  const { file, resolvedTheme, onOpen } = props;
-  const additions = file.additions ?? 0;
-  const deletions = file.deletions ?? 0;
-  const hasDiffStat = additions + deletions > 0;
-
-  return (
-    <button
-      type="button"
-      data-changed-file-row="true"
-      title={file.path}
-      className={cn(
-        "group/file-row flex w-full items-center gap-2 border-border/70 px-3 py-2 text-left transition-colors hover:bg-foreground/5",
-        !props.first && "border-t",
-        props.windowed && WINDOWED_CHANGED_FILE_ROW_HEIGHT_CLASS,
-      )}
-      onClick={onOpen}
-    >
-      <VscodeEntryIcon
-        pathValue={file.path}
-        kind="file"
-        theme={resolvedTheme}
-        className="size-4 shrink-0 opacity-80"
-      />
-      <span className="truncate text-[12px] text-foreground/88 underline-offset-2 group-hover/file-row:underline">
-        {file.path}
-      </span>
-      {hasDiffStat && (
-        <span className="ml-auto shrink-0 text-[12px] tabular-nums">
-          <DiffStatLabel additions={additions} deletions={deletions} />
-        </span>
-      )}
-    </button>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Leaf components
 // ---------------------------------------------------------------------------
@@ -2872,13 +2798,13 @@ const ForkFromReplyButton = memo(function ForkFromReplyButton(props: {
             type="button"
             size="icon-xs"
             variant="ghost"
-            className={MESSAGE_ACTION_BUTTON_CLASS_NAME}
+            className={REPLY_ACTION_BUTTON_CLASS_NAME}
             disabled={props.disabled}
             aria-label={THREAD_FORK_COPY.action}
             data-fork-from-message={messageId}
             onClick={(event) => onFork(request, event.currentTarget)}
           >
-            <GitForkIcon className="size-3" aria-hidden />
+            <GitForkIcon className="size-3.5" aria-hidden />
           </Button>
         }
       />
@@ -2980,14 +2906,16 @@ const UserMessageBody = memo(function UserMessageBody(props: {
             ))}
           </div>
         ) : null}
-        <ChatMarkdown
-          allowTerminalInsertion
-          text={props.text}
-          cwd={props.cwd}
-          environmentId={props.environmentId}
-          skills={props.skills}
-          searchHighlight={props.searchHighlight}
-        />
+        <div className="timeline-text">
+          <ChatMarkdown
+            allowTerminalInsertion
+            text={props.text}
+            cwd={props.cwd}
+            environmentId={props.environmentId}
+            skills={props.skills}
+            searchHighlight={props.searchHighlight}
+          />
+        </div>
       </>
     );
   }
@@ -3057,7 +2985,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
         return (
           <div
             dir={direction}
-            className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+            className="timeline-text whitespace-pre-wrap wrap-anywhere text-foreground"
           >
             {inlineNodes}
           </div>
@@ -3097,7 +3025,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     return (
       <div
         dir={direction}
-        className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+        className="timeline-text whitespace-pre-wrap wrap-anywhere text-foreground"
       >
         {inlineNodes}
       </div>
@@ -3111,7 +3039,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   return (
     <div
       dir={direction}
-      className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground"
+      className="timeline-text whitespace-pre-wrap wrap-anywhere text-foreground"
     >
       <SkillInlineText
         text={props.text}
@@ -3201,33 +3129,6 @@ function resolveAssistantRowCopyState(
     showCopyButton: row.showAssistantCopyButton,
     streaming: resolveAssistantRowInProgress(row, ctx),
   });
-}
-
-function formatWorkingTimer(startIso: string, endIso: string): string | null {
-  const startedAtMs = Date.parse(startIso);
-  const endedAtMs = Date.parse(endIso);
-  if (!Number.isFinite(startedAtMs) || !Number.isFinite(endedAtMs)) {
-    return null;
-  }
-
-  const elapsedSeconds = Math.max(0, Math.floor((endedAtMs - startedAtMs) / 1000));
-  if (elapsedSeconds < 60) {
-    return `${elapsedSeconds}s`;
-  }
-
-  const hours = Math.floor(elapsedSeconds / 3600);
-  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
-  const seconds = elapsedSeconds % 60;
-
-  if (hours > 0) {
-    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  }
-
-  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-}
-
-function formatWorkingTimerNow(startIso: string, nowMs: number = Date.now()): string {
-  return formatWorkingTimer(startIso, new Date(nowMs).toISOString()) ?? "0s";
 }
 
 function formatLiveMessageMetaNow(
@@ -3591,8 +3492,6 @@ const FileEditWorkEntryRow = memo(function FileEditWorkEntryRow(props: {
 // the panel below carries the Activity card and the command transcript.
 // ---------------------------------------------------------------------------
 
-const ANSI_SGR_RE = new RegExp(String.raw`\u001b\[[0-9;]*m`, "g");
-
 function workEntryExpandPanelId(entryId: string): string {
   return `work-entry-panel:${entryId}`;
 }
@@ -3675,16 +3574,11 @@ const WorkEntryExpandedPanel = memo(function WorkEntryExpandedPanel(props: {
   const { activeThreadEnvironmentId, markdownCwd, routeThreadKey, timestampFormat } =
     use(TimelineStableCtx);
   const inputLine = workEntryRawCommand(workEntry);
-  // A window sends large tool payloads as previews; the panel reads the stored one.
-  const fullOutput = useActivityPayloadOutput({
-    environmentId: activeThreadEnvironmentId,
-    threadId: parseScopedThreadKey(routeThreadKey)?.threadId ?? null,
-    activityId: workEntry.outputPreviewActivityId ?? null,
-    payloadBytes: workEntry.outputPreviewBytes ?? null,
-  });
-  const output = fullOutput.output ?? workEntry.output;
-  const exitCode = fullOutput.status === "loaded" ? (fullOutput.exitCode ?? undefined) : undefined;
-  const cleanedOutput = output ? output.replace(ANSI_SGR_RE, "") : "";
+  const {
+    fullOutput,
+    output: cleanedOutput,
+    exitCode,
+  } = useWorkEntryOutput(workEntry, activeThreadEnvironmentId, routeThreadKey);
   const hasOutput = cleanedOutput.length > 0;
   // The collapsed row truncates its detail behind a hover tooltip, which taps
   // cannot reach; the panel carries the full text so it stays available.
@@ -3709,7 +3603,7 @@ const WorkEntryExpandedPanel = memo(function WorkEntryExpandedPanel(props: {
 
       {inputLine || hasOutput ? (
         <ChatMarkdown
-          text={buildShellTranscriptFence(inputLine, cleanedOutput, exitCode ?? workEntry.exitCode)}
+          text={buildShellTranscriptFence(inputLine, cleanedOutput, exitCode)}
           cwd={markdownCwd}
           environmentId={activeThreadEnvironmentId}
           isStreaming={false}
@@ -3721,52 +3615,6 @@ const WorkEntryExpandedPanel = memo(function WorkEntryExpandedPanel(props: {
     </div>
   );
 });
-
-/** How complete the panel's output is, when the window only sent a preview of it. */
-function WorkEntryOutputStatus(props: { fullOutput: ActivityPayloadOutput }) {
-  const { fullOutput } = props;
-  if (fullOutput.status === "loading") {
-    return (
-      <p
-        data-work-entry-output-status="loading"
-        className="text-[11px] italic text-muted-foreground/45"
-      >
-        Loading full output…
-      </p>
-    );
-  }
-  if (fullOutput.status === "error") {
-    return (
-      <p
-        data-work-entry-output-status="error"
-        className="flex items-center gap-2 text-[11px] text-muted-foreground/60"
-      >
-        <span>Showing a preview. The full output could not be loaded.</span>
-        <button
-          type="button"
-          className="rounded px-1 text-foreground/80 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-          onClick={(event) => {
-            event.stopPropagation();
-            fullOutput.retry();
-          }}
-        >
-          Retry
-        </button>
-      </p>
-    );
-  }
-  if (fullOutput.status === "loaded" && fullOutput.truncated) {
-    return (
-      <p
-        data-work-entry-output-status="truncated"
-        className="text-[11px] italic text-muted-foreground/45"
-      >
-        This output is too large to show in full.
-      </p>
-    );
-  }
-  return null;
-}
 
 /**
  * Status/timing card for one tool call. Rows are omitted rather than shown

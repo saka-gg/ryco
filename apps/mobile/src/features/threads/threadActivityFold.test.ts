@@ -1,4 +1,5 @@
 import type { TimelineEntry, WorkLogEntry } from "@ryco/client-runtime/state/session";
+import { TurnId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -97,6 +98,30 @@ describe("thread activity folds", () => {
     const rows = build([work("a"), message("m"), work("b")]);
     expect(rows.map((row) => row.kind)).toEqual(["activity-fold", "entry", "activity-fold"]);
     expect(folds(rows).map((fold) => fold.id)).toEqual(["fold:turn-1:a", "fold:turn-1:b"]);
+  });
+
+  it("shows a running compaction only while its turn works", () => {
+    const compaction = (state: "compacting" | "compacted" | "failed"): TimelineEntry => ({
+      kind: "context-compaction",
+      id: state,
+      createdAt: T0,
+      marker: {
+        id: state,
+        activityId: state,
+        createdAt: T0,
+        label: "Compacting context",
+        turnId: TurnId.make("turn-1"),
+        state,
+        compaction: null,
+      },
+    });
+    const entries = [compaction("compacted"), compaction("failed"), compaction("compacting")];
+    expect(build(entries, { runningTurnId: "turn-1" }).map((row) => row.id)).toEqual([
+      "compacted",
+      "failed",
+      "compacting",
+    ]);
+    expect(build(entries).map((row) => row.id)).toEqual(["compacted", "failed"]);
   });
 
   it("shows an answered question as its own row between the activity around it", () => {

@@ -5,6 +5,7 @@ import {
   createSmoothRevealState,
   MIN_EMIT_INTERVAL_MS,
   revealBoundary,
+  revealWordBoundary,
   stepSmoothReveal,
 } from "./useSmoothStreamedText";
 
@@ -29,6 +30,49 @@ describe("revealBoundary", () => {
     const text = "a\u{1F600}";
     expect(revealBoundary(text, text.length)).toBe(text.length);
     expect(revealBoundary(text, 99)).toBe(99);
+  });
+});
+
+describe("revealWordBoundary", () => {
+  /** What is shown with the reveal at `marker` (‸) in the text. */
+  const shownAt = (marked: string) => {
+    const count = marked.indexOf("‸");
+    const text = marked.replace("‸", "");
+    return text.slice(0, revealWordBoundary(text, count));
+  };
+
+  it("shows finished words only", () => {
+    expect(shownAt("The relay drops the con‸nection")).toBe("The relay drops the");
+    expect(shownAt("The relay‸ drops")).toBe("The relay");
+    expect(shownAt("The relay‸")).toBe("The relay");
+    expect(shownAt("Th‸e relay")).toBe("");
+  });
+
+  it("cuts a word that is too long to wait for", () => {
+    const path = "/very/long/path".repeat(6);
+    expect(shownAt(`See ${path.slice(0, 60)}‸${path.slice(60)}`)).toBe(`See ${path.slice(0, 60)}`);
+  });
+
+  it("holds inline markup until it can show in its final shape", () => {
+    expect(shownAt("Run `bun run‸ check` now")).toBe("Run ");
+    expect(shownAt("This is **very im‸portant** here")).toBe("This is ");
+    expect(shownAt("See [the d‸ocs](https://example.com) first")).toBe("See ");
+    // An opener without its end arrived like that: it waits for nothing.
+    expect(shownAt("Run `bun run ch‸eck")).toBe("Run `bun run");
+  });
+
+  it("does not show a list marker or a heading mark on its own", () => {
+    expect(shownAt("Done:\n- fi‸xed it")).toBe("Done:");
+    expect(shownAt("Done:\n- fixed i‸t")).toBe("Done:\n- fixed");
+    expect(shownAt("Done.\n\n## Nex‸t steps")).toBe("Done.\n");
+  });
+
+  it("shows a table a whole row at a time, from its delimiter row on", () => {
+    const head = "Sizes:\n| Name | Size |\n| --- | --- |";
+    expect(shownAt("Sizes:\n| Na‸me | Size |\n| --- | --- |\n| a | 1 |")).toBe("Sizes:");
+    expect(shownAt("Sizes:\n| Name | Size |\n| -‸-- | --- |\n| a | 1 |")).toBe("Sizes:");
+    expect(shownAt(`${head}‸\n| a | 1 |`)).toBe(head);
+    expect(shownAt(`${head}\n| a ‸| 1 |`)).toBe(head);
   });
 });
 

@@ -187,7 +187,7 @@ describe("a steer in the running turn", () => {
       __resetThemeControllerForTests();
       document.documentElement.classList.toggle("dark", theme === "dark");
       const listRef = createRef<LegendListRef | null>();
-      const steeredRow = () => document.querySelector<HTMLElement>('[data-steered-message="true"]');
+      const steeredRow = () => document.querySelector<HTMLElement>("[data-steered-message]");
       const screen = await render(
         <Timeline entries={BEFORE_STEER} listRef={listRef} theme={theme} />,
       );
@@ -198,11 +198,11 @@ describe("a steer in the running turn", () => {
       await screen.rerender(
         <Timeline entries={[...BEFORE_STEER, STEER]} listRef={listRef} theme={theme} />,
       );
-      // It arrived while the turn works: it plays its entrance and waits to be picked up.
-      await expect.poll(() => steeredRow()?.dataset.steerPickingUp).toBe("true");
+      // It arrived while the turn works: it plays its entrance and says when the agent reads it.
+      await expect.poll(() => steeredRow()?.dataset.steeredMessage).toBe("waiting");
       await expect.poll(() => steeredRow()?.classList.contains("steer-enter")).toBe(true);
       expect(steeredRow()?.textContent).toContain("Cap the backoff at 30 seconds");
-      expect(steeredRow()?.textContent).toContain("Picking this up at the next step");
+      expect(steeredRow()?.textContent).toContain("Joins at the next step");
       await shot(`${theme}-2-steer-entering`);
       // The entrance ends on its own, so a row scrolled away and back does not replay it.
       await expect
@@ -212,7 +212,8 @@ describe("a steer in the running turn", () => {
 
       await screen.rerender(<Timeline entries={AFTER_STEER} listRef={listRef} theme={theme} />);
       // The reply arrived, so the wait for it is over; the message stays in the turn.
-      await expect.poll(() => steeredRow()?.dataset.steerPickingUp).toBe("false");
+      await expect.poll(() => steeredRow()?.dataset.steeredMessage).toBe("joined");
+      expect(steeredRow()?.textContent).toContain("Joined at 12s");
       if (SHOTS_DIR) await new Promise((resolve) => setTimeout(resolve, 900));
       await shot(`${theme}-4-reply-continues`);
       expect(steeredRow()?.textContent).toContain("Cap the backoff at 30 seconds");

@@ -6,6 +6,7 @@ import {
   formatDuration,
   isBlankSettledReply,
   isHtmlRenderOnlyMessage,
+  isLiveContextCompaction,
   isLiveWorkStep,
   placeRepliesAfterHtmlRenders,
   summarizeToolCallGroup,
@@ -296,6 +297,14 @@ export function buildThreadTimelineRows(input: {
   for (const entry of placement.entries) {
     if (entry.kind === "work") {
       pending.push(entry.entry);
+      continue;
+    }
+    // A session that died while it compacted never said how that ended.
+    if (
+      entry.kind === "context-compaction" &&
+      entry.marker.state === "compacting" &&
+      !isLiveContextCompaction(entry.marker, input.runningTurnId)
+    ) {
       continue;
     }
     const reply = placement.replyUnderPages(entry);

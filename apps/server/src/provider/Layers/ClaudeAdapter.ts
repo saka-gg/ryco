@@ -277,6 +277,10 @@ import {
   workflowAgentStatus,
 } from "./ClaudeAdapter.tasks.ts";
 import {
+  makeClaudeCompactionTracker,
+  type ClaudeCompactionReport,
+} from "./ClaudeAdapter.compaction.ts";
+import {
   EMPTY_STREAMED_JSON_SCAN,
   classifyRequestType,
   classifyToolItemType,
@@ -1082,6 +1086,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     );
   });
 
+  /** Publishes what the timeline shows of a compaction; nothing when its state did not change. */
+  const offerCompactionReport = Effect.fn("offerCompactionReport")(function* (
+    context: ClaudeSessionContext,
+    report: ClaudeCompactionReport | undefined,
+  ) {
+    if (report === undefined) return;
+    yield* offerRuntimeEventForContext(context, {
+      type: "thread.state.changed",
+      eventId: yield* nextEventId,
+      provider: PROVIDER,
+      createdAt: report.createdAt,
+      threadId: context.session.threadId,
+      ...(report.turnId !== undefined ? { turnId: report.turnId } : {}),
+      payload: report.payload,
+      providerRefs: nativeProviderRefs(context),
+    });
+  });
+
   /** Applies a compaction request's conclusion; one that ended without compacting warns once. */
   const concludeAutomaticCompaction = Effect.fn("concludeAutomaticCompaction")(function* (
     context: ClaudeSessionContext,
@@ -1402,6 +1424,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     yield* emitTokenUsageSnapshot(context, usageSnapshot, turnState.turnId);
 
     const stamp = yield* makeEventStamp();
+    // A compaction that is still open has no boundary any more (Stop, nothing to compact, a lost
+    // stream): it must not outlive its turn as running.
+    yield* offerCompactionReport(
+      context,
+      context.compactions.failed({
+        createdAt: stamp.createdAt,
+        turnId: asCanonicalTurnId(turnState.turnId),
+      }),
+    );
     if (options?.abortReason !== undefined) {
       // Aborted turns settle through thread.turn.interrupt and capture no checkpoint.
       yield* offerRuntimeEventForContext(context, {
@@ -2725,6 +2756,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         payload: message,
       },
     };
+    const compactionAnchor = { createdAt: stamp.createdAt, turnId: base.turnId };
     /**
      * A low-key status line (a retry, a banner): never a "Runtime warning" row. `text` is the
      * row's label, so it must stay short; anything longer belongs in `detail`, the row's body.
@@ -2929,6 +2961,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             context.compactionPolicy,
             context.generation,
           );
+          yield* offerCompactionReport(
+            context,
+            context.compactions.started(base.eventId, compactionAnchor),
+          );
         } else if (message.compact_result === "failed") {
           // The policy's own `/compact` concludes at its result, which knows whether Stop aborted
           // it: Claude Code reports a stopped compaction as failed.
@@ -2939,6 +2975,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             yield* emitCompactionUnavailableWarning(context);
           }
+          yield* offerCompactionReport(
+            context,
+            context.compactions.failed(compactionAnchor, message.compact_error),
+          );
         } else if (message.compact_result === "success") {
           context.compactionPolicy = settleContextCompaction(
             context.compactionPolicy,
@@ -2972,10 +3012,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         yield* offerRuntimeEventForContext(context, {
           ...base,
           type: "thread.state.changed",
-          payload: {
-            state: "compacted",
-            detail: message,
-          },
+          payload: context.compactions.bounded(base.eventId, compactionAnchor, message).payload,
         });
         if (postCompactionUsage) {
           const usageStamp = yield* makeEventStamp();
@@ -4721,6 +4758,22 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       },
     });
 
+    // Claude Code waits for this hook before it writes the boundary, so it answers at once and
+    // the summary is handed over on its own.
+    const compactionSummaryHook: HookCallback = async (hookInput) => {
+      if (hookInput.hook_event_name === "PostCompact" && hookInput.agent_id === undefined) {
+        const { compact_summary } = hookInput;
+        runFork(
+          Effect.gen(function* () {
+            const context = yield* Ref.get(contextRef);
+            if (!context || context.stopped) return;
+            yield* offerCompactionReport(context, context.compactions.summarized(compact_summary));
+          }).pipe(Effect.ignoreCause({ log: true })),
+        );
+      }
+      return {};
+    };
+
     const claudeBinaryPath = claudeSettings.binaryPath;
     // Claude Code forces thinking display to "omitted" in SDK sessions unless
     // the display is set explicitly on the command line. Ryco renders the
@@ -4891,6 +4944,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ...(deviceToolBinding ? [{ hooks: [deviceToolCallerHook] }] : []),
         ],
         ...(deviceToolBinding ? { SubagentStart: [{ hooks: [deviceRoutingSubagentHook] }] } : {}),
+        PostCompact: [{ hooks: [compactionSummaryHook] }],
       },
       ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {}),
       env: sessionEnvironment,
@@ -5051,6 +5105,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       cumulativeUsageSpansCompaction: false,
       cacheModelSelection: modelSelection,
       compactionPolicy: initialContextCompactionPolicyState(generation),
+      compactions: makeClaudeCompactionTracker(),
       supportsAutomaticCompaction: false,
       fastModeRequested: fastMode,
       lastFastModeSignature: undefined,

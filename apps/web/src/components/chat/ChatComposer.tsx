@@ -105,8 +105,7 @@ import { type ComposerCommandKey, type ComposerPromptEditorHandle } from "../Com
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { useLiveThreadModelSelection } from "./liveThreadModelSelection";
-import { ApprovalCard } from "./ApprovalCard";
-import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { ApprovalCard, ApprovalCardSlot } from "./ApprovalCard";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import {
@@ -122,7 +121,10 @@ import { usePromptSuggestion } from "./usePromptSuggestion";
 import { ComposerTaskChip } from "../tasks/ComposerTaskChip";
 import { describeRunningFollowUp, modEnterSends, resolveComposerEnter } from "./composerFollowUp";
 import { useSendShortcut } from "./useSendShortcut";
-import { LazyPhoneThreadDock } from "../shell/phone/lazyPhoneThreadSurfaces";
+import {
+  LazyComposerPendingUserInputPanel,
+  LazyPhoneThreadDock,
+} from "../shell/phone/lazyPhoneThreadSurfaces";
 import { usePhoneThreadSurfaceReady } from "../shell/phone/usePhoneThreadSurfaceReady";
 import { useLazyComponentReady } from "../../lib/preloadableLazy";
 import { notifySurfaceLoadFailure } from "../ui/surfaceLoadFailure";
@@ -946,10 +948,18 @@ export const ChatComposer = memo(
       !isComposerApprovalState &&
       pendingUserInputs.length === 0 &&
       !(showPlanFollowUpPrompt && activeProposedPlan !== null);
+    // Off the frozen phone tier an agent's question is answered in the timeline; the editor takes
+    // an answer in the reader's own words.
+    const wantsQuestionPanel = pendingUserInputs.length > 0 && isMobileViewport;
+    const questionPanelReady = usePhoneThreadSurfaceReady(
+      LazyComposerPendingUserInputPanel,
+      wantsQuestionPanel,
+    );
+    const showsQuestionPanel = wantsQuestionPanel && questionPanelReady;
     const hasComposerHeader =
       (delegationDock !== null && delegationDockPresent) ||
       isComposerApprovalState ||
-      pendingUserInputs.length > 0 ||
+      showsQuestionPanel ||
       (showPlanFollowUpPrompt && activeProposedPlan !== null) ||
       showGoalHeader;
     // Presentation flag only: the collapsed editor is the same always-mounted
@@ -3121,20 +3131,34 @@ export const ChatComposer = memo(
                 onPresenceChange={setDelegationDockPresent}
               />
             ) : null}
+            {!isMobileViewport ? (
+              <ApprovalCardSlot
+                environmentId={environmentId}
+                approval={activePendingApproval}
+                pendingCount={pendingApprovals.length}
+                isResponding={
+                  activePendingApproval !== null &&
+                  respondingRequestIds.includes(activePendingApproval.requestId)
+                }
+                onRespondToApproval={onRespondToApproval}
+              />
+            ) : null}
             {!isComposerCollapsedMobile &&
               (activePendingApproval ? (
+                !isMobileViewport ? null : (
+                  <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">
+                    <ApprovalCard
+                      environmentId={environmentId}
+                      approval={activePendingApproval}
+                      pendingCount={pendingApprovals.length}
+                      isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
+                      onRespondToApproval={onRespondToApproval}
+                    />
+                  </div>
+                )
+              ) : showsQuestionPanel ? (
                 <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">
-                  <ApprovalCard
-                    environmentId={environmentId}
-                    approval={activePendingApproval}
-                    pendingCount={pendingApprovals.length}
-                    isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                    onRespondToApproval={onRespondToApproval}
-                  />
-                </div>
-              ) : pendingUserInputs.length > 0 ? (
-                <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">
-                  <ComposerPendingUserInputPanel
+                  <LazyComposerPendingUserInputPanel
                     pendingUserInputs={pendingUserInputs}
                     respondingRequestIds={respondingRequestIds}
                     answers={activePendingDraftAnswers}
@@ -3175,12 +3199,12 @@ export const ChatComposer = memo(
                   onRespondToApproval={onRespondToApproval}
                 />
               </div>
-            ) : isComposerCollapsedMobile && pendingUserInputs.length > 0 ? (
+            ) : isComposerCollapsedMobile && showsQuestionPanel ? (
               <div
                 className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20"
                 data-chat-composer-collapsed-controls="true"
               >
-                <ComposerPendingUserInputPanel
+                <LazyComposerPendingUserInputPanel
                   pendingUserInputs={pendingUserInputs}
                   respondingRequestIds={respondingRequestIds}
                   answers={activePendingDraftAnswers}

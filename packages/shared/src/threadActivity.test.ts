@@ -80,6 +80,9 @@ function forkedPayload(providerContext: "native" | "handoff") {
 describe("threadActivity", () => {
   it("identifies context compaction activities", () => {
     expect(isContextCompactionActivity(activity("compaction", "context-compaction"))).toBe(true);
+    expect(
+      isContextCompactionActivity(activity("compaction", "context-compaction.unfinished")),
+    ).toBe(true);
     expect(isContextCompactionActivity(activity("tool"))).toBe(false);
   });
 

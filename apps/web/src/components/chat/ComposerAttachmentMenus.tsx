@@ -30,10 +30,14 @@ import {
   searchProviderSkills,
   searchSlashCommandItems,
 } from "@ryco/shared/composerCommandSearch";
+import { formatProviderSkillInstallSource } from "../../providerSkillPresentation";
 import { basenameOfPath } from "../../pathEntry";
 import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
-import { type ComposerCommandItem, ComposerCommandMenu } from "./ComposerCommandMenu";
+import { useLazyComponentReady, usePreloadWhenIdle } from "~/lib/preloadableLazy";
+import { notifySurfaceLoadFailure } from "../ui/surfaceLoadFailure";
+import { LazyComposerCommandMenu } from "./chatViewLazySurfaces";
+import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { errorMessage } from "~/lib/errorMessage";
 
 /** The `#` picker shows open issues and PRs from the shared superset list, sliced to this. */
@@ -209,6 +213,7 @@ export function useComposerAttachmentMenus(
           type: "skill" as const,
           provider: selectedProvider,
           skill,
+          sourceLabel: formatProviderSkillInstallSource(skill),
           label: formatProviderSkillDisplayName(skill),
           description:
             skill.shortDescription ??
@@ -451,10 +456,14 @@ export interface ComposerCommandMenuOverlayProps {
  * editor. Returns `null` while closed so callers can render it unconditionally.
  */
 export function ComposerCommandMenuOverlay(props: ComposerCommandMenuOverlayProps) {
-  if (!props.open) return null;
+  usePreloadWhenIdle(LazyComposerCommandMenu, true);
+  const menuReady = useLazyComponentReady(LazyComposerCommandMenu, props.open, {
+    onLoadError: (error, retry) => notifySurfaceLoadFailure("command menu", error, retry),
+  });
+  if (!props.open || !menuReady) return null;
   return (
     <div className="absolute inset-x-0 bottom-full z-20 mb-2 px-1">
-      <ComposerCommandMenu
+      <LazyComposerCommandMenu
         items={props.items}
         resolvedTheme={props.resolvedTheme}
         isLoading={props.isLoading}

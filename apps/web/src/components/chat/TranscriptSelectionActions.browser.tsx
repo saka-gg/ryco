@@ -23,7 +23,7 @@ const citation = createQuoteCitation({
 const current = vi.fn();
 const side = vi.fn();
 const create = vi.fn(async () => {});
-function Harness() {
+function Harness({ loaded = true }: { loaded?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div ref={ref} className="relative min-h-screen bg-background p-12 text-foreground">
@@ -36,16 +36,18 @@ function Harness() {
       <button type="button" className="fixed bottom-4 right-4">
         Outside
       </button>
-      <TranscriptSelectionActions
-        containerRef={ref}
-        source={source}
-        canCreate
-        canUseSide
-        canUseWorktree
-        onCurrent={current}
-        onSide={side}
-        onNew={create}
-      />
+      {loaded ? (
+        <TranscriptSelectionActions
+          containerRef={ref}
+          source={source}
+          canCreate
+          canUseSide
+          canUseWorktree
+          onCurrent={current}
+          onSide={side}
+          onNew={create}
+        />
+      ) : null}
     </div>
   );
 }
@@ -98,6 +100,14 @@ describe("TranscriptSelectionActions", () => {
     window.getSelection()!.addRange(range);
     expect(readTranscriptSelection(document.body, source)).toBeNull();
   });
+  it("offers its actions for text that was selected before it loaded", async () => {
+    mounted = await render(<Harness loaded={false} />);
+    const node = document.querySelector<HTMLElement>('[data-selection-message-id="assistant"]')!;
+    window.getSelection()!.selectAllChildren(node);
+    await mounted.rerender(<Harness />);
+    await expect.element(page.getByRole("toolbar", { name: "Selection actions" })).toBeVisible();
+  });
+
   it("quotes a partial selection with the context around it, for finding it again", async () => {
     mounted = await render(<Harness />);
     const node = document.querySelector('[data-selection-message-id="assistant"]')!.firstChild!;

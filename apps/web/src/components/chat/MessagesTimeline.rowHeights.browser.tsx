@@ -335,6 +335,8 @@ function buildThread(name: string, seed: number, turns: number): TimelineEntries
           createdAt: markerAt,
           label: "Context compacted",
           turnId,
+          state: "compacted",
+          compaction: null,
         },
       });
     }
@@ -849,11 +851,8 @@ describe("useTimelineRowHeightHints", () => {
         completed: true,
       })),
       status: "done",
-      expanded,
-      stepsExpanded: false,
-      isLastInTurn: false,
-      startedAt: AT,
-      endedAt: AT,
+      stepsExpanded: expanded,
+      turnSettled: false,
     };
   }
   function messageRow(id: string): MessagesTimelineRow {
@@ -897,11 +896,11 @@ describe("useTimelineRowHeightHints", () => {
     result.current.onItemSizeChanged({
       itemKey: folded.id,
       itemData: folded,
-      size: 31.875,
-      previous: 30,
+      size: 78.875,
+      previous: 75,
       index: 0,
     });
-    expect(result.current.getEstimatedItemSize(folded, 0, "chapter")).toBe(32);
+    expect(result.current.getEstimatedItemSize(folded, 0, "chapter")).toBe(79);
     // Same row id, opened: its content estimate, not the folded line's height.
     const estimate = result.current.getEstimatedItemSize(expanded, 0, "chapter");
     expect(estimate).toBeGreaterThan(100);
@@ -912,9 +911,10 @@ describe("useTimelineRowHeightHints", () => {
       previous: estimate!,
       index: 0,
     });
-    // A fresh row object (the next mount) of each state reads its own height.
+    // A fresh row object (the next mount) reads the height of its own state: the last one
+    // measured, or the estimate again.
     expect(result.current.getEstimatedItemSize(chapterRow(true), 0, "chapter")).toBe(250);
-    expect(result.current.getEstimatedItemSize(chapterRow(false), 0, "chapter")).toBe(32);
+    expect(result.current.getEstimatedItemSize(chapterRow(false), 0, "chapter")).toBeLessThan(100);
   });
 
   it("remembers a reply once it stops streaming, never while it streams", async () => {

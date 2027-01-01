@@ -5,6 +5,11 @@ import { memo } from "react";
 
 import { cn } from "~/lib/utils";
 import { HubAppMark } from "../hostedHub/apps/HubAppIcon";
+import {
+  TIMELINE_MARK_CLASS_NAME,
+  TIMELINE_MARK_STRONG_CLASS_NAME,
+  TimelineMarkIcon,
+} from "./TimelineMark";
 
 /** An integration's logo when the Hub recognized it, a plug for any other. Never from its name. */
 export function IntegrationMark(props: {
@@ -24,18 +29,18 @@ export function StartedByIntegration(props: { readonly integration: MessageInteg
   const { integration } = props;
   return (
     <p
-      className="mb-1 flex min-w-0 max-w-full items-center gap-1.5 pr-1 text-xs text-muted-foreground"
+      className="flex min-w-0 max-w-full items-center gap-1.5 text-xs leading-[18px] text-muted-foreground"
       data-started-by-integration={integration.via}
       title={INTER_THREAD_COPY.integration[integration.via]}
     >
       <span className="shrink-0">{INTER_THREAD_COPY.startedBy}</span>
-      <IntegrationMark integration={integration} className="size-3 shrink-0 text-foreground" />
-      <span className="min-w-0 truncate font-medium text-foreground">{integration.name}</span>
+      <IntegrationMark integration={integration} className="size-3.5 shrink-0 text-foreground" />
+      <span className="min-w-0 truncate font-semibold text-foreground">{integration.name}</span>
     </p>
   );
 }
 
-/** A quiet divider for what an integration did to the chat without a message: "ChatGPT stopped…". */
+/** The line for what an integration did to the chat without a message: "ChatGPT stopped…". */
 export const IntegrationActionRow = memo(function IntegrationActionRow(props: {
   readonly integration: MessageIntegration;
   /** The whole sentence, which starts with the integration's name. */
@@ -49,26 +54,18 @@ export const IntegrationActionRow = memo(function IntegrationActionRow(props: {
       role="note"
       aria-label={label}
       title={`${label} · ${new Date(props.createdAt).toLocaleString()}`}
-      className="flex w-full min-w-0 max-w-full items-center gap-2 overflow-hidden py-2 sm:gap-3"
+      className={TIMELINE_MARK_CLASS_NAME}
       data-integration-action
     >
-      <span className="h-px min-w-2 flex-1 bg-border/60" aria-hidden />
-      <span
-        className="flex min-w-0 max-w-[calc(100%_-_2.5rem)] items-center gap-1.5 text-xs leading-4 text-muted-foreground"
-        aria-hidden
-      >
-        <IntegrationMark
-          integration={integration}
-          className="size-[13px] shrink-0 text-foreground"
-        />
-        <span className="min-w-0 truncate">
-          {did === null ? null : (
-            <span className="font-semibold text-foreground">{integration.name}</span>
-          )}
-          {did ?? label}
-        </span>
+      <TimelineMarkIcon>
+        <IntegrationMark integration={integration} className="text-foreground" />
+      </TimelineMarkIcon>
+      <span className="min-w-0 truncate" aria-hidden>
+        {did === null ? null : (
+          <span className={TIMELINE_MARK_STRONG_CLASS_NAME}>{integration.name}</span>
+        )}
+        {did ?? label}
       </span>
-      <span className="h-px min-w-2 flex-1 bg-border/60" aria-hidden />
     </div>
   );
 });

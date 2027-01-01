@@ -19,6 +19,7 @@ import {
   type OrchestrationThreadActivity,
 } from "@ryco/contracts/orchestration";
 import type {
+  RuntimeContextCompaction,
   RuntimeTaskUsage,
   TaskAgentLinkage,
   ThreadTokenUsageSnapshot,
@@ -201,6 +202,8 @@ export interface ApprovalActivityPayload extends RequestActivityPayload {
   readonly reason?: string | undefined;
   readonly decision?: string | undefined;
   readonly acceptForSessionOffered?: boolean | undefined;
+  /** The provider's id of the tool call the approval is about. */
+  readonly toolCallId?: string | undefined;
   /** Set when an MCP app's own call raised the approval: the app's server and tool. */
   readonly originAppServer?: string | undefined;
   readonly originAppTool?: string | undefined;
@@ -245,6 +248,7 @@ export const APPROVAL_FIELDS: PayloadFields<ApprovalActivityPayload> = {
   reason: "string",
   decision: "string",
   acceptForSessionOffered: "boolean",
+  toolCallId: "string",
   originAppServer: "string",
   originAppTool: "string",
 };
@@ -258,6 +262,7 @@ export function approvalFieldsOk(record: Readonly<Record<string, unknown>>): boo
     (record.decision === undefined || typeof record.decision === "string") &&
     (record.acceptForSessionOffered === undefined ||
       typeof record.acceptForSessionOffered === "boolean") &&
+    (record.toolCallId === undefined || typeof record.toolCallId === "string") &&
     (record.originAppServer === undefined || typeof record.originAppServer === "string") &&
     (record.originAppTool === undefined || typeof record.originAppTool === "string")
   );
@@ -542,6 +547,30 @@ export const readContextWindowActivityPayload = /* @__PURE__ */ kindReader(
   /* @__PURE__ */ kindGuard(["context-window.updated"]),
   CONTEXT_WINDOW_FIELDS,
 );
+
+/** A compaction activity's payload. Rows from older nodes may lack `state`: they are "compacted". */
+export interface ContextCompactionActivityPayload {
+  readonly state?: "compacting" | "compacted" | "failed" | undefined;
+  /** Its fields are typed by the writer; a reader of them checks each one. */
+  readonly compaction?: RuntimeContextCompaction | undefined;
+  readonly detail?: unknown;
+}
+
+const CONTEXT_COMPACTION_FIELDS: PayloadFields<ContextCompactionActivityPayload> = {
+  state: "string",
+  compaction: "record",
+};
+
+/** The payload of a compaction activity, finished or not, else undefined. */
+export const readContextCompactionActivityPayload = /* @__PURE__ */ kindReader(
+  /* @__PURE__ */ kindGuard(["context-compaction", "context-compaction.unfinished"]),
+  CONTEXT_COMPACTION_FIELDS,
+);
+
+/** Whether the activity says the context was compacted, not that it is being or was not. */
+export function isCompactedContextActivity(activity: ActivitySource): boolean {
+  return hasActivityKind(activity, "context-compaction");
+}
 
 /** A `turn.plan.updated` payload: the plan steps (`{ step, status }` records) and why. */
 export interface TurnPlanActivityPayload {

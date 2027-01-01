@@ -38,6 +38,8 @@ import {
   deriveActivityPayloadOutput,
   type WorkLogEntry,
 } from "./session-logic.ts";
+import { isLiveContextCompaction, readContextCompactionDetails } from "./contextCompaction.ts";
+import { resolveWorkEntryStatus } from "./liveWorkSteps.ts";
 
 function makeActivity(overrides: {
   id?: string;
@@ -2184,6 +2186,8 @@ describe("deriveTimelineEntries", () => {
           createdAt: "2026-02-23T00:00:02.500Z",
           label: "Context compacted",
           turnId: TurnId.make("turn-1"),
+          state: "compacted",
+          compaction: null,
         },
       ],
     );
@@ -2417,7 +2421,83 @@ describe("deriveWorkLogEntries context window handling", () => {
         createdAt: "2026-02-23T00:00:02.000Z",
         label: "Context compacted",
         turnId: TurnId.make("turn-1"),
+        state: "compacted",
+        compaction: null,
       },
+    ]);
+  });
+
+  it("calls a compaction live only while its turn works", () => {
+    const marker = { state: "compacting", turnId: TurnId.make("turn-1") } as const;
+    expect(isLiveContextCompaction(marker, "turn-1")).toBe(true);
+    expect(isLiveContextCompaction(marker, "turn-2")).toBe(false);
+    expect(isLiveContextCompaction(marker, null)).toBe(false);
+    expect(isLiveContextCompaction({ ...marker, state: "failed" }, "turn-1")).toBe(false);
+  });
+
+  it("reads an image that could not be made as failed, and which call an approval is about", () => {
+    const entries = deriveWorkLogEntries(
+      [
+        makeActivity({
+          id: "image-1",
+          turnId: "turn-1",
+          kind: "tool.completed",
+          summary: "Image generation",
+          tone: "tool",
+          payload: { itemType: "image_view", status: "failed", providerItemId: "ig-1" },
+        }),
+        makeActivity({
+          id: "approval-1",
+          turnId: "turn-1",
+          kind: "approval.requested",
+          summary: "Command approval requested",
+          tone: "approval",
+          payload: { requestId: "r1", requestKind: "command", toolCallId: "call-1" },
+        }),
+      ],
+      TurnId.make("turn-1"),
+    );
+    const image = entries.find((entry) => entry.id === "image-1");
+    const approval = entries.find((entry) => entry.id === "approval-1");
+    expect(image && resolveWorkEntryStatus(image)).toBe("failed");
+    expect(approval?.approval).toEqual({ requestId: "r1", toolCallId: "call-1" });
+    // Its own row, never merged into the call's.
+    expect(approval?.toolCallId).toBeUndefined();
+  });
+
+  it("exposes a compaction's state and what its provider said about it", () => {
+    const compaction = (id: string, payload: Record<string, unknown>) =>
+      makeActivity({
+        id,
+        createdAt: "2026-02-23T00:00:02.000Z",
+        turnId: "turn-1",
+        kind:
+          payload.state === "compacted" ? "context-compaction" : "context-compaction.unfinished",
+        summary: "Context compacted",
+        tone: "info",
+        payload,
+      });
+    const unknown = {
+      trigger: null,
+      tokensBefore: null,
+      tokensAfter: null,
+      durationMs: null,
+      keptMessages: null,
+      summary: null,
+    };
+    expect(
+      deriveContextCompactionTimelineEntries([
+        compaction("c1", { state: "compacting", compaction: { id: "c1", tokensBefore: 9 } }),
+        compaction("c2", {
+          state: "compacted",
+          compaction: { id: "c2", trigger: "auto", tokensAfter: 3, summary: "Goal" },
+        }),
+        compaction("c3", { state: "failed", compaction: { id: "c3" } }),
+      ]).map((entry) => [entry.state, readContextCompactionDetails(entry.compaction)]),
+    ).toEqual([
+      ["compacting", { ...unknown, tokensBefore: 9 }],
+      ["compacted", { ...unknown, trigger: "auto", tokensAfter: 3, summary: "Goal" }],
+      ["failed", unknown],
     ]);
   });
 

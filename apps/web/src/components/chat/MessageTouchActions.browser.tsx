@@ -156,7 +156,7 @@ function sheetRow(label: string): HTMLButtonElement | null {
 }
 
 function userBubble(): HTMLElement {
-  const bubble = document.querySelector<HTMLElement>(".rounded-2xl.rounded-br-sm");
+  const bubble = document.querySelector<HTMLElement>("[data-user-message-bubble]");
   expect(bubble).not.toBeNull();
   return bubble!;
 }
@@ -231,7 +231,7 @@ describe("message touch actions", () => {
     );
 
     await vi.waitFor(() => {
-      expect(document.querySelector(".rounded-2xl.rounded-br-sm")).not.toBeNull();
+      expect(document.querySelector("[data-user-message-bubble]")).not.toBeNull();
     });
 
     // Copy round-trip through the shared clipboard hook.
@@ -286,7 +286,7 @@ describe("message touch actions", () => {
       <MessagesTimeline {...buildProps()} timelineEntries={userAndAssistantEntries()} />,
     );
     await vi.waitFor(() => {
-      expect(document.querySelector(".rounded-2xl.rounded-br-sm")).not.toBeNull();
+      expect(document.querySelector("[data-user-message-bubble]")).not.toBeNull();
     });
 
     const bubble = userBubble();
@@ -332,7 +332,7 @@ describe("message touch actions", () => {
       <MessagesTimeline {...buildProps()} timelineEntries={userAndAssistantEntries()} />,
     );
     await vi.waitFor(() => {
-      expect(document.querySelector(".rounded-2xl.rounded-br-sm")).not.toBeNull();
+      expect(document.querySelector("[data-user-message-bubble]")).not.toBeNull();
     });
 
     await dispatchLongPress(userBubble());

@@ -19,6 +19,7 @@ import { LRUCache } from "@ryco/shared/lruCache";
 
 import type { PresentationTier } from "../../lib/presentationTier";
 import { isChatImageAttachment } from "../../types";
+import { splitPageReferences } from "../../lib/pageReference";
 import { deriveDisplayedUserMessageForTier } from "../../lib/userMessageDisplay";
 import {
   buildCollapsedProposedPlanPreviewMarkdown,
@@ -26,8 +27,14 @@ import {
   stripDisplayedPlanMarkdown,
 } from "../../proposedPlan";
 import { readHtmlRenderAttachment } from "./htmlRender.logic";
-import { selectCurrentSteps } from "./workChapters.logic";
-import { MAX_VISIBLE_CHANGED_FILES, type MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { readExchangeAnswer } from "./userInputExchangeAnswer.logic";
+import { deriveTurnResultChips, layoutChapterSteps } from "./workChapters.logic";
+import {
+  isAgentSpawnWorkRow,
+  MAX_VISIBLE_CHANGED_FILES,
+  type MessagesTimelineRow,
+  type TimelineAttachmentSource,
+} from "./MessagesTimeline.logic";
 
 /** What a row's height depends on besides its content. */
 export interface TimelineRowLayout {
@@ -60,10 +67,10 @@ const TEXT_SAMPLE_CHARS = 4096;
 // Typography (rem unless named px)
 // ---------------------------------------------------------------------------
 
-/** `text-sm`. */
-const PROSE_FONT_REM = 0.875;
-/** `leading-relaxed`. */
-const PROSE_LINE_HEIGHT = 1.625;
+/** A message's text (`.timeline-prose`, `.timeline-text`). */
+const MESSAGE_TYPE = { fontRem: 0.90625, lineHeight: 1.62 } as const;
+/** `text-sm leading-relaxed`: cards and question bubbles. */
+const CARD_TYPE = { fontRem: 0.875, lineHeight: 1.625 } as const;
 /** Average advance of proportional UI text, in em. */
 const SANS_GLYPH_EM = 0.5;
 /** `.chat-markdown p, ul, ol, blockquote, pre, table { margin: 0.65rem 0 }`. */
@@ -105,21 +112,31 @@ const ROW_PAD_WORK_REM = 0.125;
 const COMPACT_ROW_PX = 30;
 /** `leading-5` labels inside compact rows. */
 const COMPACT_ROW_TEXT_REM = 1.25;
-/** User bubble: `max-w-[80%]`, `px-3 py-2`. */
+/** User bubble: `max-w-[80%]`, `px-[15px] py-[9px]`, over an 18px line for its actions. */
 const USER_BUBBLE_WIDTH_RATIO = 0.8;
-const BUBBLE_PADDING_INLINE_REM = 1.5;
-const BUBBLE_PADDING_BLOCK_REM = 1;
-/** Message action row: `mt-1` (user) or `mt-1.5` (assistant) above `size-6` buttons. */
-const MESSAGE_ACTIONS_REM = 1.5;
-/** The "picking this up" line under a steered message (`SteeredMessagePickup`). */
-const STEER_PICKUP_REM = 1.75;
-const USER_ACTIONS_GAP_REM = 0.25;
-const ASSISTANT_ACTIONS_GAP_REM = 0.375;
-/** Assistant meta text without buttons: `text-[10px]`. */
-const ASSISTANT_META_TEXT_PX = 10 * BODY_LINE_HEIGHT;
-/** Assistant body `px-1 py-0.5`. */
-const ASSISTANT_PADDING_INLINE_REM = 0.5;
-const ASSISTANT_PADDING_BLOCK_REM = 0.25;
+const USER_BUBBLE_PADDING_INLINE_PX = 30;
+const USER_BUBBLE_PADDING_BLOCK_PX = 18;
+const USER_ACTIONS_PX = 18;
+/** A steered message's note, and what its row leaves below. */
+const STEER_NOTE_PX = 24;
+/** What a finished turn, or a compaction between two, leaves above the next turn. */
+const TURN_GAP_PX = 26;
+/** The images a person sent, over the bubble (`SentImages`): their size, gap and `mb-1.5`. */
+const SENT_IMAGE_WIDTH_PX = 132;
+const SENT_IMAGE_HEIGHT_PX = 84;
+const SENT_IMAGE_NARROW_WIDTH_PX = 104;
+const SENT_IMAGE_NARROW_HEIGHT_PX = 66;
+const SENT_IMAGE_GAP_REM = 0.375;
+/** "About <page>" over a bubble: an 18px line and `mb-1.5`. */
+const ABOUT_PAGE_LINE_PX = 18;
+const ABOUT_PAGE_GAP_REM = 0.375;
+/** Under a reply: `mt-2.5`, then its actions and the time (`h-[18px]`). */
+const REPLY_META_GAP_REM = 0.625;
+const REPLY_META_PX = 18;
+/** The reply column: `px-1`. */
+const REPLY_PADDING_INLINE_REM = 0.5;
+/** A plan card's own `py-0.5`. */
+const PLAN_PADDING_BLOCK_REM = 0.25;
 /** A row of chips (file references, unplaced quotes, terminal contexts) and its `mb-1`. */
 const CHIP_ROW_REM = 1.5;
 const CHIP_ROW_GAP_REM = 0.25;
@@ -132,20 +149,30 @@ const ASSISTANT_IMAGE_MAX_HEIGHT_PX = 360;
 const ATTACHMENTS_MAX_WIDTH_PX = 520;
 const ATTACHMENT_GAP_REM = 0.5;
 const ATTACHMENT_BORDER_PX = 2;
-/** The assistant image's download line: `px-3 py-2 text-xs`. */
+/** The phone tier's download line under an assistant image: `px-3 py-2 text-xs`. */
 const ATTACHMENT_CAPTION_REM = 1 + 0.75 * 1.333;
 /** A file row (icon, name, size). */
 const ATTACHMENT_FILE_ROW_REM = 3.25;
-/** Page cards under a reply: `mt-2 mb-1`, `p-1.5` around a 36px two-line label. */
+/** An agent's images as tiles, 16:10 unless there is only one (TimelineImages.tsx). */
+const IMAGE_TILE_RATIO = 10 / 16;
+const IMAGE_TILES_NARROW_PX = 480;
+const IMAGE_TILES_NARROW_GAP_PX = 5;
+const SINGLE_IMAGE_MAX_WIDTH_PX = 520;
+const SINGLE_IMAGE_MAX_HEIGHT_PX = 360;
+/** `mt-3` over what a reply carries: its images and files, its pages. */
+const REPLY_EXTRAS_GAP_REM = 0.75;
+/** A page under a reply: 340 px wide, a 204px picture over a 42px line; `p-px`, `mb-1`. */
+const PAGE_CARD_WIDTH_PX = 340;
+const PAGE_CARD_PX = 204 + 42;
+/** Page cards on the phone and on user messages: `mt-2 mb-1`, `p-1.5` around a 36px label. */
 const HTML_RENDER_CARDS_GAP_REM = 0.75;
 const HTML_RENDER_CARD_PX = 36;
 const HTML_RENDER_CARD_PADDING_REM = 0.75;
 const HTML_RENDER_CARD_WIDTH_REM = 18;
-/** Changed-files card: `mt-2 mb-1`, header `py-1.5`, file rows `py-2`, 12px text. */
-const CHANGED_FILES_MARGIN_REM = 0.75;
-const CHANGED_FILES_HEADER_PADDING_REM = 0.75;
-const CHANGED_FILES_TEXT_PX = 12 * BODY_LINE_HEIGHT;
-const CHANGED_FILE_ROW_PADDING_REM = 1;
+/** Changed-files line, closed as it starts: `mt-[14px]`, `h-9`. */
+const CHANGED_FILES_GAP_PX = 14;
+const CHANGED_FILES_LINE_REM = 2.25;
+const CHANGED_FILE_ROW_REM = 1.75;
 /** Work rows: `space-y-0.5` between entries, `space-y-1` under the 9px group label. */
 const WORK_ENTRY_GAP_REM = 0.125;
 const WORK_LABEL_PX = 9 * BODY_LINE_HEIGHT;
@@ -153,14 +180,19 @@ const WORK_LABEL_GAP_REM = 0.25;
 /** A multi-file edit row: `py-1.5`, label, `mt-0.5`, a row of 9px chips. */
 const MULTI_FILE_EDIT_EXTRA_REM = 0.75 + 0.125 + 0.75 + 0.25;
 const MULTI_FILE_EDIT_EXTRA_PX = 2;
-/** Turn fold `pt-1 pb-1`; working row `pt-1 pb-2` around two 30px lines. */
-const TURN_FOLD_PADDING_REM = 0.5;
-const WORKING_PADDING_REM = 0.75;
-/** Chapter: section `pb-3` / `pb-0.5`, body `pb-0.5`, steps toggle 30px (as a step row). */
-const CHAPTER_LAST_PADDING_REM = 0.75;
-const CHAPTER_PADDING_REM = 0.125;
-const CHAPTER_BODY_PADDING_REM = 0.125 + 0.25;
-const CHAPTER_MESSAGE_INLINE_REM = 0.25;
+/** Turn header: `min-h-8`, `pb-2` over its work and `pb-2.5` over the answer alone. */
+const TURN_HEADER_REM = 2;
+const TURN_HEADER_OPEN_PADDING_REM = 0.5;
+const TURN_HEADER_FOLDED_PADDING_REM = 0.625;
+/** A column this narrow gives the header's chips a row of their own: `gap-y-1`, 25px, `mb-1.5`. */
+const TURN_CHIPS_WRAP_WIDTH_PX = 480;
+const TURN_CHIPS_ROW_PX = 25;
+const TURN_CHIPS_ROW_GAP_REM = 0.25 + 0.375;
+/** Steps: `leading-5` lines, `py-0.5` more on a summary and a live line, 14px between them. */
+const STEP_LINE_REM = 1.25;
+const STEP_LINE_PADDED_REM = 1.5;
+const STEP_GAP_PX = 14;
+const LIVE_STEP_GAP_REM = 0.375;
 /** Plan card: border, `sm:p-5`, header row, `mt-4`, collapsed `max-h-104`, button row. */
 const PLAN_CARD_PADDING_REM = 2.5;
 const PLAN_CARD_PADDING_PHONE_REM = 2;
@@ -168,22 +200,29 @@ const PLAN_CARD_HEADER_REM = 1.5 + 1;
 const PLAN_CARD_COLLAPSED_MAX_REM = 26;
 const PLAN_CARD_TOGGLE_REM = 1 + 2;
 const PLAN_CARD_BORDER_PX = 2;
-/** Fork button row under a page row: `mt-1.5` and a `size-6` button. */
-const PAGE_FORK_ROW_REM = 0.375 + 1.5;
+/** Fork button row under a page row: `mt-2.5` and a `size-6` button. */
+const PAGE_FORK_ROW_REM = 0.625 + 1.5;
 /** Marker rows (wrapper padding included). */
-const CONTEXT_COMPACTION_REM = 1 + 0.75 + 0.5;
-const CONTEXT_COMPACTION_PX = 10 * BODY_LINE_HEIGHT + 2;
-const CONTEXT_HANDOFF_REM = 3.5;
-const FORK_ORIGIN_REM = 1 + 1 + 1 + 0.25 + 1;
-/** `py-2`, one `leading-4` line, and the row's `pb-4`. */
-const MODEL_SWITCH_REM = 1 + 1 + 1;
-/** Question cards: `gap-2`, card `py-2` + border, 11px header, `mt-1`, `mt-1.5` options. */
-const EXCHANGE_GAP_REM = 0.5;
-const EXCHANGE_HEADER_PX = 11 * BODY_LINE_HEIGHT;
-const EXCHANGE_QUESTION_GAP_REM = 0.25;
-const EXCHANGE_OPTIONS_GAP_REM = 0.375;
-const EXCHANGE_OPTION_ROW_PX = 11 * BODY_LINE_HEIGHT + 4;
-const EXCHANGE_TIMESTAMP_PX = 11 * BODY_LINE_HEIGHT;
+const MARK_LINE_REM = 1.25;
+/** A fork's lines under its mark: `gap-1`, then one or two 18px lines. */
+const FORK_ORIGIN_DETAILS_PX = 1.5 * 18;
+/** Everything else that stands on its own in a turn leaves this much below it. */
+const BLOCK_ROW_GAP_PX = 18;
+const ATTACHMENTS_ROW_TOP_REM = 0.625;
+/** Questions: the words, `mt-2`, rows of 32px pills `gap-1.5` apart; `gap-4` between two. */
+/** `max-w-[72ch]`: a digit is wider than the average letter. */
+const QUESTION_MAX_CHARS = 86;
+const EXCHANGE_GAP_REM = 1;
+const EXCHANGE_OPTIONS_GAP_REM = 0.5;
+const EXCHANGE_PILL_REM = 2;
+const EXCHANGE_PILL_GAP_REM = 0.375;
+/** A pill's own `px-[13px]`, with what its tick and the gap to the next one take. */
+const EXCHANGE_PILL_EXTRA_PX = 26 + 8;
+const EXCHANGE_PILL_FONT_PX = 13;
+/** The provider's limit: two lines, `mt-2`, the buttons, 14px, the "Paused" line. */
+const USAGE_LIMIT_REM =
+  MESSAGE_TYPE.fontRem * MESSAGE_TYPE.lineHeight + 1.25 + 0.5 + STEP_LINE_PADDED_REM;
+const USAGE_LIMIT_BUTTONS_PX = 34;
 
 // ---------------------------------------------------------------------------
 // Markdown
@@ -192,6 +231,8 @@ const EXCHANGE_TIMESTAMP_PX = 11 * BODY_LINE_HEIGHT;
 export interface MarkdownEstimateOptions {
   /** Shell blocks get an "Insert in terminal" button (assistant replies on desktop). */
   readonly terminalInsertion?: boolean;
+  /** Defaults to a message's. */
+  readonly type?: typeof MESSAGE_TYPE | typeof CARD_TYPE;
 }
 
 const CHAR_SPACE = 32;
@@ -225,8 +266,9 @@ export function estimateMarkdownHeight(
 ): number {
   if (text.length === 0) return 0;
   const sample = text.length > TEXT_SAMPLE_CHARS ? text.slice(0, TEXT_SAMPLE_CHARS) : text;
-  const fontPx = PROSE_FONT_REM * remPx;
-  const lineHeightPx = fontPx * PROSE_LINE_HEIGHT;
+  const type = options.type ?? MESSAGE_TYPE;
+  const fontPx = type.fontRem * remPx;
+  const lineHeightPx = fontPx * type.lineHeight;
   const charPx = fontPx * SANS_GLYPH_EM;
   const width = Math.max(1, widthPx);
   const gapPx = BLOCK_GAP_REM * remPx;
@@ -642,21 +684,16 @@ function estimateAttachmentsHeight(
   return height + rowHeight + (variant === "assistant" ? 2 * gapPx : gapPx);
 }
 
-function estimateChangedFilesHeight(summary: TurnDiff, remPx: number): number {
-  const files = summary?.files ?? [];
-  if (files.length === 0) return 0;
-  const hasStat = files.some((file) => (file.additions ?? 0) + (file.deletions ?? 0) > 0);
-  const visible = Math.min(files.length, MAX_VISIBLE_CHANGED_FILES);
-  const fileRowPx = CHANGED_FILE_ROW_PADDING_REM * remPx + Math.max(remPx, CHANGED_FILES_TEXT_PX);
+function estimateChangedFilesHeight(summary: TurnDiff, layout: TimelineRowLayout): number {
+  const files = summary?.files.length ?? 0;
+  if (files === 0) return 0;
+  // The phone tier opens on the list, its "Show more" line included.
+  const listed =
+    layout.tier === "phone"
+      ? Math.min(files, MAX_VISIBLE_CHANGED_FILES) + (files > MAX_VISIBLE_CHANGED_FILES ? 1 : 0)
+      : 0;
   return (
-    CHANGED_FILES_MARGIN_REM * remPx +
-    2 +
-    CHANGED_FILES_HEADER_PADDING_REM * remPx +
-    CHANGED_FILES_TEXT_PX * (hasStat ? 2 : 1) +
-    1 +
-    visible * fileRowPx +
-    (visible - 1) +
-    (files.length > MAX_VISIBLE_CHANGED_FILES ? fileRowPx + 1 : 0)
+    CHANGED_FILES_GAP_PX + (CHANGED_FILES_LINE_REM + listed * CHANGED_FILE_ROW_REM) * layout.remPx
   );
 }
 
@@ -674,21 +711,76 @@ function estimateHtmlRenderCardsHeight(count: number, widthPx: number, remPx: nu
   );
 }
 
+function estimatePageCardsHeight(count: number, widthPx: number, remPx: number): number {
+  if (count === 0) return 0;
+  const gapPx = ATTACHMENT_GAP_REM * remPx;
+  const perRow = Math.max(1, Math.floor((widthPx + gapPx) / (PAGE_CARD_WIDTH_PX + gapPx)));
+  const rows = Math.ceil(count / perRow);
+  return (REPLY_EXTRAS_GAP_REM + 0.25) * remPx + 2 + rows * PAGE_CARD_PX + (rows - 1) * gapPx;
+}
+
+/** What `TimelineAttachments` shows: the images as tiles, then every other file. */
+function estimatePublishedHeight(
+  sources: ReadonlyArray<Pick<TimelineAttachmentSource, "attachments">>,
+  pendingImages: number,
+  widthPx: number,
+  remPx: number,
+): number {
+  const images = sources.flatMap((source) => source.attachments.filter(isChatImageAttachment));
+  const count = images.length + pendingImages;
+  let height = 0;
+  if (count === 1) {
+    const { width, height: tall } = images[0] ?? {};
+    const max = Math.min(widthPx, SINGLE_IMAGE_MAX_WIDTH_PX);
+    height =
+      width && tall
+        ? (Math.min(max, width, (width * SINGLE_IMAGE_MAX_HEIGHT_PX) / tall) * tall) / width
+        : max * IMAGE_TILE_RATIO;
+  } else if (count > 1) {
+    const columns = Math.min(3, count);
+    const gapPx =
+      widthPx <= IMAGE_TILES_NARROW_PX ? IMAGE_TILES_NARROW_GAP_PX : ATTACHMENT_GAP_REM * remPx;
+    const rows = Math.ceil(count / columns);
+    height =
+      ((widthPx - (columns - 1) * gapPx) / columns) * IMAGE_TILE_RATIO * rows + (rows - 1) * gapPx;
+  }
+  for (const source of sources) {
+    const others = source.attachments.filter((attachment) => !isChatImageAttachment(attachment));
+    height += estimateAttachmentsHeight(others, "assistant", widthPx, remPx);
+  }
+  return height;
+}
+
+function estimateSentImagesHeight(
+  count: number,
+  widthPx: number,
+  rowWidthPx: number,
+  remPx: number,
+): number {
+  if (count === 0) return 0;
+  const narrow = rowWidthPx <= IMAGE_TILES_NARROW_PX;
+  const gapPx = SENT_IMAGE_GAP_REM * remPx;
+  const tilePx = narrow ? SENT_IMAGE_NARROW_WIDTH_PX : SENT_IMAGE_WIDTH_PX;
+  const rows = Math.ceil(count / Math.max(1, Math.floor((widthPx + gapPx) / (tilePx + gapPx))));
+  return rows * (narrow ? SENT_IMAGE_NARROW_HEIGHT_PX : SENT_IMAGE_HEIGHT_PX) + (rows - 1) * gapPx;
+}
+
 function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number {
   const { remPx, tier } = layout;
   const text = row.message.text;
   const displayed = mayCarryTrailingBlocks(text)
     ? deriveDisplayedUserMessageForTier(text, tier)
     : null;
-  const visibleText = displayed?.visibleText ?? text;
+  const page = splitPageReferences(displayed?.visibleText ?? text, displayed?.quotes ?? []);
+  const visibleText = page.text;
   const contexts = displayed?.contexts ?? [];
-  const quotes = displayed?.quotes ?? [];
+  const quotes = page.quotes;
   // Picked page elements and file lines share one chip row.
   const referenceChips =
     (displayed?.fileReferences.length ?? 0) + (displayed?.browserElements.length ?? 0);
   const bubbleWidth = layout.rowWidthPx * USER_BUBBLE_WIDTH_RATIO;
-  const textWidth = bubbleWidth - BUBBLE_PADDING_INLINE_REM * remPx;
-  const proseFontPx = PROSE_FONT_REM * remPx;
+  const textWidth = bubbleWidth - USER_BUBBLE_PADDING_INLINE_PX;
+  const proseFontPx = MESSAGE_TYPE.fontRem * remPx;
   const hasBody = visibleText.trim().length > 0 || contexts.length > 0 || quotes.length > 0;
 
   let content = 0;
@@ -706,7 +798,7 @@ function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number
         textWidth,
         proseFontPx * SANS_GLYPH_EM,
       );
-      content += lines * proseFontPx * PROSE_LINE_HEIGHT;
+      content += lines * proseFontPx * MESSAGE_TYPE.lineHeight;
     }
     if (quotes.some((quote) => !text.includes(`[Quote ${quote.number}]`))) {
       content += (CHIP_ROW_REM + CHIP_ROW_GAP_REM) * remPx;
@@ -715,35 +807,55 @@ function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number
   if (referenceChips > 0) {
     content += CHIP_ROW_REM * remPx + (hasBody ? CHIP_ROW_GAP_REM * remPx : 0);
   }
-  content += estimateAttachmentsHeight(row.message.attachments ?? [], "user", textWidth, remPx);
+  const attachments = row.message.attachments ?? [];
+  // The phone tier keeps its images in the bubble.
+  const sentImages = tier === "phone" ? 0 : attachments.filter(isChatImageAttachment).length;
+  const bubbleAttachments =
+    sentImages === 0
+      ? attachments
+      : attachments.filter((attachment) => !isChatImageAttachment(attachment));
+  content += estimateAttachmentsHeight(bubbleAttachments, "user", textWidth, remPx);
+  const hasBubble = sentImages === 0 || content > 0;
   return (
-    BUBBLE_PADDING_BLOCK_REM * remPx +
+    estimateSentImagesHeight(sentImages, bubbleWidth, layout.rowWidthPx, remPx) +
+    (sentImages > 0 && hasBubble ? SENT_IMAGE_GAP_REM * remPx : 0) +
+    (hasBubble ? USER_BUBBLE_PADDING_BLOCK_PX : 0) +
     content +
-    (USER_ACTIONS_GAP_REM + MESSAGE_ACTIONS_REM) * remPx +
-    (row.steer?.pickingUp ? STEER_PICKUP_REM * remPx : 0) +
-    ROW_PAD_REM * remPx
+    (row.steer ? STEER_NOTE_PX + ROW_PAD_REM * remPx : USER_ACTIONS_PX) +
+    page.about.length * (ABOUT_PAGE_LINE_PX + ABOUT_PAGE_GAP_REM * remPx)
   );
 }
 
 function estimateAssistantMessage(row: MessageRow, layout: TimelineRowLayout): number {
   const { remPx, tier } = layout;
   const { message } = row;
-  const width = layout.rowWidthPx - ASSISTANT_PADDING_INLINE_REM * remPx;
+  const width = layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx;
   const text =
     message.text || (message.streaming || message.attachments?.length ? "" : "(empty response)");
   const settled = !message.streaming;
-  const showsActions =
-    (row.showAssistantCopyButton && settled && message.text.trim().length > 0) ||
-    (row.forkFrom !== undefined && tier !== "phone" && settled);
   return (
-    ASSISTANT_PADDING_BLOCK_REM * remPx +
     estimateMarkdownHeight(text, width, remPx, { terminalInsertion: tier !== "phone" }) +
-    estimateAttachmentsHeight(message.attachments ?? [], "assistant", width, remPx) +
-    (settled ? estimateHtmlRenderCardsHeight(row.turnHtmlRenders?.length ?? 0, width, remPx) : 0) +
-    (settled ? estimateChangedFilesHeight(row.assistantTurnDiffSummary, remPx) : 0) +
-    ASSISTANT_ACTIONS_GAP_REM * remPx +
-    (showsActions ? MESSAGE_ACTIONS_REM * remPx : ASSISTANT_META_TEXT_PX) +
-    (row.showAssistantCopyButton ? ROW_PAD_REM : ROW_PAD_COMPACT_REM) * remPx
+    (tier === "phone"
+      ? estimateAttachmentsHeight(message.attachments ?? [], "assistant", width, remPx)
+      : message.attachments?.length
+        ? REPLY_EXTRAS_GAP_REM * remPx +
+          estimatePublishedHeight([{ attachments: message.attachments }], 0, width, remPx)
+        : 0) +
+    (settled
+      ? (tier === "phone" ? estimateHtmlRenderCardsHeight : estimatePageCardsHeight)(
+          row.turnHtmlRenders?.length ?? 0,
+          width,
+          remPx,
+        )
+      : 0) +
+    (settled ? estimateChangedFilesHeight(row.assistantTurnDiffSummary, layout) : 0) +
+    REPLY_META_GAP_REM * remPx +
+    REPLY_META_PX +
+    (!row.showAssistantCopyButton
+      ? ROW_PAD_COMPACT_REM * remPx
+      : tier === "phone"
+        ? ROW_PAD_REM * remPx
+        : TURN_GAP_PX)
   );
 }
 
@@ -752,8 +864,8 @@ type WorkEntry = Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"
 function estimateWorkEntryHeight(entry: WorkEntry, layout: TimelineRowLayout): number {
   const { remPx } = layout;
   const rowPx = Math.max(COMPACT_ROW_PX, COMPACT_ROW_TEXT_REM * remPx);
-  // A spawn marker is one compact line.
-  if (entry.agentSpawn && layout.tier !== "phone") return rowPx;
+  // A batch of agents is one step line once they are through.
+  if (entry.agentSpawn && layout.tier !== "phone") return STEP_LINE_PADDED_REM * remPx;
   if ((entry.changedFiles?.length ?? 0) > 1) {
     return Math.max(
       rowPx,
@@ -769,9 +881,10 @@ function estimateWorkRow(
 ): number {
   const { remPx } = layout;
   const entries = row.groupedEntries;
-  let height = ROW_PAD_WORK_REM * remPx;
   // Spawn markers name themselves, so a group of only those has no heading.
-  const onlySpawnMarkers = layout.tier !== "phone" && entries.every((entry) => entry.agentSpawn);
+  const onlySpawnMarkers = layout.tier !== "phone" && isAgentSpawnWorkRow(row);
+  let height =
+    row.foldTurnId === undefined && !onlySpawnMarkers ? ROW_PAD_WORK_REM * remPx : STEP_GAP_PX;
   if (!onlySpawnMarkers && entries.some((entry) => entry.tone !== "tool")) {
     height += WORK_LABEL_PX + WORK_LABEL_GAP_REM * remPx;
   }
@@ -779,29 +892,60 @@ function estimateWorkRow(
   return height + Math.max(0, entries.length - 1) * WORK_ENTRY_GAP_REM * remPx;
 }
 
+/** `count` lines `linePx` tall with `gapPx` between them, and what their block leaves below. */
+const stepBlockHeight = (count: number, linePx: number, gapPx: number) =>
+  count === 0 ? 0 : count * linePx + (count - 1) * gapPx + STEP_GAP_PX;
+
 function estimateChapterRow(
   row: Extract<MessagesTimelineRow, { kind: "chapter" }>,
   layout: TimelineRowLayout,
 ): number {
   const { remPx } = layout;
-  const rowPx = Math.max(COMPACT_ROW_PX, COMPACT_ROW_TEXT_REM * remPx);
-  const padding = (row.isLastInTurn ? CHAPTER_LAST_PADDING_REM : CHAPTER_PADDING_REM) * remPx;
-  const live = row.status === "active";
-  if (!live && !row.expanded) return padding + rowPx;
-  const current = selectCurrentSteps(row.entries);
-  const steps = !live || row.stepsExpanded ? row.entries.length : current.visible.length;
-  const toggle = !live || current.hiddenCount > 0;
+  const { message } = row;
+  const steps = layoutChapterSteps(row.entries, {
+    live: row.status === "active",
+    turnSettled: row.turnSettled,
+    textAt: message ? (message.completedAt ?? message.createdAt) : null,
+  });
+  let height = message
+    ? estimateMarkdownHeight(
+        message.text,
+        layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx,
+        remPx,
+      ) + STEP_GAP_PX
+    : 0;
+  for (const item of steps.items) {
+    height += STEP_GAP_PX;
+    if (item.type === "step") height += STEP_LINE_REM * remPx;
+    else {
+      height += STEP_LINE_PADDED_REM * remPx;
+      if (row.stepsExpanded) {
+        height += stepBlockHeight(item.entries.length, STEP_LINE_REM * remPx, STEP_GAP_PX);
+      }
+    }
+  }
   return (
-    padding +
-    CHAPTER_BODY_PADDING_REM * remPx +
-    (row.message
-      ? estimateMarkdownHeight(
-          row.message.text,
-          layout.rowWidthPx - CHAPTER_MESSAGE_INLINE_REM * remPx,
-          remPx,
-        )
-      : 0) +
-    (steps + (toggle ? 1 : 0)) * rowPx
+    height +
+    stepBlockHeight(
+      steps.thinking ? 1 : steps.live.length,
+      STEP_LINE_PADDED_REM * remPx,
+      LIVE_STEP_GAP_REM * remPx,
+    )
+  );
+}
+
+function estimateTurnHeader(
+  row: Extract<MessagesTimelineRow, { kind: "turn-fold" }>,
+  layout: TimelineRowLayout,
+): number {
+  const chipsWrap =
+    layout.rowWidthPx <= TURN_CHIPS_WRAP_WIDTH_PX &&
+    deriveTurnResultChips(row.entries, null).length > 0;
+  return (
+    (TURN_HEADER_REM +
+      (row.expanded ? TURN_HEADER_OPEN_PADDING_REM : TURN_HEADER_FOLDED_PADDING_REM)) *
+      layout.remPx +
+    (chipsWrap ? TURN_CHIPS_ROW_PX + TURN_CHIPS_ROW_GAP_REM * layout.remPx : 0)
   );
 }
 
@@ -813,7 +957,7 @@ function estimateProposedPlanRow(
   const cardPadding =
     (layout.tier === "phone" ? PLAN_CARD_PADDING_PHONE_REM : PLAN_CARD_PADDING_REM) * remPx;
   const contentWidth =
-    layout.rowWidthPx - ASSISTANT_PADDING_INLINE_REM * remPx - cardPadding - PLAN_CARD_BORDER_PX;
+    layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx - cardPadding - PLAN_CARD_BORDER_PX;
   const plan = row.proposedPlan.planMarkdown;
   const collapsible = isProposedPlanCollapsible(plan);
   const content = collapsible
@@ -823,13 +967,16 @@ function estimateProposedPlanRow(
           buildCollapsedProposedPlanPreviewMarkdown(plan, { maxLines: 10 }),
           contentWidth,
           remPx,
+          { type: CARD_TYPE },
         ),
       ) +
       PLAN_CARD_TOGGLE_REM * remPx
-    : estimateMarkdownHeight(stripDisplayedPlanMarkdown(plan), contentWidth, remPx);
+    : estimateMarkdownHeight(stripDisplayedPlanMarkdown(plan), contentWidth, remPx, {
+        type: CARD_TYPE,
+      });
   return (
     ROW_PAD_REM * remPx +
-    ASSISTANT_PADDING_BLOCK_REM * remPx +
+    PLAN_PADDING_BLOCK_REM * remPx +
     PLAN_CARD_BORDER_PX +
     cardPadding +
     PLAN_CARD_HEADER_REM * remPx +
@@ -842,12 +989,13 @@ function estimateHtmlRenderRow(
   layout: TimelineRowLayout,
 ): number {
   const { remPx } = layout;
-  const width = layout.rowWidthPx - ASSISTANT_PADDING_INLINE_REM * remPx;
+  const width = layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx;
+  const endsTurn = row.forkFrom !== undefined && layout.tier !== "phone";
   return (
-    ROW_PAD_COMPACT_REM * remPx +
+    (endsTurn ? TURN_GAP_PX : BLOCK_ROW_GAP_PX) +
     htmlRenderFrameHeight(row.htmlRender, width) +
-    estimateChangedFilesHeight(row.assistantTurnDiffSummary, remPx) +
-    (row.forkFrom !== undefined && layout.tier !== "phone" ? PAGE_FORK_ROW_REM * remPx : 0)
+    estimateChangedFilesHeight(row.assistantTurnDiffSummary, layout) +
+    (endsTurn ? PAGE_FORK_ROW_REM * remPx : 0)
   );
 }
 
@@ -857,32 +1005,38 @@ function estimateUserInputExchangeRow(
 ): number {
   const { remPx } = layout;
   const { exchange } = row;
-  const proseFontPx = PROSE_FONT_REM * remPx;
-  const lineHeightPx = proseFontPx * PROSE_LINE_HEIGHT;
-  const charPx = proseFontPx * SANS_GLYPH_EM;
-  const textWidth =
-    layout.rowWidthPx * USER_BUBBLE_WIDTH_RATIO - BUBBLE_PADDING_INLINE_REM * remPx - 2;
-  const gapPx = EXCHANGE_GAP_REM * remPx;
-  let height = ROW_PAD_REM * remPx + EXCHANGE_TIMESTAMP_PX + exchange.questions.length * gapPx;
+  const type = layout.tier === "phone" ? CARD_TYPE : MESSAGE_TYPE;
+  const fontPx = type.fontRem * remPx;
+  const width = layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx;
+  let height =
+    BLOCK_ROW_GAP_PX + Math.max(0, exchange.questions.length - 1) * EXCHANGE_GAP_REM * remPx;
+  if (exchange.cancelled) height += (EXCHANGE_OPTIONS_GAP_REM + MARK_LINE_REM) * remPx;
   for (const question of exchange.questions) {
     height +=
-      BUBBLE_PADDING_BLOCK_REM * remPx +
-      2 +
-      Math.max(EXCHANGE_HEADER_PX, 0.875 * remPx) +
-      EXCHANGE_QUESTION_GAP_REM * remPx +
-      estimatePreWrapLines(question.question, textWidth, charPx) * lineHeightPx;
-    if (question.options.length > 0) {
-      let optionChars = 0;
-      for (const option of question.options) optionChars += option.length + 4;
-      const optionRows = Math.max(1, Math.ceil((optionChars * 11 * SANS_GLYPH_EM) / textWidth));
-      height += EXCHANGE_OPTIONS_GAP_REM * remPx + optionRows * EXCHANGE_OPTION_ROW_PX;
+      estimatePreWrapLines(
+        question.question,
+        Math.min(width, QUESTION_MAX_CHARS * fontPx * SANS_GLYPH_EM),
+        fontPx * SANS_GLYPH_EM,
+      ) *
+      fontPx *
+      type.lineHeight;
+    const { custom } = readExchangeAnswer(question);
+    const pills = custom === null ? question.options : [...question.options, custom];
+    if (pills.length === 0 && (question.answer !== null || exchange.cancelled)) continue;
+    let rows = 1;
+    let rowWidth = 0;
+    for (const pill of pills) {
+      const pillWidth =
+        pill.length * EXCHANGE_PILL_FONT_PX * SANS_GLYPH_EM + EXCHANGE_PILL_EXTRA_PX;
+      if (rowWidth > 0 && rowWidth + pillWidth > width) {
+        rows += 1;
+        rowWidth = 0;
+      }
+      rowWidth += pillWidth;
     }
-    if (!exchange.cancelled) {
-      height +=
-        gapPx +
-        BUBBLE_PADDING_BLOCK_REM * remPx +
-        estimatePreWrapLines(question.answer ?? "No answer", textWidth, charPx) * lineHeightPx;
-    }
+    height +=
+      (EXCHANGE_OPTIONS_GAP_REM + rows * EXCHANGE_PILL_REM + (rows - 1) * EXCHANGE_PILL_GAP_REM) *
+      remPx;
   }
   return height;
 }
@@ -911,10 +1065,12 @@ export function estimateTimelineRowHeight(
       height = compactRowPx + ROW_PAD_COMPACT_REM * remPx;
       break;
     case "turn-fold":
-      height = COMPACT_ROW_PX + (TURN_FOLD_PADDING_REM + ROW_PAD_REM) * remPx;
+      height = estimateTurnHeader(row, layout);
       break;
     case "working":
-      height = 2 * COMPACT_ROW_PX + (WORKING_PADDING_REM + ROW_PAD_REM) * remPx;
+      height =
+        (TURN_HEADER_REM + TURN_HEADER_OPEN_PADDING_REM + STEP_LINE_PADDED_REM) * remPx +
+        STEP_GAP_PX;
       break;
     case "chapter":
       height = estimateChapterRow(row, layout);
@@ -928,19 +1084,47 @@ export function estimateTimelineRowHeight(
     case "user-input-exchange":
       height = estimateUserInputExchangeRow(row, layout);
       break;
+    case "attachments":
+      height =
+        ATTACHMENTS_ROW_TOP_REM * remPx +
+        BLOCK_ROW_GAP_PX +
+        estimatePublishedHeight(
+          row.sources,
+          row.pendingImages,
+          layout.rowWidthPx - REPLY_PADDING_INLINE_REM * remPx,
+          remPx,
+        );
+      break;
+    case "pending-question":
+      // Not known from the row: one question over one row of pills.
+      height =
+        BLOCK_ROW_GAP_PX +
+        (MESSAGE_TYPE.fontRem * MESSAGE_TYPE.lineHeight +
+          EXCHANGE_OPTIONS_GAP_REM +
+          EXCHANGE_PILL_REM) *
+          remPx;
+      break;
+    case "usage-limit":
+      height = USAGE_LIMIT_REM * remPx + USAGE_LIMIT_BUTTONS_PX + 2 * STEP_GAP_PX;
+      break;
     case "context-compaction":
-      height = CONTEXT_COMPACTION_REM * remPx + CONTEXT_COMPACTION_PX;
+      height =
+        (row.live ? STEP_LINE_PADDED_REM : MARK_LINE_REM) * remPx +
+        (layout.tier === "phone" || row.live || row.foldTurnId ? STEP_GAP_PX : TURN_GAP_PX);
       break;
     case "context-handoff":
-      height = CONTEXT_HANDOFF_REM * remPx;
-      break;
     case "integration-action":
     case "model-switch":
-      height = MODEL_SWITCH_REM * remPx;
+    case "usage-limit-resumed":
+      height =
+        MARK_LINE_REM * remPx + (layout.tier === "phone" ? ROW_PAD_REM * remPx : STEP_GAP_PX);
       break;
     case "fork-origin":
       // The frozen phone tier renders no divider, only the row's padding.
-      height = layout.tier === "phone" ? ROW_PAD_REM * remPx : FORK_ORIGIN_REM * remPx;
+      height =
+        layout.tier === "phone"
+          ? ROW_PAD_REM * remPx
+          : MARK_LINE_REM * remPx + FORK_ORIGIN_DETAILS_PX + STEP_GAP_PX;
       break;
     default:
       row satisfies never;
@@ -961,7 +1145,13 @@ export function estimateTimelineRowHeight(
 export function isLiveTimelineRow(row: MessagesTimelineRow): boolean {
   switch (row.kind) {
     case "working":
+    case "pending-question":
+    case "usage-limit":
       return true;
+    case "context-compaction":
+      return row.live;
+    case "attachments":
+      return row.pendingImages > 0;
     case "message":
       return row.message.streaming;
     case "chapter":
@@ -1025,7 +1215,6 @@ function computeSignature(row: MessagesTimelineRow): string {
         row.forkFrom ? 1 : 0,
         row.revertTurnCount === undefined ? 0 : 1,
         message.dispatchMode === "steer" ? 1 : 0,
-        row.steer?.pickingUp ? 1 : 0,
       ].join("|");
     }
     case "work": {
@@ -1041,18 +1230,17 @@ function computeSignature(row: MessagesTimelineRow): string {
       return `w|${entries.length}|${entries.at(-1)?.id ?? ""}|${completed}|${changedFiles}|${spawns}`;
     }
     case "turn-fold":
-      return `f|${row.status}|${row.expanded ? 1 : 0}|${row.label ?? ""}`;
+      return `f|${row.status}|${row.expanded ? 1 : 0}|${row.label ?? ""}|${row.entries.length}`;
     case "work-toggle":
       return `t|${row.expanded ? 1 : 0}|${row.hiddenCount}|${row.summary?.label ?? ""}`;
     case "chapter":
       return [
         "c",
         row.status,
-        row.expanded ? 1 : 0,
         row.stepsExpanded ? 1 : 0,
+        row.turnSettled ? 1 : 0,
         row.entries.length,
         row.message?.text.length ?? -1,
-        row.isLastInTurn ? 1 : 0,
       ].join("|");
     case "proposed-plan":
       return `p|${row.proposedPlan.planMarkdown.length}`;
@@ -1072,12 +1260,17 @@ function computeSignature(row: MessagesTimelineRow): string {
       }
       return `u|${row.exchange.questions.length}|${row.exchange.cancelled ? 1 : 0}|${chars}`;
     }
+    case "attachments":
+      return `a|${row.sources.map((source) => `${source.messageId}:${source.attachments.length}`).join()}`;
     case "context-compaction":
     case "context-handoff":
     case "fork-origin":
     case "integration-action":
     case "model-switch":
+    case "usage-limit-resumed":
       return `k|${row.kind}`;
+    case "pending-question":
+    case "usage-limit":
     case "working":
       return "";
     default:

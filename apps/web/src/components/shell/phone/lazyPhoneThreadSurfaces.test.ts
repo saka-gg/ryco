@@ -25,6 +25,7 @@ function mockPhoneThreadSurfacesChunk(): void {
       PhoneSessionPolicyControl: surface,
       PhoneThreadAppBar: surface,
       PhoneThreadDock: surface,
+      ComposerPendingUserInputPanel: surface,
       PhoneOverviewSheet: surface,
       PhoneWorkSurfaceSheet: surface,
     };
@@ -94,6 +95,7 @@ describe("loadChatRouteView", () => {
     for (const surface of [
       surfaces.LazyPhoneThreadAppBar,
       surfaces.LazyPhoneThreadDock,
+      surfaces.LazyComposerPendingUserInputPanel,
       surfaces.LazyPhoneSessionPolicyControl,
       surfaces.LazyPhoneModelSheet,
       surfaces.LazyMessageActionsSheet,

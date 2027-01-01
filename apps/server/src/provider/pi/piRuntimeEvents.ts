@@ -20,12 +20,18 @@ import {
   RuntimeItemId,
   type ProviderDriverKind,
   type ProviderRuntimeEvent,
+  type RuntimeContextCompaction,
   type ThreadId,
   type ThreadTokenUsageSnapshot,
   type ToolLifecycleItemType,
   type TurnId,
 } from "@ryco/contracts";
 
+import {
+  compactionAmount,
+  compactionDurationMs,
+  compactionSummaryText,
+} from "../contextCompactionReport.ts";
 import type { PiRecord } from "./piJsonl.ts";
 
 export interface PiEventStamp {
@@ -90,6 +96,12 @@ function nonEmpty(value: unknown): string | undefined {
 
 function nonNegativeInt(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/** Pi compacts when asked (`manual`), past its threshold, or after an overflow. */
+function piCompactionTrigger(reason: unknown): Pick<RuntimeContextCompaction, "trigger"> {
+  if (reason === "manual") return { trigger: "manual" };
+  return reason === "threshold" || reason === "overflow" ? { trigger: "auto" } : {};
 }
 
 /** Pi's built-in tools by what they do; other tools (extensions, MCP) are dynamic. */
@@ -181,6 +193,24 @@ export function makePiEventMapper(options: PiEventMapperOptions): PiEventMapper 
   const openBlocks = new Map<number, OpenBlock>();
   const runningTools = new Map<string, RunningTool>();
   let stop: PiAssistantStop | undefined;
+  let compactionSeq = 0;
+  let openCompaction:
+    | { readonly startedAt: string; readonly known: RuntimeContextCompaction }
+    | undefined;
+
+  /** The compaction in progress ended without one: aborted, failed, or its run or process ended. */
+  const failOpenCompaction = (turnId: TurnId | undefined): ReadonlyArray<ProviderRuntimeEvent> => {
+    if (openCompaction === undefined) return [];
+    const { known } = openCompaction;
+    openCompaction = undefined;
+    return [
+      {
+        type: "thread.state.changed",
+        ...base(turnId),
+        payload: { state: "compaction-failed", compaction: known },
+      },
+    ];
+  };
 
   const blockItemId = (contentIndex: number) =>
     `${options.itemPrefix}:m${messageSeq}:c${contentIndex}`;
@@ -403,11 +433,31 @@ export function makePiEventMapper(options: PiEventMapperOptions): PiEventMapper 
         return toolUpdated(record, turnId);
       case "tool_execution_end":
         return toolEnded(record, turnId);
+      case "compaction_start": {
+        const event = base(turnId);
+        compactionSeq += 1;
+        openCompaction = {
+          startedAt: event.createdAt,
+          known: {
+            id: `${options.itemPrefix}:compaction${compactionSeq}`,
+            ...piCompactionTrigger(record.reason),
+          },
+        };
+        return [
+          {
+            type: "thread.state.changed",
+            ...event,
+            payload: { state: "compacting", compaction: openCompaction.known },
+          },
+        ];
+      }
       case "compaction_end": {
-        if (record.aborted === true) return [];
         const errorMessage = nonEmpty(record.errorMessage);
-        if (errorMessage !== undefined) {
+        if (record.aborted === true || errorMessage !== undefined) {
+          const failed = failOpenCompaction(turnId);
+          if (record.aborted === true) return failed;
           return [
+            ...failed,
             {
               type: "runtime.warning",
               ...base(turnId),
@@ -415,12 +465,30 @@ export function makePiEventMapper(options: PiEventMapperOptions): PiEventMapper 
             },
           ];
         }
+        const event = base(turnId);
+        const open = openCompaction;
+        openCompaction = undefined;
+        if (open === undefined) compactionSeq += 1;
+        const result = isRecord(record.result) ? record.result : {};
+        const tokensBefore = compactionAmount(result.tokensBefore);
+        const tokensAfter = compactionAmount(result.estimatedTokensAfter);
+        const summary = compactionSummaryText(result.summary);
+        const durationMs =
+          open !== undefined ? compactionDurationMs(open.startedAt, event.createdAt) : undefined;
         return [
           {
             type: "thread.state.changed",
-            ...base(turnId),
+            ...event,
             payload: {
               state: "compacted",
+              compaction: {
+                id: open?.known.id ?? `${options.itemPrefix}:compaction${compactionSeq}`,
+                ...piCompactionTrigger(record.reason),
+                ...(tokensBefore !== undefined ? { tokensBefore } : {}),
+                ...(tokensAfter !== undefined ? { tokensAfter } : {}),
+                ...(durationMs !== undefined ? { durationMs } : {}),
+                ...(summary !== undefined ? { summary } : {}),
+              },
               ...(nonEmpty(record.reason) !== undefined
                 ? { detail: { reason: record.reason } }
                 : {}),
@@ -494,6 +562,7 @@ export function makePiEventMapper(options: PiEventMapperOptions): PiEventMapper 
     }
     runningTools.clear();
     inAssistantMessage = false;
+    events.push(...failOpenCompaction(turnId));
     return events;
   };
 

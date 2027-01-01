@@ -9,6 +9,7 @@ import type { ThemeAppearance } from "@ryco/shared/themePalettes";
 import { AppWindowIcon, ArrowUpRightIcon } from "lucide-react";
 import { memo, useRef } from "react";
 
+import { cn } from "~/lib/utils";
 import { useHtmlRenderOpener, type HtmlRenderTarget } from "./HtmlRenderDialog";
 import type { TimelineTurnHtmlRender } from "./MessagesTimeline.logic";
 
@@ -70,6 +71,55 @@ function HtmlRenderCard(props: {
   );
 }
 
+/** A page at a size its content reads at, the way it starts. */
+function PageCard(props: {
+  readonly target: HtmlRenderTarget;
+  readonly version: number;
+  readonly appearance: ThemeAppearance;
+  readonly entering: boolean;
+  readonly onOpen: (target: HtmlRenderTarget, origin: () => HTMLElement | null) => void;
+}) {
+  const { target, version } = props;
+  const { title } = target.htmlRender;
+  const thumbnail = htmlRenderThumbnail(target.htmlRender, props.appearance);
+  const cardRef = useRef<HTMLButtonElement>(null);
+  return (
+    <button
+      ref={cardRef}
+      type="button"
+      aria-label={version > 1 ? `Open ${title}, version ${version}` : `Open ${title}`}
+      data-html-render-card="page"
+      className={cn(
+        "group/page-card block w-[340px] max-w-full overflow-hidden rounded-[14px] text-left ring-1 ring-foreground/13 outline-none transition-shadow duration-200 hover:ring-foreground/34 focus-visible:ring-2 focus-visible:ring-ring/70",
+        props.entering && "timeline-rise",
+      )}
+      onClick={() => props.onOpen(target, () => cardRef.current)}
+    >
+      <span className="grid h-[204px] place-items-center overflow-hidden bg-background">
+        {thumbnail ? (
+          <img
+            src={thumbnail}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            className="size-full object-cover object-left-top"
+          />
+        ) : (
+          <AppWindowIcon aria-hidden className="size-6 text-muted-foreground/55" />
+        )}
+      </span>
+      <span className="flex h-[42px] items-center gap-2 border-t border-border px-3 text-[13px]">
+        <AppWindowIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 truncate">{title}</span>
+        <span className="ml-auto shrink-0 text-xs text-muted-foreground transition-colors group-hover/page-card:text-foreground">
+          {version > 1 ? `Version ${version}` : "Open"}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /**
  * The pages a turn published, listed again at the end of its reply: a small
  * thumbnail in the reader's appearance, the title, and Open, which shows the
@@ -80,6 +130,10 @@ export const HtmlRenderCards = memo(function HtmlRenderCards(props: {
   readonly threadId: ThreadId | undefined;
   readonly renders: ReadonlyArray<TimelineTurnHtmlRender>;
   readonly appearance: ThemeAppearance;
+  /** Each page at reading size, instead of a line with a thumbnail. */
+  readonly large?: boolean;
+  /** The turn finished just now: its pages rise in. */
+  readonly entering?: boolean;
   /**
    * The pages are on the thread's own agent's messages (a turn's pages), so
    * each may send the reader's answers unless it was handed over
@@ -87,27 +141,44 @@ export const HtmlRenderCards = memo(function HtmlRenderCards(props: {
    */
   readonly onAgentMessages?: boolean;
 }) {
-  const { open, dialog } = useHtmlRenderOpener();
+  const { open, openFromCard, dialog } = useHtmlRenderOpener();
   if (props.renders.length === 0) return null;
   return (
-    <div data-html-render-cards="" className="mt-2 mb-1 flex flex-wrap gap-2">
-      {props.renders.map((render) => (
-        <HtmlRenderCard
-          key={`${render.messageId}:${render.attachment.id}`}
-          target={{
-            environmentId: props.environmentId,
-            threadId: props.threadId,
-            messageId: render.messageId,
-            attachment: render.attachment,
-            htmlRender: render.htmlRender,
-            canSendMessages:
-              props.onAgentMessages === true &&
-              canHtmlRenderSendFromMessage({ role: "assistant" }, render.attachment),
-          }}
-          appearance={props.appearance}
-          onOpen={(target, origin) => open({ target, origin })}
-        />
-      ))}
+    <div
+      data-html-render-cards=""
+      // The page cards' rings are drawn outside their box.
+      className={cn("mb-1 flex flex-wrap gap-2", props.large ? "mt-3 p-px" : "mt-2")}
+    >
+      {props.renders.map((render) => {
+        const key = `${render.messageId}:${render.attachment.id}`;
+        const target: HtmlRenderTarget = {
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+          messageId: render.messageId,
+          attachment: render.attachment,
+          htmlRender: render.htmlRender,
+          canSendMessages:
+            props.onAgentMessages === true &&
+            canHtmlRenderSendFromMessage({ role: "assistant" }, render.attachment),
+        };
+        return props.large ? (
+          <PageCard
+            key={key}
+            target={target}
+            version={render.version}
+            entering={props.entering === true}
+            appearance={props.appearance}
+            onOpen={(opened, origin) => openFromCard({ target: opened, origin })}
+          />
+        ) : (
+          <HtmlRenderCard
+            key={key}
+            target={target}
+            appearance={props.appearance}
+            onOpen={(opened, origin) => open({ target: opened, origin })}
+          />
+        );
+      })}
       {dialog}
     </div>
   );

@@ -10,6 +10,9 @@ import {
   usageLimitBannerDescription,
   usageLimitBannerNotice,
   usageLimitNoticePresentation,
+  usageLimitProviderLabel,
+  formatUsageLimitReset,
+  type UsageLimitBannerModel,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ServerConfig, ThreadUsageLimit } from "@ryco/contracts";
 import { GaugeIcon } from "lucide-react";
@@ -41,21 +44,56 @@ interface PendingRun {
 
 export { usageLimitBannerDescription };
 
+export interface UsageLimitAction {
+  readonly id: string;
+  readonly label: string;
+  /** The label where the action says when the limit resets (the timeline). */
+  readonly timelineLabel?: string;
+  readonly primary: boolean;
+  readonly title?: string;
+  readonly run: () => void;
+}
+
+/** A thread stopped by its provider's usage limit, and what its reader can do about it. */
+export interface UsageLimitPause {
+  readonly limitId: string;
+  /** Warnings are off: one line in the composer says it, and nothing is offered. */
+  readonly quiet: boolean;
+  readonly provider: string;
+  readonly phase: UsageLimitBannerModel["phase"];
+  readonly title: string;
+  readonly description: string;
+  readonly resetAt: string | null;
+  /** The thread goes on by itself at the reset. */
+  readonly resumesAtReset: boolean;
+  readonly error: string | null;
+  readonly busy: boolean;
+  readonly actions: ReadonlyArray<UsageLimitAction>;
+}
+
+/** "15:40", with its day when that is not today. */
+export function formatPauseReset(resetAt: string): string {
+  const formatted = formatUsageLimitReset(resetAt);
+  return new Date(resetAt).toDateString() === new Date().toDateString()
+    ? (/\d{1,2}.\d{2}$/.exec(formatted)?.[0] ?? formatted)
+    : formatted;
+}
+
 const readNowMs = () => Date.now();
 
 /**
- * The composer banner for a usage-limited thread: Resume now (through the shared send
+ * What a usage-limited thread offers: Resume now (through the shared send
  * engine, so the Claude cache review and readiness checks apply), Resume at reset /
- * Cancel auto-resume, and Snooze until reset. Returns null when the thread is not
- * limited. Only new servers project `usageLimit`, so the banner gates itself.
+ * Cancel auto-resume, and Snooze until reset. Null when the thread is not
+ * limited. Only new servers project `usageLimit`, so this gates itself.
  */
-export function useUsageLimitBannerItem(input: {
+export function useUsageLimitPause(input: {
   readonly thread: UsageLimitBannerThread | null;
   readonly environmentId: EnvironmentId | null;
   readonly serverConfig: ServerConfig | null;
   readonly dispatchAllowed: boolean;
   readonly snoozeEligibility: { readonly canSnooze: boolean };
-}): ComposerBannerStackItem | null {
+}): UsageLimitPause | null {
   const { thread, environmentId, serverConfig, dispatchAllowed, snoozeEligibility } = input;
   const [nowMs, setNowMs] = useState(readNowMs);
   const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
@@ -107,16 +145,17 @@ export function useUsageLimitBannerItem(input: {
     warningsEnabled,
   );
   if (presentation === "hidden") return null;
-  if (presentation === "compact") {
-    // Warnings are off: say why the thread stopped and when it can go on, nothing more.
-    return {
-      id: `usage-limit:${limitId}`,
-      variant: "warning",
-      icon: <GaugeIcon />,
-      title: model.title,
-      description: usageLimitBannerDescription(model),
-    };
-  }
+  const pause = {
+    limitId,
+    quiet: presentation === "compact",
+    provider: usageLimitProviderLabel(model.limit),
+    phase: model.phase,
+    title: model.title,
+    description: usageLimitBannerDescription(model),
+    resetAt: model.resetAt,
+    resumesAtReset: model.description === "resuming-at-reset",
+  };
+  if (pause.quiet) return { ...pause, error: null, busy: false, actions: [] };
 
   const run = async (action: PendingAction, task: () => Promise<unknown>) => {
     const started: PendingRun = { action };
@@ -197,69 +236,84 @@ export function useUsageLimitBannerItem(input: {
           }),
     );
 
-  const visibleError = error?.limitId === limitId ? error.message : null;
+  const actions: UsageLimitAction[] = [];
+  if (continueOnAccount) {
+    actions.push({
+      id: "handoff",
+      label: pending === "handoff" ? "Switching…" : `Continue on ${continueOnAccount.label}`,
+      primary: true,
+      title: `Send "Continue where you left off." on ${continueOnAccount.label}, with this conversation as context`,
+      run: () => void handOff(),
+    });
+  }
+  if (model.actions.resumeNow) {
+    actions.push({
+      id: "resume",
+      label: pending === "resume" ? "Resuming…" : "Resume now",
+      // One primary action: continuing on another account, when offered.
+      primary: !continueOnAccount,
+      run: () => void resumeNow(),
+    });
+  }
+  if (autoResume) {
+    actions.push({
+      id: "auto-resume",
+      label: autoResume.scheduled ? "Cancel auto-resume" : "Resume at reset",
+      ...(resetAt === null || autoResume.scheduled
+        ? {}
+        : { timelineLabel: `Wait until ${formatPauseReset(resetAt)}` }),
+      primary: false,
+      run: () => void configure(!autoResume.scheduled),
+    });
+  }
+  if (model.actions.snoozeUntilReset) {
+    actions.push({
+      id: "snooze",
+      label: "Snooze until reset",
+      primary: false,
+      run: () => void snooze(),
+    });
+  }
   return {
-    id: `usage-limit:${limitId}`,
+    ...pause,
+    error: error?.limitId === limitId ? error.message : null,
+    busy: pending !== null,
+    actions,
+  };
+}
+
+/** The pause as a composer banner, where the timeline does not show it. */
+export function usageLimitBannerItem(pause: UsageLimitPause): ComposerBannerStackItem {
+  return {
+    id: `usage-limit:${pause.limitId}`,
     variant: "warning",
     icon: <GaugeIcon />,
-    title: model.title,
+    title: pause.title,
     description: (
       <>
-        {usageLimitBannerDescription(model)}
-        {visibleError ? (
+        {pause.description}
+        {pause.error ? (
           <span role="alert" className="mt-1 block text-destructive">
-            {visibleError}
+            {pause.error}
           </span>
         ) : null}
       </>
     ),
     actions:
-      model.actions.resumeNow ||
-      continueOnAccount ||
-      autoResume ||
-      model.actions.snoozeUntilReset ? (
+      pause.actions.length > 0 ? (
         <>
-          {continueOnAccount ? (
+          {pause.actions.map((action) => (
             <Button
+              key={action.id}
               size="xs"
-              disabled={pending !== null}
-              onClick={() => void handOff()}
-              title={`Send "Continue where you left off." on ${continueOnAccount.label}, with this conversation as context`}
+              variant={action.primary ? "default" : "outline"}
+              disabled={pause.busy}
+              onClick={action.run}
+              title={action.title}
             >
-              {pending === "handoff" ? "Switching…" : `Continue on ${continueOnAccount.label}`}
+              {action.label}
             </Button>
-          ) : null}
-          {model.actions.resumeNow ? (
-            <Button
-              size="xs"
-              // One primary action: continuing on another account, when offered.
-              variant={continueOnAccount ? "outline" : "default"}
-              disabled={pending !== null}
-              onClick={() => void resumeNow()}
-            >
-              {pending === "resume" ? "Resuming…" : "Resume now"}
-            </Button>
-          ) : null}
-          {autoResume ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={pending !== null}
-              onClick={() => void configure(!autoResume.scheduled)}
-            >
-              {autoResume.scheduled ? "Cancel auto-resume" : "Resume at reset"}
-            </Button>
-          ) : null}
-          {model.actions.snoozeUntilReset ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={pending !== null}
-              onClick={() => void snooze()}
-            >
-              Snooze until reset
-            </Button>
-          ) : null}
+          ))}
         </>
       ) : undefined,
   };

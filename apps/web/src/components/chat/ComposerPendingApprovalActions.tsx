@@ -10,6 +10,7 @@ import { useHostedRpcCapability } from "../../hostedHub/capabilities";
 import { useHostedHubStore } from "../../hostedHub/state";
 import { hostedCapabilityCopy, hostedSwitchTargetLabel } from "../../hostedHub/switchTarget";
 import { Button } from "../ui/button";
+import { TimelineButton } from "./timelineButton";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ComposerPendingApprovalActionsProps {
@@ -19,8 +20,8 @@ interface ComposerPendingApprovalActionsProps {
   approvalIdentity?: ApprovalResponseIdentity | undefined;
   isResponding: boolean;
   /**
-   * `compact`: Decline and Approve once, with the session-wide grant and Cancel turn in a menu.
-   * `inline`: all four as buttons (the frozen phone tier). `card`: Decline and Allow, small, for a
+   * `compact`: Deny and Allow once, with the session-wide grant and Cancel turn in a menu.
+   * `inline`: all four as buttons (the frozen phone tier). `card`: Deny and Allow, small, for a
    * request answered outside its thread; the thread itself offers the rest.
    */
   layout: "compact" | "inline" | "card";
@@ -56,44 +57,24 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const disabled = isResponding || !capability.allowed;
   const respond = (decision: ProviderApprovalDecision) =>
     void onRespondToApproval(requestId, decision, approvalIdentity);
-  const size = layout === "card" ? "xs" : "sm";
-  const decline = (
-    <Button
-      size={size}
-      variant="destructive-outline"
-      disabled={disabled}
-      title={unavailableReason ?? undefined}
-      onClick={() => respond("decline")}
-    >
-      Decline
-    </Button>
-  );
-  const approve = (
-    <Button
-      size={size}
-      variant="default"
-      disabled={disabled}
-      title={unavailableReason ?? undefined}
-      onClick={() => respond("accept")}
-    >
-      {layout === "card" ? "Allow" : "Approve once"}
-    </Button>
-  );
-
-  if (layout === "card") {
-    return (
-      <>
-        {decline}
-        {approve}
-      </>
-    );
-  }
-
   if (layout === "compact") {
     return (
       <>
-        {decline}
-        {approve}
+        <TimelineButton
+          disabled={disabled}
+          title={unavailableReason ?? undefined}
+          onClick={() => respond("decline")}
+        >
+          Deny
+        </TimelineButton>
+        <TimelineButton
+          primary
+          disabled={disabled}
+          title={unavailableReason ?? undefined}
+          onClick={() => respond("accept")}
+        >
+          Allow once
+        </TimelineButton>
         <Menu>
           <MenuTrigger
             render={
@@ -119,6 +100,39 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
             </MenuItem>
           </MenuPopup>
         </Menu>
+      </>
+    );
+  }
+
+  const size = layout === "card" ? "xs" : "sm";
+  const decline = (
+    <Button
+      size={size}
+      variant="destructive-outline"
+      disabled={disabled}
+      title={unavailableReason ?? undefined}
+      onClick={() => respond("decline")}
+    >
+      {layout === "card" ? "Deny" : "Decline"}
+    </Button>
+  );
+  const approve = (
+    <Button
+      size={size}
+      variant="default"
+      disabled={disabled}
+      title={unavailableReason ?? undefined}
+      onClick={() => respond("accept")}
+    >
+      {layout === "card" ? "Allow" : "Approve once"}
+    </Button>
+  );
+
+  if (layout === "card") {
+    return (
+      <>
+        {decline}
+        {approve}
       </>
     );
   }

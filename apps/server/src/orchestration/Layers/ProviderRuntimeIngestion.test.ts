@@ -7,6 +7,7 @@ import {
   derivePendingThreadRequests,
   derivePendingThreadRequestState,
 } from "@ryco/shared/pendingThreadRequests";
+import { isContextCompactionActivity } from "@ryco/shared/threadActivity";
 import fs from "node:fs";
 import * as SqlClient from "effect/sql/SqlClient";
 import os from "node:os";
@@ -2730,6 +2731,58 @@ describe("ProviderRuntimeIngestion", () => {
         mimeType: "application/vnd.ryco.mcp-app+json",
         sizeBytes: 120,
         mcpApp: app,
+      },
+    ]);
+  });
+
+  it("shows an image a provider generated as its own assistant message, once", async () => {
+    const harness = await createHarness();
+    const now = new Date().toISOString();
+    const completed = (eventId: string, attachmentId: string) =>
+      harness.emit({
+        type: "item.completed",
+        eventId: asEventId(eventId),
+        provider: ProviderDriverKind.make("codex"),
+        createdAt: now,
+        threadId: asThreadId("thread-1"),
+        turnId: asTurnId("turn-image"),
+        itemId: asItemId("ig_1"),
+        payload: {
+          itemType: "image_view",
+          status: "completed",
+          title: "Image generation",
+          detail: "A red fox",
+          generatedImage: {
+            attachmentId,
+            name: "A red fox.png",
+            mimeType: "image/png",
+            sizeBytes: 70,
+            width: 1,
+            height: 1,
+          },
+        },
+      });
+    // Another thread's image is never shown here.
+    completed("evt-image-foreign", "thread-2-00000000-0000-0000-0000-000000000000");
+    completed("evt-image", "thread-1-00000000-0000-0000-0000-000000000001");
+    completed("evt-image-replayed", "thread-1-00000000-0000-0000-0000-000000000001");
+
+    const id = "assistant:ig_1:generated-image";
+    const thread = await waitForThread(harness.readModel, (entry) =>
+      entry.messages.some((message: ProviderRuntimeTestMessage) => message.id === id),
+    );
+    const messages = thread.messages.filter((entry: ProviderRuntimeTestMessage) => entry.id === id);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ role: "assistant", streaming: false });
+    expect(messages[0]?.attachments).toEqual([
+      {
+        type: "image",
+        id: "thread-1-00000000-0000-0000-0000-000000000001",
+        name: "A red fox.png",
+        mimeType: "image/png",
+        sizeBytes: 70,
+        width: 1,
+        height: 1,
       },
     ]);
   });
@@ -6467,6 +6520,61 @@ describe("ProviderRuntimeIngestion", () => {
     );
     expect(activity?.summary).toBe("Context compacted");
     expect(activity?.tone).toBe("info");
+  });
+
+  it("replaces one compaction's activity as it runs, ends and gains details", async () => {
+    const harness = await createHarness();
+    const now = new Date().toISOString();
+    const report = (
+      eventId: string,
+      state: "compacting" | "compacted" | "compaction-failed",
+      compaction: { id: string; tokensBefore?: number; summary?: string },
+    ) =>
+      harness.emit({
+        type: "thread.state.changed",
+        eventId: asEventId(eventId),
+        provider: ProviderDriverKind.make("claudeAgent"),
+        createdAt: now,
+        threadId: asThreadId("thread-1"),
+        turnId: asTurnId("turn-1"),
+        payload: { state, compaction },
+      });
+    const compactions = async (count: number, summary: string) => {
+      const thread = await waitForThread(harness.readModel, (entry) => {
+        const found = entry.activities.filter(isContextCompactionActivity);
+        return found.length === count && found.at(-1)?.summary === summary;
+      });
+      return thread.activities.filter(isContextCompactionActivity);
+    };
+
+    report("evt-c1", "compacting", { id: "c1" });
+    expect(await compactions(1, "Compacting context")).toMatchObject([
+      {
+        id: "context-compaction:thread-1:c1",
+        // Older clients call every "context-compaction" row done.
+        kind: "context-compaction.unfinished",
+        payload: { state: "compacting", compaction: { id: "c1" } },
+      },
+    ]);
+    report("evt-c2", "compacted", { id: "c1", tokensBefore: 9 });
+    await compactions(1, "Context compacted");
+    report("evt-c3", "compacted", { id: "c1", tokensBefore: 9, summary: "Goal" });
+    report("evt-c4", "compaction-failed", { id: "c2" });
+    expect(await compactions(2, "Context not compacted")).toMatchObject([
+      {
+        id: "context-compaction:thread-1:c1",
+        kind: "context-compaction",
+        payload: {
+          state: "compacted",
+          compaction: { id: "c1", tokensBefore: 9, summary: "Goal" },
+        },
+      },
+      {
+        id: "context-compaction:thread-1:c2",
+        kind: "context-compaction.unfinished",
+        payload: { state: "failed" },
+      },
+    ]);
   });
 
   it("projects Codex task lifecycle chunks into thread activities", async () => {

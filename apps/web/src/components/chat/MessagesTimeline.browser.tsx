@@ -364,17 +364,20 @@ describe("MessagesTimeline", () => {
     );
     try {
       await expect.element(page.getByText("Which library should we use?")).toBeVisible();
-      await expect.element(page.getByText("Library", { exact: true })).toBeVisible();
-      const answer = page.getByText("React", { exact: true }).last();
-      await expect.element(answer).toBeVisible();
-      // The answer sits on the user's side, past the question card's right edge.
-      const question = page.getByText("Which library should we use?").element();
-      expect(answer.element().getBoundingClientRect().right).toBeGreaterThan(
-        question.getBoundingClientRect().right,
-      );
+      // The question stands where it was asked, with what was chosen marked among its options.
+      const pills = [
+        ...page
+          .getByRole("group", { name: "Library" })
+          .element()
+          .querySelectorAll<HTMLElement>("[data-question-option]"),
+      ];
+      expect(pills.map((pill) => [pill.dataset.questionOption, pill.textContent])).toEqual([
+        ["chosen", "React (Answer)"],
+        ["passed", "Vue"],
+      ]);
       // A cancelled question keeps what was asked and says it went unanswered.
       await expect.element(page.getByText("Which styling approach?")).toBeVisible();
-      await expect.element(page.getByText(/^Question cancelled · /)).toBeVisible();
+      await expect.element(page.getByText("Question cancelled", { exact: true })).toBeVisible();
       // The bare lifecycle rows are gone, and the settled turn's fold does not hide them.
       await expect.element(page.getByText("User input submitted")).not.toBeInTheDocument();
       await expect.element(page.getByText("User input requested")).not.toBeInTheDocument();
@@ -476,18 +479,11 @@ describe("MessagesTimeline", () => {
       expect(timelineRow).not.toBeNull();
       const dividerRect = dividerElement.getBoundingClientRect();
       const rowRect = timelineRow!.getBoundingClientRect();
-      expect(Math.abs(dividerRect.width - rowRect.width)).toBeLessThanOrEqual(1);
-      const [leftRule, label, rightRule] = Array.from(dividerElement.children);
-      expect(leftRule).toBeInstanceOf(HTMLElement);
-      expect(label).toBeInstanceOf(HTMLElement);
-      expect(rightRule).toBeInstanceOf(HTMLElement);
-      const leftRuleRect = leftRule!.getBoundingClientRect();
-      const labelRect = label!.getBoundingClientRect();
-      const rightRuleRect = rightRule!.getBoundingClientRect();
-      expect(Math.abs(leftRuleRect.width - rightRuleRect.width)).toBeLessThanOrEqual(1);
-      expect(
-        Math.abs(labelRect.left + labelRect.width / 2 - (dividerRect.left + dividerRect.width / 2)),
-      ).toBeLessThanOrEqual(1);
+      // The words start with the text around them, over a rule to the end of the column.
+      expect(rowRect.width - dividerRect.width).toBeLessThanOrEqual(9);
+      const label = dividerElement.firstElementChild!.getBoundingClientRect();
+      expect(Math.abs(label.left - dividerRect.left)).toBeLessThanOrEqual(1);
+      expect(getComputedStyle(dividerElement, "::after").height).toBe("1px");
       await userEvent.click(divider);
       expect(onInspectContextHandoff).toHaveBeenCalledWith(marker, expect.any(HTMLButtonElement));
     } finally {
@@ -645,7 +641,7 @@ describe("MessagesTimeline", () => {
     }
   });
 
-  it("shows a still Thinking label until work settles", async () => {
+  it("shimmers over a Thinking label, and over nothing else, until work settles", async () => {
     const props = buildProps();
     const screen = await render(<MessagesTimeline {...props} isWorking timelineEntries={[]} />);
 
@@ -653,8 +649,17 @@ describe("MessagesTimeline", () => {
       const thinking = page.getByText("Thinking", { exact: true });
       await expect.element(thinking).toBeVisible();
 
-      // Nothing loops while the agent thinks: only the header's seconds change.
-      await expect.poll(() => document.getAnimations()).toEqual([]);
+      // One line moves while the agent thinks, 20 times a second; the header's seconds just change.
+      await expect.poll(() => document.getAnimations().length).toBe(1);
+      const [shimmer] = document.getAnimations();
+      expect((shimmer!.effect as KeyframeEffect).target).toBe(
+        thinking.element().closest(".timeline-shimmer"),
+      );
+      expect(shimmer!.effect!.getComputedTiming()).toMatchObject({
+        duration: 2_000,
+        easing: "linear",
+        iterations: Number.POSITIVE_INFINITY,
+      });
 
       await screen.rerender(<MessagesTimeline {...props} isWorking={false} timelineEntries={[]} />);
 
@@ -692,8 +697,9 @@ describe("MessagesTimeline", () => {
       expect(getComputedStyle(page.getByTestId("status-ping-probe").element()).animationName).toBe(
         "none",
       );
-      expect(getComputedStyle(thinking.element()).animationName).toBe("none");
-      expect(getComputedStyle(thinking.element()).backgroundImage).toBe("none");
+      const line = getComputedStyle(thinking.element().closest(".timeline-shimmer")!);
+      expect(line.animationName).toBe("none");
+      expect(line.maskImage).toBe("none");
     } finally {
       await cdpSession().send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-reduced-motion", value: "" }],
@@ -863,13 +869,14 @@ describe("MessagesTimeline", () => {
 
     try {
       await expect.element(page.getByText("Apply the cleaner chrome")).toBeVisible();
-      const userBubble = document.querySelector<HTMLElement>(".rounded-2xl.rounded-br-sm");
+      const userBubble = document.querySelector<HTMLElement>("[data-user-message-bubble]");
 
       expect(userBubble).not.toBeNull();
-      expect(userBubble!.className).toContain("bg-foreground/8");
-      expect(userBubble!.className).toContain("shadow-md/5");
-      expect(userBubble!.className).not.toContain("border ");
-      expect(userBubble!.className).not.toContain("ring-1");
+      const bubbleStyle = getComputedStyle(userBubble!);
+      expect(bubbleStyle.borderRadius).toBe("20px");
+      expect(bubbleStyle.padding).toBe("9px 15px");
+      expect(bubbleStyle.borderWidth).toBe("0px");
+      expect(bubbleStyle.boxShadow).toBe("none");
 
       const copyButton = document.querySelector<HTMLButtonElement>(
         'button[aria-label="Copy message"]',
@@ -887,6 +894,57 @@ describe("MessagesTimeline", () => {
       }
     } finally {
       await screen.unmount();
+    }
+  });
+
+  it("puts sent images over the bubble, and keeps them in it on the phone tier", async () => {
+    const entry = (id: string, text: string) => ({
+      id,
+      kind: "message" as const,
+      createdAt: "2026-04-13T12:00:00.000Z",
+      message: {
+        id: MessageId.make(id),
+        role: "user" as const,
+        text,
+        createdAt: "2026-04-13T12:00:00.000Z",
+        streaming: false,
+        attachments: [
+          {
+            type: "image" as const,
+            id: `${id}-image`,
+            name: `${id}.png`,
+            mimeType: "image/gif",
+            sizeBytes: 10,
+            previewUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+          },
+        ],
+      },
+    });
+    const bubbles = () => document.querySelectorAll("[data-user-message-bubble]");
+    for (const tier of ["desktop", "phone"] as const) {
+      useTierOverrideStore.setState({ override: tier });
+      const stopTier = syncDocumentPresentationTier();
+      const screen = await render(
+        <MessagesTimeline
+          {...buildProps()}
+          timelineEntries={[entry("worded", "Like this one"), entry("wordless", "")]}
+        />,
+      );
+      try {
+        await expect
+          .element(page.getByRole("button", { name: "Preview worded.png" }))
+          .toBeVisible();
+        // An image alone needs no bubble.
+        expect(bubbles()).toHaveLength(tier === "desktop" ? 1 : 2);
+        expect(bubbles()[0]!.querySelector("img") === null).toBe(tier === "desktop");
+        expect(document.querySelectorAll("[data-sent-images]")).toHaveLength(
+          tier === "desktop" ? 2 : 0,
+        );
+      } finally {
+        await screen.unmount();
+        stopTier();
+        useTierOverrideStore.setState({ override: null });
+      }
     }
   });
 
@@ -1153,8 +1211,7 @@ describe("MessagesTimeline", () => {
     const step = () => document.querySelector<HTMLElement>("[data-chapter-step-kind='edit']");
 
     try {
-      await expect.element(page.getByText("Editing", { exact: true })).toBeVisible();
-      await expect.element(page.getByText("src/app.ts", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Editing src/app.ts", { exact: true })).toBeVisible();
       expect(step()?.dataset.chapterStepStatus).toBe("running");
       // Stats of an edit still in flight are not reported anywhere yet.
       await expect.element(page.getByText("+255")).not.toBeInTheDocument();
@@ -1168,7 +1225,7 @@ describe("MessagesTimeline", () => {
         />,
       );
 
-      await expect.element(page.getByText("Edited", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Edited src/app.ts", { exact: true })).toBeVisible();
       expect(step()?.dataset.chapterStepStatus).toBe("completed");
       await expect.element(page.getByText("+255").first()).toBeVisible();
       await expect.element(page.getByText("−12").first()).toBeVisible();
@@ -1177,7 +1234,7 @@ describe("MessagesTimeline", () => {
     }
   });
 
-  it("keeps only the current step in view, mounted and still, with its output under it", async () => {
+  it("lifts the running step out of the finished ones and keeps it mounted", async () => {
     const turnId = TurnId.make("turn-ticker");
     // Real activities through the real projection: every lifecycle event of a
     // tool call carries its own activity id, which is what used to re-key the
@@ -1231,54 +1288,56 @@ describe("MessagesTimeline", () => {
     const screen = await render(
       <MessagesTimeline {...props} timelineEntries={timelineFor(settled)} />,
     );
-    const steps = () => [
+    const liveSteps = () => [
       ...document.querySelectorAll<HTMLElement>(
-        "[data-chapter-status='active'] [data-chapter-step-kind]",
+        "[data-chapter-live-steps] [data-chapter-step-kind]",
       ),
     ];
+    const thinking = page.getByText("Thinking", { exact: true });
 
     try {
-      await expect.poll(() => steps().length).toBe(1);
-      await expect.element(page.getByRole("button", { name: "2 steps done" })).toBeVisible();
+      const summary = (text: string) => page.getByRole("button", { name: text, exact: true });
+      await expect.element(summary("Searched 3 times")).toBeVisible();
+      await expect.element(thinking).toBeVisible();
+      expect(liveSteps()).toHaveLength(0);
 
       const started = [
         ...settled,
         command("d-start", "tool.updated", "call-d", 8, "bun run build"),
       ];
       await screen.rerender(<MessagesTimeline {...props} timelineEntries={timelineFor(started)} />);
-      // The new step takes the finished one's place: the chapter keeps its height.
-      const toggle = page.getByRole("button", { name: "3 steps done" });
-      await expect.element(toggle).toBeVisible();
-      expect(steps()).toHaveLength(1);
-      const running = steps()[0]!;
+      // What runs now takes the place of the thinking line.
+      await expect.poll(() => liveSteps().length).toBe(1);
+      await expect.element(thinking).not.toBeInTheDocument();
+      const running = liveSteps()[0]!;
       expect(running.dataset.chapterStepStatus).toBe("running");
-      await expect.poll(() => document.getAnimations()).toEqual([]);
+      expect(document.getAnimations()).toHaveLength(1);
 
-      // Output streams in, then the call settles: still the same row.
-      const output = (id: string, kind: string, second: number, text: string) => {
-        const update = command(id, kind, "call-d", second, "bun run build");
-        return {
+      // Output streams in: still the same row.
+      const update = command("d-update", "tool.updated", "call-d", 9, "bun run build");
+      const streamed = [
+        ...started,
+        {
           ...update,
-          payload: { ...(update.payload as object), data: { rawOutput: { stdout: text } } },
-        } as OrchestrationThreadActivity;
-      };
-      const streamed = [...started, output("d-update", "tool.updated", 9, "one\ntwo\nthree")];
+          payload: { ...(update.payload as object), data: { rawOutput: { stdout: "one" } } },
+        } as OrchestrationThreadActivity,
+      ];
       await screen.rerender(
         <MessagesTimeline {...props} timelineEntries={timelineFor(streamed)} />,
       );
-      const tail = () => running.querySelector<HTMLElement>("[data-chapter-step-output]");
-      await expect.poll(() => tail()?.innerText).toBe("two\nthree");
-      const done = [...streamed, output("d-done", "tool.completed", 10, "one\ntwo\nthree\nfour")];
-      await screen.rerender(<MessagesTimeline {...props} timelineEntries={timelineFor(done)} />);
-      expect(steps()).toEqual([running]);
-      expect(running.dataset.chapterStepStatus).toBe("completed");
-      await expect.poll(() => tail()?.innerText).toBe("three\nfour");
+      expect(liveSteps()).toEqual([running]);
 
-      // The finished ones are one press away; only the current one shows output.
-      await toggle.click();
-      await expect.poll(() => steps().length).toBe(4);
-      expect(steps()[3]).toBe(running);
-      expect(document.querySelectorAll("[data-chapter-step-output]")).toHaveLength(1);
+      // Done, it joins the line of finished calls, which opens onto all of them.
+      const done = [
+        ...streamed,
+        command("d-done", "tool.completed", "call-d", 10, "bun run build"),
+      ];
+      await screen.rerender(<MessagesTimeline {...props} timelineEntries={timelineFor(done)} />);
+      const all = summary("Searched 3 times, ran 1 command");
+      await expect.element(all).toBeVisible();
+      expect(liveSteps()).toHaveLength(0);
+      await all.click();
+      await expect.poll(() => document.querySelectorAll("[data-chapter-step-kind]").length).toBe(4);
     } finally {
       await screen.unmount();
     }
@@ -1722,7 +1781,7 @@ describe("MessagesTimeline", () => {
 
     try {
       await expect.element(page.getByText("Applying changes")).toBeVisible();
-      await expect.element(page.getByText("Edited 1 file")).not.toBeInTheDocument();
+      await expect.element(page.getByText("1 file changed")).not.toBeInTheDocument();
 
       await screen.rerender(
         <MessagesTimeline
@@ -1740,7 +1799,7 @@ describe("MessagesTimeline", () => {
         />,
       );
 
-      await expect.element(page.getByText("Edited 1 file")).toBeVisible();
+      await expect.element(page.getByText("1 file changed")).toBeVisible();
     } finally {
       await screen.unmount();
     }
@@ -1782,7 +1841,7 @@ describe("MessagesTimeline", () => {
 
     try {
       await expect.element(page.getByText("Still finishing the response")).toBeVisible();
-      await expect.element(page.getByText("Edited 1 file")).not.toBeInTheDocument();
+      await expect.element(page.getByText("1 file changed")).not.toBeInTheDocument();
 
       await screen.rerender(
         <MessagesTimeline
@@ -1792,7 +1851,7 @@ describe("MessagesTimeline", () => {
         />,
       );
 
-      await expect.element(page.getByText("Edited 1 file")).toBeVisible();
+      await expect.element(page.getByText("1 file changed")).toBeVisible();
     } finally {
       await screen.unmount();
     }
@@ -1830,6 +1889,8 @@ describe("MessagesTimeline", () => {
       },
     };
     const fileRows = () => document.querySelectorAll("[data-changed-file-row]");
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1_280, 720);
     const screen = await render(
       <div style={{ height: 480 }}>
         <MessagesTimeline {...props} timelineEntries={[entry]} />
@@ -1837,7 +1898,11 @@ describe("MessagesTimeline", () => {
     );
 
     try {
-      await expect.element(page.getByText("Edited 2000 files")).toBeVisible();
+      const line = page.getByRole("button", { name: /2000 files changed/ });
+      // The frozen phone tier opens on its list; elsewhere the line stands alone until it is opened.
+      await expect.element(line).toHaveAttribute("aria-expanded", "false");
+      await line.click();
+      await expect.element(line).toHaveAttribute("aria-expanded", "true");
       expect(fileRows()).toHaveLength(6);
       await page.getByText("Show 1994 more files").click();
       await expect.poll(() => fileRows().length).toBeGreaterThan(6);
@@ -1845,7 +1910,7 @@ describe("MessagesTimeline", () => {
 
       // The transcript scroller, not the row's own overflow-x box, bounds the window.
       const scroller = page.getByTestId("legend-list").element() as HTMLElement;
-      expect(scroller.scrollHeight).toBeGreaterThan(2_000 * 35);
+      expect(scroller.scrollHeight).toBeGreaterThan(2_000 * 28);
       scroller.scrollTop = scroller.scrollHeight;
       scroller.dispatchEvent(new Event("scroll"));
       await expect.element(page.getByText("src/file-1999.ts")).toBeInTheDocument();
@@ -1857,10 +1922,11 @@ describe("MessagesTimeline", () => {
       await expect.poll(() => fileRows().length).toBe(6);
     } finally {
       await screen.unmount();
+      await page.viewport(innerWidth, innerHeight);
     }
   });
 
-  it("uses one collapsible activity design while running and auto-collapses on completion", async () => {
+  it("lists a turn's work while it runs and folds it under its results once it settles", async () => {
     const turnId = TurnId.make("turn-activity");
     const commentaryEntry = {
       id: "commentary-entry",
@@ -1920,24 +1986,13 @@ describe("MessagesTimeline", () => {
     const screen = await render(<MessagesTimeline {...props} timelineEntries={runningEntries} />);
 
     try {
-      const runningFold = page.getByRole("button", { name: /^Working/ });
-      await expect.element(runningFold).toBeVisible();
-      await expect.element(runningFold).toHaveAttribute("aria-expanded", "true");
-      // The live chapter: its paragraph and its steps, newest last.
+      await expect.element(page.getByText(/^Working /)).toBeVisible();
+      // A working turn has nothing to fold: its header is plain text.
+      expect(document.querySelector("[data-turn-fold-status='running'] button")).toBeNull();
       await expect
         .element(page.getByText("I am checking the current implementation."))
         .toBeVisible();
-      // What runs now, with the rest counted.
-      await expect.element(page.getByText("Latest command", { exact: true })).toBeVisible();
-      const liveChapter = document.querySelector<HTMLElement>("[data-chapter-status='active']");
-      expect(liveChapter?.dataset.chapterOpen).toBe("true");
-
-      runningFold.element().focus();
-      await userEvent.keyboard("{Enter}");
-      await expect.element(runningFold).toHaveAttribute("aria-expanded", "false");
-      await expect
-        .element(page.getByText("I am checking the current implementation."))
-        .not.toBeInTheDocument();
+      await expect.element(page.getByText(/^Latest command/)).toBeVisible();
 
       const finalEntry = {
         id: "final-entry",
@@ -1980,39 +2035,138 @@ describe("MessagesTimeline", () => {
         />,
       );
 
-      // Folded while running, so it stays folded once it settles.
-      const settledFold = page.getByRole("button", { name: "Worked for 40s" });
+      const settledFold = page.getByRole("button", { name: /^Worked 40s/ });
       await expect.element(settledFold).toBeVisible();
       await expect.element(settledFold).toHaveAttribute("aria-expanded", "false");
+      expect(settledFold.element().textContent).toContain("2 tool calls");
       await expect.element(page.getByText("The redesign is complete.")).toBeVisible();
       await expect
         .element(page.getByText("I am checking the current implementation."))
         .not.toBeInTheDocument();
 
+      const list = page.getByTestId("legend-list");
+      expect(list.element().dataset.maintainScrollAtEnd).toBe("true");
       await settledFold.click();
       await expect.element(settledFold).toHaveAttribute("aria-expanded", "true");
-      // Finished chapters fold to one line: the paragraph as a title, no steps.
-      const chapterLine = page.getByRole("button", {
-        name: /I am checking the current implementation\./,
-      });
-      await expect.element(chapterLine).toBeVisible();
+      // What was opened stays where it was clicked: the list lets go of its end.
+      expect(list.element().dataset.maintainScrollAtEnd).toBe("false");
       await expect
-        .element(page.getByText("Latest command", { exact: true }))
-        .not.toBeInTheDocument();
+        .element(page.getByText("I am checking the current implementation."))
+        .toBeVisible();
+      await expect.element(page.getByText(/^First command/)).not.toBeInTheDocument();
 
-      chapterLine.element().focus();
+      const steps = page.getByRole("button", { name: "Made 2 tool calls" });
+      steps.element().focus();
       await userEvent.keyboard("{Enter}");
-      await expect.element(page.getByText("First command", { exact: true })).toBeVisible();
-      await expect.element(page.getByText("Latest command", { exact: true })).toBeVisible();
+      await expect.element(page.getByText(/^First command/)).toBeVisible();
+      await expect.element(page.getByText(/^Latest command/)).toBeVisible();
 
-      const foldChapter = page.getByRole("button", { name: "Fold chapter" });
-      await foldChapter.click();
+      await page.getByRole("button", { name: /First command/ }).click();
       await expect
-        .element(page.getByText("First command", { exact: true }))
-        .not.toBeInTheDocument();
-      await expect.element(chapterLine).toBeVisible();
+        .poll(() => document.querySelector("[data-work-entry-detail]")?.textContent)
+        .toBe("rg -n Working");
+
+      await steps.click();
+      await expect.element(page.getByText(/^First command/)).not.toBeInTheDocument();
+
+      // The next turn's work is followed again.
+      await screen.rerender(<MessagesTimeline {...props} timelineEntries={runningEntries} />);
+      await expect.element(list).toHaveAttribute("data-maintain-scroll-at-end", "true");
     } finally {
       await screen.unmount();
+    }
+  });
+
+  it("folds a compaction away with its turn without leaving its room behind", async () => {
+    useTierOverrideStore.setState({ override: "desktop" });
+    const stopTier = syncDocumentPresentationTier();
+    const turnId = TurnId.make("turn-compacted");
+    const at = (seconds: number) => `2026-04-13T12:00:${String(seconds).padStart(2, "0")}.000Z`;
+    const screen = await render(
+      <MessagesTimeline
+        {...buildProps()}
+        latestTurn={{ turnId, state: "completed", startedAt: at(0), completedAt: at(40) }}
+        timelineEntries={[
+          {
+            id: "work-entry",
+            kind: "work" as const,
+            createdAt: at(6),
+            entry: {
+              id: "work",
+              createdAt: at(6),
+              label: "First command",
+              detail: "rg -n Working",
+              tone: "tool" as const,
+              turnId,
+            },
+          },
+          {
+            id: "compaction-entry",
+            kind: "context-compaction" as const,
+            createdAt: at(10),
+            marker: {
+              id: "compaction",
+              activityId: "compaction",
+              createdAt: at(10),
+              label: "Chat compacted",
+              turnId,
+              state: "compacted" as const,
+              compaction: {
+                trigger: "auto" as const,
+                tokensBefore: 184_000,
+                tokensAfter: 31_000,
+                durationMs: null,
+                keptMessages: null,
+                summary: null,
+              },
+            },
+          },
+          {
+            id: "final-entry",
+            kind: "message" as const,
+            createdAt: at(39),
+            message: {
+              id: MessageId.make("message-final"),
+              role: "assistant" as const,
+              text: "The redesign is complete.",
+              turnId,
+              createdAt: at(39),
+              completedAt: at(40),
+              streaming: false,
+            },
+          },
+        ]}
+      />,
+    );
+    const compaction = () =>
+      document.querySelector<HTMLElement>("[data-timeline-row-kind='context-compaction']");
+
+    try {
+      const fold = page.getByRole("button", { name: /^Worked 40s/ });
+      await fold.click();
+      await expect.element(page.getByText("Chat compacted")).toBeVisible();
+      await expect.poll(() => document.querySelector("[data-fold-motion]")).toBeNull();
+      const open = compaction()!.offsetHeight;
+      expect(open).toBeGreaterThan(14);
+
+      // The closing motion at its last moment: whatever still stands there would jump away.
+      let left: number | undefined;
+      const observer = new MutationObserver(() => {
+        const row = compaction();
+        const closing = row?.querySelector("[data-fold-motion='closing']");
+        if (!row || !closing || left !== undefined) return;
+        for (const animation of closing.getAnimations()) animation.finish();
+        left = row.offsetHeight;
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+      await fold.click();
+      await expect.poll(compaction).toBeNull();
+      observer.disconnect();
+      expect(left).toBe(0);
+    } finally {
+      await screen.unmount();
+      stopTier();
+      useTierOverrideStore.setState({ override: null });
     }
   });
 
@@ -2159,9 +2313,10 @@ describe("MessagesTimeline", () => {
       });
     });
 
-    it("opens the page in the workspace panel from its expand button and its reply card", async () => {
+    it("opens the page in the workspace panel from its expand button and over the chat from its reply card", async () => {
       seedPage();
       const onOpenHtmlRender = vi.fn();
+      const onOpenPage = vi.fn();
       await withTier("desktop", async () => {
         const screen = await render(
           <MessagesTimeline
@@ -2181,7 +2336,7 @@ describe("MessagesTimeline", () => {
           expect(image.getAttribute("src")).toBe(darkThumbnail);
           expect(image.alt).toBe("");
           const box = image.getBoundingClientRect();
-          expect([box.width, box.height]).toEqual([72, 45]);
+          expect([box.width, box.height]).toEqual([340, 204]);
           // Cropped from the page's top left, where a page starts.
           expect(getComputedStyle(image).objectFit).toBe("cover");
           expect(getComputedStyle(image).objectPosition).toBe("0% 0%");
@@ -2208,6 +2363,7 @@ describe("MessagesTimeline", () => {
               latestTurn={latestTurn}
               timelineEntries={entries}
               onOpenHtmlRender={onOpenHtmlRender}
+              onOpenPage={onOpenPage}
             />,
           );
           await vi.waitFor(() =>
@@ -2219,8 +2375,17 @@ describe("MessagesTimeline", () => {
           await page.getByRole("button", { name: "Open full size" }).click();
           expect(onOpenHtmlRender).toHaveBeenLastCalledWith(renderMessageId, "thread-1-chart-html");
           await page.getByRole("button", { name: "Open Quarterly chart" }).click();
-          expect(onOpenHtmlRender).toHaveBeenCalledTimes(2);
-          expect(onOpenHtmlRender).toHaveBeenLastCalledWith(renderMessageId, "thread-1-chart-html");
+          expect(onOpenHtmlRender).toHaveBeenCalledTimes(1);
+          expect(onOpenPage).toHaveBeenCalledTimes(1);
+          const request = onOpenPage.mock.calls[0]![0];
+          expect(request.target).toMatchObject({
+            messageId: renderMessageId,
+            attachment: { id: "thread-1-chart-html" },
+          });
+          // It grows out of the card.
+          expect(request.origin()).toBe(
+            document.querySelector('[data-message-id="reply"] [data-html-render-card]'),
+          );
           // The panel stands in for the dialog.
           expect(document.querySelector('[role="dialog"]')).toBeNull();
         } finally {
@@ -2885,6 +3050,8 @@ describe("MessagesTimeline", () => {
           return (
             <MessagesTimeline
               {...buildProps()}
+              // As ChatView does: what a timeline remembers belongs to its thread.
+              key={threadId}
               routeThreadKey={`${environmentId}:${threadId}`}
               timelineEntries={entriesByThreadId[threadId] ?? []}
             />

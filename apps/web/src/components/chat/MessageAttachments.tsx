@@ -119,10 +119,12 @@ const HostedImageAttachment = preloadableLazy(() =>
   import("./HostedImageAttachment").then((module) => module.default),
 );
 
-const LoadableAttachment = memo(function LoadableAttachment(
+export const LoadableAttachment = memo(function LoadableAttachment(
   props: AttachmentContext & {
     attachment: ChatAttachment;
     previewSize: ChatAttachmentPreviewSize;
+    /** What stands in its place until it is read; a small card by default. */
+    placeholder?: AttachmentLoadButton;
     children: AttachmentRender;
   },
 ) {
@@ -148,7 +150,7 @@ const LoadableAttachment = memo(function LoadableAttachment(
       Boolean(source),
     );
   }
-  const button: AttachmentLoadButton = (state) => (
+  const card: AttachmentLoadButton = (state) => (
     <button
       type="button"
       disabled={state.loading}
@@ -165,6 +167,7 @@ const LoadableAttachment = memo(function LoadableAttachment(
       </span>
     </button>
   );
+  const button = props.placeholder ?? card;
   return isChatImageAttachment(attachment) ? (
     <Suspense fallback={button({ loading, failed, load: () => undefined })}>
       <HostedImageAttachment
@@ -240,7 +243,7 @@ export const MessageAttachments = memo(function MessageAttachments(
         <HtmlRenderCards
           environmentId={environmentId}
           threadId={props.threadId}
-          renders={renders.map((render) => ({ ...render, messageId }))}
+          renders={renders.map((render) => ({ ...render, messageId, version: 1 }))}
           appearance={resolvedTheme}
         />
       ) : renders.length > 0 ? (

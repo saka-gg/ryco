@@ -204,6 +204,39 @@ export function createQuoteCitation(input: {
   return input.comment === undefined ? citation : withQuoteCitationComment(citation, input.comment);
 }
 
+const PAGE_CITATION_PREFIX = "Page: ";
+
+/**
+ * A reference to a page an agent published on `messageId`, as a citation of its title: every
+ * provider and client that reads quotes reads it, and `pageCitationTitle` tells it apart.
+ */
+export function createPageCitation(input: {
+  readonly source: ScopedThreadRef;
+  readonly messageId: MessageId;
+  readonly title: string;
+}): QuoteCitation {
+  return createQuoteCitation({
+    source: input.source,
+    messageId: input.messageId,
+    // No passage of the message's text is selected.
+    selector: {
+      exact: `${PAGE_CITATION_PREFIX}${input.title}`,
+      prefix: "",
+      suffix: "",
+      start: 0,
+      end: 0,
+    },
+  });
+}
+
+/** The title of the page a citation stands for; null when it quotes text. */
+export function pageCitationTitle(citation: QuoteCitation): string | null {
+  const { exact, start, end } = citation.selector;
+  return start === 0 && end === 0 && exact.startsWith(PAGE_CITATION_PREFIX)
+    ? exact.slice(PAGE_CITATION_PREFIX.length)
+    : null;
+}
+
 /**
  * The citation with `comment` as its note, trimmed; a blank comment removes
  * it. Throws a RangeError, worded for the user, when the comment is too long.

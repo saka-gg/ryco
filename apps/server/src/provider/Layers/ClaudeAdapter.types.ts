@@ -49,6 +49,7 @@ import {
   type AgentControlRuntimeLease,
 } from "../../agentControl/ProviderInjection.ts";
 import type { ClaudeWorkflowPhase } from "./ClaudeAdapter.tasks.ts";
+import type { ClaudeCompactionTracker } from "./ClaudeAdapter.compaction.ts";
 import type { StreamedJsonScan } from "./ClaudeAdapter.tools.ts";
 
 export const PROVIDER = ProviderDriverKind.make("claudeAgent");
@@ -469,6 +470,8 @@ export interface ClaudeSessionContext {
   cumulativeUsageSpansCompaction: boolean;
   cacheModelSelection: ModelSelection | undefined;
   compactionPolicy: ContextCompactionPolicyState;
+  /** What the timeline shows of this runtime's compactions, whoever asked for them. */
+  readonly compactions: ClaudeCompactionTracker;
   /** The CLI's latest init frame lists `/compact`, which the compaction policy sends. */
   supportsAutomaticCompaction: boolean;
   /** Ryco asked this runtime for Fast mode, at start or by a later turn's selection. */

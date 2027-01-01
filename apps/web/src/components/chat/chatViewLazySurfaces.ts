@@ -2,7 +2,10 @@ import type { ComponentProps } from "react";
 
 import { preloadableLazy, type PreloadableLazyComponent } from "../../lib/preloadableLazy";
 import type { PullRequestThreadDialog } from "../PullRequestThreadDialog";
+import type { ComposerCommandMenu } from "./ComposerCommandMenu";
 import type { ExpandedImageDialog } from "./ExpandedImageDialog";
+import type { ThreadMessageSearchBar } from "./ThreadMessageSearchBar";
+import type { TranscriptSelectionActions } from "./TranscriptSelectionActions";
 
 /*
  * Conditional ChatView surfaces kept out of the chat route's first-frame
@@ -37,6 +40,10 @@ export const LazyExpandedImageDialog: PreloadableLazyComponent<
   import("./ExpandedImageDialog").then((module) => module.ExpandedImageDialog),
 );
 
+export const LazyPageViewer = preloadableLazy(() =>
+  import("./PageViewer").then((module) => module.PageViewer),
+);
+
 /**
  * Wanted on every non-phone thread, but only ever shows cards once an Agent
  * Control request is pending: it loads right after the first frame instead of
@@ -67,6 +74,45 @@ export const LazyOptionalQuestionPanel = preloadableLazy(() =>
  */
 export const LazyUserActionRequestCards = preloadableLazy(() =>
   import("./UserActionRequestCards").then((module) => module.UserActionRequestCards),
+);
+
+/**
+ * What a selection in the transcript offers. Nothing shows until the reader selects text, so it
+ * loads right after the first frame. Annotated: its props interface is module-private.
+ */
+export const LazyTranscriptSelectionActions: PreloadableLazyComponent<
+  ComponentProps<typeof TranscriptSelectionActions>
+> = preloadableLazy(() =>
+  import("./TranscriptSelectionActions").then((module) => module.TranscriptSelectionActions),
+);
+
+/** The chat's own search, opened from the keyboard or the header. */
+export const LazyThreadMessageSearchBar: PreloadableLazyComponent<
+  ComponentProps<typeof ThreadMessageSearchBar>
+> = preloadableLazy(() =>
+  import("./ThreadMessageSearchBar").then((module) => module.ThreadMessageSearchBar),
+);
+
+/** Asks how far "Edit from here" or a turn's "Undo" goes. */
+export const LazyCheckpointRevertChoiceDialog = preloadableLazy(() =>
+  import("./CheckpointRevertChoiceDialog").then((module) => module.CheckpointRevertChoiceDialog),
+);
+
+/** Confirms a message a page wants to send: mounted by `useHtmlRenderMessages`. */
+export const LazyHtmlRenderMessageConfirmation = preloadableLazy(() =>
+  import("./HtmlRenderMessageConfirmation").then((module) => module.HtmlRenderMessageConfirmation),
+);
+
+/** The composer's `/`, `@`, `#` and skill menu: nothing shows until one of them is typed. */
+export const LazyComposerCommandMenu: PreloadableLazyComponent<
+  ComponentProps<typeof ComposerCommandMenu>
+> = preloadableLazy(() =>
+  import("./ComposerCommandMenu").then((module) => module.ComposerCommandMenu),
+);
+
+/** Picks a project on the device a hosted draft moves to. */
+export const LazyDraftDeviceProjectDialog = preloadableLazy(() =>
+  import("./DraftDeviceProjectDialog").then((module) => module.DraftDeviceProjectDialog),
 );
 
 /** The composer's stash list: loads on the first open of the stash badge. */

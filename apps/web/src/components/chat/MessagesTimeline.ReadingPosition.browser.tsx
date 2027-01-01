@@ -611,16 +611,17 @@ describe("MessagesTimeline reading position", () => {
 
   it("waits for a reloaded thread's live rows to restore a row in a watched turn", async () => {
     const entries = conversationWithTurn();
-    // The view watches the turn run, then settle: its outline stays open.
+    // The reader has left the end while the turn runs: its work stays listed once it settles.
     const first = await mount(THREAD_A, entries, { runningTurnId: WATCHED_TURN });
+    await vi.waitFor(() => expect(distanceFromEnd(scroller(first.listRef))).toBeLessThanOrEqual(1));
+    await wheelUpUntilFollowStops(scroller(first.listRef));
     await first.rerender(entries, {});
     await vi.waitFor(() =>
       expect(
         first.listRef.current!.getState().indexByKey("chapter:watched-work-a-0"),
       ).not.toBeUndefined(),
     );
-    // Let the opened thread's own end pin settle before reading.
-    await vi.waitFor(() => expect(distanceFromEnd(scroller(first.listRef))).toBeLessThanOrEqual(1));
+    // Let the list settle before reading.
     await sleep(500);
     // Read with the turn's work-first chapter at the top: a row the cache cannot paint.
     const left = await readAtRow(first.listRef, "chapter:watched-work-a-0");

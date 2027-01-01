@@ -16,6 +16,7 @@ import { PROMPT_SUGGESTION_ACTIVITY_KIND } from "./promptSuggestion.ts";
 import {
   CONTEXT_COMPACTION_ACTIVITY_KIND,
   PENDING_REQUEST_ACTIVITY_KINDS,
+  UNFINISHED_COMPACTION_ACTIVITY_KIND,
 } from "./threadActivity.ts";
 import {
   APPROVAL_FIELDS,
@@ -25,6 +26,8 @@ import {
   activityPayloadRecord,
   approvalFieldsOk,
   hasActivityKind,
+  isCompactedContextActivity,
+  readContextCompactionActivityPayload,
   taskRowOwnershipFieldsOk,
   toolFieldsOk,
   userInputFieldsOk,
@@ -200,5 +203,35 @@ describe("fast field checks", () => {
       expect(ok({ [key]: right[type] }), key).toBe(true);
       expect(ok({ [key]: wrong[type] }), key).toBe(false);
     }
+  });
+});
+
+describe("context compaction payloads", () => {
+  const activity = (payload: unknown, kind: string = CONTEXT_COMPACTION_ACTIVITY_KIND) => ({
+    kind,
+    payload,
+  });
+
+  it("reads the state and details, and drops what is malformed", () => {
+    expect(
+      readContextCompactionActivityPayload(
+        activity({ state: "compacted", compaction: { id: "c1", tokensBefore: 9 } }),
+      ),
+    ).toMatchObject({ state: "compacted", compaction: { id: "c1", tokensBefore: 9 } });
+    expect(
+      readContextCompactionActivityPayload(
+        activity({ state: "failed" }, UNFINISHED_COMPACTION_ACTIVITY_KIND),
+      ),
+    ).toMatchObject({ state: "failed" });
+    expect(readContextCompactionActivityPayload(activity({}, "tool.completed"))).toBeUndefined();
+  });
+
+  it("counts only a finished compaction, and every one from before states existed", () => {
+    expect(isCompactedContextActivity(activity({}))).toBe(true);
+    expect(isCompactedContextActivity(activity({ state: "compacted" }))).toBe(true);
+    expect(isCompactedContextActivity(activity({}, UNFINISHED_COMPACTION_ACTIVITY_KIND))).toBe(
+      false,
+    );
+    expect(isCompactedContextActivity(activity({}, "tool.completed"))).toBe(false);
   });
 });

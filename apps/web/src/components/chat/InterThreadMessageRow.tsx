@@ -1,8 +1,9 @@
 // FILE: InterThreadMessageRow.tsx
 // Purpose: A message another chat sent this one (an agent's `ryco_send_message`, or the result of
-//          a task this chat delegated), or one a connected app or MCP client sent. The person's messages sit on the right and this chat's
-//          agent on the left; another chat's sits in the middle: who sent it, how that chat
-//          relates to this one, and what it said. It never reads as the sender taking charge.
+//          a task this chat delegated), or one a connected app or MCP client sent. It asks this
+//          chat's agent for something, so it sits on the right like the person's own messages, but
+//          outlined where theirs are filled, under a line that names who sent it and how that chat
+//          relates to this one. It never reads as the sender taking charge.
 // Layer: Web UI, desktop and tablet only. The frozen phone tier keeps its one-line fold
 //        (`MessagesTimeline`). Copy is shared through `@ryco/client-runtime`.
 
@@ -33,7 +34,7 @@ import { buildOpenDiffSearch } from "../../diffRouteSearch";
 import { buildPullRequestLocation } from "../../pullRequestsRoute";
 import { useRouter } from "@tanstack/react-router";
 import {
-  CircleCheckIcon,
+  CheckIcon,
   CircleXIcon,
   CornerDownRightIcon,
   CornerUpLeftIcon,
@@ -52,6 +53,9 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useInboxClock } from "../inboxSidebar/useInboxListMotion";
 import { deriveProjectMonogram, monogramColorFor } from "../projectMonogram";
 import { IntegrationMark } from "./IntegrationMark";
+import type { SteeredMessageJoin } from "./MessagesTimeline.logic";
+import { SteeredMessageNote } from "./SteeredMessageFrame";
+import { TIMELINE_MONOGRAM_CLASS_NAME } from "./TimelineMark";
 
 const RELATION_ICON: Record<InterThreadRelation, LucideIcon> = {
   "delegated-task": CornerUpLeftIcon,
@@ -66,7 +70,7 @@ const RELATION_TONE: Record<InterThreadRelation, string> = {
 };
 
 const RETURN_ICON: Record<DelegationReturnTone, LucideIcon> = {
-  success: CircleCheckIcon,
+  success: CheckIcon,
   danger: CircleXIcon,
   muted: InfoIcon,
 };
@@ -77,9 +81,9 @@ const RETURN_TONE: Record<DelegationReturnTone, string> = {
   muted: "text-muted-foreground",
 };
 
-const BODY_TEXT = "whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground";
+const BODY_TEXT = "timeline-text whitespace-pre-wrap wrap-anywhere text-foreground";
 const LINK =
-  "inline-flex items-center gap-1 rounded-sm text-xs whitespace-nowrap text-info-foreground outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring/60";
+  "inline-flex items-center gap-1 rounded-sm text-xs whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/60";
 
 interface KnownThread {
   readonly title: string;
@@ -105,8 +109,8 @@ function ThreadMonogram(props: { readonly threadId: ThreadId; readonly title: st
   return (
     <span
       aria-hidden
-      className="inline-grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-[color-mix(in_oklab,var(--thread-monogram)_18%,transparent)] text-[9px] font-semibold text-(--thread-monogram) dark:text-[color-mix(in_oklab,var(--thread-monogram)_55%,white)]"
-      style={{ "--thread-monogram": monogramColorFor(props.threadId) } as CSSProperties}
+      className={TIMELINE_MONOGRAM_CLASS_NAME}
+      style={{ "--mono": monogramColorFor(props.threadId) } as CSSProperties}
     >
       {deriveProjectMonogram(props.title).initials}
     </span>
@@ -178,12 +182,15 @@ function ThreadLink(props: {
   );
 }
 
-/** "· 4m ago". The clock ticks every second, so only this label re-renders with it. */
+/** "4m ago", while the pointer is on the message. The clock ticks every second, so only this label re-renders with it. */
 function MessageAge(props: { readonly createdAt: string }) {
   const now = useInboxClock();
   return (
-    <span className="text-muted-foreground" title={new Date(props.createdAt).toLocaleString()}>
-      · {formatRelativeTimeLabel(props.createdAt, now)}
+    <span
+      className="shrink-0 text-muted-foreground/75 opacity-0 transition-opacity duration-200 group-focus-within/ask:opacity-100 group-hover/ask:opacity-100"
+      title={new Date(props.createdAt).toLocaleString()}
+    >
+      {formatRelativeTimeLabel(props.createdAt, now)}
     </span>
   );
 }
@@ -288,6 +295,10 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId | undefined;
   readonly onReplyToDelegation?: DelegationReplyHandler | undefined;
+  /** It arrived just now: it rises in like a message the person sends. */
+  readonly entering?: boolean;
+  /** It joined a turn that was running. */
+  readonly steer?: SteeredMessageJoin | undefined;
 }) {
   const { message, inter, environmentId, threadId } = props;
   const sections = inter.kind === "delegation-result" ? inter.sections : [];
@@ -346,7 +357,7 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
     verb = delegationReturnVerb(sections[0]!);
   } else {
     const allCompleted = sections.length > 0 && sections.every((s) => s.state === "completed");
-    icon = allCompleted ? CircleCheckIcon : CornerUpLeftIcon;
+    icon = allCompleted ? CheckIcon : CornerUpLeftIcon;
     iconTone = allCompleted ? RETURN_TONE.success : RELATION_TONE["delegated-task"];
     senderName =
       sections.length === 0
@@ -356,6 +367,13 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
     if (sections.length > 1) relationLabel = INTER_THREAD_COPY.delegatedTasks;
   }
   const Icon = icon;
+  // How the sender relates to this chat; a returned task says how it ended.
+  const note =
+    sections.length === 1
+      ? sections[0]!.state === "completed"
+        ? "finished"
+        : verb
+      : relationLabel;
   const senderKnown = senderId !== null && senders[0] !== undefined;
   const listed = sections.length > 1;
   const bodyText =
@@ -367,34 +385,35 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
     <div
       role="group"
       aria-label={verb ? `${senderName} ${verb}` : senderName}
-      className="my-1 flex w-full min-w-0 flex-col items-center gap-1.5"
+      className="group/ask flex w-full min-w-0 flex-col items-end gap-1.5"
       data-inter-thread-message={inter.kind}
       data-inter-thread-relation={relation}
     >
-      <div className="flex w-full min-w-0 items-center gap-2.5">
-        <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
-        <span className="inline-flex min-w-0 max-w-[80%] flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          {integration ? (
-            <IntegrationMark
-              integration={integration}
-              className={cn("size-[13px] shrink-0", iconTone)}
-            />
-          ) : (
-            <Icon aria-hidden className={cn("size-[13px] shrink-0", iconTone)} />
-          )}
-          {senderKnown ? <ThreadMonogram threadId={senderId!} title={senderName} /> : null}
-          <b className="min-w-0 max-w-full truncate font-semibold text-foreground">{senderName}</b>
-          {verb ? <span>{verb}</span> : null}
-        </span>
-        <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
-      </div>
-      <div className="-mt-0.5 flex items-center gap-1.5 text-[11px]">
-        <span className={cn("font-medium", RELATION_TONE[relation])}>{relationLabel}</span>
+      <div
+        className={cn(
+          "flex min-w-0 max-w-[80%] items-center gap-1.5 text-xs leading-[18px] text-muted-foreground",
+          props.entering && "timeline-send",
+        )}
+      >
         <MessageAge createdAt={message.createdAt} />
+        {integration ? (
+          <IntegrationMark
+            integration={integration}
+            className={cn("size-3.5 shrink-0", iconTone)}
+          />
+        ) : (
+          <Icon aria-hidden className={cn("size-3.5 shrink-0", iconTone)} />
+        )}
+        {senderKnown ? <ThreadMonogram threadId={senderId!} title={senderName} /> : null}
+        <b className="min-w-0 max-w-full truncate font-semibold text-foreground">{senderName}</b>
+        <span className="shrink-0">{note}</span>
       </div>
       <div
         ref={clampRef}
-        className="flex w-full max-w-[560px] min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-foreground/3 px-3.5 py-2.5"
+        className={cn(
+          "flex min-w-0 max-w-[80%] flex-col gap-1.5 rounded-[20px] px-[15px] py-[9px] ring-1 ring-foreground/16 ring-inset",
+          props.entering && "timeline-send",
+        )}
       >
         {listed ? (
           <div className="flex min-w-0 flex-col gap-2.5">
@@ -445,6 +464,7 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
           </div>
         ) : null}
       </div>
+      {props.steer ? <SteeredMessageNote join={props.steer} /> : null}
     </div>
   );
 });

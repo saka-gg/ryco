@@ -11,8 +11,7 @@ import { ChevronLeftIcon, ChevronRightIcon, MessageCircleQuestionMarkIcon } from
 import { useId, useState } from "react";
 
 import { Button } from "../ui/button";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
+import { DisclosureChevron, DisclosureRegion } from "../ui/Disclosure";
 import {
   OptionalQuestionForm,
   releaseOptionalQuestionDraft,

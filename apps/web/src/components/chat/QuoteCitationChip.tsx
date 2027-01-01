@@ -1,11 +1,12 @@
 import {
+  pageCitationTitle,
   QUOTE_CITATION_MAX_COMMENT_LENGTH,
   quoteCitationLabel,
   quoteCitationSourceKey,
   truncateQuotePreview,
   type QuoteCitation,
 } from "@ryco/shared/quoteCitations";
-import { XIcon } from "lucide-react";
+import { AppWindowIcon, XIcon } from "lucide-react";
 import { use, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -53,6 +54,16 @@ function QuoteCitationChipFace(props: { readonly citation: QuoteCitation }) {
   );
 }
 
+/** A page the message is about, under its title. */
+function PageCitationFace(props: { readonly title: string }) {
+  return (
+    <>
+      <AppWindowIcon aria-hidden className={COMPOSER_INLINE_CHIP_ICON_CLASS_NAME} />
+      <span className={cn(COMPOSER_INLINE_CHIP_LABEL_CLASS_NAME, "max-w-48")}>{props.title}</span>
+    </>
+  );
+}
+
 function QuoteCitationTooltipPopup(props: {
   readonly citation: QuoteCitation;
   readonly unavailable: boolean;
@@ -89,6 +100,18 @@ export function QuoteCitationChip(props: {
   const context = use(QuoteCitationContext);
   const openSource = useOpenQuoteSource(context?.currentThreadKey ?? null);
   const unavailable = useQuoteSourceUnavailable(citation);
+  const pageTitle = pageCitationTitle(citation);
+  if (pageTitle !== null) {
+    return (
+      <span
+        className={cn(COMPOSER_INLINE_CHIP_CLASS_NAME, "align-middle")}
+        data-page-citation-chip="true"
+        data-quote-number={props.number ?? undefined}
+      >
+        <PageCitationFace title={pageTitle} />
+      </span>
+    );
+  }
 
   return (
     <span className="inline-flex align-middle leading-none">
@@ -141,6 +164,29 @@ export function QuoteCitationDraftChip(props: {
   const [commentOpen, setCommentOpen] = useState(false);
   const label = quoteCitationLabel(citation);
   const hasComment = citation.comment !== undefined;
+  const pageTitle = pageCitationTitle(citation);
+  if (pageTitle !== null) {
+    return (
+      <span
+        className={COMPOSER_INLINE_CHIP_CLASS_NAME}
+        contentEditable={false}
+        spellCheck={false}
+        data-composer-page-chip="true"
+      >
+        <PageCitationFace title={pageTitle} />
+        {props.editable ? (
+          <button
+            type="button"
+            aria-label={`Remove page ${pageTitle}`}
+            className={COMPOSER_INLINE_CHIP_DISMISS_BUTTON_CLASS_NAME}
+            onClick={props.onRemove}
+          >
+            <XIcon aria-hidden className="size-3" />
+          </button>
+        ) : null}
+      </span>
+    );
+  }
 
   return (
     <span
