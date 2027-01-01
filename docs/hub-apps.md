@@ -29,7 +29,7 @@ as `Authorization: Bearer <token>` to the same address.
 | Devices                  | Every device, or the ones you pick                                                          |
 | Projects                 | Every project on a device, or the ones you pick                                             |
 | See projects             | Projects, agents and models (`projects:read`)                                               |
-| Read threads             | List, read, search and wait for threads (`threads:read`)                                    |
+| Read threads             | List, read, search and wait for threads, and hear of them by itself (`threads:read`)        |
 | Read code changes        | The diff a thread made (`changes:read`)                                                     |
 | Run threads              | Start, message, stop, rename and archive (`threads:write`)                                  |
 | Your queued messages     | Remove any message that waits in a thread's queue, yours included (`queue:write`)           |
@@ -47,9 +47,10 @@ as `Authorization: Bearer <token>` to the same address.
 
 ![What one app may do, on which devices and projects](images/hub-apps/app-access.webp)
 
-A change on the Hub applies to the app's next request; **Disconnect** ends it at once. A device's own
-settings always win. Adding a project always waits for you on the device, since it opens another
-folder to agents.
+A change on the Hub applies to the app's next request; **Disconnect** ends it at once, and stops a
+command it still runs within seconds, or once its device is back online. A device's own settings
+always win. Adding a project always waits for you on the device, since it opens another folder to
+agents.
 
 **Commands** are off twice over: an app needs **Run commands** on the Hub, and each device has to allow
 them itself. A command runs in a terminal of the thread, under the app's name, where you can watch it,
@@ -57,6 +58,9 @@ type into it and stop it. Running at once also needs Full access on both sides a
 either; otherwise you are asked each time, and the request shows the exact command and folder. The
 command and what it prints pass through the Hub and go to the assistant's provider. Ryco takes out the
 secrets it recognizes, which is not every secret.
+
+**The queue.** An app sees what waits in a thread's queue before it sends, yours included, and can take
+its own messages out again. Taking out anyone else's needs **Your queued messages**.
 
 In a chat, whatever an app does carries its name and logo: "Started by ChatGPT" over the first
 message, "ChatGPT sent a message", "ChatGPT renamed this thread". The name is the one the app had
@@ -69,6 +73,23 @@ on to nobody. ChatGPT may send an anonymous id with its requests: the Hub keeps 
 
 A request that waits for you shows on the Hub's home page and in Ryco on the web and desktop, for 15
 minutes. The phone app shows only requests of its own threads' agents, so it does not show these.
+
+### Hearing by itself that a thread finished
+
+Any app can wait for a thread with `wait_for_threads`. An app that supports MCP Events can do without:
+it subscribes once, and is told when a thread finishes, when one needs you, and how a change that waited
+for your approval went. It gets the thread's title, project and device, never what was said there.
+
+Whoever runs the Hub has to turn this on. So far it is for Claude Code, whose support is a beta: it needs
+a local, interactive session, and the Hub added to Claude Code itself, not as a claude.ai connector.
+[Its MCP page](https://code.claude.com/docs/en/mcp#mcp-events) says which version and plan it takes.
+
+```sh
+claude mcp add --transport http ryco https://<hub>/mcp
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+Then ask it to start a thread and to go on by itself when that is done.
 
 ### Whose account an app is
 
@@ -87,7 +108,7 @@ Ryco's own apps reach a device through a channel the Hub cannot read, when both 
 Connected apps cannot: the assistant talks to the Hub, so the Hub reads each request and answer while
 it passes them on, and the assistant's provider receives them. The Hub keeps none of it. For each
 request it records the tool, the device, the time and whether it worked, for 30 days, shown on the
-app's page.
+app's page. Of an event it records only that the app was told something.
 
 ## Tools
 
@@ -100,7 +121,7 @@ includes its device, so an assistant passes one value around.
 | `list_projects`    | `projects:read`  | Projects on one device or all of them                   |
 | `list_models`      | `projects:read`  | Agents, models, effort levels and speeds on a device    |
 | `list_threads`     | `threads:read`   | Threads, newest first                                   |
-| `read_thread`      | `threads:read`   | A thread and its messages                               |
+| `read_thread`      | `threads:read`   | A thread, its messages and its queue                    |
 | `search_threads`   | `threads:read`   | Search what was said                                    |
 | `wait_for_threads` | `threads:read`   | Hold up to 45 seconds until one stops working           |
 | `read_changes`     | `changes:read`   | The code a thread changed                               |
@@ -120,7 +141,8 @@ Devices, projects and models are matched the way people say them: "macbook m5" f
 Pro M5", "fable 5.2" finds the model whose name that is. A device can be left out when only one fits.
 When several fit, the tool answers with the choices and starts nothing.
 
-`tools/list` only shows what the app may use now.
+`tools/list` only shows what the app may use now. Without `commands:run` that leaves out all three
+command tools; `clear_queue` takes out others' messages (`everyone`) only with `queue:write`.
 
 ## How it works
 
@@ -230,7 +252,9 @@ it. Both name the command by the `requestId` it was run with, and reach only thi
 - Two of one app and four of all apps run at once. One is stopped after 30 minutes, and within seconds
   once the node knows that its app is blocked, lost the thread's project or may no longer run commands.
   A change made in Ryco on the device counts at once. The node learns of one made on the Hub, a
-  **Disconnect** too, only with the app's next request: stop a command that still runs in its terminal.
+  **Disconnect** too, with the next request that carries the app's access. So that this does not wait for
+  the app, the Hub sends one by itself to each node where something the app asked for may still be under
+  way, and to an offline one when it is back. What it does not reach ends after the 30 minutes.
 - Reading and stopping need `threads:write`, so that an app always learns how its command went. What it
   printed is only for an app that could run it now.
 - What it printed can be read for the last 20 that ended, until Ryco restarts (`lost` after that), also
@@ -248,10 +272,12 @@ Hub reads an update without the field as "leave them as they are", and names the
 
 **Events.** `events.wait` tells an app by itself that a thread finished (`thread.finished`), that it
 waits for its person (`thread.needs_you`), or how a change that needed approval went
-(`request.decided`). The Hub needs it to offer [MCP Events](plans/2026-12-31-connected-apps-queue-events-commands.md#2-events);
-no app calls it. Like `threads.wait` it holds a request for up to 45 seconds, here for up to 10 watches
-at once, each of up to 8 threads, one project, or up to 8 of the app's own requests. The Hub sends one
-per app and node, and the next as soon as it is answered.
+(`request.decided`). The Hub offers these as
+[MCP Events](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md),
+over `events/stream` and `events/poll`; no app calls it. Like `threads.wait` it holds a request for up
+to 45 seconds, here for up to 10 watches at once, each of up to 8 threads, one project, or up to 8 of
+the app's own requests. The Hub gathers what an app follows on a node in at most two such waits, and
+sends the next as soon as one is answered.
 
 - The node keeps nothing between two waits. Each answer has a `cursor` that holds where the threads
   stood; the next wait compares. Whatever happened in between, a lost connection or a restart
