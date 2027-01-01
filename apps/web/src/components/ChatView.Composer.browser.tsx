@@ -2196,7 +2196,9 @@ describe("ChatView Composer (full app)", () => {
       expect(pendingHandoff.textContent).toContain("GPT-5");
       expect(pendingHandoff.textContent).toContain("Sonnet 4.6");
       expect(pendingHandoff.textContent).not.toContain("claude-sonnet-4-6");
-      expect(pendingHandoff.querySelector("button")).toBeNull();
+      await expect
+        .element(page.getByRole("button", { name: "Cancel handoff and keep GPT-5" }))
+        .toBeVisible();
       expect(pendingHandoff.getBoundingClientRect().bottom).toBeLessThanOrEqual(
         document
           .querySelector<HTMLElement>('[data-chat-composer-mobile-collapsed="false"]')!
@@ -2248,6 +2250,54 @@ describe("ChatView Composer (full app)", () => {
             request.type === "thread.meta.update" &&
             "modelSelection" in request,
         ),
+      ).toBe(false);
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("takes a staged handoff back: the model before it, its options and the mode it replaced", async () => {
+    useUiStateStore.getState().setAlwaysUseBuildMode(false);
+    const snapshot = createSnapshotForTargetUser({
+      targetMessageId: "msg-user-context-handoff-cancel" as MessageId,
+      targetText: "context handoff cancel thread",
+    });
+    const thread = snapshot.threads.find((candidate) => candidate.id === THREAD_ID);
+    if (!thread) throw new Error("Expected context handoff thread fixture.");
+    Object.assign(thread, { interactionMode: "ask" as const });
+    const mounted = await mountChatView({
+      viewport: DEFAULT_VIEWPORT,
+      snapshot,
+      configureFixture: configureContextHandoffProviders,
+    });
+
+    try {
+      await waitForServerConfigToApply();
+      const picker = await waitForElement(
+        findComposerProviderModelPicker,
+        "Unable to find provider/model picker for the handoff to take back.",
+      );
+      const before = picker.textContent;
+      await picker.click();
+      await page.getByRole("button", { name: "Claude", exact: true }).click();
+      await page.getByText("Sonnet 4.6", { exact: true }).click();
+
+      await page.getByRole("button", { name: /^Cancel handoff and keep GPT-5/u }).click();
+
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-pending-context-handoff="true"]')).toBeNull(),
+      );
+      await vi.waitFor(() => expect(findComposerProviderModelPicker()?.textContent).toBe(before));
+      const draft = useComposerDraftStore.getState().getComposerDraft(THREAD_REF);
+      expect(draft).toMatchObject({
+        activeProvider: thread.modelSelection.instanceId,
+        interactionMode: "ask",
+      });
+      expect(draft?.modelSelectionByProvider[thread.modelSelection.instanceId]).toEqual(
+        thread.modelSelection,
+      );
+      expect(
+        wsRequests.some((request) => request._tag === ORCHESTRATION_WS_METHODS.dispatchCommand),
       ).toBe(false);
     } finally {
       await mounted.cleanup();

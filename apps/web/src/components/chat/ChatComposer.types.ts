@@ -279,6 +279,8 @@ export interface ChatComposerProps {
     options?: ReadonlyArray<ProviderOptionSelection>,
     meta?: ModelPickMeta,
   ) => void;
+  /** Takes back a pick that would hand the chat to another provider on the next send. */
+  onCancelContextHandoff: () => void;
   toggleInteractionMode: () => void;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
   handleInteractionModeChange: (mode: ProviderInteractionMode) => void;

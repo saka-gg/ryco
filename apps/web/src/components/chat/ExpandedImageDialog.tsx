@@ -1,16 +1,13 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { usePaneEffect, usePaneFocus } from "./PaneFocus";
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState, type RefObject } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, XIcon } from "lucide-react";
 import { hasNoShortcutModifiers } from "../../keybindings";
 import { useGrowingView } from "../../lib/growFrom";
 import { attachmentDownloadUrl } from "./AttachmentVideo";
 import { Button } from "../ui/button";
-import {
-  VIEWER_ICON_BUTTON_CLASS_NAME,
-  VIEWER_ICON_CLASS_NAME,
-  VIEWER_TEXT_BUTTON_CLASS_NAME,
-} from "./viewerBar";
+import { VIEWER_ICON_CLASS_NAME, VIEWER_TEXT_BUTTON_CLASS_NAME } from "./viewerBar";
+import { ViewerBarButton, ViewerSheet } from "./ViewerSheet";
 import { ZoomableImage } from "./ZoomableImage";
 import { withoutImageExtension, type ExpandedImagePreview } from "./ExpandedImagePreview";
 
@@ -67,6 +64,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!hasNoShortcutModifiers(event)) return;
       if (event.key === "Escape") {
+        // The sheet over a chat closes itself.
+        if (contained) return;
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -80,23 +79,19 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigateImage, onClose, preview.images.length]);
+  }, [contained, navigateImage, onClose, preview.images.length]);
 
   if (!preview.images[preview.index]) return null;
 
   if (!paneFocused) return null;
 
   return contained ? (
-    <div
-      ref={viewRef}
-      tabIndex={-1}
-      className="absolute inset-0 z-50 flex flex-col overflow-hidden bg-background pt-[var(--chat-header-clearance,0px)] outline-none [-webkit-app-region:no-drag]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Expanded image preview"
-    >
-      <ExpandedImageView preview={preview} onClose={onClose} onNavigate={navigateImage} />
-    </div>
+    <ExpandedImageView
+      viewRef={viewRef}
+      preview={preview}
+      onClose={onClose}
+      onNavigate={navigateImage}
+    />
   ) : (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 py-6 [-webkit-app-region:no-drag]"
@@ -111,6 +106,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 
 /** The preview over a chat column: the image under one line with its name and what to do. */
 function ExpandedImageView(props: {
+  viewRef: RefObject<HTMLDivElement | null>;
   preview: ExpandedImagePreview;
   onClose: () => void;
   onNavigate: (direction: -1 | 1) => void;
@@ -120,39 +116,33 @@ function ExpandedImageView(props: {
   if (!item) return null;
   const choose = preview.choose?.(item.name) ?? null;
   return (
-    <>
-      <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-4 text-[13px]">
-        <span className="min-w-0 truncate" title={item.name}>
-          {withoutImageExtension(item.name)}
-        </span>
-        {preview.images.length > 1 ? (
-          <span className="shrink-0 text-muted-foreground tabular-nums">
-            {preview.index + 1} of {preview.images.length}
+    <ViewerSheet
+      viewRef={props.viewRef}
+      onClose={onClose}
+      label="Expanded image preview"
+      closeLabel="Close image preview"
+      title={
+        <>
+          <span className="min-w-0 truncate" title={item.name}>
+            {withoutImageExtension(item.name)}
           </span>
-        ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {preview.images.length > 1 ? (
+            <span className="shrink-0 text-muted-foreground tabular-nums">
+              {preview.index + 1} of {preview.images.length}
+            </span>
+          ) : null}
+        </>
+      }
+      actions={
+        <>
           {preview.images.length > 1 ? (
             <>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className={VIEWER_ICON_BUTTON_CLASS_NAME}
-                aria-label="Previous image"
-                onClick={() => onNavigate(-1)}
-              >
+              <ViewerBarButton aria-label="Previous image" onClick={() => onNavigate(-1)}>
                 <ChevronLeftIcon className={VIEWER_ICON_CLASS_NAME} />
-              </Button>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className={VIEWER_ICON_BUTTON_CLASS_NAME}
-                aria-label="Next image"
-                onClick={() => onNavigate(1)}
-              >
+              </ViewerBarButton>
+              <ViewerBarButton aria-label="Next image" onClick={() => onNavigate(1)}>
                 <ChevronRightIcon className={VIEWER_ICON_CLASS_NAME} />
-              </Button>
+              </ViewerBarButton>
             </>
           ) : null}
           {choose ? (
@@ -169,10 +159,7 @@ function ExpandedImageView(props: {
               Use this one
             </Button>
           ) : null}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className={VIEWER_ICON_BUTTON_CLASS_NAME}
+          <ViewerBarButton
             aria-label={`Download ${item.name}`}
             render={
               // oxlint-disable-next-line jsx-a11y/anchor-has-content -- Button supplies the content
@@ -180,19 +167,10 @@ function ExpandedImageView(props: {
             }
           >
             <DownloadIcon className={VIEWER_ICON_CLASS_NAME} />
-          </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            className={VIEWER_ICON_BUTTON_CLASS_NAME}
-            onClick={onClose}
-            aria-label="Close image preview"
-          >
-            <XIcon className={VIEWER_ICON_CLASS_NAME} />
-          </Button>
-        </div>
-      </div>
+          </ViewerBarButton>
+        </>
+      }
+    >
       <div className="min-h-0 flex-1 p-4">
         <div className="grid size-full place-items-center overflow-hidden [container-type:size]">
           <ZoomableImage
@@ -202,7 +180,7 @@ function ExpandedImageView(props: {
           />
         </div>
       </div>
-    </>
+    </ViewerSheet>
   );
 }
 

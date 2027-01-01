@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { memo } from "react";
+import { MarkdownImageButton } from "./chat/MarkdownImageButton";
 import { useRasterPreviewImageUrl } from "./useRasterPreviewImageUrl";
 
 /** Inline images use the Files panel's bounded reads, MIME checks and object URL lifetime. */
@@ -19,15 +20,5 @@ export default memo(function WorkspaceMarkdownImage(props: {
   if (image.status === "loading") {
     return <span className="text-xs text-muted-foreground">[Loading image…]</span>;
   }
-  return (
-    <img
-      src={image.url}
-      alt={props.alt}
-      title={props.title}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className="max-h-[32rem] max-w-full rounded-lg border border-border/60 object-contain"
-    />
-  );
+  return <MarkdownImageButton src={image.url} alt={props.alt} title={props.title} />;
 });

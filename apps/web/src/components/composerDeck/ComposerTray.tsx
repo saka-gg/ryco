@@ -92,9 +92,9 @@ export function ComposerTray(props: {
                           picture={attachment}
                           status={props.uploads.get(attachment.id)?.status}
                           notSaved={props.notSaved.has(attachment.id)}
-                          onExpand={() => {
+                          onExpand={(from) => {
                             const preview = buildExpandedImagePreview(attachments, attachment.id);
-                            if (preview) props.onExpandImage(preview);
+                            if (preview) props.onExpandImage({ ...preview, from });
                           }}
                           onRemove={props.onRemove}
                         />
@@ -159,7 +159,7 @@ function PictureTile(props: {
   readonly picture: ComposerImageAttachment;
   readonly status: ChatFileUploadStatus | undefined;
   readonly notSaved: boolean;
-  readonly onExpand: () => void;
+  readonly onExpand: (from: HTMLElement) => void;
   readonly onRemove: (id: string) => void;
 }) {
   const { picture, status } = props;
@@ -173,7 +173,11 @@ function PictureTile(props: {
       data-flip={`attachment:${picture.id}`}
     >
       {picture.previewUrl ? (
-        <button type="button" aria-label={`Preview ${picture.name}`} onClick={props.onExpand}>
+        <button
+          type="button"
+          aria-label={`Preview ${picture.name}`}
+          onClick={(event) => props.onExpand(event.currentTarget)}
+        >
           <img src={picture.previewUrl} alt={picture.name} onLoad={() => setPainted(true)} />
         </button>
       ) : (

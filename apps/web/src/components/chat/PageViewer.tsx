@@ -8,11 +8,10 @@ import {
   canHtmlRenderSendFromMessage,
   readHtmlRenderAttachment,
 } from "@ryco/client-runtime/state/session";
-import { PanelRightIcon, XIcon } from "lucide-react";
+import { PanelRightIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { cn } from "~/lib/utils";
-import { hasNoShortcutModifiers } from "../../keybindings";
 import { useGrowingView } from "../../lib/growFrom";
 import type { ChatMessage } from "../../types";
 import { Button } from "../ui/button";
@@ -20,13 +19,9 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { HtmlRenderOpenRequest, HtmlRenderTarget } from "./HtmlRenderDialog";
 import { HtmlRenderFullView } from "./HtmlRenderFullView";
 import { useHtmlRenderMessageSend } from "./htmlRenderMessages";
-import { usePaneEffect } from "./PaneFocus";
 import { useHtmlRenderSource } from "./useHtmlRenderSource";
-import {
-  VIEWER_ICON_BUTTON_CLASS_NAME,
-  VIEWER_ICON_CLASS_NAME,
-  VIEWER_TEXT_BUTTON_CLASS_NAME,
-} from "./viewerBar";
+import { VIEWER_ICON_CLASS_NAME, VIEWER_TEXT_BUTTON_CLASS_NAME } from "./viewerBar";
+import { ViewerBarButton, ViewerSheet } from "./ViewerSheet";
 
 export interface PageViewerProps {
   readonly request: HtmlRenderOpenRequest;
@@ -76,56 +71,44 @@ export function PageViewer(props: PageViewerProps) {
   const shown = versions.find((version) => version.attachment.id === shownId) ?? request.target;
   const { title } = shown.htmlRender;
 
-  usePaneEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !hasNoShortcutModifiers(event) || event.defaultPrevented)
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [close]);
-
   return (
-    <div
-      ref={viewRef}
-      tabIndex={-1}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      data-page-viewer="true"
-      className="absolute inset-0 z-50 flex flex-col overflow-hidden bg-background pt-[var(--chat-header-clearance,0px)] outline-none [-webkit-app-region:no-drag]"
-    >
-      <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-4 text-[13px]">
-        <span className="min-w-0 truncate">{title}</span>
-        {versions.length > 1 ? (
-          <div
-            role="group"
-            aria-label="Version"
-            className="ml-2 flex min-w-0 shrink-0 overflow-x-auto rounded-[9px] bg-muted p-0.5"
-          >
-            {versions.map((version, index) => {
-              const pressed = version.attachment.id === shown.attachment.id;
-              return (
-                <button
-                  key={version.attachment.id}
-                  type="button"
-                  aria-pressed={pressed}
-                  onClick={() => setShownId(version.attachment.id)}
-                  className={cn(
-                    "h-[26px] shrink-0 rounded-[7px] px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset",
-                    pressed ? "bg-background text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  Version {index + 1}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+    <ViewerSheet
+      viewRef={viewRef}
+      onClose={close}
+      label={title}
+      closeLabel="Close page"
+      title={
+        <>
+          <span className="min-w-0 truncate">{title}</span>
+          {versions.length > 1 ? (
+            <div
+              role="group"
+              aria-label="Version"
+              className="ml-2 flex min-w-0 shrink-0 overflow-x-auto rounded-[9px] bg-muted p-0.5"
+            >
+              {versions.map((version, index) => {
+                const pressed = version.attachment.id === shown.attachment.id;
+                return (
+                  <button
+                    key={version.attachment.id}
+                    type="button"
+                    aria-pressed={pressed}
+                    onClick={() => setShownId(version.attachment.id)}
+                    className={cn(
+                      "h-[26px] shrink-0 rounded-[7px] px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset",
+                      pressed ? "bg-background text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    Version {index + 1}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </>
+      }
+      actions={
+        <>
           {onAskForChange ? (
             <Button
               size="sm"
@@ -143,10 +126,7 @@ export function PageViewer(props: PageViewerProps) {
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className={VIEWER_ICON_BUTTON_CLASS_NAME}
+                  <ViewerBarButton
                     aria-label="Open beside the chat"
                     onClick={() => {
                       props.onClose();
@@ -160,24 +140,16 @@ export function PageViewer(props: PageViewerProps) {
               <TooltipPopup side="bottom">Open beside the chat</TooltipPopup>
             </Tooltip>
           ) : null}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className={VIEWER_ICON_BUTTON_CLASS_NAME}
-            aria-label="Close page"
-            onClick={close}
-          >
-            <XIcon className={VIEWER_ICON_CLASS_NAME} />
-          </Button>
-        </div>
-      </div>
+        </>
+      }
+    >
       <PageDocument
         // Another version is another document; never reuse the frame.
         key={shown.attachment.id}
         target={shown}
         onEscape={close}
       />
-    </div>
+    </ViewerSheet>
   );
 }
 

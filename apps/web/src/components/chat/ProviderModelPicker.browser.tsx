@@ -1893,7 +1893,7 @@ describe("ProviderModelPicker", () => {
     }
   });
 
-  it("shows effort, fast mode and context beside the model name in the trigger", async () => {
+  it("shows effort and fast mode beside the model name in the trigger, and leaves out the context", async () => {
     const mounted = await mountPicker({
       activeInstanceId: CLAUDE_INSTANCE_ID,
       model: "claude-opus-4-6",
@@ -1908,7 +1908,7 @@ describe("ProviderModelPicker", () => {
     try {
       const traits = document.querySelector('[data-slot="model-trigger-traits"]');
       expect(traits?.textContent).toContain("High");
-      expect(traits?.textContent).toContain("1M");
+      expect(traits?.textContent).not.toContain("1M");
       expect(traits?.querySelector('[data-reasoning-tone="high"]')).not.toBeNull();
       expect(traits?.querySelector("svg")).not.toBeNull();
     } finally {

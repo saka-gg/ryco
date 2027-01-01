@@ -11,8 +11,7 @@ import {
 } from "./chat/codeHighlightQueue";
 import { terminalFenceSource } from "../lib/terminalFenceSource";
 import { rehypeBlockDirection } from "../lib/markdownBlockDirection";
-import type { MarkdownTableCopyFormat, TableHastNode } from "../lib/markdownTableCopy";
-import { writePendingClipboard } from "../lib/pendingClipboard";
+import { rehypeTableColumns } from "../lib/markdownTableColumns";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import type { EnvironmentId, ServerProviderSkill } from "@ryco/contracts";
 import { isQuoteCitationHref, parseQuoteCitationHref } from "@ryco/shared/quoteCitations";
@@ -53,7 +52,6 @@ import {
   type SkillInlineTextSearchHighlight,
 } from "./chat/SkillInlineText";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { openPathInEditor } from "../editorPreferences";
 import { openFolderInFileManager, shouldTryFolderInFileManager } from "../lib/desktopFolders";
@@ -64,6 +62,10 @@ import {
   isSupportedMermaidSource,
 } from "../lib/mermaidPolicy";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { showCopyFailure } from "./chat/copyFailure";
+import { MarkdownImageButton } from "./chat/MarkdownImageButton";
+import { MarkdownTable } from "./chat/MarkdownTable";
+import { InsideMarkdownLinkContext } from "./chat/markdownViewers";
 import { useTheme } from "../hooks/useTheme";
 import { useLongPress } from "../hooks/useLongPress";
 import { usePresentationTier } from "../hooks/usePresentationTier";
@@ -135,7 +137,7 @@ const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "d
 const MARKDOWN_REMARK_PLUGINS: PluggableList = [remarkGfm];
 // Each prose block reads in the direction of its own dominant script, so
 // right-to-left replies (Persian, Arabic, Hebrew) lay out right to left.
-const MARKDOWN_REHYPE_PLUGINS: PluggableList = [rehypeBlockDirection];
+const MARKDOWN_REHYPE_PLUGINS: PluggableList = [rehypeBlockDirection, rehypeTableColumns];
 
 interface MarkdownParseOptions {
   readonly remarkPlugins: PluggableList;
@@ -278,103 +280,6 @@ function MarkdownCodeBlock({
         {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
       </button>
       {children}
-    </div>
-  );
-}
-
-/** A copy that failed says why; a clipboard the browser refused gets a hint. */
-function showCopyFailure(subject: string, error: unknown) {
-  toastManager.add(
-    stackedThreadToast({
-      type: "error",
-      title: `Failed to copy ${subject}`,
-      description:
-        error instanceof DOMException && error.name === "NotAllowedError"
-          ? "The browser blocked clipboard access. Allow it for this site and try again."
-          : errorMessage(error, "An error occurred."),
-    }),
-  );
-}
-
-// The table formats and the image renderer load on first use, kept out of the chat's bundle.
-const loadMarkdownTableCopy = () => import("../lib/markdownTableCopy");
-
-const TABLE_COPY_ITEMS: ReadonlyArray<{
-  readonly format: MarkdownTableCopyFormat;
-  readonly label: string;
-  /** What `markdownTableClipboardData` writes, known before it loads. */
-  readonly types: readonly string[];
-}> = [
-  { format: "markdown", label: "Copy as Markdown", types: ["text/plain"] },
-  { format: "tsv", label: "Copy as TSV", types: ["text/plain"] },
-  { format: "text", label: "Copy as aligned text", types: ["text/plain"] },
-  { format: "html", label: "Copy as HTML", types: ["text/html", "text/plain"] },
-  { format: "png", label: "Copy as PNG", types: ["image/png"] },
-];
-
-/**
- * A chat table in its own horizontal scroller, with a hover-revealed menu that
- * copies it as Markdown, tab-separated values, aligned text, an HTML table or a
- * PNG image. The table is serialized from its hast node only when the reader copies.
- */
-function MarkdownTable({
-  node,
-  children,
-}: {
-  node: TableHastNode | undefined;
-  children: ReactNode;
-}) {
-  // The frozen phone tier keeps its tables as they were: no hover to reveal a button.
-  const isPhone = usePresentationTier() === "phone";
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [copiedAt, setCopiedAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (copiedAt === null) return;
-    const timeout = setTimeout(() => setCopiedAt(null), MARKDOWN_COPY_OPTIONS.timeout);
-    return () => clearTimeout(timeout);
-  }, [copiedAt]);
-  const copyTable = (item: (typeof TABLE_COPY_ITEMS)[number]) => {
-    if (!node) return;
-    const element = containerRef.current?.querySelector("table") ?? null;
-    const data = loadMarkdownTableCopy().then((module) =>
-      module.markdownTableClipboardData(item.format, node, element),
-    );
-    void writePendingClipboard(item.types, data).then(
-      () => setCopiedAt(performance.now()),
-      (error: unknown) => showCopyFailure("table", error),
-    );
-  };
-  const isCopied = copiedAt !== null;
-  const label = isCopied ? "Copied" : "Copy table";
-
-  return (
-    <div className="chat-markdown-table" ref={containerRef}>
-      {!isPhone && node ? (
-        <Menu
-          onOpenChange={(open) => {
-            // Start loading the formats now; a failure is reported by the copy itself.
-            if (open) loadMarkdownTableCopy().catch(() => undefined);
-          }}
-        >
-          <MenuTrigger
-            className="chat-markdown-copy-button chat-markdown-table-copy-button"
-            title={label}
-            aria-label={label}
-          >
-            {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {TABLE_COPY_ITEMS.map((item) => (
-              <MenuItem key={item.format} onClick={() => copyTable(item)}>
-                {item.label}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      ) : null}
-      {/* Timeline rows clip horizontal overflow, so wide tables need their own
-          contained horizontal scroll instead of being silently cut off. */}
-      <div className="chat-markdown-table-scroll">{children}</div>
     </div>
   );
 }
@@ -1006,7 +911,7 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
         if (threadHref)
           return (
             <a {...props} href={threadHref}>
-              {props.children}
+              <InsideMarkdownLinkContext value>{props.children}</InsideMarkdownLinkContext>
             </a>
           );
         const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
@@ -1040,11 +945,13 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
               rel="noopener noreferrer"
               onClick={(event) => handleChangeRequestLinkClick(event, href)}
             >
-              {renderSkillInlineMarkdownChildren(
-                props.children,
-                skills,
-                markdownSearchHighlightRef.current,
-              )}
+              <InsideMarkdownLinkContext value>
+                {renderSkillInlineMarkdownChildren(
+                  props.children,
+                  skills,
+                  markdownSearchHighlightRef.current,
+                )}
+              </InsideMarkdownLinkContext>
             </a>
           );
         }
@@ -1102,15 +1009,11 @@ const RenderedChatMarkdown = memo(function RenderedChatMarkdown({
           );
         }
         return (
-          <img
+          <MarkdownImageButton
             src={src}
             alt={alt ?? ""}
             title={title}
-            loading="lazy"
-            decoding="async"
-            draggable={false}
             referrerPolicy="no-referrer"
-            className="max-h-[32rem] max-w-full rounded-lg border border-border/60 object-contain"
           />
         );
       },

@@ -40,6 +40,10 @@ export const LazyExpandedImageDialog: PreloadableLazyComponent<
   import("./ExpandedImageDialog").then((module) => module.ExpandedImageDialog),
 );
 
+export const LazyTableViewer = preloadableLazy(() =>
+  import("./TableViewer").then((module) => module.TableViewer),
+);
+
 export const LazyPageViewer = preloadableLazy(() =>
   import("./PageViewer").then((module) => module.PageViewer),
 );

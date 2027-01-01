@@ -88,9 +88,13 @@ const LIST_INDENT_REM = 1.25;
 const LIST_ITEM_GAP_REM = 0.25;
 /** `blockquote` padding-left 0.8rem (+ 2px border). */
 const QUOTE_INDENT_REM = 0.8;
-/** `th, td { padding: 0.35rem 0.45rem }` with collapsed 1px borders. */
-const TABLE_CELL_PADDING_BLOCK_REM = 0.7;
-const TABLE_CELL_PADDING_INLINE_REM = 0.9;
+/** `.chat-markdown-table` text (13px on 1.5) and `th, td { padding: 0.5rem 0.875rem }`. */
+const TABLE_FONT_PX = 13;
+const TABLE_LINE_HEIGHT = 1.5;
+const TABLE_CELL_PADDING_BLOCK_REM = 1;
+const TABLE_CELL_PADDING_INLINE_REM = 1.75;
+/** A column of phrases (`[data-fit="text"]`) gets no narrower: the table scrolls instead. */
+const TABLE_COLUMN_MIN_REM = 11;
 /** The table sits in its own scroll box, so its margins do not collapse with its neighbours'. */
 const TABLE_EXTRA_GAP_REM = 0.65;
 /** h1..h6 sizes in em of the prose font; `line-height: 1.3`, `margin: 1.1em 0 0.4em`. */
@@ -319,7 +323,7 @@ export function estimateMarkdownHeight(
         break;
       case "table":
         height +=
-          tableRowLines * lineHeightPx +
+          tableRowLines * TABLE_FONT_PX * TABLE_LINE_HEIGHT +
           tableRows * (TABLE_CELL_PADDING_BLOCK_REM * remPx + 1) +
           1 +
           2 * TABLE_EXTRA_GAP_REM * remPx;
@@ -421,9 +425,10 @@ export function estimateMarkdownHeight(
         tableRows += 1;
         const cellWidth = Math.max(
           1,
-          width / tableColumns - TABLE_CELL_PADDING_INLINE_REM * remPx - 1,
+          Math.max(width / tableColumns, TABLE_COLUMN_MIN_REM * remPx) -
+            TABLE_CELL_PADDING_INLINE_REM * remPx,
         );
-        tableRowLines += linesFor(length / tableColumns, cellWidth, charPx);
+        tableRowLines += linesFor(length / tableColumns, cellWidth, TABLE_FONT_PX * SANS_GLYPH_EM);
       }
     } else if (first === CHAR_GT) {
       if (openKind !== "quote") {

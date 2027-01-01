@@ -141,6 +141,11 @@ import { useSelectOption, type PendingQuestionControls } from "./usePendingQuest
 import { UsageLimitPauseCtx, UsageLimitResumedRow, UsageLimitRow } from "./UsageLimitRow";
 import type { UsageLimitPause } from "./usageLimitBanner";
 import {
+  MarkdownViewersContext,
+  type MarkdownTableView,
+  type MarkdownViewers,
+} from "./markdownViewers";
+import {
   ImageChoiceCtx,
   imageChoiceKey,
   SentImages,
@@ -381,6 +386,8 @@ interface MessagesTimelineProps {
   onUndoTurn: (turnCount: number) => void;
   isRevertingCheckpoint: boolean;
   onImageExpand: (preview: ExpandedImagePreview) => void;
+  /** Opens a message's table over the chat. Without it, tables and images in text stay as they are. */
+  onTableExpand?: ((view: MarkdownTableView) => void) | undefined;
   /**
    * Opens an agent's HTML render in the workspace panel's page tab. Absent
    * where the view has no panel (the phone tier); renders then open in a
@@ -477,6 +484,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onUndoTurn,
   isRevertingCheckpoint,
   onImageExpand,
+  onTableExpand,
   onOpenHtmlRender,
   activeThreadEnvironmentId,
   markdownCwd,
@@ -1153,6 +1161,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     ],
   );
 
+  const markdownViewers = useMemo<MarkdownViewers | null>(
+    () => (onTableExpand ? { openImage: onImageExpand, openTable: onTableExpand } : null),
+    [onImageExpand, onTableExpand],
+  );
+
   // Stable renderItem — no closure deps. Row components read shared state
   // from the split timeline contexts, which propagate through LegendList's memo.
   const renderItem = useCallback(
@@ -1286,7 +1299,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       <EnteringUserMessageIdsCtx.Provider value={enteringUserMessageIds}>
         <TurnWaitCtx value={turnWait}>
           <UsageLimitPauseCtx value={usageLimitPause}>
-            <ImageChoiceCtx value={imageChoices}>{timeline}</ImageChoiceCtx>
+            <ImageChoiceCtx value={imageChoices}>
+              <MarkdownViewersContext value={markdownViewers}>{timeline}</MarkdownViewersContext>
+            </ImageChoiceCtx>
           </UsageLimitPauseCtx>
         </TurnWaitCtx>
       </EnteringUserMessageIdsCtx.Provider>

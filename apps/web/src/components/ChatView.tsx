@@ -365,6 +365,7 @@ import { createSessionTabsSelector, draftThreadToSidebarSummary } from "../sessi
 import type { SidebarThreadSummary } from "../types";
 import { markTabSwitchClick, usePerfMark } from "../perf/tabSwitchInstrumentation";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+import type { MarkdownTableView } from "./chat/markdownViewers";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import { resolveEffectiveEnvMode } from "./BranchToolbar.logic";
 import { resolveEnvironmentOptionLabel } from "../environmentDisplay";
@@ -424,6 +425,7 @@ import {
   LazyComputerBetaPreview,
   LazyContextHandoffInspectionPanel,
   LazyExpandedImageDialog,
+  LazyTableViewer,
   LazyCheckpointRevertChoiceDialog,
   LazyDraftDeviceProjectDialog,
   LazyPageViewer,
@@ -863,6 +865,8 @@ export default function ChatView(props: ChatViewProps) {
   // A page an agent published, shown over the chat.
   const [openPage, setOpenPage] = useState<HtmlRenderOpenRequest | null>(null);
   const closePage = useCallback(() => setOpenPage(null), []);
+  const [openTable, setOpenTable] = useState<MarkdownTableView | null>(null);
+  const closeTable = useCallback(() => setOpenTable(null), []);
   const [optimisticUserMessages, setOptimisticUserMessages] = useState<ChatMessage[]>([]);
   const [threadMessageSearchQuery, setThreadMessageSearchQuery] = useState("");
   const [threadMessageSearchFocusRequestId, setThreadMessageSearchFocusRequestId] = useState(0);
@@ -4420,6 +4424,7 @@ export default function ChatView(props: ChatViewProps) {
     // A send's local dispatch is kept per thread: back on it, it still shows busy.
     setExpandedImage(null);
     setOpenPage(null);
+    setOpenTable(null);
   }, [draftId, threadId]);
 
   const closeExpandedImage = useCallback(() => {
@@ -6974,6 +6979,12 @@ export default function ChatView(props: ChatViewProps) {
     environmentId,
   ]);
 
+  // The mode a handoff pick replaced because the new provider has none, for taking it back.
+  const handoffReplacedModeRef = useRef<{
+    readonly threadKey: string;
+    readonly from: ProviderInteractionMode;
+    readonly to: ProviderInteractionMode;
+  } | null>(null);
   const onProviderModelSelect = useCallback(
     (
       instanceId: ProviderInstanceId,
@@ -7064,7 +7075,21 @@ export default function ChatView(props: ChatViewProps) {
         interactionMode,
         entry.supportsAskMode ?? false,
       );
+      const pickedThreadKey = scopedThreadKey(pickedThreadRef);
+      // Only a second pick of the same pending handoff keeps what the first one replaced.
+      if (
+        composerActiveProvider === null ||
+        composerActiveProvider === activeThread.modelSelection.instanceId ||
+        handoffReplacedModeRef.current?.threadKey !== pickedThreadKey
+      ) {
+        handoffReplacedModeRef.current = null;
+      }
       if (normalizedInteractionMode !== interactionMode) {
+        handoffReplacedModeRef.current ??= {
+          threadKey: pickedThreadKey,
+          from: interactionMode,
+          to: normalizedInteractionMode,
+        };
         handleInteractionModeChange(normalizedInteractionMode);
       }
       refocusComposer();
@@ -7072,6 +7097,7 @@ export default function ChatView(props: ChatViewProps) {
     [
       activeThread,
       activeThreadStarted,
+      composerActiveProvider,
       handleInteractionModeChange,
       interactionMode,
       isServerThread,
@@ -7084,6 +7110,28 @@ export default function ChatView(props: ChatViewProps) {
       settings,
     ],
   );
+  // Restored as it was, whatever state its provider is in now: the chat still runs on it.
+  const onCancelContextHandoff = useCallback(() => {
+    if (!activeThread) return;
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    const canonical = activeThread.modelSelection;
+    const picks = useComposerDraftStore
+      .getState()
+      .getComposerDraft(threadRef)?.modelSelectionByProvider;
+    setComposerDraftModelSelection(threadRef, picks?.[canonical.instanceId] ?? canonical);
+    const replaced = handoffReplacedModeRef.current;
+    handoffReplacedModeRef.current = null;
+    if (replaced?.threadKey === scopedThreadKey(threadRef) && replaced.to === interactionMode) {
+      handleInteractionModeChange(replaced.from);
+    }
+    scheduleComposerFocus();
+  }, [
+    activeThread,
+    handleInteractionModeChange,
+    interactionMode,
+    scheduleComposerFocus,
+    setComposerDraftModelSelection,
+  ]);
   const quoteInComposer = (citation: QuoteCitation) => {
     const prompt = readComposer()?.getSendContext().prompt ?? promptRef.current;
     const nextPrompt = prompt.includes(serializeQuoteCitation(citation))
@@ -7509,6 +7557,13 @@ export default function ChatView(props: ChatViewProps) {
         },
         activeThreadRef,
       );
+    },
+  });
+  const tableViewerReady = useLazyComponentReady(LazyTableViewer, openTable !== null, {
+    onLoadError: (error) => {
+      const table = openTable;
+      closeTable();
+      notifySurfaceLoadFailure("table", error, () => setOpenTable(table), activeThreadRef);
     },
   });
   const selectionActionsReady = useLazyComponentReady(
@@ -8142,6 +8197,7 @@ export default function ChatView(props: ChatViewProps) {
                   onRevertUserMessage={onRevertUserMessage}
                   isRevertingCheckpoint={isRevertingCheckpoint}
                   onImageExpand={onExpandTimelineImage}
+                  onTableExpand={isPhoneTier ? undefined : setOpenTable}
                   // The frozen phone tier has no page tab; its renders open in a dialog.
                   onOpenHtmlRender={
                     presentationTier !== "phone" && isServerThread ? onOpenHtmlRender : undefined
@@ -8438,6 +8494,7 @@ export default function ChatView(props: ChatViewProps) {
                         onChangeActivePendingUserInputCustomAnswer
                       }
                       onProviderModelSelect={onProviderModelSelect}
+                      onCancelContextHandoff={onCancelContextHandoff}
                       toggleInteractionMode={toggleInteractionMode}
                       handleRuntimeModeChange={handleRuntimeModeChange}
                       handleInteractionModeChange={handleInteractionModeChange}
@@ -8532,6 +8589,9 @@ export default function ChatView(props: ChatViewProps) {
               onClose={closeExpandedImage}
               contained
             />
+          ) : null}
+          {!isPhoneTier && openTable && tableViewerReady ? (
+            <LazyTableViewer view={openTable} onClose={closeTable} />
           ) : null}
           {!isPhoneTier && openPage && pageViewerReady && activeThread ? (
             <LazyPageViewer

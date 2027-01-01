@@ -300,6 +300,7 @@ export const ChatComposer = memo(
       onPreviousActivePendingUserInputQuestion,
       onChangeActivePendingUserInputCustomAnswer,
       onProviderModelSelect,
+      onCancelContextHandoff,
       toggleInteractionMode,
       handleRuntimeModeChange,
       handleInteractionModeChange,
@@ -3035,6 +3036,7 @@ export const ChatComposer = memo(
               <PendingContextHandoffChip
                 source={pendingHandoff.source}
                 target={pendingHandoff.target}
+                onCancel={onCancelContextHandoff}
               />
             )}
           </div>
