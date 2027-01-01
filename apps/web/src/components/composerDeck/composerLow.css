@@ -767,7 +767,10 @@
   .composer-tile-remove {
     opacity: 1;
   }
+}
 
+/* A touch screen zooms the page into smaller text. */
+@media (pointer: coarse) {
   .composer-text [data-testid="composer-editor"],
   .composer-text [data-composer-placeholder] {
     font-size: 16px;

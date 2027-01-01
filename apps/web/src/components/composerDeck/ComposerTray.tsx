@@ -20,11 +20,8 @@ import {
 import { useState, type ReactNode } from "react";
 
 import type { ComposerImageAttachment } from "../../composerDraftStore";
-import {
-  describeComposerFileUpload,
-  type ChatFileUploadRecord,
-  type ChatFileUploadStatus,
-} from "../../composerFileUpload";
+import type { ChatFileUploadRecord, ChatFileUploadStatus } from "../../composerFileUpload";
+import { describeComposerFileUpload } from "../../composerFileUploadState";
 import { AttachmentPreviewButton } from "../chat/AttachmentDocumentPreview";
 import { formatAttachmentBytes } from "../chat/attachmentPreview";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "../chat/ExpandedImagePreview";

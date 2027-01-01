@@ -135,6 +135,7 @@ export function isShikiModule(moduleId: string): boolean {
 }
 
 export const SMALL_HELPER_MODULES = [
+  "packages/client-runtime/src/state/session/subagentMonogram.ts",
   "packages/shared/src/terminalPaste.ts",
   "packages/shared/src/tokenCount.ts",
   "apps/web/src/components/composerDeck/Ring.tsx",

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { ComposerImageAttachment } from "../../composerDraftStore";
 import type { ChatFileUploadRecord } from "../../composerFileUpload";
-import { describeComposerFileUpload } from "../../composerFileUpload";
+import { describeComposerFileUpload } from "../../composerFileUploadState";
 import type { ComposerTrigger } from "../../composer-logic";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { SessionPhase, Thread } from "../../types";
