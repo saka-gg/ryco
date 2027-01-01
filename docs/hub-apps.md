@@ -201,6 +201,28 @@ lacks the permission there; newer ones ignore a name they do not know and send i
 Hub reads an update without the field as "leave them as they are", and names the ones it can give in
 `laterPermissions`; clients show a switch for those only. An app never asks for one as an OAuth scope.
 
+**Events.** `events.wait` tells an app by itself that a thread finished (`thread.finished`), that it
+waits for its person (`thread.needs_you`), or how a change that needed approval went
+(`request.decided`). The Hub needs it to offer [MCP Events](plans/2026-12-31-connected-apps-queue-events-commands.md#2-events);
+no app calls it. Like `threads.wait` it holds a request for up to 45 seconds, here for up to 10 watches
+at once, each of up to 8 threads, one project, or up to 8 of the app's own requests. The Hub sends one
+per app and node, and the next as soon as it is answered.
+
+- The node keeps nothing between two waits. Each answer has a `cursor` that holds where the threads
+  stood; the next wait compares. Whatever happened in between, a lost connection or a restart
+  included, is told then. Several changes of one thread in between are one: how it stands now.
+- A named thread or request without a cursor is told at once when it is already done, so nothing is
+  missed between starting a thread and watching it. A project without one tells what comes next.
+- An event says what happened to which thread, never what was said, and its titles are cut. `eventId`
+  is the same whenever it is told again, and `truncated` says that something may be missing.
+- A change is looked at again after a second and told as it stands then, so a turn that ends and at
+  once goes on wakes nobody. "Working" and "waiting" mean what they mean in `threads.wait`.
+- The app's access is checked at every look. A watch it may not have, or of something that is gone,
+  is answered with an `error` and is over; the others go on.
+
+A wait that told nothing leaves no line in the server log and no lasting record here, as an app that
+watches asks day and night.
+
 **Reading an exact run.** On the node wire, `threads.read` accepts an optional `turnId`. Pass
 `thread.latestTurnId` unchanged with the same thread id. In a start or send receipt this opaque value
 selects that exact request, including while queued. A normal thread read supplies the active or most

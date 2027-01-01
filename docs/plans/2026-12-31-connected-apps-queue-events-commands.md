@@ -1,7 +1,6 @@
 # Connected apps: the queue, events and commands
 
-Status: part 1 is built on the node and in the clients, its Hub side is open; parts 2 and 3 are
-proposed (2026-12-31)
+Status: parts 1 and 2 are built on the node, their Hub side is open; part 3 is proposed (2026-12-31)
 
 ## Goal
 
@@ -81,49 +80,35 @@ The [Events extension](https://github.com/modelcontextprotocol/modelcontextproto
 | `thread.needs_you` | It waits for an approval, an answer, a plan decision or a held queue   |
 | `request.decided`  | A change this app asked for was approved, declined, expired or is done |
 
-- **Arguments:** `thread`, or `project` with `device`, or `startedByMe` with `device`. One
-  subscription is about one device, so a position in it is one number.
+- **Arguments:** up to 8 `threads`, or `project` with `device`, or `requests`. One subscription is about
+  one device, so it has one cursor.
 - **Payload:** the thread's handle, title, project, status, `turnId` and time. The title is a
   person's or an agent's words: the description tells the client to treat it as data.
-- **`eventId`:** thread, turn and kind, so a repeated event is recognized.
 
-### Hub and node
+### On the node
 
-```text
-app ──events/stream or events/subscribe──▶ Hub ──node.hub-apps.watch──▶ node
-app ◀──notification or signed webhook────── Hub ◀──node.hub-apps.event── node
-```
-
-- **`node.hub-apps.watch`** (Hub to node): the complete list of what apps watch on this node, each with
-  its connection and access. It is sent on connect and on every change and replaces the last one, so a
-  reconnect needs no other repair. An empty list costs the node nothing.
-- **`node.hub-apps.event`** (node to Hub): one event for one watch. Both frames come with a new relay
-  feature, `hub-app-events`, and are never sent to an end that did not name it.
-- **The node decides.** A thread event is a change of `threadStatus` (`hubAppViews.ts`), the rule
-  `wait_for_threads` answers by, so the two always agree, a held queue included. It is not the push
-  alerts' projector: that one keeps quiet about snoozed, hidden and settled threads, and an app that
-  watches one must still hear it finished. Threads are read again on domain events, with a short
-  debounce as push alerts do; `request.decided` comes from the proposal events. Before each event the
-  node checks the app again: connected apps on, app not blocked, project still allowed, thread not
-  temporary. Losing access ends the watch.
-- **After a gap.** An app that waits for "finished" must not miss it. The cursor is the node's event
-  sequence. When a watch starts with an older one, the node compares each watched thread's current
-  state with it and tells only the latest change per thread, marked `truncated`. Nothing extra is
-  stored.
-- **The Hub stores no content.** Events live in memory until delivered or given up. A webhook
-  subscription (callback address, secret, end time) must outlive a Hub restart, so that is stored,
-  encrypted, and removed with the app.
+Built: `events.wait`, described in [hub-apps.md](../hub-apps.md), "Events". An earlier version of this
+plan had the Hub hand the node a list of watches and the node push events over two new relay frames.
+One held request with a cursor does the same with nothing to store, repair or negotiate: the node
+checks the app's access at every look anyway, and a cursor tells what a broken connection missed.
 
 ### On the Hub
 
 The Hub is another repository. Its part:
 
 - Serve protocol revision `2026-07-28` beside the present one: the extension needs it.
+- One `events.wait` per app and node with all its watches there, sent again with the new cursors as soon
+  as it is answered, and with a growing pause while the node is offline. Its cursor is the
+  subscription's cursor. Events live in memory until delivered or given up. A webhook subscription
+  (callback address, secret, end time, cursor) must outlive a Hub restart, so that is stored, encrypted,
+  and removed with the app.
+- A node that answers `unsupported` predates events: the subscription is refused with "update Ryco on
+  this device".
 - `events/list` with only what the app may use; `events/stream` and `events/poll` for Claude Code;
   `events/subscribe` and `events/unsubscribe` for ChatGPT.
 - Webhooks: `https` only, no private or local addresses and no redirects, the challenge before the
   first delivery, Standard Webhooks signatures, bounded retries.
-- Limits per app: 20 subscriptions, 60 events an hour, several changes of one thread within a second
+- Limits per app: 10 subscriptions on a device, 60 events an hour, several changes of one thread within a second
   told once. Two agents that answer each other's events would otherwise never stop.
 - The app's page lists its subscriptions, each with **Stop**. The activity list records deliveries,
   not contents.
@@ -136,8 +121,7 @@ for recognized ChatGPT connections.
 
 ### Steps
 
-1. Node: the two frames, the watch runtime, its tests with a fake Hub: a snoozed and a hidden thread,
-   a reconnect with a gap, access lost while watching.
+1. Node: done.
 2. Hub: `events/list`, `stream` and `poll`. Try with Claude Code.
 3. Hub: webhooks. Try with ChatGPT.
 
