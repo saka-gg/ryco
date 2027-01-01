@@ -42,7 +42,7 @@ export const runAppCommand = <E>(input: {
     if (Option.isNone(found)) {
       return yield* Effect.fail(new Error("The thread has no folder any more."));
     }
-    const { worktreePath, workspaceRoot } = found.value;
+    const { projectId, worktreePath, workspaceRoot } = found.value;
     const project = { cwd: workspaceRoot };
     const cwd = projectScriptCwd({ project, worktreePath });
     if (cwd !== plan.cwd) {
@@ -63,8 +63,10 @@ export const runAppCommand = <E>(input: {
     });
 
     const mayGoOn = integrations.revalidate(principal.integrationId).pipe(
-      Effect.map(({ capabilities }) =>
-        capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRunCommands),
+      Effect.map(
+        ({ capabilities, projectScope }) =>
+          capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRunCommands) &&
+          (projectScope.kind === "all" || projectScope.projectIds.includes(projectId)),
       ),
       Effect.orElseSucceed(() => false),
     );

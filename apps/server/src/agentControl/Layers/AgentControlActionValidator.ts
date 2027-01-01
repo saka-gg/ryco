@@ -1300,6 +1300,9 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
       if (input.plan.kind === "automationRun") {
         return yield* fail("invalid-plan", "Scheduled run proposals are server-owned.");
       }
+      if (input.plan.kind === "runCommand") {
+        return yield* fail("invalid-plan", "Only a connected app asks to run a command this way.");
+      }
       if (isAgentControlDevicePlan(input.plan) || input.plan.kind === "deviceControlConsent") {
         // Proposal submission validates immutable scope and bounded input only.
         // Authoritative device state is deliberately read only after approval (a consent's

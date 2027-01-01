@@ -110,8 +110,8 @@ includes its device, so an assistant passes one value around.
 | `update_thread`    | `threads:write`  | Rename, archive or restore, change model or speed       |
 | `clear_queue`      | `threads:write`  | Take messages out of a thread's queue                   |
 | `run_command`      | `commands:run`   | Run one command in a thread's folder                    |
-| `read_command`     | `commands:run`   | The rest of its output, or how it goes on               |
-| `stop_command`     | `commands:run`   | Stop it, as Ctrl+C does                                 |
+| `read_command`     | `threads:write`  | The rest of its output, or how it goes on               |
+| `stop_command`     | `threads:write`  | Stop it, as Ctrl+C does                                 |
 | `check_request`    | `threads:write`  | How a change that waited for approval went              |
 | `add_project`      | `projects:write` | Add a folder on a device as a project                   |
 | `update_project`   | `projects:write` | Rename a project, set its default model                 |
@@ -219,19 +219,25 @@ it. Both name the command by the `requestId` it was run with, and reach only thi
   account is no viewer. It runs without asking when `commands` is `run`, approvals are `none` and the
   ceiling is Full access, each on both sides that have it: an app whose threads have Full access could
   run any command through one. All of it is checked again right before the command starts.
-- A person approves what they can see: a command with characters that do not show, or that change the
-  order of the others, is refused. It runs in the folder that was shown, or not at all.
+- A person approves what they can see: the request shows the whole command and its folder at once. A
+  command with characters that do not show, or that change the order of the others, is refused. It runs
+  in the folder that was shown, or not at all.
 - **It never runs twice.** A retry finds the first one. One that a restart of Ryco cut off answers
   `failed` and says that it may have run in part.
 - When it waits for a password, or seems to wait for an answer, `waitsFor` says so. Only the person can
   type it, in Ryco; what they type at a hidden prompt is not in the output. `ssh` works where the
   device's own does without asking. Ryco never takes, keeps or passes on a key or a password.
 - Two of one app and four of all apps run at once. One is stopped after 30 minutes, and within seconds
-  when its app is blocked, disconnected here or no longer allowed to run commands.
-- What it printed is kept in memory: for the last 20 that ended, until Ryco restarts (`lost` after
-  that), also when its terminal is closed. It is never logged and never part of the request, which
-  keeps the command line, as do the chat's note and the approval. Three ended terminals of an app stay
-  in a thread; older ones close when it runs another.
+  once the node knows that its app is blocked, lost the thread's project or may no longer run commands.
+  A change made in Ryco on the device counts at once. The node learns of one made on the Hub, a
+  **Disconnect** too, only with the app's next request: stop a command that still runs in its terminal.
+- Reading and stopping need `threads:write`, so that an app always learns how its command went. What it
+  printed is only for an app that could run it now.
+- What it printed can be read for the last 20 that ended, until Ryco restarts (`lost` after that), also
+  when its terminal is closed. It is never logged and never part of the request, which keeps the
+  command line, as do the chat's note and the approval. The terminal keeps its history like any other.
+  Once its person restarts the terminal it is theirs, and the app reads nothing more from it. Three
+  ended terminals of an app stay in a thread; older ones close when it runs another.
 
 **Permissions added later.** `permissions` is a closed list: a value an older node or desktop app does
 not know would make it refuse the whole request or answer. Every permission since the first five

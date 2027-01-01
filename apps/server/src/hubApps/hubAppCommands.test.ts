@@ -165,8 +165,56 @@ describe.runIf(process.platform !== "win32")("an app's commands", () => {
     }
     expect(await read(running.requestId)).toMatchObject({
       state: "lost",
-      message: expect.stringContaining("closed its terminal"),
+      message: expect.stringContaining("closed or restarted its terminal"),
     });
+  });
+
+  it("does not read the person's own shell once they restarted its terminal", async () => {
+    const running = await run("sleep 60", { timeoutSeconds: 0 });
+    await vi.waitFor(async () => expect((await read(running.requestId)).state).toBe("running"));
+    const ref = (await appTerminals()).find(({ status }) => status === "running")!;
+    const mine = { threadId: thread, terminalId: ref.terminalId };
+    await Effect.runPromise(terminals.restart({ ...mine, cwd: root, cols: 90, rows: 20 }));
+    await Effect.runPromise(terminals.write({ ...mine, data: "echo private-$((40 + 2))\r" }));
+    await vi.waitFor(async () =>
+      expect(JSON.stringify(await Effect.runPromise(terminals.inspect!(mine)))).toContain(
+        "private-42",
+      ),
+    );
+    for (const answer of [await read(running.requestId), await stop(running.requestId)]) {
+      expect(answer).toMatchObject({
+        state: "lost",
+        message: expect.stringContaining("closed or restarted its terminal"),
+      });
+      expect(JSON.stringify(answer)).not.toContain("private-42");
+    }
+    // Stopping the command did not stop the person's shell, and its end is not the command's.
+    await Effect.runPromise(terminals.write({ ...mine, data: "exit\r" }));
+    await vi.waitFor(async () =>
+      expect(
+        (await appTerminals()).find(({ terminalId }) => terminalId === ref.terminalId)?.status,
+      ).toBe("exited"),
+    );
+    expect((await read(running.requestId)).state).toBe("lost");
+    expect(JSON.stringify(await read(running.requestId))).not.toContain("private-42");
+  });
+
+  it("shows nothing it printed to an app that could not run it any more", async () => {
+    const requestId = next();
+    const command = "echo printed";
+    expect((await run(command, { requestId })).output!.text).toBe("printed");
+    const elsewhere = { access: { ...MAY.access, projectIds: ["private"] } };
+    for (const from of [{}, elsewhere]) {
+      for (const answer of [
+        await read(requestId, {}, from),
+        await stop(requestId, from),
+        await run(command, { requestId }, from),
+      ]) {
+        expect(answer).toMatchObject({ state: "done", thread: null });
+        expect(answer).not.toHaveProperty("output");
+      }
+    }
+    expect((await read(requestId)).output!.text).toBe("printed");
   });
 
   it("takes only so many at once, and leaves few ended terminals behind", async () => {
@@ -225,7 +273,18 @@ describe.runIf(process.platform !== "win32")("an app's commands", () => {
   });
 
   it("refuses a command that would not show as it is", async () => {
-    for (const command of ["echo \u202Ehidden", "echo a\u0007", "ls\r rm", "echo a\u200Bb", "  "]) {
+    for (const command of [
+      "echo \u202Ehidden",
+      "echo a\u0007",
+      "ls\r rm",
+      "echo a\u200Bb",
+      "echo \u3164",
+      "echo a\uFE0F",
+      "echo \u2800",
+      "echo\u00A0a",
+      "a\u2028b",
+      "  ",
+    ]) {
       expect(
         (
           await node.refused("commands.run", { requestId: next(), threadId: thread, command }, MAY)
@@ -295,5 +354,14 @@ describe.runIf(process.platform !== "win32")("an app's commands", () => {
       message: expect.stringContaining("may no longer run commands"),
     });
     await settle({ commands: "run" });
+
+    // The same when its thread is no longer among the app's projects.
+    const left = await run("sleep 60", { timeoutSeconds: 0 });
+    await vi.waitFor(async () => expect((await read(left.requestId)).state).toBe("running"));
+    const elsewhere = { access: { ...MAY.access, projectIds: ["private"] } };
+    expect(await read(left.requestId, { timeoutSeconds: 20 }, elsewhere)).toMatchObject({
+      state: "done",
+      message: expect.stringContaining("may no longer run commands"),
+    });
   }, 30_000);
 });

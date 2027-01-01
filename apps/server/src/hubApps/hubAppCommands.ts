@@ -69,6 +69,15 @@ const requireAllowed = ({ deps, integration }: HubAppRequestContext) =>
     }
   });
 
+/** Whether the app could run its command again: then it may also see what it printed. */
+const mayRead = (context: HubAppRequestContext, { plan }: AgentControlProposal) =>
+  Effect.gen(function* () {
+    if (plan.kind !== "runCommand") return false;
+    yield* requireAllowed(context);
+    yield* requireThread(context, plan.threadId);
+    return true;
+  }).pipe(Effect.catchTag("HubAppFailure", () => Effect.succeed(false)));
+
 const commandsOf = ({ deps }: HubAppRequestContext) =>
   deps.terminals === undefined ? failCall("failed", NO_TERMINALS) : appCommandsIn(deps.terminals);
 
@@ -103,7 +112,8 @@ const describe = (
   if (view.status === "closed") {
     return {
       state: "lost",
-      message: "Its person closed its terminal while it ran, which ended it. It was not run again.",
+      message:
+        "Its person closed or restarted its terminal while it ran, which ended it. It was not run again.",
     };
   }
   const why =
@@ -150,6 +160,16 @@ const answer = (
       } satisfies HubAppCommand;
     }
     const view = found.value;
+    // What it printed is for an app that could run it now: access may have gone since.
+    if (!(yield* mayRead(context, proposal))) {
+      const { state, message } = describe(view, undefined);
+      return {
+        requestId: proposal.requestId,
+        state,
+        message: `${message} What it printed is not shown: this app may no longer run commands there.`,
+        thread: null,
+      } satisfies HubAppCommand;
+    }
     const output = yield* commands.read(proposal.proposalId);
     const waitsFor = output.waitsFor ?? undefined;
     // Redacted as a whole: a secret may span lines.
@@ -266,8 +286,6 @@ export const readCommand = (context: HubAppRequestContext, input: HubAppCommands
   Effect.gen(function* () {
     const wait = input.timeoutSeconds ?? 0;
     const proposal = yield* requireRun(context, input.requestId);
-    // The thread may have left the app's projects since.
-    if (proposal.plan.kind === "runCommand") yield* requireThread(context, proposal.plan.threadId);
     const started = yield* followRequest(context, proposal, wait * 1_000);
     yield* waitForEnd(context, started, wait);
     return yield* answer(context, started, input);

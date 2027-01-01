@@ -44,7 +44,7 @@ export type AppCommandStop = "app" | "time" | "access";
 export interface AppCommandView {
   readonly ref: TerminalRef;
   readonly integrationId: AgentControlIntegrationId;
-  /** `closed`: someone closed its terminal while it ran. */
+  /** `closed`: someone closed or restarted its terminal while it ran. */
   readonly status: "running" | "ended" | "closed";
   readonly exitCode: number | null;
   readonly stoppedFor: AppCommandStop | null;
@@ -54,6 +54,11 @@ interface AppCommand extends AppCommandView {
   status: AppCommandView["status"];
   exitCode: number | null;
   stoppedFor: AppCommandStop | null;
+  /**
+   * The start of its terminal's process (`inputEpoch`), null until it is known. Restarting the
+   * terminal begins the person's own shell under the same id, which is not the app's to read.
+   */
+  epoch: string | null;
   lastOutputAt: number;
   /** What it had printed when it ended. */
   history: string;
@@ -107,17 +112,31 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
         commands.delete(id);
       }
     };
-    const historyOf = (ref: TerminalRef) =>
+    /** What its terminal printed, while it is still the command's. */
+    const historyOf = ({ ref, epoch }: AppCommand) =>
       inspect === undefined
         ? Effect.succeed(Option.none<string>())
-        : Effect.map(
-            inspect(ref),
-            Option.map(({ snapshot }) => snapshot.history),
+        : Effect.map(inspect(ref), (found) =>
+            found.pipe(
+              Option.filter(({ snapshot }) => epoch === null || snapshot.inputEpoch === epoch),
+              Option.map(({ snapshot }) => snapshot.history),
+            ),
           );
+    const close = (id: AgentControlProposalId, command: AppCommand) => {
+      if (command.status !== "running") return;
+      command.status = "closed";
+      tell(id, true);
+      forgetOld();
+    };
 
     yield* terminals.subscribe((event) =>
       Effect.suspend(() => {
-        if (event.type !== "output" && event.type !== "exited" && event.type !== "error") {
+        if (
+          event.type !== "output" &&
+          event.type !== "exited" &&
+          event.type !== "error" &&
+          event.type !== "restarted"
+        ) {
           return Effect.void;
         }
         for (const [id, command] of commands) {
@@ -133,9 +152,14 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
             tell(id, false);
             return Effect.void;
           }
+          if (event.type === "restarted") {
+            close(id, command);
+            return Effect.void;
+          }
           // Kept now: whoever watches it closes the terminal right after.
-          return Effect.map(historyOf(command.ref), (history) => {
-            command.history = Option.getOrElse(history, () => "").slice(-HISTORY_CHARS_KEPT);
+          return Effect.map(historyOf(command), (history) => {
+            if (Option.isNone(history)) return close(id, command);
+            command.history = history.value.slice(-HISTORY_CHARS_KEPT);
             command.exitCode = event.type === "exited" ? event.exitCode : null;
             command.status = "ended";
             tell(id, true);
@@ -203,10 +227,11 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
           status: "running",
           exitCode: null,
           stoppedFor: null,
+          epoch: null,
           lastOutputAt: Date.now(),
           history: "",
         });
-        yield* startCommand({
+        const started = yield* startCommand({
           ref,
           command: input.command,
           cwd: input.cwd,
@@ -216,6 +241,8 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
           Effect.mapError((error) => new Error(`The terminal could not start: ${error.message}`)),
           Effect.onError(() => Effect.sync(() => commands.delete(input.id))),
         );
+        const command = commands.get(input.id);
+        if (command !== undefined) command.epoch = started.inputEpoch ?? null;
         yield* tidy(input.threadId, input.appName);
       }).pipe(starting.withPermits(1));
 
@@ -223,13 +250,9 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
       Effect.gen(function* () {
         const command = commands.get(id);
         if (command === undefined) return Option.none();
-        if (command.status === "running" && inspect !== undefined) {
-          const found = yield* inspect(command.ref);
-          // Closing a terminal ends its process without a word.
-          if (Option.isNone(found) && command.status === "running") {
-            command.status = "closed";
-            tell(id, true);
-          }
+        // Closing a terminal ends its process without a word.
+        if (command.status === "running" && Option.isNone(yield* historyOf(command))) {
+          close(id, command);
         }
         return Option.some({ ...command });
       });
@@ -238,10 +261,9 @@ const make = (terminals: TerminalManagerShape): Effect.Effect<AppCommands> =>
       Effect.gen(function* () {
         const command = commands.get(id);
         if (command === undefined) return { lines: [], startLost: false, waitsFor: null };
-        const live = command.status === "running";
-        const history = live
-          ? Option.getOrElse(yield* historyOf(command.ref), () => "").slice(-HISTORY_CHARS_KEPT)
-          : command.history;
+        const now = command.status === "running" ? yield* historyOf(command) : Option.none();
+        const live = Option.isSome(now);
+        const history = live ? now.value.slice(-HISTORY_CHARS_KEPT) : command.history;
         const mirror = new TerminalMirror({
           cols: COLS,
           rows: ROWS,

@@ -501,6 +501,11 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
         actionLabel: "Run a command",
         targetLabel: `thread ${shortId(plan.threadId)}`,
         runtimeLabel: null,
+        // Never behind "Show plan details": this is what the person approves.
+        keyFacts: [
+          { label: "Command", value: plan.command, format: "code" },
+          { label: "Folder", value: plan.cwd, format: "path" },
+        ],
         detailSections: [
           { heading: "Command", lines: plan.command.split("\n") },
           { heading: "Where", lines: [`Folder: ${plan.cwd}`, `Thread: ${plan.threadId}`] },
@@ -1516,7 +1521,10 @@ export function buildAgentControlProposalCardModel(
       targetTitle &&
       "threadId" in proposal.plan &&
       plan.targetLabel === `thread ${shortId(proposal.plan.threadId)}`
-        ? targetTitle
+        ? // An app may have named the thread: its title must not pass for the command.
+          proposal.plan.kind === "runCommand"
+          ? `in the thread “${targetTitle}”`
+          : targetTitle
         : projectTitle
           ? `project ${projectTitle}`
           : plan.targetLabel,
