@@ -3344,6 +3344,50 @@ const emptyWatchState: AgentControlOperation["state"] = {
   commandReceipts: [],
 };
 
+it.effect("never runs an app's command again that a restart cut off", () =>
+  Effect.gen(function* () {
+    const plan = {
+      kind: "runCommand" as const,
+      threadId,
+      command: "make deploy",
+      cwd: "/workspace/project",
+    };
+    const proposal: AgentControlProposal = {
+      ...approvedProposal,
+      plan,
+      planDigest: computeAgentControlPlanDigest(plan),
+      status: "executing",
+    };
+    const stores = yield* makeExecutionStores(proposal);
+    const running: AgentControlOperation = {
+      operationId: AgentControlOperationId.make("operation-command-interrupted"),
+      proposalId: proposal.proposalId,
+      actionKind: "runCommand",
+      status: "running",
+      attempt: 1,
+      state: emptyWatchState,
+      result: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    yield* Ref.set(stores.operationRef, Option.some(running));
+    // Nothing to run it with: starting anything would fail differently.
+    const execution = yield* makeTestExecution({
+      proposalStore: stores.proposalStore,
+      operationStore: {
+        ...stores.operationStore,
+        listRecoverable: () => Effect.succeed([running]),
+      },
+      projections: {},
+      commandApplication: {},
+    });
+    yield* execution.recoverIncomplete;
+    const settled = yield* Ref.get(stores.proposalRef);
+    assert.strictEqual(settled.status, "failed");
+    assert.include(JSON.stringify(settled.result), "was not run again");
+  }),
+);
+
 it.effect("applies a watch change a restart cut off again, and completes it", () =>
   Effect.gen(function* () {
     // The watch changed, but the server stopped before the checkpoint said so.

@@ -1,6 +1,7 @@
 import {
   type AgentControlExternalIntegration,
   type EnvironmentId,
+  type ServerSettings,
   WS_METHODS,
 } from "@ryco/contracts";
 import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
@@ -36,6 +37,12 @@ import {
   SettingsRowChipProvider,
   SettingsSection,
 } from "./settingsLayout";
+
+const HUB_APP_COMMANDS: ReadonlyArray<ServerSettings["hubApps"]["commands"]> = [
+  "off",
+  "ask",
+  "run",
+];
 
 /**
  * Whether the device is linked to a Hub, which is what connected apps come
@@ -202,6 +209,28 @@ export function HubAppsDeviceRows({
                     hubApps: { ...hubApps, approvals: checked ? "device" : "none" },
                   })
                 }
+              />
+            }
+          />
+          <SettingsRow
+            title={t("hubApps.commands")}
+            description={t("hubApps.commandsDescription")}
+            status={
+              hubApps.commands === "run" &&
+              (hubApps.maxRuntimeMode !== "full-access" || hubApps.approvals === "device")
+                ? t("hubApps.commandsAtOnceHint")
+                : undefined
+            }
+            control={
+              <SettingsSelect
+                value={hubApps.commands}
+                disabled={disabled}
+                ariaLabel={t("hubApps.commands")}
+                options={HUB_APP_COMMANDS.map((value) => ({
+                  value,
+                  label: t(`hubApps.commands.${value}`),
+                }))}
+                onValueChange={(commands) => updateSettings({ hubApps: { ...hubApps, commands } })}
               />
             }
           />

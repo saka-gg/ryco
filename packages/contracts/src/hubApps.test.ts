@@ -41,6 +41,7 @@ describe("connected apps", () => {
       enabled: false,
       maxRuntimeMode: "full-access",
       approvals: "none",
+      commands: "off",
     });
     expect(Schema.decodeUnknownSync(ServerSettingsPatch)({ hubApps: { enabled: true } })).toEqual({
       hubApps: { enabled: true },

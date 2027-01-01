@@ -31,7 +31,7 @@ import {
   VoiceCloudModelId,
 } from "./voice.ts";
 import { EnvironmentMachineKind, EnvironmentMachineHint } from "./environment.ts";
-import { HubAppApprovals } from "./hubAppPrimitives.ts";
+import { HubAppApprovals, HubAppCommands } from "./hubAppPrimitives.ts";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
   DEFAULT_GIT_TEXT_GENERATION_OPTIONS,
@@ -889,6 +889,7 @@ export const HubAppsSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
   ),
   approvals: HubAppApprovals.pipe(Schema.withDecodingDefault(Effect.succeed("none" as const))),
+  commands: HubAppCommands.pipe(Schema.withDecodingDefault(Effect.succeed("off" as const))),
 });
 export type HubAppsSettings = typeof HubAppsSettings.Type;
 
@@ -1644,6 +1645,7 @@ export const ServerSettingsPatch = Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
       maxRuntimeMode: Schema.optionalKey(RuntimeMode),
       approvals: Schema.optionalKey(HubAppApprovals),
+      commands: Schema.optionalKey(HubAppCommands),
     }),
   ),
   providers: Schema.optionalKey(

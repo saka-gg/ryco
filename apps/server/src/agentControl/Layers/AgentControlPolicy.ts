@@ -16,6 +16,7 @@ const HUB_APPS_OFF: HubAppsSettings = {
   enabled: false,
   maxRuntimeMode: "approval-required",
   approvals: "device",
+  commands: "off",
 };
 
 const makeAgentControlPolicy = Effect.gen(function* () {

@@ -106,7 +106,7 @@ const changedLeaf = (path: ReadonlyArray<string>): unknown => {
         ? [current + 1]
         : typeof current === "string"
           ? // The last ones are values of nested enum settings (`hubApps`).
-            [`${current}-changed`, "changed", "approval-required", "device"]
+            [`${current}-changed`, "changed", "approval-required", "device", "ask"]
           : Array.isArray(current)
             ? [current.length > 0 ? [] : ["changed"]]
             : [1, "changed", true];

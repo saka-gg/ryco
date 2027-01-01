@@ -223,6 +223,7 @@ describe("in the server log", () => {
       enabled: true,
       maxRuntimeMode: "full-access",
       approvals: "device",
+      commands: "off",
     });
     await node.run(node.settings.updateSettings({ hubApps: { approvals: "none" } }));
     await vi.waitFor(() => expect(lines("connected-apps.setting")).toHaveLength(2));

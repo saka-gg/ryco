@@ -25,6 +25,13 @@ export const HUB_APPS_CONNECT_ENTRY_PATH = "/api/oauth/connect";
 export const HubAppApprovals = Schema.Literals(["none", "device"]);
 export type HubAppApprovals = typeof HubAppApprovals.Type;
 
+/**
+ * Whether connected apps may run commands on a node, its own word: not at all, each after a person
+ * approved it, or at once where nothing else asks first.
+ */
+export const HubAppCommands = Schema.Literals(["off", "ask", "run"]);
+export type HubAppCommands = typeof HubAppCommands.Type;
+
 export const HubAppConnectionId = Schema.String.check(Schema.isPattern(/^hac_[A-Za-z0-9_-]{22}$/u));
 export type HubAppConnectionId = typeof HubAppConnectionId.Type;
 

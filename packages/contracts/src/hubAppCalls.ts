@@ -20,6 +20,7 @@
 import * as Schema from "effect/Schema";
 
 import { MessageId, ProjectId, ThreadId } from "./baseSchemas.ts";
+import { HubAppCommandLine } from "./hubAppCommandLine.ts";
 import {
   HubAppApprovals,
   HubAppBrand,
@@ -185,6 +186,10 @@ export const HUB_APP_OPERATIONS = {
   "threads.update": ["threads:write"],
   /** For messages the app did not queue itself, also the later permission `queue:write`. */
   "threads.queue.clear": ["threads:write"],
+  /** Running one also needs the later permission `commands:run`, and that the node allows it. */
+  "commands.run": ["threads:write"],
+  "commands.read": ["threads:write"],
+  "commands.stop": ["threads:write"],
   "projects.create": ["projects:write"],
   "projects.update": ["projects:write"],
   "requests.read": ["threads:write", "projects:write"],
@@ -640,6 +645,71 @@ export const HubAppThreadsQueueClearInput = Schema.Struct({
 });
 export type HubAppThreadsQueueClearInput = typeof HubAppThreadsQueueClearInput.Type;
 
+/** The most text of a command's output in one answer. */
+export const HUB_APP_COMMAND_OUTPUT_MAX_CHARS = 60_000;
+const CommandOutput = {
+  /** Wait this long for its end. */
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: HUB_APP_WAIT_MAX_SECONDS })),
+  ),
+  /** The output from this line on (1 is the first); absent: its end. */
+  fromLine: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  maxChars: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 500, maximum: HUB_APP_COMMAND_OUTPUT_MAX_CHARS })),
+  ),
+};
+export const HubAppCommandsRunInput = Schema.Struct({
+  requestId: RequestId,
+  /** It runs in this thread's folder, in a terminal the thread shows. */
+  threadId: ThreadId,
+  command: HubAppCommandLine,
+  ...CommandOutput,
+});
+export type HubAppCommandsRunInput = typeof HubAppCommandsRunInput.Type;
+/** `requestId` is the one the command was run with, here and in `commands.stop`. */
+export const HubAppCommandsReadInput = Schema.Struct({ requestId: RequestId, ...CommandOutput });
+export type HubAppCommandsReadInput = typeof HubAppCommandsReadInput.Type;
+export const HubAppCommandsStopInput = Schema.Struct({ requestId: RequestId });
+export type HubAppCommandsStopInput = typeof HubAppCommandsStopInput.Type;
+
+/**
+ * `waiting`: a person has to approve it first. `running`: it goes on, whoever asks. `done`: it ended,
+ * with any exit code. `refused`: it did not run. `failed`: it could not start, or a restart of Ryco cut
+ * it off; `message` says which. `lost`: it ran, and how it ended or what it printed is not known any
+ * more. None of them runs it again.
+ */
+export const HubAppCommandState = Schema.Literals([
+  "waiting",
+  "running",
+  "done",
+  "refused",
+  "failed",
+  "lost",
+]);
+export type HubAppCommandState = typeof HubAppCommandState.Type;
+export const HubAppCommand = Schema.Struct({
+  requestId: RequestId,
+  state: HubAppCommandState,
+  message: Schema.String,
+  thread: Schema.NullOr(HubAppThread),
+  /** Once `done`; `null` when it ended without one, as by a signal. */
+  exitCode: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  /** What it stopped for while `running`. A person types it in Ryco; no app can. */
+  waitsFor: Schema.optionalKey(Schema.Literals(["password", "input"])),
+  output: Schema.optionalKey(
+    Schema.Struct({
+      text: Schema.String,
+      /** Which lines `text` is, of how many; both 0 without output. */
+      firstLine: Schema.Int,
+      lastLine: Schema.Int,
+      totalLines: Schema.Int,
+      /** Its beginning is gone: it printed more than the terminal keeps. */
+      startLost: Schema.Boolean,
+    }),
+  ),
+});
+export type HubAppCommand = typeof HubAppCommand.Type;
+
 export const HubAppProjectsCreateInput = Schema.Struct({
   requestId: RequestId,
   /** An existing folder on the device, `~` allowed. A person always approves it there. */
@@ -683,6 +753,9 @@ export const HUB_APP_OPERATION_INPUTS = {
   "threads.stop": HubAppThreadsStopInput,
   "threads.update": HubAppThreadsUpdateInput,
   "threads.queue.clear": HubAppThreadsQueueClearInput,
+  "commands.run": HubAppCommandsRunInput,
+  "commands.read": HubAppCommandsReadInput,
+  "commands.stop": HubAppCommandsStopInput,
   "projects.create": HubAppProjectsCreateInput,
   "projects.update": HubAppProjectsUpdateInput,
   "requests.read": HubAppRequestsReadInput,
@@ -702,6 +775,9 @@ export const HUB_APP_OPERATION_RESULTS = {
   "threads.stop": HubAppRequest,
   "threads.update": HubAppRequest,
   "threads.queue.clear": HubAppRequest,
+  "commands.run": HubAppCommand,
+  "commands.read": HubAppCommand,
+  "commands.stop": HubAppCommand,
   "projects.create": HubAppRequest,
   "projects.update": HubAppRequest,
   "requests.read": HubAppRequest,

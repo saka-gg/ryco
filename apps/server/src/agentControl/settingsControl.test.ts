@@ -57,7 +57,7 @@ describe("Agent Control settings allowlist", () => {
     }
     const summary = agentControlSettingsSummary({
       ...DEFAULT_SERVER_SETTINGS,
-      hubApps: { enabled: true, maxRuntimeMode: "auto", approvals: "none" },
+      hubApps: { enabled: true, maxRuntimeMode: "auto", approvals: "none", commands: "off" },
     });
     expect(summary).toEqual(agentControlSettingsSummary(DEFAULT_SERVER_SETTINGS));
   });

@@ -12,7 +12,10 @@ import { createHubAppsHarness, type HubAppsHarness } from "./hubApps.fixtures.ts
 
 let node: HubAppsHarness;
 beforeAll(async () => {
-  node = await createHubAppsHarness();
+  // On, so what is refused is refused for the app's access.
+  node = await createHubAppsHarness({
+    settings: { hubApps: { enabled: true, commands: "run" } },
+  });
   await node.addProject("open", "Open", { repository: false });
   await node.addProject("private", "Private", { repository: false });
   await node.addThread("open-thread", "open");
@@ -35,6 +38,9 @@ const inputs = (project: string, threadId: string): Record<HubAppOperation, unkn
   "threads.stop": { requestId: "r-stop", threadId },
   "threads.update": { requestId: "r-update", threadId, title: "New" },
   "threads.queue.clear": { requestId: "r-clear", threadId },
+  "commands.run": { requestId: "r-run", threadId, command: "true", timeoutSeconds: 0 },
+  "commands.read": { requestId: "r-never" },
+  "commands.stop": { requestId: "r-never" },
   "projects.create": { requestId: "r-create", path: "/nowhere" },
   "projects.update": { requestId: "r-project", project, title: "New" },
   "requests.read": { requestId: "r-none" },

@@ -36,15 +36,22 @@ const RUNTIME_CAPABILITIES = new Set<AgentControlCapability>(
 /** The grant within this node's own ceilings, which always win. */
 export const withinNodeCeilings = (
   capabilities: ReadonlyArray<AgentControlCapability>,
-  settings: Pick<HubAppsSettings, "maxRuntimeMode" | "approvals">,
+  settings: Pick<HubAppsSettings, "maxRuntimeMode" | "approvals" | "commands">,
 ): ReadonlyArray<AgentControlCapability> => {
   const lowersRuntime = isRuntimeModeAbove(
     agentControlExternalCeiling({ capabilities }).runtimeMode,
     settings.maxRuntimeMode,
   );
+  // As for the app itself: at once only where its threads could do the same here anyway.
+  const commandsAtOnce =
+    settings.commands === "run" &&
+    settings.approvals === "none" &&
+    settings.maxRuntimeMode === "full-access";
   return [
     ...capabilities.filter(
       (capability) =>
+        !(settings.commands === "off" && capability === C.externalRunCommands) &&
+        !(!commandsAtOnce && capability === C.externalRoutineCommands) &&
         !(lowersRuntime && RUNTIME_CAPABILITIES.has(capability)) &&
         !(settings.approvals === "device" && capability === C.externalRoutine),
     ),
@@ -67,12 +74,24 @@ export const isRoutineConnectedAppPlan = (plan: AgentControlActionPlan): boolean
       return plan.node === undefined && keepsThreadIdle(plan);
     case "removeQueuedMessages":
       return true;
+    // Only with its own grant on top: see `runsAtOnce`.
+    case "runCommand":
+      return true;
     case "updateProject":
       return changesOnlyProjectMetadata(plan);
     default:
       return false;
   }
 };
+
+/** Whether these grants let an app's change run without a person approving it. */
+export const runsAtOnce = (
+  capabilities: ReadonlyArray<AgentControlCapability>,
+  plan: AgentControlActionPlan,
+): boolean =>
+  isRoutineConnectedAppPlan(plan) &&
+  capabilities.includes(C.externalRoutine) &&
+  (plan.kind !== "runCommand" || capabilities.includes(C.externalRoutineCommands));
 
 /**
  * A connected app's stop of a thread that ran no turn when it asked (`targets`, the evidence kept

@@ -1,8 +1,10 @@
+import { appTerminalId } from "@ryco/shared/appTerminal";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   agentTerminalLabel,
   isAgentTerminalId,
+  keepsTerminalAfterExit,
   terminalsWaitingForUser,
 } from "./agentTerminals.ts";
 
@@ -15,6 +17,13 @@ describe("agentTerminalLabel", () => {
   it("names an agent terminal without a number plainly", () => {
     expect(agentTerminalLabel("agent-x")).toBe("Agent");
     expect(agentTerminalLabel("agent-12345")).toBe("Agent");
+  });
+
+  it("names the app whose command a terminal ran, and keeps that one once it ended", () => {
+    expect(agentTerminalLabel(appTerminalId(2, "ChatGPT: work"))).toBe("ChatGPT: work 2");
+    expect(keepsTerminalAfterExit(appTerminalId(2, "ChatGPT"))).toBe(true);
+    expect(keepsTerminalAfterExit("agent-2")).toBe(false);
+    expect(keepsTerminalAfterExit("default")).toBe(false);
   });
 
   it("has no label for other terminals", () => {

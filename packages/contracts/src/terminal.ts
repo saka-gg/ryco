@@ -10,6 +10,8 @@ export const DEFAULT_TERMINAL_ID = "default";
  * apart everywhere (their starts never pop a drawer open, their tabs read "Agent N").
  */
 export const AGENT_TERMINAL_ID_PREFIX = "agent-";
+/** The terminals of connected apps' commands (`@ryco/shared/appTerminal`), no agent's own. */
+export const APP_TERMINAL_ID_PREFIX = `${AGENT_TERMINAL_ID_PREFIX}app-`;
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
 const TerminalColsSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).check(

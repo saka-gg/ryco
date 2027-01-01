@@ -61,6 +61,7 @@ const LATER_PERMISSIONS: Record<
   { readonly needs: HubAppPermission; readonly capability: AgentControlCapability }
 > = {
   "queue:write": { needs: "threads:write", capability: C.externalManageQueue },
+  "commands:run": { needs: "threads:write", capability: C.externalRunCommands },
 };
 
 const WRITES: ReadonlySet<HubAppPermission> = new Set(["threads:write", "projects:write"]);
@@ -83,6 +84,11 @@ export const connectedAppCapabilities = (
       ).map((permission) => LATER_PERMISSIONS[permission].capability),
       ...(writes ? RUNTIME_CAPABILITY[access.maxRuntimeMode] : []),
       ...(writes && access.approvals === "none" ? [C.externalRoutine] : []),
+      // An app whose threads have Full access can run any command through one. Below that, a
+      // command at once would be more than it has.
+      ...(writes && access.approvals === "none" && access.maxRuntimeMode === "full-access"
+        ? [C.externalRoutineCommands]
+        : []),
     ]),
   ].toSorted();
 };

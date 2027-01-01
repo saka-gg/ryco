@@ -107,6 +107,13 @@ describe("permissions that came later", () => {
     const said = (access: HubAppAccess) => hubAppAccessSentences(t, access, []).map(({ id }) => id);
     expect(said(given)).toContain("queue");
     expect(said(without)).not.toContain("queue");
+    const commands = hubAppAccessSentences(
+      t,
+      setHubAppLaterPermission(given, "commands:run", true),
+      [],
+    ).find(({ id }) => id === "commands");
+    expect(commands).toMatchObject({ caution: true });
+    expect(said(given)).not.toContain("commands");
   });
 });
 

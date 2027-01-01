@@ -185,6 +185,8 @@ export async function createHubAppsHarness(options?: {
   readonly settings?: DeepPartial<ServerSettings>;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly diffs?: Partial<CheckpointDiffQuery["Service"]>;
+  /** Where commands run; absent: terminals that only close. */
+  readonly terminals?: TerminalManager["Service"];
   /** Takes the server log's lines, in order. */
   readonly logs?: Array<readonly [level: string, message: unknown, fields: unknown]>;
 }) {
@@ -242,9 +244,10 @@ export async function createHubAppsHarness(options?: {
       markHttpServing: Effect.void,
       enqueueCommand: (effect) => effect,
     }),
-    Layer.succeed(TerminalManager, {
-      close: () => Effect.void,
-    } as unknown as TerminalManager["Service"]),
+    Layer.succeed(
+      TerminalManager,
+      options?.terminals ?? ({ close: () => Effect.void } as unknown as TerminalManager["Service"]),
+    ),
     Layer.succeed(PullRequestWatchService, {} as unknown as PullRequestWatchService["Service"]),
     Layer.succeed(CheckpointDiffQuery, {
       getTurnDiff: () => Effect.die("unused"),

@@ -254,9 +254,21 @@ describe("connected apps patches", () => {
     const on = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       hubApps: { enabled: true, maxRuntimeMode: "auto" },
     });
-    expect(on.hubApps).toEqual({ enabled: true, maxRuntimeMode: "auto", approvals: "none" });
-    const asks = applyServerSettingsPatch(on, { hubApps: { approvals: "device" } });
-    expect(asks.hubApps).toEqual({ enabled: true, maxRuntimeMode: "auto", approvals: "device" });
+    expect(on.hubApps).toEqual({
+      enabled: true,
+      maxRuntimeMode: "auto",
+      approvals: "none",
+      commands: "off",
+    });
+    const asks = applyServerSettingsPatch(on, {
+      hubApps: { approvals: "device", commands: "off" },
+    });
+    expect(asks.hubApps).toEqual({
+      enabled: true,
+      maxRuntimeMode: "auto",
+      approvals: "device",
+      commands: "off",
+    });
     expect(asks.agentControl).toEqual(DEFAULT_SERVER_SETTINGS.agentControl);
     expect(applyServerSettingsPatch(asks, { agentControl: { enabled: true } }).hubApps).toEqual(
       asks.hubApps,

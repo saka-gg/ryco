@@ -12,6 +12,7 @@ import {
   terminalEventNeedsHydration,
   type TerminalReplayGate,
   agentTerminalLabel,
+  keepsTerminalAfterExit,
 } from "@ryco/client-runtime/state/terminal";
 import { terminalSnippetBroker } from "../terminalSnippetInsertion";
 
@@ -1538,6 +1539,10 @@ export default function ThreadTerminalDrawer({
   onAddTerminalContext,
   keybindings,
 }: ThreadTerminalDrawerProps) {
+  // A shell that ended has nothing more to show; an app's command has what it printed.
+  const onExited = (terminalId: string) => {
+    if (!keepsTerminalAfterExit(terminalId)) onCloseTerminal(terminalId);
+  };
   const [drawerHeight, setDrawerHeight] = useState(() => clampDrawerHeight(height));
   const [resizeEpoch, setResizeEpoch] = useState(0);
   const [tabIndicatorStyle, setTabIndicatorStyle] = useState({ width: 0, x: 0, visible: false });
@@ -1929,7 +1934,7 @@ export default function ThreadTerminalDrawer({
                     {...(worktreePath !== undefined ? { worktreePath } : {})}
                     {...(runtimeEnv ? { runtimeEnv } : {})}
                     shell={terminalShells?.[terminalId] ?? null}
-                    onSessionExited={() => onCloseTerminal(terminalId)}
+                    onSessionExited={() => onExited(terminalId)}
                     onAddTerminalContext={onAddTerminalContext}
                     focusRequestId={focusRequestId}
                     autoFocus={terminalId === resolvedActiveTerminalId}
@@ -1954,7 +1959,7 @@ export default function ThreadTerminalDrawer({
               {...(worktreePath !== undefined ? { worktreePath } : {})}
               {...(runtimeEnv ? { runtimeEnv } : {})}
               shell={terminalShells?.[resolvedActiveTerminalId] ?? null}
-              onSessionExited={() => onCloseTerminal(resolvedActiveTerminalId)}
+              onSessionExited={() => onExited(resolvedActiveTerminalId)}
               onAddTerminalContext={onAddTerminalContext}
               focusRequestId={focusRequestId}
               autoFocus

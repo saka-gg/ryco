@@ -33,6 +33,7 @@ as `Authorization: Bearer <token>` to the same address.
 | Read code changes        | The diff a thread made (`changes:read`)                                                     |
 | Run threads              | Start, message, stop, rename and archive (`threads:write`)                                  |
 | Your queued messages     | Remove any message that waits in a thread's queue, yours included (`queue:write`)           |
+| Run commands             | Run terminal commands in a thread's folder, where the device allows it (`commands:run`)     |
 | Manage projects          | Add a project, change its name and default model (`projects:write`)                         |
 | Threads run with         | The most a thread may do without asking: Supervised, Auto-accept edits, Auto or Full access |
 | Approval                 | Run at once, or ask you in Ryco on the device first                                         |
@@ -42,12 +43,20 @@ as `Authorization: Bearer <token>` to the same address.
 | Connected apps   | Off until you turn it on there                                    |
 | Threads run with | A ceiling for every app on this device                            |
 | Ask me first     | Every change an app asks for waits for you, whatever the Hub says |
+| Commands         | Not allowed (the default), ask me each time, or run at once       |
 
 ![What one app may do, on which devices and projects](images/hub-apps/app-access.webp)
 
 A change on the Hub applies to the app's next request; **Disconnect** ends it at once. A device's own
 settings always win. Adding a project always waits for you on the device, since it opens another
 folder to agents.
+
+**Commands** are off twice over: an app needs **Run commands** on the Hub, and each device has to allow
+them itself. A command runs in a terminal of the thread, under the app's name, where you can watch it,
+type into it and stop it. Running at once also needs Full access on both sides and no approval on
+either; otherwise you are asked each time, and the request shows the exact command and folder. The
+command and what it prints pass through the Hub and go to the assistant's provider. Ryco takes out the
+secrets it recognizes, which is not every secret.
 
 In a chat, whatever an app does carries its name and logo: "Started by ChatGPT" over the first
 message, "ChatGPT sent a message", "ChatGPT renamed this thread". The name is the one the app had
@@ -100,6 +109,9 @@ includes its device, so an assistant passes one value around.
 | `stop_thread`      | `threads:write`  | Stop the running turn                                   |
 | `update_thread`    | `threads:write`  | Rename, archive or restore, change model or speed       |
 | `clear_queue`      | `threads:write`  | Take messages out of a thread's queue                   |
+| `run_command`      | `commands:run`   | Run one command in a thread's folder                    |
+| `read_command`     | `threads:write`  | The rest of its output, or how it goes on               |
+| `stop_command`     | `threads:write`  | Stop it, as Ctrl+C does                                 |
 | `check_request`    | `threads:write`  | How a change that waited for approval went              |
 | `add_project`      | `projects:write` | Add a folder on a device as a project                   |
 | `update_project`   | `projects:write` | Rename a project, set its default model                 |
@@ -193,6 +205,39 @@ messages go is settled when the app asks, also when none does, so one that waits
 later. A message on its way into a running turn stays, as does one the person edited, which is theirs
 from then on; one sent meanwhile is left out of `removedMessageIds`. The chat notes how many were
 removed. Messages an app queued before the node had this count as someone else's.
+
+**Commands.** `commands.run` runs one command line in the folder of a thread, in the node's own shell,
+and answers what it printed and its exit code, or after up to 45 seconds that it still runs.
+`commands.read` reads on by line, and `commands.stop` ends it: Ctrl+C, and after three seconds without
+it. Both name the command by the `requestId` it was run with, and reach only this app's own.
+
+- The command is the process of a terminal of its own (`TerminalManager.startCommand`), not text typed
+  into a shell. So it ends with the command, has an exact exit code, and opening its tab, also in
+  another window, never runs it again. Terminal ids name the app (`@ryco/shared/appTerminal`); a
+  thread's own agent needs its person's consent to touch one, as for the person's terminals.
+- It may run when the app has `commands:run`, the node's `hubApps.commands` is not `off`, and the
+  account is no viewer. It runs without asking when `commands` is `run`, approvals are `none` and the
+  ceiling is Full access, each on both sides that have it: an app whose threads have Full access could
+  run any command through one. All of it is checked again right before the command starts.
+- A person approves what they can see: the request shows the whole command and its folder at once. A
+  command with characters that do not show, or that change the order of the others, is refused. It runs
+  in the folder that was shown, or not at all.
+- **It never runs twice.** A retry finds the first one. One that a restart of Ryco cut off answers
+  `failed` and says that it may have run in part.
+- When it waits for a password, or seems to wait for an answer, `waitsFor` says so. Only the person can
+  type it, in Ryco; what they type at a hidden prompt is not in the output. `ssh` works where the
+  device's own does without asking. Ryco never takes, keeps or passes on a key or a password.
+- Two of one app and four of all apps run at once. One is stopped after 30 minutes, and within seconds
+  once the node knows that its app is blocked, lost the thread's project or may no longer run commands.
+  A change made in Ryco on the device counts at once. The node learns of one made on the Hub, a
+  **Disconnect** too, only with the app's next request: stop a command that still runs in its terminal.
+- Reading and stopping need `threads:write`, so that an app always learns how its command went. What it
+  printed is only for an app that could run it now.
+- What it printed can be read for the last 20 that ended, until Ryco restarts (`lost` after that), also
+  when its terminal is closed. It is never logged and never part of the request, which keeps the
+  command line, as do the chat's note and the approval. The terminal keeps its history like any other.
+  Once its person restarts the terminal it is theirs, and the app reads nothing more from it. Three
+  ended terminals of an app stay in a thread; older ones close when it runs another.
 
 **Permissions added later.** `permissions` is a closed list: a value an older node or desktop app does
 not know would make it refuse the whole request or answer. Every permission since the first five

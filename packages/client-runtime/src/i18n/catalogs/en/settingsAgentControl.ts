@@ -85,6 +85,14 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "hubApps.askFirst": "Ask me first",
   "hubApps.askFirstDescription":
     "Every change an app asks for waits until you approve it here, whatever the Hub says.",
+  "hubApps.commands": "Commands",
+  "hubApps.commandsDescription":
+    'Whether an app you gave "Run commands" on the Hub may run terminal commands on this device. They run in a terminal of a thread, where you can watch and stop them. The command and what it prints pass through the Hub and go to the assistant\'s provider.',
+  "hubApps.commandsAtOnceHint":
+    "Commands still ask you first: running at once also needs Full access above, and Ask me first off.",
+  "hubApps.commands.off": "Not allowed",
+  "hubApps.commands.ask": "Ask me each time",
+  "hubApps.commands.run": "Run at once",
   "hubApps.none": "No app has used this device yet.",
   "hubApps.usedHere":
     "Apps that used this device. One you disconnected on the Hub stays listed until you forget it.",

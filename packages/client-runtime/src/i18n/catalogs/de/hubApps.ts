@@ -111,6 +111,9 @@ export default {
   "permission.queue:write.label": "Deine wartenden Nachrichten entfernen",
   "permission.queue:write.description":
     "Jede wartende Nachricht aus der Warteschlange eines Threads entfernen, auch deine. Ohne das nur die, die sie selbst eingereiht hat.",
+  "permission.commands:run.label": "Befehle ausführen",
+  "permission.commands:run.description":
+    "Terminalbefehle im Ordner eines Threads ausführen, auf Geräten, die das in ihren eigenen Einstellungen erlauben. Der Befehl und seine Ausgabe laufen über den Hub und gehen an den Anbieter des Assistenten.",
   "permission.projects:write.label": "Projekte verwalten",
   "permission.projects:write.description":
     "Projekte hinzufügen und ihren Namen oder ihr Standardmodell ändern. Beim Hinzufügen wirst du immer auf dem Gerät gefragt.",
@@ -193,6 +196,7 @@ export default {
     "Threads führen jeden Befehl aus und ändern jede Datei auf dem Gerät, ohne dich zu fragen",
   "may.queue":
     "Jede Nachricht entfernen, die in der Warteschlange eines Threads wartet, auch deine",
+  "may.commands": "Terminalbefehle auf Geräten ausführen, die das erlauben, und ihre Ausgabe lesen",
   "may.manage":
     "Namen und Standardmodelle deiner Projekte ändern. Beim Hinzufügen wirst du immer gefragt",
   "may.allDevices": "Auf allen deinen Geräten, auch auf später hinzugefügten",
@@ -272,6 +276,9 @@ export default {
   "activity.tool.stop_thread": "Thread stoppen",
   "activity.tool.update_thread": "Thread ändern",
   "activity.tool.clear_queue": "Wartende Nachrichten entfernen",
+  "activity.tool.run_command": "Befehl ausführen",
+  "activity.tool.read_command": "Ausgabe eines Befehls lesen",
+  "activity.tool.stop_command": "Befehl stoppen",
   "activity.tool.check_request": "Anfrage prüfen",
   "activity.tool.add_project": "Projekt hinzufügen",
   "activity.tool.update_project": "Projekt ändern",

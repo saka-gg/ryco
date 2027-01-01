@@ -35,7 +35,11 @@ function PlanFactValue(props: { readonly fact: AgentControlPlanFact }) {
   }
   if (fact.format === "code") {
     return (
-      <code className="whitespace-pre-wrap wrap-break-word rounded bg-muted px-1 py-px font-mono text-[11.5px] text-foreground select-text">
+      // In the order it is run, whatever the writing direction of its characters.
+      <code
+        dir="ltr"
+        className="[unicode-bidi:bidi-override] whitespace-pre-wrap wrap-break-word rounded bg-muted px-1 py-px font-mono text-[11.5px] text-foreground select-text"
+      >
         {fact.value}
       </code>
     );

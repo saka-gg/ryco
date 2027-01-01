@@ -1,6 +1,6 @@
 # Connected apps: the queue, events and commands
 
-Status: parts 1 and 2 are built on the node, their Hub side is open; part 3 is proposed (2026-12-31)
+Status: all three parts are built on the node, their Hub side is open (2027-01-01)
 
 ## Goal
 
@@ -145,10 +145,10 @@ cannot type it.
 
 ### On the node
 
-- Reuses the terminal layer behind `ryco_terminal` (`AgentTerminals`, shell marks, the checked
-  `agentWrite`). The command runs in a terminal of the app's own in that thread (`app-<n>`), visible in
-  the drawer under the app's name, where the person can stop it. An app reaches only terminals it
-  opened. The shared parts of `Mcp/terminalTools.ts` move to a module both use.
+- The command is the process of a terminal of its own in that thread, visible in the drawer under the
+  app's name, where the person can stop it. Typing it into a shell, as `ryco_terminal` does, was
+  dropped: a shell can end, be restarted or be typed into, so a command could run twice or its end
+  stay unknown. An app reaches only terminals it opened.
 - A new plan kind, `runCommand` (thread, command). The approval card shows the exact command and
   folder. **A command is never run twice:** a retry finds the first by its request id, and one that a
   restart cut off is reported as unknown, not run again.

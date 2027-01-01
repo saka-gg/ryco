@@ -105,6 +105,9 @@ export const hubAppsMessages = defineMessages("hubApps", {
   "permission.queue:write.label": "Remove your queued messages",
   "permission.queue:write.description":
     "Take any waiting message out of a thread's queue, yours included. Without this, only the ones it queued itself.",
+  "permission.commands:run.label": "Run commands",
+  "permission.commands:run.description":
+    "Run terminal commands in a thread's folder, on devices that allow it in their own settings. The command and what it prints pass through the Hub and go to the assistant's provider.",
   "permission.projects:write.label": "Manage projects",
   "permission.projects:write.description":
     "Add projects and change their name or default model. Adding one always asks you on the device.",
@@ -180,6 +183,7 @@ export const hubAppsMessages = defineMessages("hubApps", {
   "may.mode.full-access":
     "Threads run any command and change any file on the device without asking you",
   "may.queue": "Remove any message that waits in a thread's queue, yours included",
+  "may.commands": "Run terminal commands on devices that allow it, and read what they print",
   "may.manage": "Change your projects' names and default models. Adding one always asks you",
   "may.allDevices": "On all your devices, including ones you add later",
   "may.noDevices": "On No devices",
@@ -250,6 +254,9 @@ export const hubAppsMessages = defineMessages("hubApps", {
   "activity.tool.stop_thread": "Stop a thread",
   "activity.tool.update_thread": "Change a thread",
   "activity.tool.clear_queue": "Remove queued messages",
+  "activity.tool.run_command": "Run a command",
+  "activity.tool.read_command": "Read a command's output",
+  "activity.tool.stop_command": "Stop a command",
   "activity.tool.check_request": "Check a request",
   "activity.tool.add_project": "Add a project",
   "activity.tool.update_project": "Change a project",

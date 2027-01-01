@@ -15,6 +15,7 @@ import {
   ListXIcon,
   MonitorSmartphoneIcon,
   PlayIcon,
+  SquareTerminalIcon,
   ShieldAlertIcon,
   TriangleAlertIcon,
   UnlinkIcon,
@@ -536,6 +537,7 @@ const SENTENCE_ICONS: Readonly<Record<Exclude<HubAppAccessSentence["id"], "mode"
   read: EyeIcon,
   write: PlayIcon,
   queue: ListXIcon,
+  commands: SquareTerminalIcon,
   manage: FolderPenIcon,
   devices: MonitorSmartphoneIcon,
 };

@@ -71,6 +71,7 @@ import {
   MAX_FOLLOW_UP_QUEUE_ENTRIES,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "./orchestration.ts";
+import { HubAppCommandLine } from "./hubAppCommandLine.ts";
 import { HubAppBrand, HubAppConnectionId } from "./hubAppPrimitives.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { McpServerName, McpWorkspaceId } from "./mcp.ts";
@@ -321,6 +322,10 @@ export const AGENT_CONTROL_CAPABILITIES = {
   externalManageProjects: AgentControlCapability.make("external.projects.manage"),
   /** A connected app only: remove follow-ups it did not queue itself. */
   externalManageQueue: AgentControlCapability.make("external.queue.manage"),
+  /** A connected app only: run a command in a thread's folder. */
+  externalRunCommands: AgentControlCapability.make("external.commands.run"),
+  /** With it and `external.routine`, such a command runs without a person approving it. */
+  externalRoutineCommands: AgentControlCapability.make("external.commands.routine"),
   externalRoutine: AgentControlCapability.make("external.routine"),
 } as const;
 
@@ -333,6 +338,7 @@ export const AgentControlActionKind = Schema.Literals([
   "updateThread",
   "linkedQueueChange",
   "removeQueuedMessages",
+  "runCommand",
   "createProject",
   "updateProject",
   "removeProject",
@@ -442,6 +448,7 @@ export const AGENT_CONTROL_ACTION_CAPABILITIES: Record<
   updateThread: AGENT_CONTROL_CAPABILITIES.updateThread,
   linkedQueueChange: AGENT_CONTROL_CAPABILITIES.sendMessage,
   removeQueuedMessages: AGENT_CONTROL_CAPABILITIES.sendMessage,
+  runCommand: AGENT_CONTROL_CAPABILITIES.controlTerminals,
   createProject: AGENT_CONTROL_CAPABILITIES.createProject,
   updateProject: AGENT_CONTROL_CAPABILITIES.updateProject,
   removeProject: AGENT_CONTROL_CAPABILITIES.removeProject,
@@ -1516,6 +1523,16 @@ export const AgentControlRemoveQueuedMessagesPlan = Schema.Struct({
 }).pipe(rejectExcessProperties);
 export type AgentControlRemoveQueuedMessagesPlan = typeof AgentControlRemoveQueuedMessagesPlan.Type;
 
+/** A connected app runs one command in a thread's folder, in a terminal of the thread. */
+export const AgentControlRunCommandPlan = Schema.Struct({
+  kind: Schema.Literal("runCommand"),
+  threadId: ThreadId,
+  command: HubAppCommandLine,
+  /** The thread's folder when it was asked for; it runs nowhere else. */
+  cwd: TrimmedNonEmptyString,
+}).pipe(rejectExcessProperties);
+export type AgentControlRunCommandPlan = typeof AgentControlRunCommandPlan.Type;
+
 export const AgentControlActionPlan = Schema.Union([
   AgentControlCreateThreadsPlan,
   AgentControlSendMessagePlan,
@@ -1523,6 +1540,7 @@ export const AgentControlActionPlan = Schema.Union([
   AgentControlUpdateThreadPlan,
   AgentControlLinkedQueueChangePlan,
   AgentControlRemoveQueuedMessagesPlan,
+  AgentControlRunCommandPlan,
   AgentControlCreateProjectPlan,
   AgentControlUpdateProjectPlan,
   AgentControlRemoveProjectPlan,
