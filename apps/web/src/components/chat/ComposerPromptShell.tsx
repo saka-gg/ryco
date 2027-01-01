@@ -248,9 +248,8 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
   } = props;
 
   const trayReady = useLazyComponentReady(LazyComposerTray, !isPhoneTier, PRELOAD_ONLY);
-  // Nothing written yet: the row takes the text's place. Otherwise it stands under the text.
+  // Nothing written yet, or in one line: the row takes the text's place. Otherwise it stands under it.
   const listening = !isPhoneTier && dictation.active;
-  const listensInstead = listening && prompt.length === 0;
   const unavailableHint = environmentUnavailable
     ? `${environmentUnavailable.label} is ${
         environmentUnavailable.connectionState === "connecting"
@@ -269,7 +268,7 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
               "relative px-3 pb-2 sm:px-4",
               hasComposerHeader ? "pt-2.5 sm:pt-3" : "pt-3.5 sm:pt-4",
             )
-          : "relative"
+          : "contents"
       }
     >
       {trayReady && !isPhoneTier ? (
@@ -413,7 +412,7 @@ export const ComposerPromptShell = memo(function ComposerPromptShell(
           isPhoneTier ? "relative" : "composer-text",
           showCollapsedSendAction && "flex items-center gap-2",
         )}
-        data-listening={listensInstead || undefined}
+        data-listening={listening ? (prompt.length === 0 ? "instead" : "beside") : undefined}
       >
         {/* Stable wrapper: the editor keeps the same position in the tree
             across collapse and expand, so the activating tap's focus is never

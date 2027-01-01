@@ -118,6 +118,7 @@ import {
 import { ComposerPromptShell } from "./ComposerPromptShell";
 import type { ComposerFollowUps } from "./ComposerSendControls";
 import "../composerDeck/composerLow.css";
+import { ComposerShapeMotion } from "../composerDeck/ComposerShapeMotion";
 import { readPromptSuggestionKey } from "./promptSuggestionKey";
 import { armSendFlight } from "./sendFlight";
 import { usePromptSuggestion } from "./usePromptSuggestion";
@@ -186,6 +187,8 @@ import { derivePendingComposerHandoff, derivePendingContextHandoff } from "./pen
 import {
   extendReplacementRangeForTrailingSpace,
   formatStashImageNames,
+  isBetweenComposerControls,
+  isComposerEditorElement,
   isInsideComposerFloatingLayer,
   mergeStashedPrompt,
   revokeUnreferencedStashPreviewUrls,
@@ -733,6 +736,11 @@ export const ChatComposer = memo(
     const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
     const [isComposerFocused, setIsComposerFocused] = useState(false);
     const [isReadingChat, setIsReadingChat] = useState(false);
+    // Off the phone tier: the editor was focused, and focus has not left the composer since. Using
+    // a control of the one line does not count, so its menus open without it growing under them.
+    const [isWriting, setIsWriting] = useState(false);
+    // A menu opened with the mouse while writing gives the keyboard back to the text, not its button.
+    const resumesWritingRef = useRef(false);
     const [isStashPickerOpen, setIsStashPickerOpen] = useState(false);
     // The collapse-to-pill behavior follows the presentation tier (not the
     // old <640 px query), so 640-767 px viewports and coarse-pointer
@@ -2804,6 +2812,7 @@ export const ChatComposer = memo(
           return;
         }
         setIsComposerFocused(false);
+        setIsWriting(false);
         onComposerIntent?.("blur");
       });
     }, [onComposerIntent]);
@@ -2815,6 +2824,27 @@ export const ChatComposer = memo(
         }
       };
     }, []);
+
+    // ------------------------------------------------------------------
+    // One line or the open card
+    // ------------------------------------------------------------------
+    const restsInOneLine =
+      !isMobileViewport &&
+      activeThreadStarted &&
+      (isReadingChat || !isWriting) &&
+      !showPlanFollowUpPrompt &&
+      !composerMenuOpen &&
+      !isDragOverComposer &&
+      threadMentionDrop.verdict === null &&
+      workspaceFileDrop.verdict === null;
+    // While it listens it keeps the shape it had.
+    const [shapeBeforeDictation, setShapeBeforeDictation] = useState(restsInOneLine);
+    if (!dictation.active && shapeBeforeDictation !== restsInOneLine) {
+      setShapeBeforeDictation(restsInOneLine);
+    }
+    const isComposerCompact = dictation.active
+      ? activeThreadStarted && shapeBeforeDictation
+      : restsInOneLine;
 
     // ------------------------------------------------------------------
     // Imperative handle
@@ -2833,6 +2863,9 @@ export const ChatComposer = memo(
         focusAtEnd: () => {
           setIsReadingChat(false);
           if (paneFocusedRef.current) composerEditorRef.current?.focusAtEnd();
+        },
+        focusIfOpen: () => {
+          if (!isComposerCompact && paneFocusedRef.current) composerEditorRef.current?.focus();
         },
         focusAt: (cursor: number) => {
           setIsReadingChat(false);
@@ -2955,6 +2988,7 @@ export const ChatComposer = memo(
         composerImagesRef,
         composerTerminalContextsRef,
         composerFileReferencesRef,
+        isComposerCompact,
         isComposerModelPickerOpen,
         readComposerSnapshot,
         selectedModel,
@@ -2966,16 +3000,6 @@ export const ChatComposer = memo(
         setComposerDraftPrompt,
       ],
     );
-
-    const isComposerCompact =
-      !isMobileViewport &&
-      activeThreadStarted &&
-      (isReadingChat || !isComposerFocused) &&
-      !isComposerModelPickerOpen &&
-      !composerMenuOpen &&
-      !isDragOverComposer &&
-      threadMentionDrop.verdict === null &&
-      workspaceFileDrop.verdict === null;
 
     // Memoized: the footer is, and a fresh element would re-render it on every keystroke.
     const toolsMenuThreadId = isServerThread ? activeThreadId : null;
@@ -2991,7 +3015,6 @@ export const ChatComposer = memo(
           running={phase === "running"}
           disabled={!traitsMutationCapability.allowed}
           disabledReason={toolsMenuDisabledReason}
-          compact={isComposerFooterCompact}
         />
       ),
       [
@@ -3002,7 +3025,6 @@ export const ChatComposer = memo(
         phase,
         traitsMutationCapability.allowed,
         toolsMenuDisabledReason,
-        isComposerFooterCompact,
       ],
     );
 
@@ -3026,8 +3048,8 @@ export const ChatComposer = memo(
         {pendingHandoff ? (
           <div
             className={cn(
-              "mb-2 flex min-w-0 items-center px-4",
-              stashEntries.length > 0 && "pr-24",
+              "mb-2 flex min-w-0 items-center px-4 not-phone:justify-center",
+              stashEntries.length > 0 && "pr-24 not-phone:pl-24",
             )}
           >
             {pendingHandoff.kind === "fork" ? (
@@ -3065,6 +3087,28 @@ export const ChatComposer = memo(
             !isMobileViewport && "composer-frame",
             composerProviderState.composerFrameClassName,
           )}
+          onMouseDown={(event) => {
+            const { target, currentTarget } = event;
+            // A press in one of its menus arrives here too, through the React tree.
+            if (isMobileViewport || !(target instanceof Element) || !currentTarget.contains(target))
+              return;
+            const button = target.closest("button");
+            const writing =
+              document.activeElement?.matches("[contenteditable]") === true &&
+              composerSurfaceRef.current?.contains(document.activeElement) === true;
+            resumesWritingRef.current =
+              writing && !isComposerCompact && button?.hasAttribute("aria-haspopup") === true;
+            // Pressing a control while writing leaves the cursor in the text: otherwise the card
+            // would fold up, and move, under the press. So does a press between the controls.
+            if (
+              button
+                ? writing
+                : composerSurfaceRef.current?.contains(target) === true &&
+                  isBetweenComposerControls(target)
+            ) {
+              event.preventDefault();
+            }
+          }}
           onDragEnter={onComposerDragEnter}
           onDragOver={(event) => {
             if (threadMentionDrop.onDragOver(event) || workspaceFileDrop.onDragOver(event)) return;
@@ -3095,9 +3139,17 @@ export const ChatComposer = memo(
           {!isMobileViewport && deckReady ? <LazyComposerDeck /> : null}
           <div
             ref={composerSurfaceRef}
+            tabIndex={!isMobileViewport && isComposerEditorDisabled ? -1 : undefined}
             data-chat-composer-compact={!isMobileViewport ? String(isComposerCompact) : undefined}
-            onPointerDownCapture={() => setIsReadingChat(false)}
-            onKeyDownCapture={() => setIsReadingChat(false)}
+            onPointerDownCapture={(event) => {
+              const { target, currentTarget } = event;
+              if (!(target instanceof Element) || !currentTarget.contains(target)) return;
+              if (target.closest("button") === null) setIsReadingChat(false);
+            }}
+            onKeyDownCapture={(event) => {
+              if (event.key === "Tab") resumesWritingRef.current = false;
+              if (isComposerEditorElement(event.target)) setIsReadingChat(false);
+            }}
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               // A tonal plate with the dialogs' material: the same alpha and
@@ -3144,13 +3196,56 @@ export const ChatComposer = memo(
                 composerBlurFrameRef.current = null;
               }
               setIsComposerFocused(true);
-              setIsReadingChat(false);
+              if (
+                isComposerEditorElement(activeElement) ||
+                // Text that is switched off takes no focus: the card takes it instead, and the
+                // keyboard opens the card from any of its controls.
+                (isComposerEditorDisabled &&
+                  (activeElement === event.currentTarget ||
+                    activeElement.matches(":focus-visible")))
+              ) {
+                resumesWritingRef.current = false;
+                setIsWriting(true);
+                setIsReadingChat(false);
+              } else if (
+                resumesWritingRef.current &&
+                event.currentTarget.contains(activeElement) &&
+                activeElement.getAttribute("aria-expanded") !== "true"
+              ) {
+                resumesWritingRef.current = false;
+                window.requestAnimationFrame(() => composerEditorRef.current?.focus());
+              }
               onComposerIntent?.("focus");
             }}
             onBlurCapture={() => {
               scheduleComposerCollapseCheck();
             }}
             onClick={(event) => {
+              if (!isMobileViewport) {
+                // The whole card is the text field, between its controls too.
+                if (
+                  isComposerEditorDisabled &&
+                  event.target instanceof Element &&
+                  event.currentTarget.contains(event.target) &&
+                  (isComposerEditorElement(event.target) || isBetweenComposerControls(event.target))
+                ) {
+                  event.currentTarget.focus();
+                  return;
+                }
+                if (
+                  !dictation.active &&
+                  event.target instanceof Element &&
+                  event.currentTarget.contains(event.target) &&
+                  isBetweenComposerControls(event.target) &&
+                  !(
+                    isComposerEditorElement(document.activeElement) &&
+                    event.currentTarget.contains(document.activeElement)
+                  )
+                ) {
+                  composerEditorRef.current?.focus();
+                }
+                return;
+              }
               // Normal case: the collapsed editor is the tap target and the
               // browser focuses it natively, which expands through
               // onFocusCapture. A disabled editor is `contenteditable="false"`
@@ -3172,6 +3267,13 @@ export const ChatComposer = memo(
               setIsComposerFocused(true);
             }}
           >
+            {isMobileViewport ? null : (
+              <ComposerShapeMotion
+                card={composerSurfaceRef}
+                compact={isComposerCompact}
+                scope={composerTargetKey(composerDraftTarget)}
+              />
+            )}
             {isMobileViewport && !isComposerCollapsedMobile ? (
               activePendingApproval ? (
                 <div className="rounded-t-[max(0px,calc(var(--radius-3xl)-3px))] border-b border-border/65 bg-muted/20">

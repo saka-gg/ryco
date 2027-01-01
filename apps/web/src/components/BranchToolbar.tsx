@@ -1,7 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { GitBranchIcon, LockIcon, TerminalSquareIcon } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, type ReactNode } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { cn } from "../lib/utils";
@@ -17,6 +17,7 @@ import { BranchToolbarBranchSelector } from "./BranchToolbarBranchSelector";
 import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSelector";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+import { useEasedWidth } from "./composerDeck/useEasedWidth";
 import { ExecutionTargetLabel } from "./chat/ExecutionTargetSelect";
 import { RollingText } from "./chat/RollingText";
 import { TERMINAL_RUNNING_TONE, TerminalRunningDot } from "./ThreadTerminalStatus";
@@ -76,9 +77,27 @@ export interface ThreadDevice {
   readonly label: string;
 }
 
-/** The row under the composer; a thread outside git renders just its device. */
-export const COMPOSER_TOOLBAR_ROW_CLASS_NAME =
-  "composer-env mx-auto flex w-full max-w-(--chat-composer-max-width) items-center gap-1 px-2.5 pb-3 pt-1 sm:px-3";
+/**
+ * The row under the composer; a thread outside git renders just its device. Off the phone tier its
+ * parts share one capsule, which eases to its new width when one of them changes.
+ */
+export function ComposerToolbarRow({
+  scope,
+  children,
+}: {
+  /** Whose row it is; another thread's is there at once. */
+  readonly scope: string;
+  readonly children: ReactNode;
+}) {
+  const capsule = useEasedWidth(scope);
+  return (
+    <div className="composer-env-row mx-auto flex w-full max-w-(--chat-composer-max-width) items-center gap-1 px-2.5 pb-3 pt-1 sm:px-3">
+      <div ref={capsule} className="composer-env" data-testid="composer-env">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 // The static twins of the toolbar's ghost `xs` controls, so a locked label
 // takes exactly the place of the control it replaces.
@@ -161,7 +180,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   if (!hasActiveThread || !activeProject) return null;
 
   return (
-    <div className={COMPOSER_TOOLBAR_ROW_CLASS_NAME}>
+    <ComposerToolbarRow scope={threadId}>
       {contextControlsHoisted ? null : (
         <div className="flex min-w-0 shrink items-center gap-0.5">
           {/* A started thread already names its project in the header breadcrumb;
@@ -288,6 +307,6 @@ export const BranchToolbar = memo(function BranchToolbar({
           )}
         </div>
       )}
-    </div>
+    </ComposerToolbarRow>
   );
 });

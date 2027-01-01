@@ -116,7 +116,7 @@ export function ContextWindowMeter(props: ContextWindowMeterProps) {
         closeDelay={0}
         render={
           props.look === "ring" ? (
-            <button type="button" className="composer-tool" aria-label={label}>
+            <button type="button" className="composer-tool composer-ring" aria-label={label}>
               <Ring value={(usage.usedPercentage ?? 0) / 100} />
             </button>
           ) : (

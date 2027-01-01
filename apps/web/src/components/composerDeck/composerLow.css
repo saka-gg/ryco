@@ -5,20 +5,33 @@
   --deck-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --deck-t3: color-mix(in srgb, var(--foreground) 46%, transparent);
   --deck-warn: color-mix(in srgb, var(--warning) 80%, var(--foreground));
+  container-type: inline-size;
 }
 
+/* One line until you write: controls left and right, the text between them. Open, the text has the
+   row above and everything else stays where it was, against the card's bottom edge. */
 .composer-low {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  align-content: end;
+  align-items: center;
+  gap: 0 6px;
   border-radius: 24px;
-  padding-bottom: 6px;
+  padding: 6px;
+  cursor: text;
   box-shadow: inset 0 0 0 1px var(--border);
   font-size: 13px;
   line-height: 20px;
-  container-type: inline-size;
   transition:
     border-radius 0.3s var(--deck-ease),
     box-shadow 0.2s,
     background-color 0.25s;
+}
+
+/* Changing its shape (ComposerShapeMotion). */
+.composer-low[data-moving] {
+  overflow: clip;
 }
 
 .composer-low:focus-within {
@@ -59,11 +72,22 @@
 }
 
 /* What goes with the message. */
+.composer-tray-box {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin: -6px -6px 0;
+  cursor: default;
+}
+
 .composer-tray {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 12px 14px 0;
+  padding: 12px 12px 8px;
+}
+
+.composer-low[data-chat-composer-compact="true"] .composer-tray {
+  padding-bottom: 6px;
 }
 
 .composer-tile {
@@ -234,10 +258,13 @@
 /* What is written. */
 .composer-text {
   position: relative;
-  padding: 14px 18px 4px;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  padding: 8px 12px 4px;
 }
 
-.composer-text[data-listening="true"] {
+.composer-text[data-listening="instead"] {
   display: none;
 }
 
@@ -253,9 +280,37 @@
   scrollbar-width: thin;
 }
 
-.composer-low[data-chat-composer-compact="true"] [data-testid="composer-editor"] {
-  min-height: 33px;
-  max-height: 33px;
+.composer-low[data-chat-composer-compact="true"] {
+  /* However narrow, some of the text stays. */
+  grid-template-columns: minmax(0, auto) minmax(72px, 1fr) auto;
+
+  & .composer-text {
+    grid-column: 2;
+    grid-row: 4;
+    height: 36px;
+    padding: 6px 4px;
+  }
+
+  & .composer-text[data-listening] {
+    display: none;
+  }
+
+  & :is([data-testid="composer-editor"], [data-composer-placeholder]) {
+    line-height: 24px;
+  }
+
+  & [data-testid="composer-editor"] {
+    min-height: 24px;
+    max-height: 24px;
+    overflow: hidden;
+    /* Chrome draws no ellipsis in an editable element. */
+    mask-image: linear-gradient(to left, transparent, #000 32px);
+  }
+
+  & [data-testid="composer-editor"] > p {
+    overflow: hidden;
+    white-space: pre;
+  }
 }
 
 .composer-text [data-composer-placeholder] {
@@ -268,35 +323,57 @@
 
 .composer-dictation {
   display: flex;
-  min-height: 58px;
+  grid-column: 1 / -1;
+  grid-row: 3;
+  min-width: 0;
+  min-height: 74px;
   align-items: center;
-  gap: 12px;
-  padding: 12px 10px 8px 12px;
+  gap: 8px;
+  padding: 12px 12px 8px;
+  cursor: default;
   color: var(--muted-foreground);
   font-size: 12px;
 }
 
 .composer-dictation canvas {
   min-width: 0;
-  height: 34px;
+  height: 28px;
   flex: 1;
   color: var(--foreground);
 }
 
-/* The bottom row. */
+.composer-text[data-listening="beside"] + .composer-dictation {
+  min-height: 48px;
+  padding-top: 4px;
+}
+
+.composer-low[data-chat-composer-compact="true"] .composer-dictation {
+  grid-column: 2;
+  grid-row: 4;
+  min-height: 36px;
+  padding: 0 4px;
+}
+
+/* The bottom row: the card's own columns, with the one line's text between its two ends. */
 .composer-bar {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 4;
+  grid-template-columns: subgrid;
   min-width: 0;
-  height: 34px;
+  height: 36px;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px;
+  pointer-events: none;
+}
+
+.composer-bar > * {
+  pointer-events: auto;
 }
 
 .composer-bar-start {
   display: flex;
+  grid-column: 1;
   min-width: 0;
-  flex: 1;
   align-items: center;
   gap: 2px;
   overflow: auto hidden;
@@ -305,15 +382,75 @@
 
 .composer-bar-end {
   display: flex;
-  flex: none;
+  grid-column: 3;
   align-items: center;
   gap: 2px;
 }
 
+/* The pickers here bring their own button styles; the row gives them one shape. */
+.composer-bar-start :is(button, [data-slot="select-trigger"]):not(.composer-tool) {
+  min-width: 36px;
+  height: 36px;
+  min-height: 0;
+  flex: none;
+  justify-content: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+
+  &::before {
+    display: none;
+  }
+
+  &:hover {
+    background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  }
+
+  &:is([aria-expanded="true"], [data-popup-open]) {
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+
+  &[data-chat-provider-model-picker] {
+    max-width: 320px;
+    flex: 0 1 auto;
+    justify-content: flex-start;
+    padding: 0 10px 0 12px;
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    color: var(--muted-foreground);
+
+    &:hover {
+      background: color-mix(in srgb, var(--foreground) 9%, transparent);
+    }
+
+    &:is([aria-expanded="true"], [data-popup-open]) {
+      background: color-mix(in srgb, var(--foreground) 12%, transparent);
+      color: var(--foreground);
+    }
+
+    & > span {
+      max-width: none;
+      gap: 7px;
+      padding: 0;
+    }
+  }
+}
+
+/* What the one line leaves for when you write. */
+.composer-low[data-chat-composer-compact="true"] :is(.composer-when-open, .composer-follow-ups) {
+  display: none;
+}
+
 .composer-tool {
   display: inline-flex;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -375,7 +512,7 @@
 .composer-follow-ups button {
   height: 28px;
   padding: 0 8px;
-  border-radius: 9px;
+  border-radius: 14px;
   color: var(--muted-foreground);
   font-size: 12px;
   white-space: nowrap;
@@ -395,13 +532,13 @@
 
 .composer-go {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   flex: none;
-  margin-left: 6px;
+  margin-left: 4px;
   place-items: center;
   overflow: hidden;
-  border-radius: 17px;
+  border-radius: 18px;
   background: var(--foreground);
   color: var(--background);
   font-size: 13px;
@@ -441,6 +578,13 @@
   outline-offset: 1px;
 }
 
+/* Inside, since the row clips what is outside it. */
+.composer-bar-start :is(button, [data-slot="select-trigger"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 .deck-ring {
   width: 14px;
   height: 14px;
@@ -460,39 +604,85 @@
   transition: stroke-dashoffset 0.6s var(--deck-ease);
 }
 
-/* ---- where it runs, under the composer ---- */
+/* ---- where it runs: a capsule under the composer ---- */
+
+.composer-env {
+  display: contents;
+}
+
+.composer-env-row:not([data-tier="phone"] *) {
+  justify-content: center;
+  padding: 8px 14px 12px;
+  container-type: inline-size;
+}
 
 .composer-env:not([data-tier="phone"] *) {
-  gap: 12px;
-  padding: 8px 14px 12px;
-  color: color-mix(in srgb, var(--foreground) 46%, transparent);
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  padding: 3px;
+  overflow: clip;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--foreground) 5.5%, var(--background));
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted-foreground);
 
   & > div {
-    gap: 12px;
+    min-width: 0;
+    flex: none;
+    gap: 0;
+    margin: 0;
+  }
+
+  /* Its branch gives way first, then its device. */
+  & > div:not(:only-child):last-child {
+    flex: 0 1 auto;
   }
 
   & :is(button, [data-testid="thread-execution-machine"], .worktree-setup-enter) {
-    gap: 6px;
-    height: 24px;
+    height: 28px;
     min-height: 0;
-    margin-block: -3px;
-    padding-inline: 0;
-    border-color: transparent;
+    gap: 7px;
+    padding-inline: 11px;
+    border: 0;
+    border-radius: 14px;
     background: none;
     color: inherit;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 400;
     line-height: 18px;
-    transition: color 0.2s;
+    transition:
+      background-color 0.18s,
+      color 0.18s;
+  }
+
+  & button::before {
+    display: none;
   }
 
   & button:is(:hover, [aria-expanded="true"], [data-popup-open]) {
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
     color: var(--foreground);
   }
 
+  & button:is([aria-expanded="true"], [data-popup-open]) {
+    background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+
+  & button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+
+  & > div:last-child > button {
+    max-width: 210px;
+  }
+
   & svg {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     opacity: 1;
   }
 
@@ -536,6 +726,40 @@
 
   .composer-bar :is(.composer-bar-start, .composer-bar-end) {
     gap: 0;
+  }
+
+  .composer-bar-start button[data-chat-provider-model-picker]:not(.composer-tool) {
+    padding: 0 9px;
+
+    & > span {
+      gap: 5px;
+    }
+
+    & [data-model-chevron] {
+      display: none;
+    }
+  }
+
+  .composer-go {
+    margin-left: 2px;
+  }
+
+  .composer-low[data-chat-composer-compact="true"]
+    .composer-bar
+    :is(.composer-when-room, .composer-ring, .composer-mic > .composer-tool) {
+    display: none;
+  }
+
+  .composer-bar:has(.composer-follow-ups > :nth-child(2))
+    :is(.composer-when-room, .composer-when-open, .composer-ring, kbd) {
+    display: none;
+  }
+
+  .composer-env:not([data-tier="phone"] *)
+    :is(button, [data-testid="thread-execution-machine"], .worktree-setup-enter) {
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 12px;
   }
 }
 

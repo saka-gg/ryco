@@ -774,22 +774,13 @@ describe("ChatView Composer (full app)", () => {
         "Unable to find the composer editor.",
       );
       const surface = editor.closest<HTMLElement>("[data-chat-composer-compact]")!;
-      // Startup can briefly focus the editor. A frame at one line can also be
-      // the start of an expansion, so check the mode and the CSS transition.
+      // Startup can briefly focus the editor; the card is at rest once nothing moves it.
       const expectCompact = () =>
         vi.waitFor(() => {
           expect(surface.dataset.chatComposerCompact).toBe("true");
-          expect(
-            editor
-              .getAnimations()
-              .some(
-                (animation) =>
-                  animation instanceof CSSTransition &&
-                  animation.transitionProperty.endsWith("height") &&
-                  animation.playState === "running",
-              ),
-          ).toBe(false);
-          expect(editor.getBoundingClientRect().height).toBeCloseTo(33, 0);
+          expect(surface.dataset.moving).toBeUndefined();
+          expect(editor.getBoundingClientRect().height).toBeCloseTo(24, 0);
+          expect(surface.getBoundingClientRect().height).toBeCloseTo(48, 0);
         });
       await waitForLayout();
       (document.activeElement as HTMLElement | null)?.blur();

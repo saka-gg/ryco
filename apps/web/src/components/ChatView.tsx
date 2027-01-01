@@ -257,7 +257,7 @@ import {
   COLLAPSED_APP_SIDEBAR_CHROME_INSET_CLASS,
 } from "../appChrome";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../rightPanelLayout";
-import { BranchToolbar, COMPOSER_TOOLBAR_ROW_CLASS_NAME, type ThreadDevice } from "./BranchToolbar";
+import { BranchToolbar, ComposerToolbarRow, type ThreadDevice } from "./BranchToolbar";
 import { ExecutionTargetLabel } from "./chat/ExecutionTargetSelect";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import {
@@ -3624,6 +3624,12 @@ export default function ChatView(props: ChatViewProps) {
       focusComposer();
     });
   }, [focusComposer]);
+  // A pick in one of the composer's menus leaves the one line as it is.
+  const scheduleComposerReturn = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      if (presentationTierRef.current !== "phone") readComposer()?.focusIfOpen();
+    });
+  }, [readComposer]);
   const getQueuedEditUnavailableReason = useCallback(
     (row: FollowUpQueueRow) => {
       if (row.source === "server" && activeServerQueueEdit !== null) {
@@ -3987,12 +3993,12 @@ export default function ChatView(props: ChatViewProps) {
       if (isLocalDraftThread) {
         setDraftThreadContext(composerDraftTarget, { runtimeMode: mode });
       }
-      scheduleComposerFocus();
+      scheduleComposerReturn();
     },
     [
       isLocalDraftThread,
       runtimeMode,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       composerDraftTarget,
       setComposerDraftRuntimeMode,
       setDraftThreadContext,
@@ -4006,12 +4012,12 @@ export default function ChatView(props: ChatViewProps) {
       if (isLocalDraftThread) {
         setDraftThreadContext(composerDraftTarget, { interactionMode: mode });
       }
-      scheduleComposerFocus();
+      scheduleComposerReturn();
     },
     [
       interactionMode,
       isLocalDraftThread,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       composerDraftTarget,
       setComposerDraftInteractionMode,
       setDraftThreadContext,
@@ -4024,12 +4030,12 @@ export default function ChatView(props: ChatViewProps) {
       if (isLocalDraftThread) {
         setDraftThreadContext(composerDraftTarget, { tokenMode: mode });
       }
-      scheduleComposerFocus();
+      scheduleComposerReturn();
     },
     [
       composerDraftTarget,
       isLocalDraftThread,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       setComposerDraftTokenMode,
       setDraftThreadContext,
       tokenMode,
@@ -6996,7 +7002,7 @@ export default function ChatView(props: ChatViewProps) {
       // A pointer pick with the tuning dial docked keeps the picker open;
       // pulling focus back to the composer would dismiss it.
       const refocusComposer = () => {
-        if (!meta?.keepOpen) scheduleComposerFocus();
+        if (!meta?.keepOpen) scheduleComposerReturn();
       };
       // Look up the configured instance so model normalization and custom
       // model lookup stay scoped to that exact instance. Unknown instance ids
@@ -7103,7 +7109,7 @@ export default function ChatView(props: ChatViewProps) {
       isServerThread,
       lockedProvider,
       providerSelectionPolicy,
-      scheduleComposerFocus,
+      scheduleComposerReturn,
       setComposerDraftModelSelection,
       setStickyComposerModelSelection,
       providerStatuses,
@@ -7124,12 +7130,12 @@ export default function ChatView(props: ChatViewProps) {
     if (replaced?.threadKey === scopedThreadKey(threadRef) && replaced.to === interactionMode) {
       handleInteractionModeChange(replaced.from);
     }
-    scheduleComposerFocus();
+    scheduleComposerReturn();
   }, [
     activeThread,
     handleInteractionModeChange,
     interactionMode,
-    scheduleComposerFocus,
+    scheduleComposerReturn,
     setComposerDraftModelSelection,
   ]);
   const quoteInComposer = (citation: QuoteCitation) => {
@@ -8550,12 +8556,12 @@ export default function ChatView(props: ChatViewProps) {
               </div>
             )}
             {!isGitRepo && threadDevice ? (
-              <div className={COMPOSER_TOOLBAR_ROW_CLASS_NAME}>
+              <ComposerToolbarRow scope={threadId}>
                 <ExecutionTargetLabel
                   environmentId={threadDevice.environmentId}
                   label={threadDevice.label}
                 />
-              </div>
+              </ComposerToolbarRow>
             ) : null}
           </div>
 

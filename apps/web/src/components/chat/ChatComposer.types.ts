@@ -53,6 +53,8 @@ export interface ComposerSendOptions {
 export interface ChatComposerHandle {
   collapseForReading: () => void;
   focusAtEnd: () => void;
+  /** After a pick in one of the composer's menus: back to the text, unless it rests in one line. */
+  focusIfOpen: () => void;
   focusAt: (cursor: number) => void;
   openModelPicker: () => void;
   toggleModelPicker: () => void;
