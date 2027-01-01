@@ -138,8 +138,15 @@ const lookAtThreads = (
   from: WatchPosition | null,
 ) =>
   Effect.gen(function* () {
+    const threads = yield* watchedThreads(context, watch);
+    const asking = threads.filter((thread) => thread.hasPendingUserInput).map(({ id }) => id);
+    const { getNewestInputRequests } = context.deps.projections;
     const { changes, position, truncated } = threadChangesSince({
-      threads: yield* watchedThreads(context, watch),
+      threads,
+      questions:
+        asking.length === 0 || getNewestInputRequests === undefined
+          ? new Map()
+          : yield* getNewestInputRequests(asking),
       from,
       tellCurrent: watch.threadIds !== undefined,
       wanted: (event) => wants(watch, event),

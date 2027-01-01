@@ -107,6 +107,8 @@ const finishedAs = ({ latestTurn, session }: OrchestrationThreadShell): HubAppFi
  */
 export const threadChangesSince = (input: {
   readonly threads: ReadonlyArray<OrchestrationThreadShell>;
+  /** The newest question of each thread that waits for an answer, by its id. */
+  readonly questions: ReadonlyMap<string, string>;
   readonly from: WatchPosition | null;
   readonly tellCurrent: boolean;
   /** Absent: every change. What is not wanted still counts as seen. */
@@ -131,17 +133,18 @@ export const threadChangesSince = (input: {
       continue;
     }
     if (status === "waiting") {
-      const why = [thread.id, turnId, waitingFor ?? "", thread.pendingApprovalRequestId ?? ""];
+      // What tells this reason to wait from the one before it, in the same turn and words.
+      const asked =
+        thread.pendingApprovalRequestId ??
+        (thread.hasPendingUserInput ? input.questions.get(thread.id) : undefined) ??
+        thread.followUpQueueSummary?.hold?.heldAt ??
+        "";
+      const why = [thread.id, turnId, waitingFor ?? "", asked];
       const mark = markOf(...why);
       waiting.add(mark);
       if (from === null ? input.tellCurrent : !from.waiting.has(mark)) {
         changes.push({
-          // A second question in the same turn reads the same, so its moment tells them apart.
-          eventId: eventIdOf(
-            "needs_you",
-            ...why,
-            thread.pendingApprovalRequestId === undefined ? thread.updatedAt : "",
-          ),
+          eventId: eventIdOf("needs_you", ...why),
           event: "thread.needs_you",
           at: thread.updatedAt,
           thread,

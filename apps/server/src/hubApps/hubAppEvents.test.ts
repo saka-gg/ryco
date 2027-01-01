@@ -1,4 +1,4 @@
-import type { ThreadId } from "@ryco/contracts";
+import { CommandId, EventId, RuntimeSessionId, type ThreadId, TurnId } from "@ryco/contracts";
 import type {
   HubAppEventsWaitResult,
   HubAppRequest,
@@ -6,7 +6,7 @@ import type {
 } from "@ryco/contracts/hub-app-calls";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { createHubAppsHarness, type HubAppsHarness } from "./hubApps.fixtures.ts";
+import { CODEX, createHubAppsHarness, type HubAppsHarness } from "./hubApps.fixtures.ts";
 
 let node: HubAppsHarness;
 beforeAll(async () => {
@@ -115,6 +115,83 @@ describe("watching threads", () => {
     const answer = await wait({ threadIds: [thread], cursor: all.cursor });
     expect(answer.events).toHaveLength(1);
     expect(JSON.stringify(answer)).not.toContain("heliotrope");
+  });
+
+  it("tells a second question of the same turn, also when nobody looked in between", async () => {
+    const thread = await working();
+    // Questions are only taken from a session that says which process asks.
+    const now = new Date().toISOString();
+    await node.run(
+      node.engine.dispatch({
+        type: "thread.session.set",
+        commandId: CommandId.make(next("session")),
+        threadId: thread,
+        session: {
+          threadId: thread,
+          status: "running",
+          providerName: "codex",
+          providerInstanceId: CODEX.instanceId,
+          runtimeMode: "full-access",
+          runtimeSessionId: RuntimeSessionId.make("runtime-1"),
+          activeTurnId: TurnId.make("turn-1"),
+          lastError: null,
+          updatedAt: now,
+        },
+        createdAt: now,
+      }),
+    );
+    const ask = (id: string, kind: "user-input.requested" | "user-input.resolved") =>
+      node.run(
+        node.engine.dispatch({
+          type: "thread.activity.append",
+          commandId: CommandId.make(next("activity")),
+          threadId: thread,
+          activity: {
+            id: EventId.make(`${thread}-${id}-${kind}`),
+            tone: "info",
+            kind,
+            summary: "Question",
+            payload: {
+              requestId: id,
+              runtimeSessionId: "runtime-1",
+              ...(kind === "user-input.requested"
+                ? {
+                    questions: [
+                      {
+                        id: "q",
+                        header: "Target",
+                        question: "Where to?",
+                        options: [{ label: "Here", description: "" }],
+                      },
+                    ],
+                  }
+                : { answers: { q: "Here" } }),
+            },
+            turnId: TurnId.make("turn-1"),
+            createdAt: new Date().toISOString(),
+          },
+          createdAt: new Date().toISOString(),
+        }),
+      );
+    const start = await wait({ threadIds: [thread] });
+    await ask("first", "user-input.requested");
+    const asked = await wait({ threadIds: [thread], cursor: start.cursor });
+    expect(told(asked)).toEqual([["thread.needs_you", thread]]);
+    expect((await wait({ threadIds: [thread], cursor: asked.cursor })).events).toEqual([]);
+    await ask("first", "user-input.resolved");
+    await ask("second", "user-input.requested");
+    const again = await wait({ threadIds: [thread], cursor: asked.cursor });
+    expect(told(again)).toEqual([["thread.needs_you", thread]]);
+    expect(again.events[0]?.eventId).not.toBe(asked.events[0]?.eventId);
+    // Asked again from the older cursor, it is the same event, whatever changed since.
+    await node.ok("threads.update", {
+      requestId: next("rename"),
+      threadId: thread,
+      title: "Renamed",
+    });
+    expect((await wait({ threadIds: [thread], cursor: asked.cursor })).events[0]?.eventId).toBe(
+      again.events[0]?.eventId,
+    );
   });
 
   it("starts over from a cursor it cannot read, and says that something may be missing", async () => {

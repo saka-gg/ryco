@@ -50,6 +50,8 @@ const thread = (
     ...patch,
   }) as unknown as OrchestrationThreadShell;
 
+/** The question each thread asked last. */
+let questions: ReadonlyMap<string, string> = new Map();
 const since = (
   from: WatchPosition | null,
   seconds: number,
@@ -57,6 +59,7 @@ const since = (
 ) => {
   const { changes, position, truncated } = threadChangesSince({
     threads,
+    questions,
     from,
     tellCurrent: false,
     now: START + seconds * 1_000,
@@ -118,13 +121,34 @@ describe("what happened since a cursor", () => {
     expect(step.told).toEqual(["a thread.finished completed"]);
   });
 
-  it("tells a second question of the same turn as another event", () => {
+  it("tells a second question of the same turn, also when it did not look in between", () => {
     const first = since(null, 1, thread("a", "working"));
+    questions = new Map([["a", "question-1"]]);
     const asked = since(first.position, 2, thread("a", "question", 2));
-    const answered = since(asked.position, 3, thread("a", "working", 3));
-    const again = since(answered.position, 4, thread("a", "question", 4));
+    questions = new Map([["a", "question-2"]]);
+    const again = since(asked.position, 4, thread("a", "question", 4));
     expect(again.told).toEqual(["a thread.needs_you"]);
     expect(again.ids).not.toEqual(asked.ids);
+    // The same question, whatever else changed since.
+    expect(since(asked.position, 90, thread("a", "question", 80)).ids).toEqual(again.ids);
+    questions = new Map();
+  });
+
+  it("tells a queue that is held again in the same turn", () => {
+    const held = (seconds: number) =>
+      thread("a", "idle", 1, {
+        followUpQueueSummary: {
+          count: 1,
+          hold: { reason: "paused", detail: null, causeKeys: ["paused"], heldAt: at(seconds) },
+          headStatus: "queued",
+          headPreview: "Next",
+        },
+      });
+    const first = since(null, 1, thread("a", "working"));
+    const once = since(first.position, 5, held(4));
+    expect(once.told).toEqual(["a thread.needs_you"]);
+    expect(since(once.position, 6, held(4)).told).toEqual([]);
+    expect(since(once.position, 9, held(8)).told).toEqual(["a thread.needs_you"]);
   });
 
   it("says how a turn ended", () => {
@@ -146,7 +170,7 @@ describe("what happened since a cursor", () => {
     const threads = [thread("a", "idle", 10), thread("b", "question", 5), thread("c", "working")];
     const now = START + 9_000_000;
     const told = (tellCurrent: boolean) =>
-      threadChangesSince({ threads, from: null, tellCurrent, now }).changes.map(
+      threadChangesSince({ threads, questions, from: null, tellCurrent, now }).changes.map(
         ({ thread: { id } }) => id,
       );
     expect(told(false)).toEqual([]);
@@ -170,6 +194,7 @@ describe("a wanted event", () => {
     const { position } = since(null, 0, ...[...ids, "q"].map((id) => thread(id, "working")));
     const result = threadChangesSince({
       threads: [thread("q", "question", 1), ...ids.map((id) => thread(id, "idle", 50))],
+      questions,
       from: position,
       tellCurrent: false,
       wanted: (event) => event === "thread.needs_you",
