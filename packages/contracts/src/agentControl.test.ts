@@ -446,6 +446,7 @@ describe("forward compatibility (additive extension)", () => {
       "pullRequestAction",
       "pullRequestWatch",
       "removeProject",
+      "removeQueuedMessages",
       "sendMessage",
       "terminalControlConsent",
       "updateAutomation",

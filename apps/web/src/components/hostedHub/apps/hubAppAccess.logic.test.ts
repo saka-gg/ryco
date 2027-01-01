@@ -16,11 +16,14 @@ import {
   hubAppAccessSentences,
   hubAppAccessSummary,
   hubAppNodeCeilingNote,
+  hasHubAppLaterPermission,
   hubAppProjectLimit,
+  offeredLaterPermissions,
   initialHubAppAccess,
   requestedButOff,
   runtimeModeExceeds,
   sameHubAppAccess,
+  setHubAppLaterPermission,
   setHubAppNodeScopeKind,
   setHubAppNodeSelected,
   setHubAppPermission,
@@ -67,6 +70,43 @@ describe("app permissions", () => {
     expect(setHubAppPermission(DEFAULT_HUB_APP_ACCESS, "threads:write", false).permissions).toEqual(
       ["projects:read", "threads:read", "changes:read"],
     );
+  });
+});
+
+describe("permissions that came later", () => {
+  const given = setHubAppLaterPermission(NOTHING, "queue:write", true);
+
+  it("turn on what they need, and go off with it", () => {
+    expect(hasHubAppLaterPermission(given, "queue:write")).toBe(true);
+    expect(given.permissions).toEqual(["projects:read", "threads:read", "threads:write"]);
+    expect(hasHubAppLaterPermission(DEFAULT_HUB_APP_ACCESS, "queue:write")).toBe(false);
+    for (const needed of ["threads:write", "threads:read"] as const) {
+      expect(setHubAppPermission(given, needed, false).morePermissions).toEqual([]);
+    }
+    expect(setHubAppPermission(given, "changes:read", false).morePermissions).toEqual([
+      "queue:write",
+    ]);
+  });
+
+  it("are shown only when the Hub gives them, and kept when this client does not know them", () => {
+    expect(offeredLaterPermissions(undefined)).toEqual([]);
+    expect(offeredLaterPermissions(["not:yet", "queue:write"])).toEqual(["queue:write"]);
+    const unknown = { ...given, morePermissions: ["not:yet", "queue:write"] };
+    expect(setHubAppPermission(unknown, "threads:write", false).morePermissions).toEqual([
+      "not:yet",
+    ]);
+    expect(setHubAppLaterPermission(unknown, "queue:write", false).morePermissions).toEqual([
+      "not:yet",
+    ]);
+  });
+
+  it("count as a change, and are said before a person connects the app", () => {
+    const without = setHubAppLaterPermission(given, "queue:write", false);
+    expect(sameHubAppAccess(given, without)).toBe(false);
+    expect(sameHubAppAccess(without, { ...given, morePermissions: undefined! })).toBe(true);
+    const said = (access: HubAppAccess) => hubAppAccessSentences(t, access, []).map(({ id }) => id);
+    expect(said(given)).toContain("queue");
+    expect(said(without)).not.toContain("queue");
   });
 });
 

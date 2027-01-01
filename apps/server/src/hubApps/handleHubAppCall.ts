@@ -25,6 +25,7 @@ import {
 import { Clock, Effect, Schema } from "effect";
 
 import {
+  clearQueue,
   createProject,
   readRequest,
   sendMessage,
@@ -64,6 +65,7 @@ const REQUIRED: Record<HubAppOperation, ReadonlyArray<AgentControlCapability>> =
   "threads.send": [C.externalControlThreads],
   "threads.stop": [C.externalControlThreads],
   "threads.update": [C.externalControlThreads],
+  "threads.queue.clear": [C.externalControlThreads],
   "projects.create": [C.externalManageProjects],
   "projects.update": [C.externalManageProjects],
   "requests.read": [C.externalControlThreads, C.externalManageProjects],
@@ -92,6 +94,7 @@ const OPERATIONS: {
   "threads.send": told(sendMessage),
   "threads.stop": told(stopThread),
   "threads.update": told(updateThread),
+  "threads.queue.clear": told(clearQueue),
   "projects.create": told(createProject),
   "projects.update": told(updateProject),
   "requests.read": told(readRequest),

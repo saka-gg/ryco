@@ -6,16 +6,21 @@
 import { basename } from "node:path";
 
 import type {
+  FollowUpQueueHoldReason,
   ModelSelection,
   OrchestrationMessage,
   OrchestrationProjectShell,
   OrchestrationThreadShell,
+  QueuedFollowUp,
   ServerProvider,
   ServerSettings,
+  ThreadFollowUpQueue,
 } from "@ryco/contracts";
 import type {
   HubAppMessage,
   HubAppProject,
+  HubAppQueue,
+  HubAppQueuedBy,
   HubAppThread,
   HubAppThreadStatus,
 } from "@ryco/contracts/hub-app-calls";
@@ -160,6 +165,9 @@ export const toHubAppThread = (
   ...speedOf(thread.modelSelection),
   branch: thread.branch,
   archived: thread.archivedAt !== null,
+  ...(thread.followUpQueueSummary === undefined || thread.followUpQueueSummary.count === 0
+    ? {}
+    : { queued: thread.followUpQueueSummary.count }),
   updatedAt: thread.updatedAt,
 });
 
@@ -187,4 +195,48 @@ export const toHubAppMessage = (
   role: message.role,
   ...boundedText(message.text, maxChars),
   at: message.createdAt,
+});
+
+/** What a held queue waits for, as the end of "it waits for". */
+const HELD_FOR: Record<FollowUpQueueHoldReason, string> = {
+  interrupted: "its person to go on after a stop",
+  error: "its person to look at an error",
+  limit: "its usage limit to reset",
+  review: "its person to look at how it goes on",
+  stalled: "its person to look at why it stalled",
+  restart: "its person to go on after a restart",
+  paused: "its person to end a pause",
+};
+/** The text one queued message takes of an answer; twenty of them fit beside the messages. */
+const QUEUED_TEXT_CHARS = 2_000;
+
+const queuedByOf = (entry: QueuedFollowUp, integrationId: string): HubAppQueuedBy =>
+  entry.author === "user"
+    ? "person"
+    : entry.author === "automation"
+      ? "automation"
+      : entry.queuedByIntegration === undefined
+        ? "agent"
+        : entry.queuedByIntegration === integrationId
+          ? "this-app"
+          : "app";
+
+/** A thread's queue as `integrationId` sees it. */
+export const toHubAppQueue = (
+  queue: ThreadFollowUpQueue | undefined,
+  integrationId: string,
+): HubAppQueue => ({
+  // A wait for a free slot ends by itself, like any other turn in the queue.
+  heldFor:
+    queue == null || queue.hold === null || heldOnlyForDelegationSlot(queue.hold)
+      ? null
+      : HELD_FOR[queue.hold.reason],
+  messages: (queue?.entries ?? []).map((entry) => ({
+    messageId: entry.messageId,
+    ...boundedText(entry.text, QUEUED_TEXT_CHARS),
+    attachments: entry.attachments.length,
+    queuedBy: queuedByOf(entry, integrationId),
+    state: entry.status === "steering" ? "sending" : entry.status,
+    at: entry.createdAt,
+  })),
 });

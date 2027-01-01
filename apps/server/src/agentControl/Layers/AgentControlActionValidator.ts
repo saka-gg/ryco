@@ -89,7 +89,12 @@ import {
   isPendingCompletionReturn,
 } from "../../persistence/Layers/AgentControlCompletionReturns.ts";
 
-import { isRoutineConnectedAppPlan, keepsThreadIdle } from "../connectedApps.ts";
+import {
+  changesNothing,
+  isRoutineConnectedAppPlan,
+  keepsThreadIdle,
+  stopsNothing,
+} from "../connectedApps.ts";
 import { agentControlSettingsChangeProblem } from "../settingsControl.ts";
 import { providerForSelection } from "../providerForSelection.ts";
 import { isLinkedNodePlan, LINKED_ORIGIN_WRITE_REFUSAL } from "../linkedNodes.ts";
@@ -115,6 +120,7 @@ const targetThreadIds = (plan: AgentControlActionPlan): ReadonlyArray<string> =>
     case "sendMessage":
     case "interruptThread":
     case "updateThread":
+    case "removeQueuedMessages":
     case "deviceControlConsent":
     case "terminalControlConsent":
     case "pullRequestWatch":
@@ -369,20 +375,35 @@ const isThreadControlPlan = (
   plan: AgentControlActionPlan,
 ): plan is Extract<
   AgentControlActionPlan,
-  { kind: "sendMessage" | "interruptThread" | "updateThread" }
-> => plan.kind === "sendMessage" || plan.kind === "interruptThread" || plan.kind === "updateThread";
+  { kind: "sendMessage" | "interruptThread" | "updateThread" | "removeQueuedMessages" }
+> =>
+  plan.kind === "sendMessage" ||
+  plan.kind === "interruptThread" ||
+  plan.kind === "updateThread" ||
+  plan.kind === "removeQueuedMessages";
+
+/** Taking out what someone else queued needs its own grant, on top of thread control. */
+const lacksQueueGrant = (
+  integration: Pick<AgentControlExternalIntegration, "capabilities">,
+  plan: AgentControlActionPlan,
+): boolean =>
+  plan.kind === "removeQueuedMessages" &&
+  plan.scope === "everyone" &&
+  !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalManageQueue);
 
 /**
- * Stopping, naming, filing or re-modelling a thread gives its agent nothing to do, so a connected
- * app may do it whatever mode the thread runs in; the person let it manage their threads. A
- * message runs in the thread's own mode and stays within the app's ceiling.
+ * Stopping, naming, filing or re-modelling a thread, or emptying its queue, gives its agent nothing
+ * to do, so a connected app may do it whatever mode the thread runs in; the person let it manage
+ * their threads. A message runs in the thread's own mode and stays within the app's ceiling.
  */
 const reachesAnyRuntimeMode = (
   integration: Pick<AgentControlExternalIntegration, "hubConnectionId"> | undefined,
   plan: AgentControlActionPlan,
 ): boolean =>
   integration?.hubConnectionId !== undefined &&
-  (plan.kind === "interruptThread" || (plan.kind === "updateThread" && keepsThreadIdle(plan)));
+  (plan.kind === "interruptThread" ||
+    plan.kind === "removeQueuedMessages" ||
+    (plan.kind === "updateThread" && keepsThreadIdle(plan)));
 
 /** An external integration's evidence, with what a connected app adds to it. */
 const externalPrincipal = (
@@ -402,8 +423,9 @@ const externalPrincipal = (
     : {
         hubConnectionId: integration.hubConnectionId,
         ...(integration.hubAppBrand === undefined ? {} : { hubAppBrand: integration.hubAppBrand }),
-        ...(integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine) &&
-        isRoutineConnectedAppPlan(plan)
+        ...(changesNothing(plan, evidence.targetSnapshots) ||
+        (integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine) &&
+          isRoutineConnectedAppPlan(plan))
           ? { routine: true as const }
           : {}),
       }),
@@ -534,6 +556,8 @@ const validatePlanAgainstSnapshot = (input: {
   readonly originEnvMode: "local" | "worktree";
   /** The target thread may run in any mode: see {@link reachesAnyRuntimeMode}. */
   readonly anyTargetRuntimeMode?: boolean;
+  /** A stop that had nothing to stop when it was asked for: see {@link stopsNothing}. */
+  readonly stopsNothing?: boolean;
   readonly snapshot: OrchestrationShellSnapshot;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly requireBaseRef: (
@@ -627,6 +651,7 @@ const validatePlanAgainstSnapshot = (input: {
       input.plan.kind !== "sendMessage" &&
       input.plan.kind !== "interruptThread" &&
       input.plan.kind !== "updateThread" &&
+      input.plan.kind !== "removeQueuedMessages" &&
       input.plan.kind !== "pullRequestWatch"
     ) {
       return yield* fail("invalid-plan", "This action is not a thread control plan.");
@@ -691,6 +716,8 @@ const validatePlanAgainstSnapshot = (input: {
       return;
     }
 
+    if (input.stopsNothing === true) return;
+
     // Stopping a watch is always allowed: the archive ended it already.
     if (
       target.archivedAt !== null &&
@@ -700,6 +727,8 @@ const validatePlanAgainstSnapshot = (input: {
     }
     // The pull request itself is resolved (and linked, or discovered) by the watch when it runs.
     if (input.plan.kind === "pullRequestWatch") return;
+    // The queue itself is read, and each message checked, when they are removed.
+    if (input.plan.kind === "removeQueuedMessages") return;
 
     if (input.plan.kind === "interruptThread") {
       const activeTurnId = target.session?.activeTurnId ?? null;
@@ -1567,6 +1596,9 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
               "External thread control authority is absent.",
             );
           }
+          if (lacksQueueGrant(input.integration, plan)) {
+            return yield* fail("privilege-escalation", "Queue authority is absent.");
+          }
           const { snapshot, providers } = yield* loadState([plan.threadId]);
           const target = snapshot.threads.find((thread) => thread.id === plan.threadId);
           // An out-of-scope target is reported exactly like a missing one.
@@ -1574,8 +1606,20 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             return yield* fail("thread-unavailable", "Target thread is unavailable.");
           }
           const ceiling = agentControlExternalCeiling(input.integration);
+          const snapshotOfTarget = agentControlTargetSnapshotOf(target);
+          // A connected app's stop of an idle thread is kept too, as one of no turn.
+          const targetSnapshots = [
+            plan.kind === "interruptThread" &&
+            input.integration.hubConnectionId !== undefined &&
+            target.session?.status !== "running"
+              ? { ...snapshotOfTarget, activeTurnId: null }
+              : snapshotOfTarget,
+          ];
           yield* validatePlanAgainstSnapshot({
             plan,
+            stopsNothing:
+              input.integration.hubConnectionId !== undefined &&
+              stopsNothing(plan, targetSnapshots),
             originProjectId: target.projectId,
             originRuntimeMode: ceiling.runtimeMode,
             originEnvMode: ceiling.envMode,
@@ -1588,7 +1632,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
             projectId: target.projectId,
             runtimeMode: ceiling.runtimeMode,
             envMode: ceiling.envMode,
-            targetSnapshots: [agentControlTargetSnapshotOf(target)],
+            targetSnapshots,
           });
         }
         if (input.plan.kind === "createWorktree") {
@@ -1855,6 +1899,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         if (
           !scopeAllowed ||
           !integration.capabilities.includes(externalCapability) ||
+          lacksQueueGrant(integration, proposal.plan) ||
           (requiresTaskCapability &&
             !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalCreateTask)) ||
           (requiresThreadControl &&
@@ -1873,6 +1918,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
               isRuntimeModeAbove(originRuntimeMode, externalCeiling.runtimeMode)) ||
           // Approved by nobody: the app and this node must both still let it run without asking.
           (principal.routine === true &&
+            !changesNothing(proposal.plan, principal.targetSnapshots) &&
             !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine))
         ) {
           return yield* fail("caller-stale", "External integration authority changed.");
@@ -2127,8 +2173,12 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
         externalIntegration?.hubConnectionId === undefined
           ? { runtimeMode: originRuntimeMode, envMode: originEnvMode }
           : senderCeiling;
+      const stopOfNothing =
+        externalIntegration?.hubConnectionId !== undefined &&
+        stopsNothing(proposal.plan, agentControlTargetSnapshots(principal));
       yield* validatePlanAgainstSnapshot({
         plan: proposal.plan,
+        stopsNothing: stopOfNothing,
         originThreadId: principal.kind === "provider-session" ? principal.threadId : undefined,
         originProjectId,
         originRuntimeMode: origin.runtimeMode,
@@ -2151,6 +2201,7 @@ export const makeAgentControlActionValidatorFromDeps = (deps: {
           (current.archivedAt !== null) !== expected.archived;
         const activeTurnChanged =
           options?.allowTurnAdvance !== true &&
+          !stopOfNothing &&
           (proposal.plan.kind === "interruptThread" ||
             (proposal.plan.kind === "sendMessage" && proposal.plan.delivery === "steer")) &&
           (current.session?.activeTurnId ?? null) !== expected.activeTurnId;

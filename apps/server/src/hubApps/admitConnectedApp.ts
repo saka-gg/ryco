@@ -14,7 +14,11 @@ import {
   ProjectId,
 } from "@ryco/contracts";
 import type { HubAppCallAccess } from "@ryco/contracts/hub-app-calls";
-import type { HubAppPermission } from "@ryco/contracts/hub-apps";
+import {
+  HUB_APP_LATER_PERMISSIONS,
+  type HubAppLaterPermission,
+  type HubAppPermission,
+} from "@ryco/contracts/hub-apps";
 import { Effect, Option } from "effect";
 
 import { RUNTIME_CAPABILITY } from "../agentControl/connectedApps.ts";
@@ -51,6 +55,14 @@ const PERMISSION_CAPABILITIES: Record<HubAppPermission, ReadonlyArray<AgentContr
   "projects:write": [C.externalManageProjects],
 };
 
+/** `HUB_APP_LATER_PERMISSIONS`, each of no use without a permission of the first kind. */
+const LATER_PERMISSIONS: Record<
+  HubAppLaterPermission,
+  { readonly needs: HubAppPermission; readonly capability: AgentControlCapability }
+> = {
+  "queue:write": { needs: "threads:write", capability: C.externalManageQueue },
+};
+
 const WRITES: ReadonlySet<HubAppPermission> = new Set(["threads:write", "projects:write"]);
 
 /** What the Hub granted, as capabilities. A viewer's app only reads, whatever it was given. */
@@ -64,6 +76,11 @@ export const connectedAppCapabilities = (
   return [
     ...new Set([
       ...permissions.flatMap((permission) => PERMISSION_CAPABILITIES[permission]),
+      ...HUB_APP_LATER_PERMISSIONS.filter(
+        (permission) =>
+          access.morePermissions?.includes(permission) === true &&
+          permissions.includes(LATER_PERMISSIONS[permission].needs),
+      ).map((permission) => LATER_PERMISSIONS[permission].capability),
       ...(writes ? RUNTIME_CAPABILITY[access.maxRuntimeMode] : []),
       ...(writes && access.approvals === "none" ? [C.externalRoutine] : []),
     ]),

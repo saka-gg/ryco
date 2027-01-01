@@ -6,6 +6,7 @@ import {
   HUB_APP_OPERATION_INPUTS,
   HUB_APP_OPERATION_RESULTS,
   HUB_APP_OPERATIONS,
+  HUB_APP_QUEUED_MESSAGES_MAX,
   HubAppCall,
   HubAppCallResultInput,
 } from "./hubAppCalls.ts";
@@ -16,6 +17,7 @@ import {
   HubAppAccount,
   HubAppUpdateInput,
 } from "./hubApps.ts";
+import { MAX_FOLLOW_UP_QUEUE_ENTRIES } from "./orchestration.ts";
 import { DEFAULT_SERVER_SETTINGS, ServerSettingsPatch } from "./settings.ts";
 import { RELAY_MAX_CONTROL_FRAME_BYTES } from "./relayConstants.ts";
 
@@ -49,7 +51,30 @@ describe("connected apps", () => {
   });
 });
 
+describe("permissions that came later", () => {
+  const more = { ...DEFAULT_HUB_APP_ACCESS, morePermissions: ["queue:write", "not:yet"] };
+
+  it("travel apart, and one this version does not know is neither refused nor dropped", () => {
+    expect(Schema.decodeUnknownSync(HubAppUpdateInput)({ access: more })).toEqual({ access: more });
+    expect(DEFAULT_HUB_APP_ACCESS).not.toHaveProperty("morePermissions");
+  });
+
+  it("never enter the closed list, which older nodes and desktop apps refuse whole", () => {
+    expect(HUB_APP_PERMISSIONS).toEqual([
+      "projects:read",
+      "threads:read",
+      "changes:read",
+      "threads:write",
+      "projects:write",
+    ]);
+  });
+});
+
 describe("connected app calls", () => {
+  it("names at most as many queued messages as a queue holds", () => {
+    expect(HUB_APP_QUEUED_MESSAGES_MAX).toBe(MAX_FOLLOW_UP_QUEUE_ENTRIES);
+  });
+
   it("has an input, a result and a permission for every operation", () => {
     const operations = Object.keys(HUB_APP_OPERATIONS).toSorted();
     expect(Object.keys(HUB_APP_OPERATION_INPUTS).toSorted()).toEqual(operations);

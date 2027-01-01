@@ -102,6 +102,9 @@ export const hubAppsMessages = defineMessages("hubApps", {
   "permission.threads:write.label": "Run threads",
   "permission.threads:write.description":
     "Start threads, send messages, stop, rename and archive them.",
+  "permission.queue:write.label": "Remove your queued messages",
+  "permission.queue:write.description":
+    "Take any waiting message out of a thread's queue, yours included. Without this, only the ones it queued itself.",
   "permission.projects:write.label": "Manage projects",
   "permission.projects:write.description":
     "Add projects and change their name or default model. Adding one always asks you on the device.",
@@ -176,6 +179,7 @@ export const hubAppsMessages = defineMessages("hubApps", {
   "may.mode.auto": "Threads do routine things on their own and ask you before risky ones",
   "may.mode.full-access":
     "Threads run any command and change any file on the device without asking you",
+  "may.queue": "Remove any message that waits in a thread's queue, yours included",
   "may.manage": "Change your projects' names and default models. Adding one always asks you",
   "may.allDevices": "On all your devices, including ones you add later",
   "may.noDevices": "On No devices",
@@ -245,6 +249,7 @@ export const hubAppsMessages = defineMessages("hubApps", {
   "activity.tool.send_message": "Send a message",
   "activity.tool.stop_thread": "Stop a thread",
   "activity.tool.update_thread": "Change a thread",
+  "activity.tool.clear_queue": "Remove queued messages",
   "activity.tool.check_request": "Check a request",
   "activity.tool.add_project": "Add a project",
   "activity.tool.update_project": "Change a project",

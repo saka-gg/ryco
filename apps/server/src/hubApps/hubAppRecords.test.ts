@@ -109,6 +109,33 @@ describe("in the chat", () => {
       { via: "app", name: "ChatGPT", brand: null },
     ]);
   });
+
+  it("notes the queued messages an app removed, and nothing when it removed none", async () => {
+    const threadId = await node.addThread("emptied", "ryco");
+    await node.setSession(threadId, "running", "turn-1");
+    const clear = () => node.ok("threads.queue.clear", { requestId: requestId(), threadId });
+    await node.ok("threads.send", { requestId: requestId(), threadId, message: "One" });
+    await node.ok("threads.send", { requestId: requestId(), threadId, message: "Two" });
+    await clear();
+    await clear();
+    // Neither does a stop that had nothing to stop.
+    await node.setSession(threadId, "ready");
+    await node.ok("threads.stop", { requestId: requestId(), threadId });
+    const summaries = async () =>
+      (await node.events(threadId, "thread.activity-appended")).map(
+        ({ activity }) => (activity as { readonly summary: string }).summary,
+      );
+    await vi.waitFor(async () =>
+      expect(await summaries()).toEqual(["ChatGPT removed 2 queued messages"]),
+    );
+    await node.ok("threads.update", { requestId: requestId(), threadId, title: "Last" });
+    await vi.waitFor(async () =>
+      expect(await summaries()).toEqual([
+        "ChatGPT removed 2 queued messages",
+        "ChatGPT renamed this thread to “Last”",
+      ]),
+    );
+  });
 });
 
 describe("in the server log", () => {

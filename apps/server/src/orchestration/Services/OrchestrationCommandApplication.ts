@@ -4,6 +4,7 @@ import type {
   OrchestrationCommand,
   OrchestrationDispatchCommandError,
   ThreadQueueAddCommand,
+  ThreadQueueRemoveCommand,
   ThreadTurnStartCommand,
 } from "@ryco/contracts";
 import { Context } from "effect";
@@ -38,7 +39,11 @@ export interface OrchestrationCommandApplicationShape {
    * input here.
    */
   readonly applyInternal: (
-    command: InternalOrchestrationCommand | ThreadTurnStartCommand | ThreadQueueAddCommand,
+    command:
+      | InternalOrchestrationCommand
+      | ThreadTurnStartCommand
+      | ThreadQueueAddCommand
+      | ThreadQueueRemoveCommand,
   ) => Effect.Effect<{ readonly sequence: number }, OrchestrationDispatchCommandError>;
 }
 
