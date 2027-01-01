@@ -230,5 +230,6 @@ it does not know.
 
 **Limits.** 192 KiB per request, 512 KiB per answer, 16 requests at once per device, 55 seconds per
 request. A change carries a request id, so a retry after a lost answer never does it twice: the first
-request is found by its id, whatever the names in the retry mean by then. A page of messages holds
-90,000 characters of text, a diff as many, both without the secrets Ryco recognizes.
+request is found by its id, whatever the names in the retry mean by then. That holds for a change
+that found nothing to do, too: a stop of an idle thread never stops a turn that begins later. A page
+of messages holds 90,000 characters of text, a diff as many, both without the secrets Ryco recognizes.

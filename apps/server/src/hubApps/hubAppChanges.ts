@@ -395,7 +395,13 @@ const describeDone = (
         );
       }
       case "interruptThread":
-        return answer("done", `Stopped ${title}.`, { thread });
+        return answer(
+          "done",
+          proposal.result?.execution?.interrupt === undefined
+            ? `${title} had no running turn, so there was nothing to stop.`
+            : `Stopped ${title}.`,
+          { thread },
+        );
       default:
         return answer("done", `${title} is up to date.`, { thread });
     }
@@ -554,15 +560,7 @@ export const stopThread = (context: HubAppRequestContext, input: HubAppThreadsSt
     );
     if (earlier !== null) return earlier;
     const thread = yield* requireThread(context, input.threadId);
-    if (!isRunningTurn(thread)) {
-      return {
-        requestId: input.requestId,
-        state: "done",
-        message: `"${thread.title}" has no running turn, so there was nothing to stop.`,
-        thread: yield* viewThread(context, thread),
-        project: null,
-      } satisfies HubAppRequest;
-    }
+    // Also when no turn runs: that is recorded, so a retry does not stop one that begins later.
     return yield* submit(
       context,
       input.requestId,

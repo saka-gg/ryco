@@ -68,6 +68,7 @@ import { ignoreAlreadyMissingGitResource } from "../../ws/context/gitErrors.ts";
 import { threadWakeSource, waitUntil } from "../eventDrivenWait.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import { legacyTokenStreamingEnabled } from "../settingsControl.ts";
+import { stopsNothing } from "../connectedApps.ts";
 import { copyArtifactsToThread, resolveThreadArtifacts } from "../artifactHandoff.ts";
 import { LocalTaskService } from "../../tasks/LocalTaskService.ts";
 import { PullRequestWatchService } from "../../sourceControl/PullRequestWatchService.ts";
@@ -2131,6 +2132,14 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
 
         if (proposal.plan.kind === "interruptThread") {
           const plan = proposal.plan;
+          // No turn ran when the app asked: one that began since is not what it meant.
+          if (
+            proposal.principal.kind === "external-integration" &&
+            proposal.principal.hubConnectionId !== undefined &&
+            stopsNothing(plan, proposal.principal.targetSnapshots)
+          ) {
+            return operation;
+          }
           const target = yield* loadThread(plan.threadId);
           const expectedTarget = agentControlTargetSnapshots(proposal.principal).find(
             (snapshot) => snapshot.threadId === plan.threadId,

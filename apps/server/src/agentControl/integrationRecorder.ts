@@ -85,13 +85,14 @@ const actionIn = ({
   readonly action: string;
   readonly text: string;
 } | null => {
-  const removedMessageIds =
-    result?.outcome === "completed" ? result.execution?.removedMessageIds : undefined;
+  const execution = result?.outcome === "completed" ? result.execution : undefined;
   if (plan.kind === "interruptThread") {
+    // A stop that had nothing to stop.
+    if (execution?.interrupt === undefined) return null;
     return { threadId: plan.threadId, action: "stopped", text: "stopped this turn" };
   }
   if (plan.kind === "removeQueuedMessages") {
-    const count = removedMessageIds?.length ?? 0;
+    const count = execution?.removedMessageIds?.length ?? 0;
     return count === 0
       ? null
       : {
