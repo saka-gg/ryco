@@ -1,4 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthSessionId } from "@ryco/contracts";
+import { Effect, Layer } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
+import {
+  bindSelectedStatusLocalAuthority,
+  type SelectedStatusLocalApproval,
+} from "./SelectedStatusLocalAuthority.ts";
 
 import {
   RELAY_INITIAL_LIMITS,
@@ -29,6 +38,7 @@ import {
   RelayConnectionError,
   RelayConnectionSession,
   type RelaySessionScheduler,
+  type SelectedStatusStagingOptions,
 } from "./RelayConnectionSession.ts";
 
 class FakeSocket implements HubRelaySocket {
@@ -1030,6 +1040,7 @@ const statusFeature = [SELECTED_STATUS_RELAY_FEATURE];
 
 function selectedStatusSessionFixture(options: {
   readonly staging: boolean;
+  readonly stagingOptions?: SelectedStatusStagingOptions;
   readonly https?: boolean;
   readonly readStatus?: () => Promise<"running">;
   readonly ownsSelection?: () => boolean;
@@ -1047,7 +1058,7 @@ function selectedStatusSessionFixture(options: {
     features: statusFeature, // generic features cannot enable the private pilot on their own
     ...(options.staging
       ? {
-          selectedStatusStaging: {
+          selectedStatusStaging: options.stagingOptions ?? {
             selection: stagedSelection,
             authority: {
               ownsVisibleSelection: (selection) =>
@@ -1088,6 +1099,121 @@ function selectedStatusSessionFixture(options: {
 }
 
 describe("selected-status staging transport", () => {
+  it("uses an explicitly owner-selected, visible status row from the migrated node database", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const now = 1_798_000_000_000;
+        const date = new Date(now).toISOString();
+        yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+          VALUES (${stagedSelection.projectId}, 'not-for-export-project', '/not-for-export', '[]', ${date}, ${date})`;
+        yield* sql`INSERT INTO projection_threads (thread_id, project_id, title, model_selection_json, runtime_mode,
+          interaction_mode, created_at, updated_at, latest_turn_id)
+          VALUES (${stagedSelection.threadId}, ${stagedSelection.projectId}, 'not-for-export-thread',
+            '{"provider":"codex","model":"test"}', 'full-access', 'default', ${date}, ${date}, 'fixture-turn')`;
+        yield* sql`INSERT INTO projection_turns (thread_id, turn_id, state, requested_at, checkpoint_files_json)
+          VALUES (${stagedSelection.threadId}, 'fixture-turn', 'completed', ${date}, '[]')`;
+        yield* sql`INSERT INTO projection_thread_sessions (thread_id, status, active_turn_id, last_error, updated_at)
+          VALUES (${stagedSelection.threadId}, 'running', 'fixture-turn', 'not-for-export-error', ${date})`;
+        let approval: SelectedStatusLocalApproval | null = {
+          approvedBy: {
+            role: "owner",
+            transport: "direct",
+            peer: "local",
+            scopeId: "fixture-local",
+            directSessionId: AuthSessionId.make("fixture-session"),
+            canManageLocalAccess: true,
+          },
+          enrolledAccountId: stagedSelection.accountId,
+          selection: stagedSelection,
+          expiresAtMs: now + 60_000,
+        };
+        let observedAt = now;
+        let revision = 0;
+        const inputs = {
+          sql,
+          currentApproval: () => approval,
+          nextRevision: () => ++revision,
+          now: () => observedAt,
+        };
+        expect(
+          bindSelectedStatusLocalAuthority({ ...inputs, currentApproval: () => null }),
+        ).toBeUndefined();
+        const wrongAccount: SelectedStatusLocalApproval = {
+          ...approval,
+          enrolledAccountId: "other-account",
+        };
+        expect(
+          bindSelectedStatusLocalAuthority({ ...inputs, currentApproval: () => wrongAccount }),
+        ).toBeUndefined();
+        const remoteOwner: SelectedStatusLocalApproval = {
+          ...approval,
+          approvedBy: { ...approval.approvedBy, peer: "remote" },
+        };
+        expect(
+          bindSelectedStatusLocalAuthority({ ...inputs, currentApproval: () => remoteOwner }),
+        ).toBeUndefined();
+        const stagingOptions = bindSelectedStatusLocalAuthority(inputs);
+        if (stagingOptions === undefined) throw new Error("Missing staging authority");
+        const f = selectedStatusSessionFixture({ staging: true, stagingOptions });
+        yield* Effect.promise(() => f.authenticate(statusFeature));
+        try {
+          f.session.activateFrameDelivery();
+          expect(yield* Effect.promise(() => f.session.publishSelectedStatus())).toBe(true);
+          const expected = encodeSelectedStatusRelayControl(
+            {
+              type: SELECTED_STATUS_RELAY_TYPE,
+              publication: {
+                type: "status",
+                grantId: stagedSelection.grantId,
+                observation: { revision: 1, state: "running", observedAt: Math.floor(now / 1000) },
+              },
+            },
+            f.version,
+            RELAY_INITIAL_LIMITS,
+            { advertisedByNode: statusFeature, acknowledgedByHub: statusFeature },
+          );
+          if (!expected.ok) throw new Error(expected.error.code);
+          expect(f.socket.sent[1]).toEqual(Uint8Array.from(expected.value));
+          expect(
+            yield* Effect.promise(() =>
+              stagingOptions.authority.readStatus(
+                { ...stagedSelection, projectId: "other-project" },
+                new AbortController().signal,
+              ),
+            ),
+          ).toBeNull();
+          yield* sql`UPDATE projection_thread_sessions SET status = 'ready', active_turn_id = NULL
+            WHERE thread_id = ${stagedSelection.threadId}`;
+          yield* sql`INSERT INTO projection_turns (thread_id, turn_id, state, requested_at, checkpoint_files_json)
+            VALUES (${stagedSelection.threadId}, NULL, 'pending', ${date}, '[]')`;
+          expect(
+            yield* Effect.promise(() =>
+              stagingOptions.authority.readStatus(stagedSelection, new AbortController().signal),
+            ),
+          ).toBe("queued");
+          yield* sql`UPDATE projection_threads SET hidden_at = ${date} WHERE thread_id = ${stagedSelection.threadId}`;
+          expect(yield* Effect.promise(() => f.session.publishSelectedStatus())).toBe(false);
+          yield* sql`UPDATE projection_threads SET hidden_at = NULL WHERE thread_id = ${stagedSelection.threadId}`;
+          const expiration = bindSelectedStatusLocalAuthority(inputs);
+          if (expiration === undefined) throw new Error("Missing expiration fixture");
+          const originalApproval = approval;
+          approval = null;
+          expect(yield* Effect.promise(() => f.session.publishSelectedStatus())).toBe(false);
+          approval = originalApproval; // A stale local record may never re-enable a revoked binding.
+          expect(yield* Effect.promise(() => f.session.publishSelectedStatus())).toBe(false);
+          observedAt = now + 60_000;
+          expect(expiration.authority.ownsVisibleSelection(stagedSelection)).toBe(false);
+          observedAt = now; // Clock rollback cannot reopen an expired binding.
+          expect(expiration.authority.ownsVisibleSelection(stagedSelection)).toBe(false);
+          expect(f.socket.sent).toHaveLength(2);
+          expect(revision).toBe(1);
+        } finally {
+          f.session.close();
+        }
+      }).pipe(Effect.provide(Layer.provide(SqlitePersistenceMemory, NodeServices.layer))),
+    ));
+
   it("writes exactly one versioned status frame after ACK and session activation", async () => {
     const { session, socket, authenticate, version, time } = selectedStatusSessionFixture({
       staging: true,
