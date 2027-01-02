@@ -205,6 +205,8 @@ const undoRepairEffect: Record<string, string | ReadonlyArray<string>> = {
   "projection-thread-work-group": "ALTER TABLE projection_threads DROP COLUMN work_group_json",
   "projection-turn-release": "ALTER TABLE projection_turns DROP COLUMN release_json",
   "projection-thread-temporary": "ALTER TABLE projection_threads DROP COLUMN temporary_json",
+  // One of its two columns: having the other is not enough.
+  "project-bots": "ALTER TABLE projection_threads DROP COLUMN with_bot_json",
   "agent-control-hub-connection": [
     "DROP INDEX idx_agent_control_external_hub_connection",
     "ALTER TABLE agent_control_external_integrations DROP COLUMN hub_connection_id",

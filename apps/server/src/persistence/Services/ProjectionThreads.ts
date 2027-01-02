@@ -21,6 +21,7 @@ import {
   ThreadId,
   ThreadGoal,
   ThreadUsageLimit,
+  ThreadBotMembership,
   ThreadTemporary,
   ThreadWorkGroup,
   TurnId,
@@ -159,6 +160,13 @@ export const SetProjectionThreadTemporaryInput = Schema.Struct({
 });
 export type SetProjectionThreadTemporaryInput = typeof SetProjectionThreadTemporaryInput.Type;
 
+export const SetProjectionThreadBotMembershipInput = Schema.Struct({
+  threadId: ThreadId,
+  withBot: Schema.NullOr(ThreadBotMembership),
+});
+export type SetProjectionThreadBotMembershipInput =
+  typeof SetProjectionThreadBotMembershipInput.Type;
+
 export const TouchProjectionThreadInput = Schema.Struct({
   threadId: ThreadId,
   updatedAt: IsoDateTime,
@@ -253,6 +261,14 @@ export interface ProjectionThreadRepositoryShape {
    */
   readonly setTemporary: (
     input: SetProjectionThreadTemporaryInput,
+  ) => Effect.Effect<void, ProjectionRepositoryError>;
+
+  /**
+   * Replaces one thread's place with its project's bot (`with_bot_json`), touching no other
+   * column. Null for a thread of the person's own. The only writer of the column.
+   */
+  readonly setBotMembership: (
+    input: SetProjectionThreadBotMembershipInput,
   ) => Effect.Effect<void, ProjectionRepositoryError>;
 
   /**

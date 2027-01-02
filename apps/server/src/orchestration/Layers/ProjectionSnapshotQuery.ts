@@ -58,6 +58,10 @@ import {
   StoredThreadWorkGroup,
   StoredThreadTemporary,
   type ThreadTemporary,
+  type ProjectBot,
+  StoredProjectBot,
+  StoredThreadBotMembership,
+  type ThreadBotMembership,
   type ThreadWorkGroup,
   ThreadUsageLimit,
   AgentToolOverrides,
@@ -147,6 +151,7 @@ const ProjectionProjectDbRowSchema = ProjectionProject.mapFields(
   Struct.assign({
     defaultModelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
     scripts: Schema.fromJsonString(Schema.Array(ProjectScript)),
+    bot: Schema.NullOr(Schema.fromJsonString(StoredProjectBot)),
     // Persisted by the repository identity sync; read raw and decoded leniently (a cache).
     repositoryIdentityJson: Schema.NullOr(Schema.String),
   }),
@@ -195,6 +200,8 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     // `temporary_json`; null for an ordinary thread. Null first: the lenient form reads anything it
     // does not know, null too, as temporary.
     temporary: Schema.Union([Schema.Null, Schema.fromJsonString(StoredThreadTemporary)]),
+    // `with_bot_json`, the same way: null for a thread of the person's own.
+    withBot: Schema.Union([Schema.Null, Schema.fromJsonString(StoredThreadBotMembership)]),
   }),
 );
 const ProjectionThreadShellDbRowSchema = ProjectionThreadDbRowSchema.mapFields(
@@ -238,6 +245,10 @@ const threadWorkGroupField = (
 const threadTemporaryField = (
   temporary: ThreadTemporary | null,
 ): { readonly temporary?: ThreadTemporary } => (temporary === null ? {} : { temporary });
+/** A thread's `withBot` key: left out for one of the person's own. */
+const threadWithBotField = (
+  withBot: ThreadBotMembership | null,
+): { readonly withBot?: ThreadBotMembership } => (withBot === null ? {} : { withBot });
 /** A thread shell's `pendingApprovalRequestId` key: left out while no approval waits. */
 const pendingApprovalRequestIdField = (requestId: ApprovalRequestId | null) =>
   requestId === null ? {} : { pendingApprovalRequestId: requestId };
@@ -731,14 +742,16 @@ function mapSessionRow(
   };
 }
 
-/** A project's pin and archive times, only while set, so other projects' rows do not grow. */
+/** A project's pin and archive times and its bot, only while set, so other rows do not grow. */
 function projectOrganizationFields(row: {
   readonly pinnedAt?: string | null | undefined;
   readonly archivedAt?: string | null | undefined;
-}): { readonly pinnedAt?: string; readonly archivedAt?: string } {
+  readonly bot?: ProjectBot | null | undefined;
+}): { readonly pinnedAt?: string; readonly archivedAt?: string; readonly bot?: ProjectBot } {
   return {
     ...(row.pinnedAt ? { pinnedAt: row.pinnedAt } : {}),
     ...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
+    ...(row.bot ? { bot: row.bot } : {}),
   };
 }
 
@@ -1125,6 +1138,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     preferred_remote_name AS "preferredRemoteName",
     pinned_at AS "pinnedAt",
     archived_at AS "archivedAt",
+    bot_json AS "bot",
     scripts_json AS "scripts",
     created_at AS "createdAt",
     updated_at AS "updatedAt",
@@ -1226,7 +1240,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
     tags_json AS "tags",
     work_group_json AS "workGroup",
-    temporary_json AS "temporary"
+    temporary_json AS "temporary",
+    with_bot_json AS "withBot"
   `;
 
   // Every row, deleted ones included: the command read model and the full snapshot need them.
@@ -1958,6 +1973,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           preferred_remote_name AS "preferredRemoteName",
           pinned_at AS "pinnedAt",
           archived_at AS "archivedAt",
+          bot_json AS "bot",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -2000,6 +2016,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           preferred_remote_name AS "preferredRemoteName",
           pinned_at AS "pinnedAt",
           archived_at AS "archivedAt",
+          bot_json AS "bot",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -2095,7 +2112,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
           tags_json AS "tags",
           work_group_json AS "workGroup",
-          temporary_json AS "temporary"
+          temporary_json AS "temporary",
+          with_bot_json AS "withBot"
         FROM projection_threads
         WHERE thread_id = ${threadId}
           AND deleted_at IS NULL
@@ -3145,6 +3163,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ...threadTagsField(input.threadRow.tags),
           ...threadWorkGroupField(input.threadRow.workGroup),
           ...threadTemporaryField(input.threadRow.temporary),
+          ...threadWithBotField(input.threadRow.withBot),
           usageLimit: input.threadRow.usageLimit ?? null,
           // Only while set, so the shells of other threads do not grow.
           ...(input.threadRow.toolOverrides
@@ -3453,6 +3472,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...threadTagsField(row.tags),
                     ...threadWorkGroupField(row.workGroup),
                     ...threadTemporaryField(row.temporary),
+                    ...threadWithBotField(row.withBot),
                     usageLimit: row.usageLimit ?? null,
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -3778,6 +3798,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                       ...threadTagsField(row.tags),
                       ...threadWorkGroupField(row.workGroup),
                       ...threadTemporaryField(row.temporary),
+                      ...threadWithBotField(row.withBot),
                       usageLimit: row.usageLimit ?? null,
                       // Only while set, so the shells of other threads do not grow.
                       ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -3987,6 +4008,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     lineage: projectionThreadLineage(row),
                     ...threadWorkGroupField(row.workGroup),
                     ...threadTemporaryField(row.temporary),
+                    ...threadWithBotField(row.withBot),
                   });
                   return false;
                 })
@@ -4032,6 +4054,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...threadTagsField(row.tags),
                     ...threadWorkGroupField(row.workGroup),
                     ...threadTemporaryField(row.temporary),
+                    ...threadWithBotField(row.withBot),
                     usageLimit: row.usageLimit ?? null,
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -4478,6 +4501,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             ...threadTagsField(threadRow.value.tags),
             ...threadWorkGroupField(threadRow.value.workGroup),
             ...threadTemporaryField(threadRow.value.temporary),
+            ...threadWithBotField(threadRow.value.withBot),
             usageLimit: threadRow.value.usageLimit ?? null,
             // Only while set, so the shells of other threads do not grow.
             ...(threadRow.value.toolOverrides

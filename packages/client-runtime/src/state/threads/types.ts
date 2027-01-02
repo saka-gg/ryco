@@ -34,6 +34,8 @@ import type {
   ThreadGoal,
   ThreadLineage,
   ThreadUsageLimit,
+  ProjectBot,
+  ThreadBotMembership,
   ThreadTemporary,
   ThreadWorkGroup,
   ThreadPullRequestWatchShell,
@@ -182,6 +184,8 @@ export interface Project {
   pinnedAt?: string | null | undefined;
   /** Archived since; absent or null when not archived (and from older servers). */
   archivedAt?: string | null | undefined;
+  /** The project's bot; absent or null without one (and from older servers). */
+  bot?: ProjectBot | null | undefined;
   createdAt?: string | undefined;
   updatedAt?: string | undefined;
   scripts: ProjectScript[];
@@ -221,6 +225,8 @@ export interface Thread {
   workGroup?: ThreadWorkGroup;
   /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
   temporary?: ThreadTemporary;
+  /** Its place with the project's bot; absent on a thread of the person's own. */
+  withBot?: ThreadBotMembership;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -269,6 +275,8 @@ export interface ThreadShell {
   workGroup?: ThreadWorkGroup;
   /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
   temporary?: ThreadTemporary;
+  /** Its place with the project's bot; absent on a thread of the person's own. */
+  withBot?: ThreadBotMembership;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;
@@ -311,6 +319,8 @@ export interface ArchivedThreadStub {
   workGroup?: ThreadWorkGroup;
   /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
   temporary?: ThreadTemporary;
+  /** Its place with the project's bot; absent on a thread of the person's own. */
+  withBot?: ThreadBotMembership;
 }
 
 /** A `threadShellById` entry: a full shell, or an archived thread's stub. */
@@ -386,6 +396,8 @@ export interface SidebarThreadSummary {
   workGroup?: ThreadWorkGroup;
   /** Its node deletes the chat by this rule; absent on an ordinary thread and from older servers. */
   temporary?: ThreadTemporary;
+  /** Its place with the project's bot; absent on a thread of the person's own. */
+  withBot?: ThreadBotMembership;
   /** Provider usage limit that stopped the thread; absent on older servers. */
   usageLimit?: ThreadUsageLimit | null | undefined;
   updatedAt?: string | undefined;

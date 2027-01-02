@@ -46,6 +46,12 @@ import {
   TemporaryThreadDeletionReason,
   TemporaryThreadRule,
 } from "./temporaryThread.ts";
+import {
+  ProjectBotMaxConcurrent,
+  StoredProjectBot,
+  StoredThreadBotMembership,
+  StoredThreadBotMembershipChange,
+} from "./projectBot.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -909,6 +915,8 @@ export const OrchestrationProject = Schema.Struct({
    * its threads, settings and files. Optional like `pinnedAt`.
    */
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** The project's bot (`projectBot.ts`). Optional like `pinnedAt`; absent or null without one. */
+  bot: Schema.optionalKey(StoredProjectBot),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -1503,6 +1511,11 @@ export const OrchestrationThread = Schema.Struct({
    * Absent from older servers; older clients strip it.
    */
   temporary: Schema.optionalKey(StoredThreadTemporary),
+  /**
+   * Present while the thread is with its project's bot (`projectBot.ts`). Absent from older
+   * servers; older clients strip it.
+   */
+  withBot: Schema.optionalKey(StoredThreadBotMembership),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1571,6 +1584,8 @@ export const OrchestrationProjectShell = Schema.Struct({
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   /** See `OrchestrationProject.archivedAt`. */
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** See `OrchestrationProject.bot`. */
+  bot: Schema.optionalKey(StoredProjectBot),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -1632,6 +1647,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * Absent from older servers; older clients strip it.
    */
   temporary: Schema.optionalKey(StoredThreadTemporary),
+  /**
+   * Present while the thread is with its project's bot (`projectBot.ts`). Absent from older
+   * servers; older clients strip it.
+   */
+  withBot: Schema.optionalKey(StoredThreadBotMembership),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -1698,6 +1718,7 @@ export const OrchestrationArchivedThreadStub = Schema.Struct({
   /** As on the full shell, so a group holds together through an archived thread. */
   workGroup: Schema.optionalKey(StoredThreadWorkGroup),
   temporary: Schema.optionalKey(StoredThreadTemporary),
+  withBot: Schema.optionalKey(StoredThreadBotMembership),
 });
 export type OrchestrationArchivedThreadStub = typeof OrchestrationArchivedThreadStub.Type;
 
@@ -2309,6 +2330,26 @@ const ProjectAvatarSetCommand = Schema.Struct({
   contentHash: Schema.NullOr(TrimmedNonEmptyString),
 });
 
+/**
+ * Makes a thread its project's bot, or changes the bot it already is. Absent settings keep their
+ * value. A project has one bot: naming another thread is refused until the first is removed.
+ */
+const ProjectBotSetCommand = Schema.Struct({
+  type: Schema.Literal("project.bot.set"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  threadId: ThreadId,
+  paused: Schema.optional(Schema.Boolean),
+  maxConcurrent: Schema.optional(ProjectBotMaxConcurrent),
+});
+
+/** Removes the project's bot and gives its threads back; no thread is deleted. */
+const ProjectBotRemoveCommand = Schema.Struct({
+  type: Schema.Literal("project.bot.remove"),
+  commandId: CommandId,
+  projectId: ProjectId,
+});
+
 const ProjectDeleteCommand = Schema.Struct({
   type: Schema.Literal("project.delete"),
   commandId: CommandId,
@@ -2492,6 +2533,17 @@ const ThreadTemporaryDeleteCommand = Schema.Struct({
   threadId: ThreadId,
   reason: TemporaryThreadDeletionReason,
   createdAt: IsoDateTime,
+});
+
+/**
+ * The person gives a thread to its project's bot, or takes it back. Asking for what already holds
+ * changes nothing. Not thread activity: `updatedAt` stays.
+ */
+const ThreadBotMembershipSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.bot-membership.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  member: Schema.Boolean,
 });
 
 /** Per-thread auto-resume override for the thread's current usage limit. */
@@ -3391,6 +3443,8 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectAvatarSetCommand,
+  ProjectBotSetCommand,
+  ProjectBotRemoveCommand,
   ProjectDeleteCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
@@ -3406,6 +3460,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadTagSetCommand,
   ThreadWorkGroupRenameCommand,
   ThreadTemporarySetCommand,
+  ThreadBotMembershipSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3454,6 +3509,8 @@ export const ClientOrchestrationCommand = Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectAvatarSetCommand,
+  ProjectBotSetCommand,
+  ProjectBotRemoveCommand,
   ProjectDeleteCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
@@ -3469,6 +3526,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadTagSetCommand,
   ThreadWorkGroupRenameCommand,
   ThreadTemporarySetCommand,
+  ThreadBotMembershipSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3919,6 +3977,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.tags-updated",
   "thread.work-group-updated",
   "thread.temporary-updated",
+  "thread.bot-membership-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -4010,6 +4069,8 @@ export const ProjectMetaUpdatedPayload = Schema.Struct({
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   /** Present only when the archive state changed; null unarchives. Older clients strip it. */
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Present only when the bot changed; null removes it. Older clients strip it. */
+  bot: Schema.optionalKey(StoredProjectBot),
   updatedAt: IsoDateTime,
 });
 
@@ -4136,6 +4197,12 @@ export const ThreadWorkGroupUpdatedPayload = Schema.Struct({
 export const ThreadTemporaryUpdatedPayload = Schema.Struct({
   threadId: ThreadId,
   temporary: StoredThreadTemporaryChange,
+});
+
+/** The thread's place with its project's bot, whole; null once it is the person's own again. */
+export const ThreadBotMembershipUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  withBot: StoredThreadBotMembershipChange,
 });
 
 export const ThreadUsageLimitSetPayload = Schema.Struct({
@@ -4709,6 +4776,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.temporary-updated"),
     payload: ThreadTemporaryUpdatedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.bot-membership-updated"),
+    payload: ThreadBotMembershipUpdatedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

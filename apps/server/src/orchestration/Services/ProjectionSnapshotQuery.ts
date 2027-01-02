@@ -69,6 +69,7 @@ export const toArchivedThreadStub = (
   lineage: thread.lineage ?? null,
   ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
   ...(thread.temporary ? { temporary: thread.temporary } : {}),
+  ...(thread.withBot ? { withBot: thread.withBot } : {}),
 });
 
 /** Splits a full shell snapshot into the stubbed form; the fallback for test doubles. */

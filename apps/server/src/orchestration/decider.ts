@@ -117,6 +117,8 @@ import {
   followUpQueueDraftOccurredAt,
   loadFollowUpQueueRules,
 } from "./followUpQueueLoader.ts";
+import type { ProjectBotDecision, ProjectBotDraft } from "./projectBot.ts";
+import { loadProjectBotRules, projectBotConcernedBy } from "./projectBotLoader.ts";
 import { projectEvent } from "./projector.ts";
 import {
   pullRequestWatchesAfterUpdate,
@@ -294,6 +296,23 @@ const temporaryUpdatedEvent = (
   type: "thread.temporary-updated",
   payload: { threadId, temporary },
 });
+
+/** The planned events of a bot rule's changes (`projectBot.ts`). */
+const projectBotEvents = (
+  command: OrchestrationCommand,
+  drafts: ReadonlyArray<ProjectBotDraft>,
+  occurredAt: string,
+): ReadonlyArray<PlannedOrchestrationEvent> =>
+  drafts.map((draft) => ({
+    ...withEventBase({
+      ...(draft.type === "project.meta-updated"
+        ? { aggregateKind: "project", aggregateId: draft.payload.projectId }
+        : { aggregateKind: "thread", aggregateId: draft.payload.threadId }),
+      occurredAt,
+      commandId: command.commandId,
+    }),
+    ...draft,
+  }));
 
 /** `created`, marked temporary in the same commit: nothing sees the thread without it. */
 const createdTemporary = (
@@ -1188,6 +1207,35 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       };
     }
 
+    case "project.bot.set":
+    case "project.bot.remove":
+    case "thread.bot-membership.set": {
+      const thread =
+        command.type === "project.bot.remove"
+          ? null
+          : yield* requireThread({ readModel, command, threadId: command.threadId });
+      const project = yield* requireActiveProject({
+        readModel,
+        command,
+        projectId: "projectId" in command ? command.projectId : thread!.projectId,
+      });
+      const occurredAt = nowIso();
+      const rules = yield* loadProjectBotRules;
+      const decided: ProjectBotDecision =
+        command.type === "project.bot.remove"
+          ? rules.remove(readModel, project)
+          : command.type === "project.bot.set"
+            ? rules.set(project, thread!, command, occurredAt)
+            : rules.setMember(project, thread!, command.member, occurredAt);
+      if (typeof decided === "string") {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: decided,
+        });
+      }
+      return projectBotEvents(command, decided, occurredAt);
+    }
+
     case "project.delete": {
       const project = yield* requireProject({
         readModel,
@@ -1971,9 +2019,14 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
     case "thread.temporary.set": {
       const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
       const { temporary } = thread;
-      // A thread made ahead of its first message can still become temporary; a used one cannot.
+      // A thread made ahead of its first message can still become temporary; a used one cannot,
+      // nor can a bot or a thread that is with one: the bot's work must not delete itself.
       const startsTemporary =
-        temporary === undefined && command.rule !== null && isThreadPristine(thread);
+        temporary === undefined &&
+        command.rule !== null &&
+        isThreadPristine(thread) &&
+        thread.withBot === undefined &&
+        !readModel.projects.some((project) => project.bot?.threadId === thread.id);
       if (!isThreadLive(thread) || (temporary === undefined && !startsTemporary)) {
         return yield* new OrchestrationCommandInvariantError({
           commandType: command.type,
@@ -4500,6 +4553,21 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
 });
 
 /**
+ * `decided`, after what it ends of a project's bot: first, because a deletion is its thread's last
+ * word. Every command that takes a thread out of its project goes through here, whatever its path.
+ */
+const withBotsEnded = Effect.fnUntraced(function* (
+  command: OrchestrationCommand,
+  readModel: OrchestrationReadModel,
+  decided: DecideOrchestrationCommandResult,
+) {
+  const events = plannedEventList(decided);
+  if (!projectBotConcernedBy(readModel, events)) return decided;
+  const ended = (yield* loadProjectBotRules).endedBy(readModel, events);
+  return ended.length === 0 ? decided : [...projectBotEvents(command, ended, nowIso()), ...events];
+});
+
+/**
  * Decides one command: its own events, then the follow-up queue events they cause in the same
  * batch (a Stop's hold, a sent message leaving the queue, Trash ending it; `followUpQueueFollowOns`).
  */
@@ -4532,7 +4600,11 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
   readonly command: OrchestrationCommand;
   readonly readModel: OrchestrationReadModel;
 }): Effect.fn.Return<DecideOrchestrationCommandResult, OrchestrationCommandInvariantError> {
-  const decided = yield* decideCommand({ command, readModel });
+  const decided = yield* withBotsEnded(
+    command,
+    readModel,
+    yield* decideCommand({ command, readModel }),
+  );
   const events = plannedEventList(decided);
   // Only a thread with a queue can need queue events; the rules load for those alone.
   if (!followUpQueueConcernedBy(readModel, events)) return decided;

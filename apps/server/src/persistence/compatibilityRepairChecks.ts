@@ -297,6 +297,10 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   "projection-turn-release": (c) => columnsUnlessAbsent(c, "projection_turns", ["release_json"]),
   "projection-thread-temporary": (c) =>
     columnsUnlessAbsent(c, "projection_threads", ["temporary_json"]),
+  // The columns only; no backfill.
+  "project-bots": (c) =>
+    columnsUnlessAbsent(c, "projection_projects", ["bot_json"]) &&
+    columnsUnlessAbsent(c, "projection_threads", ["with_bot_json"]),
   "agent-control-hub-connection": (c) =>
     !c.has("table", "agent_control_external_integrations") ||
     (c.hasColumns("agent_control_external_integrations", ["hub_connection_id"]) &&

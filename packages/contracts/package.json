@@ -421,6 +421,11 @@
       "import": "./src/temporaryThread.ts",
       "require": "./src/temporaryThread.ts"
     },
+    "./project-bot": {
+      "types": "./src/projectBot.ts",
+      "import": "./src/projectBot.ts",
+      "require": "./src/projectBot.ts"
+    },
     "./thread-work-group": {
       "types": "./src/threadWorkGroup.ts",
       "import": "./src/threadWorkGroup.ts",

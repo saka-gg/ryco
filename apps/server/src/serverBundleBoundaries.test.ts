@@ -262,6 +262,14 @@ describe("server boot import boundaries", () => {
     ]);
   });
 
+  it("loads the project bot rules with a node's first bot", () => {
+    const target = "apps/server/src/orchestration/projectBot.ts";
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot).not.toContain(target);
+    expect(boot).toContain("apps/server/src/orchestration/projectBotLoader.ts");
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(target);
+  });
+
   it("loads connected apps' operations with an app's first request", () => {
     // The Hub connector (itself loaded after the router serves) hands each request to them
     // through import(); boot carries only the capability rules the validator shares.
@@ -1240,7 +1248,12 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // executor's branch and its rule for one a restart cut off (1.1 KB), who may run one and when
     // it asks (0.8 KB), and the schemas the settings and plans name (1 KB). Running, reading and
     // naming their terminals load with the first command.
-    expect(bytes).toBeLessThan(7_105_000);
+    // 7.113 MB on 2027-01-02 for the records of project bots (measured 7,112,407, +8 KB over main's
+    // 7,104,373 built on the same machine): the bot and membership fields of every project and
+    // thread schema with their three commands and one event (1.9 KB), the decider's cases and its
+    // check for what ends a bot (2 KB), and storing, projecting and reading them back with
+    // migration 116 and its repair check (3.3 KB). The rules load with a node's first bot.
+    expect(bytes).toBeLessThan(7_113_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.
@@ -1262,6 +1275,8 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
       );
       expect(source).not.toMatch(/^\/\/#region src\/agentControl\/projectCopyRuns\.ts$/mu);
       expect(source).not.toMatch(/^\/\/#region src\/tasks\/LocalTaskServiceRuntime\.ts$/mu);
+      // Loaded with a node's first project bot.
+      expect(source).not.toMatch(/^\/\/#region src\/orchestration\/projectBot\.ts$/mu);
       // Loaded with a connected app's first command.
       expect(source).not.toMatch(
         /^\/\/#region (?:src\/agentControl\/appCommand(?:s|Runs)|\.\.\/\.\.\/packages\/shared\/src\/appTerminal)\.ts$/mu,

@@ -2,7 +2,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import { Effect, Layer, Schema, Struct } from "effect";
 
-import { ModelSelection, ProjectScript } from "@ryco/contracts";
+import { ModelSelection, ProjectScript, StoredProjectBot } from "@ryco/contracts";
 import { toPersistenceSqlError } from "../Errors.ts";
 import {
   DeleteProjectionProjectInput,
@@ -20,6 +20,7 @@ const ProjectionProjectDbRow = ProjectionProject.mapFields(
   Struct.assign({
     defaultModelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
     scripts: Schema.fromJsonString(Schema.Array(ProjectScript)),
+    bot: Schema.NullOr(Schema.fromJsonString(StoredProjectBot)),
   }),
 );
 type ProjectionProjectDbRow = typeof ProjectionProjectDbRow.Type;
@@ -43,6 +44,7 @@ const makeProjectionProjectRepository = Effect.gen(function* () {
           preferred_remote_name,
           pinned_at,
           archived_at,
+          bot_json,
           scripts_json,
           created_at,
           updated_at,
@@ -60,6 +62,7 @@ const makeProjectionProjectRepository = Effect.gen(function* () {
           ${row.preferredRemoteName ?? null},
           ${row.pinnedAt ?? null},
           ${row.archivedAt ?? null},
+          ${row.bot ? JSON.stringify(row.bot) : null},
           ${JSON.stringify(row.scripts)},
           ${row.createdAt},
           ${row.updatedAt},
@@ -77,6 +80,7 @@ const makeProjectionProjectRepository = Effect.gen(function* () {
           preferred_remote_name = excluded.preferred_remote_name,
           pinned_at = excluded.pinned_at,
           archived_at = excluded.archived_at,
+          bot_json = excluded.bot_json,
           scripts_json = excluded.scripts_json,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at,
@@ -114,6 +118,7 @@ const makeProjectionProjectRepository = Effect.gen(function* () {
           preferred_remote_name AS "preferredRemoteName",
           pinned_at AS "pinnedAt",
           archived_at AS "archivedAt",
+          bot_json AS "bot",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -140,6 +145,7 @@ const makeProjectionProjectRepository = Effect.gen(function* () {
           preferred_remote_name AS "preferredRemoteName",
           pinned_at AS "pinnedAt",
           archived_at AS "archivedAt",
+          bot_json AS "bot",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -203,6 +209,7 @@ const makeProjectionProjectRepository = Effect.gen(function* () {
           preferred_remote_name AS "preferredRemoteName",
           pinned_at AS "pinnedAt",
           archived_at AS "archivedAt",
+          bot_json AS "bot",
           scripts_json AS "scripts",
           created_at AS "createdAt",
           updated_at AS "updatedAt",

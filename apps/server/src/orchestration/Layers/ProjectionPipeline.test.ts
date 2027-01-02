@@ -136,14 +136,17 @@ it("routes each event only to its explicit projection owners", () => {
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.project-moved"], [
     ORCHESTRATION_PROJECTOR_NAMES.threads,
   ]);
-  // Tags are one column of the thread row, and so is what makes it temporary.
+  // Tags are one column of the thread row, and so are what makes it temporary and its bot.
+  assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.bot-membership-updated"], [
+    ORCHESTRATION_PROJECTOR_NAMES.threads,
+  ]);
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.temporary-updated"], [
     ORCHESTRATION_PROJECTOR_NAMES.threads,
   ]);
   assert.deepEqual(ORCHESTRATION_EVENT_PROJECTORS["thread.tags-updated"], [
     ORCHESTRATION_PROJECTOR_NAMES.threads,
   ]);
-  assert.equal(Object.keys(ORCHESTRATION_EVENT_PROJECTORS).length, 68);
+  assert.equal(Object.keys(ORCHESTRATION_EVENT_PROJECTORS).length, 69);
 });
 
 it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
