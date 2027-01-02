@@ -12,6 +12,11 @@ describe("withoutProviderPrefix", () => {
     expect(withoutProviderPrefix("GPT-5", codex)).toBe("5");
   });
 
+  it("leaves GPT out of a space-separated Codex proxy model name", () => {
+    expect(withoutProviderPrefix("GPT 6.2 Sol", codex)).toBe("6.2 Sol");
+    expect(withoutProviderPrefix("gpt 6.2 Sol", codex)).toBe("6.2 Sol");
+  });
+
   it("keeps every other name", () => {
     // Where models of several makers share a list, it says whose they are.
     expect(withoutProviderPrefix("GPT-5.6-Sol", ProviderDriverKind.make("copilot"))).toBe(
