@@ -37,6 +37,7 @@ import {
   type ThreadProviderStart,
   threadProviderStartInput,
   threadProviderStartKey,
+  threadSessionRole,
 } from "../threadProviderStart.ts";
 
 export interface ProviderSessionPrewarmOptions {
@@ -305,6 +306,7 @@ export const makeProviderSessionPrewarm = Effect.fnUntraced(function* (
       cwd,
       modelSelection,
       runtimeMode,
+      role: threadSessionRole(project, input.threadId),
       tokenMode,
       tokenSaving,
       customSystemPrompt: projectStartSystemPrompt(project),

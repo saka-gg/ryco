@@ -69,6 +69,7 @@ import {
   readWorkspacePlacement,
   type ProjectionSnapshotQueryShape,
 } from "./Services/ProjectionSnapshotQuery.ts";
+import { threadSessionRole } from "./threadProviderStart.ts";
 import { threadShellSettlementInput } from "./threadSettlementInput.ts";
 import { userFacingFailureDetail } from "./userFacingErrors.ts";
 
@@ -1114,6 +1115,7 @@ export function makeCheckpointRevertSaga(deps: CheckpointRevertSagaDeps): Checkp
         );
       }
       progress.phase = "rolling-back";
+      const role = threadSessionRole(projects[0], threadId);
       const rolledBack = yield* Effect.result(
         providerService.rollbackConversation({
           threadId,
@@ -1121,6 +1123,7 @@ export function makeCheckpointRevertSaga(deps: CheckpointRevertSagaDeps): Checkp
           targetTurnId: outcome.targetTurnId,
           droppedTurnIds: outcome.dropped.map((checkpoint) => checkpoint.turnId),
           ...(workspaceCwd !== undefined ? { cwd: workspaceCwd } : {}),
+          ...(role !== undefined ? { role } : {}),
         }),
       );
       if (rolledBack._tag === "Failure") {

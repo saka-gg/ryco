@@ -340,6 +340,12 @@ describe("ProviderCommandReactor", () => {
     const runtimeEventPubSub = Effect.runSync(PubSub.unbounded<ProviderRuntimeEvent>());
     let nextSessionIndex = 1;
     const runtimeSessions: Array<ProviderSession> = [];
+    /** A thread has one session: a new one takes the place of the last. */
+    const keepSession = (session: ProviderSession) => {
+      const index = runtimeSessions.findIndex((entry) => entry.threadId === session.threadId);
+      if (index >= 0) runtimeSessions.splice(index, 1);
+      runtimeSessions.push(session);
+    };
     const modelSelection = input?.threadModelSelection ?? {
       instanceId: ProviderInstanceId.make("codex"),
       model: "gpt-5-codex",
@@ -374,9 +380,7 @@ describe("ProviderCommandReactor", () => {
             createdAt: now,
             updatedAt: now,
           };
-          const index = runtimeSessions.findIndex((entry) => entry.threadId === threadId);
-          if (index >= 0) runtimeSessions.splice(index, 1);
-          runtimeSessions.push(session);
+          keepSession(session);
           persistBinding(session);
           return { session };
         }),
@@ -423,6 +427,12 @@ describe("ProviderCommandReactor", () => {
             : "full-access",
         ...(typeof input === "object" &&
         input !== null &&
+        "role" in input &&
+        input.role === "project-bot"
+          ? { role: input.role }
+          : {}),
+        ...(typeof input === "object" &&
+        input !== null &&
         "cwd" in input &&
         typeof input.cwd === "string"
           ? { cwd: input.cwd }
@@ -440,14 +450,14 @@ describe("ProviderCommandReactor", () => {
         return gate.pipe(
           Effect.andThen(
             Effect.sync(() => {
-              runtimeSessions.push(session);
+              keepSession(session);
               persistBinding(session);
               return session;
             }),
           ),
         );
       }
-      runtimeSessions.push(session);
+      keepSession(session);
       persistBinding(session);
       return Effect.succeed(session);
     });
@@ -3870,6 +3880,26 @@ describe("ProviderCommandReactor", () => {
       expect(harness.startSession).toHaveBeenCalledTimes(1);
     });
 
+    it("stops an idle session after a move when its chat becomes the bot", async () => {
+      const harness = await createHarness({ threadModelSelection: CLAUDE });
+      await sendMessage(harness, "before-move");
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      await moveWorktree(harness);
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "project.bot.set",
+          commandId: CommandId.make("cmd-bot-after-move"),
+          projectId: asProjectId("project-1"),
+          threadId: T,
+        }),
+      );
+      // What it left running could still change the project.
+      await waitFor(() => harness.stopSession.mock.calls.length === 1);
+      await harness.drain();
+      expect(harness.startSession).toHaveBeenCalledTimes(1);
+      expect((await threadOf(harness))?.session?.status).toBe("stopped");
+    });
+
     it("sends the context document ahead of the exact message in a fresh session on the same instance", async () => {
       const harness = await createHarness({
         threadModelSelection: CLAUDE,
@@ -4186,6 +4216,64 @@ describe("ProviderCommandReactor", () => {
     const thread = readModel.threads.find((entry) => entry.id === ThreadId.make("thread-1"));
     expect(thread?.session?.threadId).toBe("thread-1");
     expect(thread?.session?.runtimeMode).toBe("approval-required");
+  });
+
+  it("replaces a chat's session at once when it becomes the project's bot", async () => {
+    const harness = await createHarness();
+    const threadId = ThreadId.make("thread-1");
+    const startTurn = (index: number) =>
+      Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make(`cmd-turn-start-bot-${index}`),
+          threadId,
+          message: {
+            messageId: asMessageId(`user-message-bot-${index}`),
+            role: "user",
+            text: `message ${index}`,
+            attachments: [],
+          },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "full-access",
+          createdAt: new Date().toISOString(),
+        }),
+      );
+    const starts = () =>
+      harness.startSession.mock.calls.map(
+        ([, input]) => (input as { readonly role?: string }).role ?? "chat",
+      );
+    await startTurn(1);
+    await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+    expect(starts()).toEqual(["chat"]);
+
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "project.bot.set",
+        commandId: CommandId.make("cmd-bot-set"),
+        projectId: asProjectId("project-1"),
+        threadId,
+      }),
+    );
+    // Without waiting for a message: the running session could still change the project.
+    await waitFor(() => harness.startSession.mock.calls.length === 2);
+    expect(harness.startSession.mock.calls[1]?.[1]).toMatchObject({
+      role: "project-bot",
+      resumeCursor: { opaque: "resume-1" },
+    });
+    await startTurn(2);
+    await waitFor(() => harness.sendTurn.mock.calls.length === 2);
+    expect(starts()).toEqual(["chat", "project-bot"]);
+
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "project.bot.remove",
+        commandId: CommandId.make("cmd-bot-remove"),
+        projectId: asProjectId("project-1"),
+      }),
+    );
+    await startTurn(3);
+    await waitFor(() => harness.sendTurn.mock.calls.length === 3);
+    expect(starts()).toEqual(["chat", "project-bot", "chat"]);
   });
 
   describe("a session that missed Agent Control", () => {
@@ -9821,6 +9909,24 @@ describe("ProviderCommandReactor", () => {
       expect(harness.stopSessionBinding).not.toHaveBeenCalled();
       const thread = (await harness.readModel()).threads.find((entry) => entry.id === threadId);
       expect(thread?.session?.runtimeSessionId).toBe("runtime-1");
+    });
+
+    it("starts the bot's session with its role, and the send adopts it", async () => {
+      const harness = await prewarmHarness();
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "project.bot.set",
+          commandId: CommandId.make("prewarm-bot-set"),
+          projectId: asProjectId("project-1"),
+          threadId,
+        }),
+      );
+      await harness.run(harness.prewarm!.prewarm({ threadId }));
+      await waitFor(() => harness.runtimeSessions.length === 1);
+      expect(harness.runtimeSessions[0]?.role).toBe("project-bot");
+      await Effect.runPromise(harness.engine.dispatch(turnStart("bot")));
+      await waitFor(() => harness.sendTurn.mock.calls.length === 1);
+      expect(harness.startSession).toHaveBeenCalledTimes(1);
     });
 
     it("shortens the first turn by the provider start (fake provider, 300 ms start)", async () => {

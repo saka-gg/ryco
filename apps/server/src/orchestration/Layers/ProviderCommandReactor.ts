@@ -144,6 +144,7 @@ import {
   projectStartSystemPrompt,
   type ThreadProviderStart,
   threadProviderStartInput,
+  threadSessionRole,
 } from "../threadProviderStart.ts";
 import { sessionAgentToolsForStart } from "../../agentTools/sessionAgentToolsOnDemand.ts";
 import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
@@ -238,6 +239,13 @@ type LaneItem =
       readonly kind: "liveness";
       readonly threadId: ThreadId;
       readonly verdict: LivenessVerdict;
+    }
+  | {
+      /** The thread became its project's bot, or its bot changed. */
+      readonly kind: "bot-set";
+      readonly threadId: ThreadId;
+      readonly fenceSequence: number;
+      readonly occurredAt: string;
     };
 
 interface OutOfBandJob {
@@ -1031,6 +1039,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       cwd: effectiveCwd,
       modelSelection: desiredModelSelection,
       runtimeMode: desiredRuntimeMode,
+      role: threadSessionRole(project, threadId),
       tokenMode: desiredTokenMode,
       tokenSaving,
       customSystemPrompt: projectStartSystemPrompt(project),
@@ -1151,6 +1160,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       );
     if (existingSessionThreadId) {
       const runtimeModeChanged = thread.runtimeMode !== thread.session?.runtimeMode;
+      const roleChanged = desiredStart.role !== activeSession?.role;
       const currentThreadSessionTokenMode = thread.session?.tokenMode ?? DEFAULT_TOKEN_MODE;
       const activeSessionTokenMode = activeSession?.tokenMode ?? DEFAULT_TOKEN_MODE;
       const tokenModeChanged =
@@ -1205,6 +1215,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         !options.computerSessionChanged &&
         !agentControlMissed &&
         !runtimeModeChanged &&
+        !roleChanged &&
         !tokenModeChanged &&
         !agentToolsChanged &&
         !cwdChanged &&
@@ -1222,19 +1233,25 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
           thread.session?.activeTurnId != null ||
           thread.session?.status === "running" ||
           activeSession?.status === "running";
-        if (runtimeModeChanged && turnRunning && thread.session !== null) {
+        // Between turns, what the session left running can still change the project.
+        const becameBot = roleChanged && desiredStart.role !== undefined;
+        if (
+          (becameBot || ((runtimeModeChanged || roleChanged) && turnRunning)) &&
+          thread.session !== null
+        ) {
           // The replacement this restart cannot make would have ended the running turn. A turn
-          // never keeps working under a runtime mode the thread no longer has (it may have been
-          // tightened), so the session stops; the next turn moves the conversation with the
-          // new mode.
+          // never keeps working under a runtime mode or role the thread no longer has (it may
+          // have been tightened), so the session stops; the next turn moves the conversation
+          // with the new ones.
           yield* Effect.logInfo(
-            "provider command reactor stopped a running turn whose mode changed after a working-directory move",
+            "provider command reactor stopped a session whose mode changed after a working-directory move",
             {
               threadId,
               previousCwd: unresumableRelocation.previousCwd,
               desiredCwd: unresumableRelocation.cwd,
               previousRuntimeMode: thread.session.runtimeMode,
               desiredRuntimeMode,
+              desiredRole: desiredStart.role,
             },
           );
           yield* providerService.stopSession({ threadId });
@@ -1246,11 +1263,15 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
               activeTurnId: null,
               updatedAt: createdAt,
             },
-            turnOutcome: {
-              state: "interrupted",
-              reason: TURN_FINALIZATION_REASON.sessionReplaced,
-              completedAt: createdAt,
-            },
+            ...(turnRunning
+              ? {
+                  turnOutcome: {
+                    state: "interrupted" as const,
+                    reason: TURN_FINALIZATION_REASON.sessionReplaced,
+                    completedAt: createdAt,
+                  },
+                }
+              : {}),
             createdAt,
           });
           return existingSessionThreadId;
@@ -1283,6 +1304,8 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
         currentRuntimeMode: thread.session?.runtimeMode,
         desiredRuntimeMode: thread.runtimeMode,
         runtimeModeChanged,
+        desiredRole: desiredStart.role,
+        roleChanged,
         currentTokenMode: thread.session?.tokenMode,
         activeTokenMode: activeSession?.tokenMode,
         desiredTokenMode,
@@ -3296,18 +3319,14 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   });
 
   /**
-   * A runtime-mode, token-mode or tool-switch restart that did not complete. A Stop cancel
+   * A runtime-mode, token-mode, tool-switch or bot restart that did not complete. A Stop cancel
    * only settles the projection. Any other failure is reported visibly, and the
    * session is projected stopped when no live runtime matches it any more.
    */
   const reportRestartFailure = (
-    event: Extract<
-      ProviderIntentEvent,
-      { type: "thread.runtime-mode-set" | "thread.token-mode-set" | "thread.tool-overrides-set" }
-    >,
+    threadId: ThreadId,
     cause: Cause.Cause<unknown>,
   ): Effect.Effect<void, never> => {
-    const threadId = event.payload.threadId;
     if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
     if (isProviderSessionStartCancelled(cause)) {
       return settleSessionAfterCancelledStart(threadId, { force: false }).pipe(
@@ -3323,7 +3342,6 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     return Effect.gen(function* () {
       yield* Effect.logWarning("provider command reactor failed to restart provider session", {
         threadId,
-        eventType: event.type,
         failureTag: failureTag(cause),
         cause: Cause.pretty(cause),
       });
@@ -3370,23 +3388,22 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     );
   };
 
+  /** Gives a live session what its thread has now: its modes, tool switches and role. */
   const processModeChange = Effect.fn("processModeChange")(function* (
-    event: Extract<
-      ProviderIntentEvent,
-      { type: "thread.runtime-mode-set" | "thread.token-mode-set" | "thread.tool-overrides-set" }
-    >,
+    threadId: ThreadId,
+    occurredAt: string,
     fenceSequence: number,
   ) {
-    const thread = yield* resolveThread(event.payload.threadId);
+    const thread = yield* resolveThread(threadId);
     if (!thread?.session || thread.session.status === "stopped") {
       return;
     }
-    const cachedModelSelection = threadModelSelections.get(event.payload.threadId);
-    yield* ensureSessionForThread(event.payload.threadId, event.occurredAt, {
+    const cachedModelSelection = threadModelSelections.get(threadId);
+    yield* ensureSessionForThread(threadId, occurredAt, {
       fenceSequence,
       kind: "restart",
       ...(cachedModelSelection !== undefined ? { modelSelection: cachedModelSelection } : {}),
-    }).pipe(Effect.catchCause((cause) => reportRestartFailure(event, cause)));
+    }).pipe(Effect.catchCause((cause) => reportRestartFailure(threadId, cause)));
   });
 
   const annotateIntentEvent = (event: ProviderIntentEvent) =>
@@ -3411,7 +3428,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       case "thread.runtime-mode-set":
       case "thread.token-mode-set":
       case "thread.tool-overrides-set":
-        yield* processModeChange(event, fenceSequence);
+        yield* processModeChange(event.payload.threadId, event.occurredAt, fenceSequence);
         return;
       case "thread.goal-updated":
         yield* processGoalUpdated(event, fenceSequence);
@@ -3667,7 +3684,9 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             item.fenceSequence,
             item.priorProcess ? { priorProcess: true } : {},
           )
-        : applyLivenessVerdict(item.threadId, item.verdict);
+        : item.kind === "bot-set"
+          ? processModeChange(item.threadId, item.occurredAt, item.fenceSequence)
+          : applyLivenessVerdict(item.threadId, item.verdict);
     const threadId = item.kind === "event" ? item.event.payload.threadId : item.threadId;
     const guarded =
       item.kind === "event" && item.recovery ? recoveryPermits.withPermits(1)(run) : run;
@@ -3684,7 +3703,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             ).pipe(
               Effect.andThen(
                 Effect.logWarning("provider command reactor failed to process event", {
-                  eventType: item.kind === "event" ? item.event.type : "liveness-check",
+                  eventType: item.kind === "event" ? item.event.type : item.kind,
                   threadId,
                   cause: Cause.pretty(cause),
                 }),
@@ -3692,7 +3711,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             ),
       ),
       Effect.andThen(
-        item.kind === "event" ? laneControl.prune(threadId, item.fenceSequence) : Effect.void,
+        item.kind === "liveness" ? Effect.void : laneControl.prune(threadId, item.fenceSequence),
       ),
     );
   };
@@ -3913,8 +3932,20 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
   );
 
   const start: ProviderCommandReactorShape["start"] = Effect.fn("start")(function* () {
-    const processEvent = (event: OrchestrationEvent) =>
-      isProviderIntentEvent(event) ? routeProviderIntentEvent(event) : Effect.void;
+    const processEvent = (event: OrchestrationEvent): Effect.Effect<void> => {
+      if (isProviderIntentEvent(event)) return routeProviderIntentEvent(event);
+      // A chat that becomes the bot must not go on changing the project: like a tightened runtime
+      // mode, its role replaces the live session at once. A chat that stops being the bot has the
+      // stricter session until its next turn.
+      return event.type === "project.meta-updated" && event.payload.bot
+        ? lifecycleLanes.enqueue(event.payload.bot.threadId, {
+            kind: "bot-set",
+            threadId: event.payload.bot.threadId,
+            fenceSequence: event.sequence,
+            occurredAt: event.occurredAt,
+          })
+        : Effect.void;
+    };
 
     // Subscribed synchronously: every request committed after this point is
     // delivered live, and startup intent recovery replays the ones before it.

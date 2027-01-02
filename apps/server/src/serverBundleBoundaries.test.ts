@@ -1253,7 +1253,13 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // thread schema with their three commands and one event (1.9 KB), the decider's cases and its
     // check for what ends a bot (2 KB), and storing, projecting and reading them back with
     // migration 116 and its repair check (3.3 KB). The rules load with a node's first bot.
-    expect(bytes).toBeLessThan(7_113_000);
+    // 7.116 MB later on 2027-01-02 for the bot's role (measured 7,114,298, +2.8 KB over the step
+    // before, built on the same machine): every session start asks whether the chat is its
+    // project's bot. Recovering a session with its role and refusing providers that cannot hold it
+    // (0.9 KB), the Ryco tools a bot gets (0.8 KB), and passing the role to each start and
+    // replacing the session of a chat that becomes the bot (0.9 KB). What the bot is told and what
+    // holds Claude and Codex to it load with their drivers.
+    expect(bytes).toBeLessThan(7_116_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

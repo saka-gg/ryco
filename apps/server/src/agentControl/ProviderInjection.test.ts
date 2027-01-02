@@ -23,6 +23,7 @@ import {
   agentControlHostContext,
   installAgentControlAcp,
   installAgentControlNativeHttp,
+  installLateAgentControlNativeHttp,
   redactAgentControlSecrets,
 } from "./ProviderInjection.ts";
 
@@ -254,6 +255,50 @@ it.effect("grants HTML renders to full provider leases but not to computer-only 
     assert.include(full, AGENT_CONTROL_CAPABILITIES.watchCommands);
     assert.include(full, AGENT_CONTROL_CAPABILITIES.requestSecrets);
     assert.deepStrictEqual(computerOnly, [AGENT_CONTROL_CAPABILITIES.controlComputer]);
+  }),
+);
+
+it.effect("gives a project's bot only what reads, hands out work and keeps track of it", () =>
+  Effect.gen(function* () {
+    const state = makeBridge();
+    const bridge = { ...state.bridge, missedAgentControl: () => Effect.succeed(true) };
+    yield* installAgentControlNativeHttp(bridge, {
+      threadId,
+      providerInstanceId,
+      runtimeSessionId: RuntimeSessionId.make("runtime-bot"),
+      injectionMode: "claude-http",
+      role: "project-bot",
+    });
+    yield* installLateAgentControlNativeHttp(bridge, {
+      threadId,
+      providerInstanceId,
+      runtimeSessionId: RuntimeSessionId.make("runtime-bot"),
+      injectionMode: "claude-http",
+      role: "project-bot",
+    });
+    const [granted, grantedLate] = state.issuedCapabilities;
+    assert.deepStrictEqual(grantedLate, granted);
+    // The whole list: a new one must be a decision, not something that slips in.
+    assert.deepStrictEqual(
+      granted?.toSorted(),
+      [
+        AGENT_CONTROL_CAPABILITIES.attachFile,
+        AGENT_CONTROL_CAPABILITIES.createThreads,
+        AGENT_CONTROL_CAPABILITIES.interruptThread,
+        AGENT_CONTROL_CAPABILITIES.manageLocalTasks,
+        AGENT_CONTROL_CAPABILITIES.managePullRequests,
+        AGENT_CONTROL_CAPABILITIES.read,
+        AGENT_CONTROL_CAPABILITIES.readActivity,
+        AGENT_CONTROL_CAPABILITIES.readAutomations,
+        AGENT_CONTROL_CAPABILITIES.readDiagnostics,
+        AGENT_CONTROL_CAPABILITIES.readLocalTasks,
+        AGENT_CONTROL_CAPABILITIES.readSettings,
+        AGENT_CONTROL_CAPABILITIES.renderHtml,
+        AGENT_CONTROL_CAPABILITIES.sendMessage,
+        AGENT_CONTROL_CAPABILITIES.updateThread,
+        AGENT_CONTROL_CAPABILITIES.watchPullRequests,
+      ].toSorted(),
+    );
   }),
 );
 

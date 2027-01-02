@@ -10,10 +10,12 @@
 import type {
   AgentTokenMode,
   ModelSelection,
+  OrchestrationProjectShell,
   ProviderDriverKind,
   ProviderSessionAgentTools,
   ProviderInstanceId,
   ProviderSessionResumePolicy,
+  ProviderSessionRole,
   ProviderSessionStartInput,
   RuntimeMode,
   ThreadId,
@@ -26,6 +28,8 @@ export interface ThreadProviderStart {
   readonly cwd: string | undefined;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
+  /** What `threadSessionRole` says; the session keeps to it in every runtime mode. */
+  readonly role: ProviderSessionRole | undefined;
   /** The mode the session runs with: "off" whatever is stored while token saving is off. */
   readonly tokenMode: AgentTokenMode;
   /** The node's token saving (`@ryco/shared/tokenSaving`). */
@@ -65,12 +69,21 @@ export function threadProviderStartInput(
     ...(options?.resumePolicy !== undefined ? { resumePolicy: options.resumePolicy } : {}),
     runtimeMode: start.runtimeMode,
     tokenMode: start.tokenMode,
+    ...(start.role !== undefined ? { role: start.role } : {}),
     ...(start.tokenSaving ? {} : { tokenSaving: false }),
     ...(start.customSystemPrompt !== undefined
       ? { customSystemPrompt: start.customSystemPrompt }
       : {}),
     ...(start.agentTools !== undefined ? { agentTools: start.agentTools } : {}),
   };
+}
+
+/** The role a thread's session must have: its project's bot only reads the project. */
+export function threadSessionRole(
+  project: Pick<OrchestrationProjectShell, "bot"> | undefined,
+  threadId: ThreadId,
+): ProviderSessionRole | undefined {
+  return project?.bot?.threadId === threadId ? "project-bot" : undefined;
 }
 
 /** `customSystemPrompt` as both starts pass it. */
@@ -102,6 +115,7 @@ export function threadProviderStartKey(start: ThreadProviderStart): string {
     cwd: start.cwd ?? null,
     modelSelection: start.modelSelection,
     runtimeMode: start.runtimeMode,
+    role: start.role ?? null,
     tokenMode: start.tokenMode,
     tokenSaving: start.tokenSaving,
     customSystemPrompt: start.customSystemPrompt ?? null,

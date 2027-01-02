@@ -8,6 +8,7 @@ import type {
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
   ProviderSession,
+  ProviderSessionRole,
   ProviderSteerTurnInput,
   ProviderTurnSteerResult,
   ProviderTurnStartResult,
@@ -134,6 +135,7 @@ function makeFakeCodexAdapter(
     /** Defaults to true for Codex only, as the real adapters declare. */
     readonly resumeSurvivesCwdChange?: boolean;
     readonly attachmentInstructions?: "session" | "first-turn";
+    readonly sessionRoles?: ReadonlyArray<ProviderSessionRole>;
   } = {},
 ) {
   const turnSteering =
@@ -151,6 +153,7 @@ function makeFakeCodexAdapter(
         : {}),
       status: "ready",
       runtimeMode: input.runtimeMode,
+      ...(input.role !== undefined ? { role: input.role } : {}),
       threadId: input.threadId,
       ...(input.runtimeSessionId !== undefined ? { runtimeSessionId: input.runtimeSessionId } : {}),
       resumeCursor: input.resumeCursor ?? {
@@ -292,6 +295,7 @@ function makeFakeCodexAdapter(
         : { conversationRollback: "native" as const }),
       ...(options.turnSubmission ? { turnSubmission: options.turnSubmission } : {}),
       resumeSurvivesCwdChange,
+      ...(options.sessionRoles ? { sessionRoles: options.sessionRoles } : {}),
       ...(options.attachmentInstructions
         ? { attachmentInstructions: options.attachmentInstructions }
         : {}),
@@ -390,7 +394,7 @@ const sleep = (ms: number) =>
 
 function makeProviderServiceLayer() {
   const codex = makeFakeCodexAdapter();
-  const claude = makeFakeCodexAdapter(CLAUDE_AGENT_DRIVER);
+  const claude = makeFakeCodexAdapter(CLAUDE_AGENT_DRIVER, { sessionRoles: ["project-bot"] });
   const cursor = makeFakeCodexAdapter(CURSOR_DRIVER, { conversationRollback: "none" });
   const registry = makeAdapterRegistryMock({
     [ProviderDriverKind.make("codex")]: codex.adapter,
@@ -1985,6 +1989,66 @@ routing.layer("ProviderServiceLive routing", (it) => {
         assert.equal(startPayload.threadId, initial.threadId);
       }
       assert.equal(routing.claude.sendTurn.mock.calls.length, 1);
+    }),
+  );
+
+  it.effect("recovers a project's bot as the bot, never as an ordinary chat", () =>
+    Effect.gen(function* () {
+      const provider = yield* ProviderService;
+      const threadId = asThreadId("thread-bot-recovery");
+      const start = {
+        provider: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: claudeAgentInstanceId,
+        threadId,
+        cwd: "/tmp/project-bot",
+        runtimeMode: "full-access" as const,
+      };
+      yield* provider.startSession(threadId, { ...start, role: "project-bot" });
+      yield* routing.claude.stopAll();
+      routing.claude.startSession.mockClear();
+      yield* provider.sendTurn({ threadId, input: "what is open?", attachments: [] });
+      assert.equal(routing.claude.startSession.mock.calls[0]?.[0].role, "project-bot");
+
+      // The role ends with the session that had it.
+      yield* provider.startSession(threadId, start);
+      yield* routing.claude.stopAll();
+      routing.claude.startSession.mockClear();
+      // It became the bot again while nothing ran, so only the caller knows.
+      yield* provider.rollbackConversation({
+        threadId,
+        numTurns: 1,
+        targetTurnId: null,
+        droppedTurnIds: [asTurnId("turn-1")],
+        role: "project-bot",
+      });
+      assert.equal(routing.claude.startSession.mock.calls[0]?.[0].role, "project-bot");
+
+      yield* provider.startSession(threadId, start);
+      yield* routing.claude.stopAll();
+      routing.claude.startSession.mockClear();
+      yield* provider.sendTurn({ threadId, input: "fix it", attachments: [] });
+      assert.isUndefined(routing.claude.startSession.mock.calls[0]?.[0].role);
+    }),
+  );
+
+  it.effect("never starts a project's bot on a provider that cannot hold it to its role", () =>
+    Effect.gen(function* () {
+      const provider = yield* ProviderService;
+      const threadId = asThreadId("thread-bot-unsupported");
+      routing.codex.startSession.mockClear();
+      const refused = yield* provider
+        .startSession(threadId, {
+          provider: CODEX_DRIVER,
+          providerInstanceId: codexInstanceId,
+          threadId,
+          cwd: "/tmp/project-bot",
+          runtimeMode: "full-access",
+          role: "project-bot",
+        })
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "ProviderValidationError");
+      assert.include(refused.message, "its project's bot");
+      assert.equal(routing.codex.startSession.mock.calls.length, 0);
     }),
   );
 

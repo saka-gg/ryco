@@ -90,6 +90,7 @@ const attach = Effect.fnUntraced(function* (
       providerInstanceId: input.providerInstanceId,
       runtimeSessionId,
       injectionMode: "claude-http",
+      role: context.session.role,
     }),
   );
   if (lease === undefined) return;

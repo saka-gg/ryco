@@ -17,6 +17,7 @@ import type {
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
   ProviderSession,
+  ProviderSessionRole,
   ProviderSessionStartInput,
   ProviderSteerTurnInput,
   ThreadId,
@@ -104,6 +105,12 @@ export interface ProviderAdapterCapabilities {
    * - `"restart"`: Ryco restarts and resumes the session before its next turn.
    */
   readonly agentControlLateAttach?: ProviderAgentControlLateAttachMode;
+  /**
+   * The roles (`ProviderSessionStartInput.role`) whose limits the adapter enforces in every runtime
+   * and interaction mode, also after a resume and a compaction. ProviderService refuses a start
+   * with any other role. Missing: none.
+   */
+  readonly sessionRoles?: ReadonlyArray<ProviderSessionRole>;
 }
 
 export type ProviderAgentControlLateAttachMode = "live" | "restart";

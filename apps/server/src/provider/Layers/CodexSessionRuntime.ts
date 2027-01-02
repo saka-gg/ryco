@@ -1,3 +1,6 @@
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { CodexOptionalQuestions, readCodexOptionalQuestions } from "../codexOptionalQuestions.ts";
 import {
   answerCodexElicitation,
@@ -23,6 +26,7 @@ import {
   type ProviderInteractionMode,
   type ProviderRequestKind,
   type ProviderSession,
+  type ProviderSessionRole,
   type ProviderTurnStartResult,
   type ProviderTurnSteerResult,
   type ProviderUserInputAnswers,
@@ -62,6 +66,17 @@ import {
   CODEX_DEFAULT_MODE_DEVELOPER_INSTRUCTIONS,
   CODEX_PLAN_MODE_DEVELOPER_INSTRUCTIONS,
 } from "../CodexDeveloperInstructions.ts";
+import {
+  CODEX_PROJECT_BOT_APPROVAL_POLICY,
+  CODEX_PROJECT_BOT_DEVELOPER_INSTRUCTIONS,
+  codexProjectBotConfig,
+  codexProjectBotContext,
+  type CodexProjectBotSetup,
+  codexProjectBotVersionIssue,
+  isCodexProjectBotThread,
+  makeCodexProjectBotPermissions,
+  readConfiguredMcpServers,
+} from "../codexProjectBot.ts";
 import { appendProjectCustomSystemPrompt } from "../ProjectCustomSystemPrompt.ts";
 import { ASSISTANT_ATTACHMENT_INSTRUCTIONS } from "../../assistantAttachments.ts";
 import { DEVICE_ROUTING_INSTRUCTIONS } from "../../providerTools/deviceToolRouting.ts";
@@ -93,6 +108,13 @@ const CodexUserInputAnswerObject = Schema.Struct({
 const CodexTurnStartParamsWithCollaborationMode = EffectCodexSchema.V2TurnStartParams.pipe(
   Schema.fieldsAssign({
     collaborationMode: Schema.optionalKey(EffectCodexSchema.V2TurnStartParams__CollaborationMode),
+    additionalContext: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({ kind: Schema.Literal("application"), value: Schema.String }),
+      ),
+    ),
+    permissions: Schema.optionalKey(Schema.String),
   }),
 );
 
@@ -157,6 +179,8 @@ export interface CodexSessionRuntimeOptions {
   readonly environment?: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly runtimeMode: RuntimeMode;
+  /** A project's bot only reads, in every runtime and interaction mode (`codexProjectBot`). */
+  readonly role?: ProviderSessionRole | undefined;
   readonly tokenMode: AgentTokenMode;
   /** False while the node's token saving is off (`withTokenSavingEnvironment`). */
   readonly tokenSaving?: boolean;
@@ -521,6 +545,8 @@ function runtimeModeToThreadConfig(input: RuntimeMode): {
 function buildThreadStartParams(input: {
   readonly cwd: string;
   readonly runtimeMode: RuntimeMode;
+  /** Set for a project's bot. */
+  readonly projectBot?: ReturnType<typeof codexProjectBotConfig> | undefined;
   readonly model: string | undefined;
   readonly serviceTier: CodexServiceTier | undefined;
   readonly deviceToolBinding?: DeviceToolBinding | null;
@@ -532,11 +558,13 @@ function buildThreadStartParams(input: {
   const agentControlMcpServers = input.agentControl
     ? (buildAgentControlThreadConfig(input.agentControl).mcp_servers as Record<string, unknown>)
     : {};
+  const { projectBot } = input;
   const mcpServers = {
+    ...projectBot?.mcpServers,
     // Thread config merges with the user's by server name: Ryco's names never start with
     // `ryco` (`AGENT_MCP_RESERVED_NAME_PREFIX`), so its own servers below stay whole.
     ...Object.fromEntries(
-      sessionMcpServers(input.agentTools).map((server) => [
+      (projectBot ? [] : sessionMcpServers(input.agentTools)).map((server) => [
         server.name,
         server.type === "stdio"
           ? { command: server.command, args: [...server.args], env: { ...server.env } }
@@ -555,11 +583,13 @@ function buildThreadStartParams(input: {
   };
   return {
     cwd: input.cwd,
-    approvalPolicy: config.approvalPolicy,
-    sandbox: config.sandbox,
+    approvalPolicy: projectBot ? CODEX_PROJECT_BOT_APPROVAL_POLICY : config.approvalPolicy,
+    // The bot's config names its permission profile, which Codex takes only without a sandbox mode.
+    ...(projectBot ? {} : { sandbox: config.sandbox }),
     approvalsReviewer: config.approvalsReviewer,
     config: {
       "features.goals": true,
+      ...projectBot?.settings,
       ...(Object.keys(mcpServers).length > 0 ? { mcp_servers: mcpServers } : {}),
       // A session-flags layer of `[[skills.config]]`: Codex applies each layer's entries in
       // turn, so these hide skills for this thread only and leave the user's own entries be.
@@ -595,6 +625,7 @@ function runtimeModeToTurnSandboxPolicy(
 
 function buildCodexCollaborationMode(input: {
   readonly interactionMode?: ProviderInteractionMode;
+  readonly role?: ProviderSessionRole | undefined;
   readonly model?: string;
   readonly effort?: EffectCodexSchema.V2TurnStartParams__ReasoningEffort;
   readonly customSystemPrompt?: string;
@@ -602,12 +633,15 @@ function buildCodexCollaborationMode(input: {
   readonly hostContextInstructions?: string;
   readonly attachmentInstructions?: string;
 }): EffectCodexSchema.V2TurnStartParams__CollaborationMode | undefined {
-  if (input.interactionMode === undefined) {
+  // A bot keeps to its role in every mode: "plan" would only keep it from handing out work.
+  const isProjectBot = input.role === "project-bot";
+  if (input.interactionMode === undefined && !isProjectBot) {
     return undefined;
   }
   const model = normalizeCodexModelSlug(input.model) ?? DEFAULT_MODEL;
-  const modeInstructions =
-    input.interactionMode === "plan"
+  const modeInstructions = isProjectBot
+    ? CODEX_PROJECT_BOT_DEVELOPER_INSTRUCTIONS
+    : input.interactionMode === "plan"
       ? CODEX_PLAN_MODE_DEVELOPER_INSTRUCTIONS
       : input.interactionMode === "ask"
         ? CODEX_ASK_MODE_DEVELOPER_INSTRUCTIONS
@@ -628,7 +662,7 @@ function buildCodexCollaborationMode(input: {
     // The Codex app-server protocol only knows the "plan" and "default"
     // collaboration modes; "ask" rides on "default" with ask developer
     // instructions plus a read-only turn sandbox (see buildTurnStartParams).
-    mode: input.interactionMode === "plan" ? "plan" : "default",
+    mode: input.interactionMode === "plan" && !isProjectBot ? "plan" : "default",
     settings: {
       model,
       reasoning_effort: input.effort ?? "medium",
@@ -640,6 +674,8 @@ function buildCodexCollaborationMode(input: {
 export function buildTurnStartParams(input: {
   readonly threadId: string;
   readonly runtimeMode: RuntimeMode;
+  /** Set for a project's bot: the name of its permission profile. */
+  readonly projectBotPermissions?: string | undefined;
   readonly prompt?: string;
   readonly attachments?: ReadonlyArray<{
     readonly type: "image";
@@ -659,7 +695,9 @@ export function buildTurnStartParams(input: {
   CodexErrors.CodexAppServerProtocolParseError
 > {
   const config = runtimeModeToThreadConfig(input.runtimeMode);
+  const isProjectBot = input.projectBotPermissions !== undefined;
   const collaborationMode = buildCodexCollaborationMode({
+    role: isProjectBot ? "project-bot" : undefined,
     ...(input.interactionMode ? { interactionMode: input.interactionMode } : {}),
     ...(input.model ? { model: input.model } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
@@ -705,9 +743,9 @@ export function buildTurnStartParams(input: {
   return Schema.decodeUnknownEffect(CodexTurnStartParamsWithCollaborationMode)({
     threadId: input.threadId,
     input: turnInput,
-    approvalPolicy: config.approvalPolicy,
+    approvalPolicy: isProjectBot ? CODEX_PROJECT_BOT_APPROVAL_POLICY : config.approvalPolicy,
     approvalsReviewer: config.approvalsReviewer,
-    sandboxPolicy,
+    ...(isProjectBot ? { permissions: input.projectBotPermissions } : { sandboxPolicy }),
     ...(input.model ? { model: input.model } : {}),
     ...(input.serviceTier ? { serviceTier: input.serviceTier } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
@@ -715,6 +753,13 @@ export function buildTurnStartParams(input: {
     // summarizer the model supports instead of relying on local config.
     summary: "auto",
     ...(collaborationMode ? { collaborationMode } : {}),
+    ...(isProjectBot && collaborationMode?.settings.developer_instructions
+      ? {
+          additionalContext: codexProjectBotContext(
+            collaborationMode.settings.developer_instructions,
+          ),
+        }
+      : {}),
   }).pipe(
     Effect.mapError((error) => toProtocolParseError("Invalid turn/start request payload", error)),
   );
@@ -770,6 +815,46 @@ const CodexThreadModelProvider = Schema.Struct({
 
 const decodeForkedThread = Schema.decodeUnknownEffect(EffectCodexSchema.V2ThreadForkResponse);
 
+/**
+ * A client for a bot's thread, which fails unless Codex says the thread runs under the bot's own
+ * permissions. The vendored schema lacks that field, so this reads every answer before decoding it.
+ */
+const projectBotThreadClient = (
+  client: CodexThreadOpenClient,
+  permissions: string,
+): CodexThreadOpenClient => {
+  const openRaw = (method: string, payload?: unknown) =>
+    client.raw.request(method, payload).pipe(
+      Effect.filterOrFail(
+        (response) => method === "thread/read" || isCodexProjectBotThread(response, permissions),
+        () =>
+          new CodexErrors.CodexAppServerRequestError({
+            code: -32600,
+            errorMessage:
+              "Codex did not confirm that this project's bot can only read, so Ryco stopped it.",
+          }),
+      ),
+    );
+  return {
+    raw: { request: openRaw },
+    request: <M extends CodexThreadOpenMethod>(
+      method: M,
+      payload: CodexRpc.ClientRequestParamsByMethod[M],
+    ) =>
+      openRaw(method, payload).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(CodexRpc.CLIENT_REQUEST_RESPONSES[method])),
+        Effect.catchTag("SchemaError", (cause) =>
+          Effect.fail(
+            new CodexErrors.CodexAppServerProtocolParseError({
+              detail: `Codex returned an unexpected ${method} response.`,
+              cause,
+            }),
+          ),
+        ),
+      ),
+  };
+};
+
 /** Codex refuses a thread of Ryco's API endpoint in a process that does not define that provider. */
 const isApiEndpointThreadError = (error: CodexErrors.CodexAppServerError): boolean =>
   error._tag === "CodexAppServerRequestError" &&
@@ -779,6 +864,8 @@ export const openCodexThread = (input: {
   readonly client: CodexThreadOpenClient;
   readonly threadId: ThreadId;
   readonly runtimeMode: RuntimeMode;
+  /** Set for a project's bot. */
+  readonly projectBot?: CodexProjectBotSetup | undefined;
   readonly cwd: string;
   readonly requestedModel: string | undefined;
   readonly serviceTier: CodexServiceTier | undefined;
@@ -790,9 +877,13 @@ export const openCodexThread = (input: {
   readonly apiEndpoint?: boolean | undefined;
 }): Effect.Effect<CodexThreadOpenResponse, CodexErrors.CodexAppServerError> => {
   const resumeThreadId = input.resumeThreadId;
+  const client = input.projectBot
+    ? projectBotThreadClient(input.client, input.projectBot.permissions)
+    : input.client;
   const startParams = buildThreadStartParams({
     cwd: input.cwd,
     runtimeMode: input.runtimeMode,
+    ...(input.projectBot ? { projectBot: codexProjectBotConfig(input.projectBot) } : {}),
     model: input.requestedModel,
     serviceTier: input.serviceTier,
     ...(input.deviceToolBinding !== undefined
@@ -803,14 +894,14 @@ export const openCodexThread = (input: {
   });
 
   if (resumeThreadId === undefined) {
-    return input.client.request("thread/start", startParams);
+    return client.request("thread/start", startParams);
   }
 
   // A thread keeps the model provider it was created with: resumed as it is, a thread from before
   // the endpoint was set would go on using the login, and Codex refuses to change it. A fork takes
   // the provider of this process and carries the conversation and its turn ids over.
   const forkToThisProvider = Effect.suspend(() =>
-    input.client.raw
+    client.raw
       .request("thread/fork", {
         threadId: resumeThreadId,
         ...startParams,
@@ -841,7 +932,7 @@ export const openCodexThread = (input: {
   );
 
   const resume = Effect.suspend(() =>
-    input.client
+    client
       .request("thread/resume", {
         threadId: resumeThreadId,
         ...startParams,
@@ -884,7 +975,7 @@ export const openCodexThread = (input: {
         }),
     ),
   );
-  return input.client.raw.request("thread/read", { threadId: resumeThreadId }).pipe(
+  return client.raw.request("thread/read", { threadId: resumeThreadId }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(CodexThreadModelProvider)),
     Effect.map(({ thread }) => thread.modelProvider === CODEX_API_ENDPOINT_PROVIDER_ID),
     // An unreadable thread fails its resume too, with the error callers recognize.
@@ -1484,10 +1575,14 @@ export const makeCodexSessionRuntime = (
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const runtimeScope = yield* Scope.Scope;
     let deviceTurnActive = false;
-    const deviceToolBinding = createProcessDeviceToolBinding({
-      threadId: options.threadId,
-      isTurnActive: () => deviceTurnActive,
-    });
+    const isProjectBot = options.role === "project-bot";
+    const projectBotPermissions = isProjectBot ? makeCodexProjectBotPermissions() : undefined;
+    const deviceToolBinding = isProjectBot
+      ? null
+      : createProcessDeviceToolBinding({
+          threadId: options.threadId,
+          isTurnActive: () => deviceTurnActive,
+        });
     if (deviceToolBinding) {
       yield* Scope.addFinalizer(
         runtimeScope,
@@ -1569,6 +1664,7 @@ export const makeCodexSessionRuntime = (
       status: "connecting",
       runtimeMode: options.runtimeMode,
       tokenMode: options.tokenMode,
+      ...(options.role !== undefined ? { role: options.role } : {}),
       cwd: options.cwd,
       ...(options.model ? { model: options.model } : {}),
       threadId: options.threadId,
@@ -2481,6 +2577,13 @@ export const makeCodexSessionRuntime = (
 
     yield* client.handleServerRequest("mcpServer/elicitation/request", (payload, context) =>
       Effect.gen(function* () {
+        // No other server should run for a bot. One that does anyway gets no approval.
+        if (isProjectBot && payload.serverName !== CODEX_AGENT_CONTROL_SERVER_NAME) {
+          yield* Effect.logWarning("codex.elicitation.declined-for-bot", {
+            serverName: payload.serverName,
+          });
+          return { action: "decline" } satisfies CodexElicitationResponse;
+        }
         const plan = planCodexElicitation(payload);
         if (plan.kind === "unsupported") {
           yield* Effect.logWarning("codex.elicitation.unsupported", {
@@ -2721,10 +2824,17 @@ export const makeCodexSessionRuntime = (
     });
     const start = Effect.fn("CodexSessionRuntime.start")(function* () {
       yield* emitSessionEvent("session/connecting", "Starting Codex App Server session.");
-      yield* withCodexStartupPhaseDeadline(
+      const { userAgent } = yield* withCodexStartupPhaseDeadline(
         startupDeadline("initialize"),
         client.request("initialize", buildCodexInitializeParams()),
       );
+      const versionIssue = isProjectBot ? codexProjectBotVersionIssue(userAgent) : undefined;
+      if (versionIssue !== undefined) {
+        return yield* new CodexErrors.CodexAppServerRequestError({
+          code: -32600,
+          errorMessage: versionIssue,
+        });
+      }
       yield* client.notify("initialized", undefined);
 
       const requestedModel = normalizeCodexModelSlug(options.model);
@@ -2732,18 +2842,34 @@ export const makeCodexSessionRuntime = (
 
       const opened = yield* withCodexStartupPhaseDeadline(
         startupDeadline(resumeThreadId === undefined ? "thread/start" : "thread/resume"),
-        openCodexThread({
-          client,
-          threadId: options.threadId,
-          runtimeMode: options.runtimeMode,
-          cwd: options.cwd,
-          requestedModel,
-          serviceTier: options.serviceTier,
-          resumeThreadId,
-          apiEndpoint: hasCodexApiEndpoint(options.environment),
-          deviceToolBinding,
-          ...(options.agentControl ? { agentControl: options.agentControl } : {}),
-          ...(options.agentTools ? { agentTools: options.agentTools } : {}),
+        Effect.gen(function* () {
+          const projectBot = projectBotPermissions
+            ? {
+                permissions: projectBotPermissions,
+                configuredMcpServers: readConfiguredMcpServers(
+                  yield* client.request("config/read", { cwd: options.cwd }),
+                ),
+                loginFile: NodePath.join(
+                  env.CODEX_HOME ||
+                    NodePath.join(options.environment?.HOME || NodeOS.homedir(), ".codex"),
+                  "auth.json",
+                ),
+              }
+            : undefined;
+          return yield* openCodexThread({
+            client,
+            threadId: options.threadId,
+            runtimeMode: options.runtimeMode,
+            projectBot,
+            cwd: options.cwd,
+            requestedModel,
+            serviceTier: options.serviceTier,
+            resumeThreadId,
+            apiEndpoint: hasCodexApiEndpoint(options.environment),
+            deviceToolBinding,
+            ...(options.agentControl ? { agentControl: options.agentControl } : {}),
+            ...(options.agentTools ? { agentTools: options.agentTools } : {}),
+          });
         }),
       );
 
@@ -2817,6 +2943,7 @@ export const makeCodexSessionRuntime = (
           const params = yield* buildTurnStartParams({
             threadId: providerThreadId,
             runtimeMode: options.runtimeMode,
+            projectBotPermissions,
             ...(input.input ? { prompt: input.input } : {}),
             ...(input.attachments ? { attachments: input.attachments } : {}),
             ...(normalizedModel ? { model: normalizedModel } : {}),
