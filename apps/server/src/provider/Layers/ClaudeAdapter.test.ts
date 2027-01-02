@@ -13,6 +13,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 
 import { ASSISTANT_ATTACHMENT_INSTRUCTIONS } from "../../assistantAttachments.ts";
+import { PROJECT_BOT_ROLE_INSTRUCTIONS } from "../projectBotRole.ts";
 import { buildAgentTokenModeInstructions } from "../../tokenReduction.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -940,6 +941,109 @@ describe("ClaudeAdapterLive", () => {
       assert.include(readPresetSystemPromptAppend(options) ?? "", "Ask before purchases.");
     }).pipe(
       Effect.ensuring(Effect.sync(() => stageComputerTurn(THREAD_ID, undefined))),
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("holds a project's bot to reading, in full access too", () => {
+    const harness = makeHarness({
+      claudeConfig: {
+        launchArgs: "--allowed-tools Bash --mcp-config /tmp/mcp.json --worktree=bot --verbose",
+      },
+    });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      assert.deepEqual(adapter.capabilities.sessionRoles, ["project-bot"]);
+      const session = yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-claudeadapter-bot"),
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+        role: "project-bot",
+        customSystemPrompt: "Run the tests after every change.",
+        agentTools: {
+          mcpServers: [
+            {
+              name: "managed",
+              transport: { type: "http", url: "https://example.com", headers: {} },
+            },
+          ],
+          disabledSkills: [],
+        },
+      });
+      assert.equal(session.role, "project-bot");
+
+      const options = harness.getLastCreateQueryInput()?.options;
+      assert.isDefined(options);
+      assert.deepEqual(options.tools, [
+        "AskUserQuestion",
+        "Glob",
+        "Grep",
+        "Read",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+      ]);
+      for (const tool of ["Bash", "Edit", "Write", "NotebookEdit", "Monitor", "Agent", "Skill"]) {
+        assert.include(options.disallowedTools ?? [], tool);
+      }
+      assert.isTrue(options.strictMcpConfig);
+      assert.deepEqual(Object.keys(options.mcpServers ?? {}), []);
+      // The instance's launch arguments cannot hand the tools back; the others stay.
+      assert.deepEqual(options.extraArgs, { "thinking-display": "summarized", verbose: null });
+      // Hooks of the person and the project could change files.
+      assert.deepEqual(options.settings, { disableAllHooks: true });
+      const prompt = readPresetSystemPromptAppend(options) ?? "";
+      assert.isTrue(prompt.endsWith(PROJECT_BOT_ROLE_INSTRUCTIONS));
+      assert.include(prompt, "Run the tests after every change.");
+
+      const decide = (toolName: string) =>
+        Effect.promise(async () => {
+          const outputs = await Promise.all(
+            (options.hooks?.PreToolUse ?? [])
+              .flatMap(({ hooks }) => hooks)
+              .map((hook) =>
+                hook(
+                  {
+                    hook_event_name: "PreToolUse",
+                    tool_name: toolName,
+                    tool_input: {},
+                    tool_use_id: "toolu",
+                    session_id: "session",
+                    transcript_path: "",
+                    cwd: "",
+                  },
+                  "toolu",
+                  { signal: new AbortController().signal },
+                ),
+              ),
+          );
+          return outputs.some(
+            (output) =>
+              "hookSpecificOutput" in output &&
+              output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+              output.hookSpecificOutput.permissionDecision === "deny",
+          )
+            ? "refused"
+            : "left alone";
+        });
+      assert.equal(yield* decide("Read"), "left alone");
+      assert.equal(yield* decide("mcp__ryco__ryco_create_threads"), "left alone");
+      assert.equal(yield* decide("Bash"), "refused");
+      assert.equal(yield* decide("mcp__ryco_device__tap"), "refused");
+      assert.equal(yield* decide("mcp__managed__write"), "refused");
+      assert.equal(yield* decide("SomethingClaudeCodeAddsLater"), "refused");
+
+      // Plan mode would only keep it from handing out work.
+      yield* adapter.sendTurn({
+        threadId: THREAD_ID,
+        input: "Fix the login",
+        interactionMode: "plan",
+        attachments: [],
+      });
+      assert.notInclude(harness.query.setPermissionModeCalls, "plan");
+    }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
     );

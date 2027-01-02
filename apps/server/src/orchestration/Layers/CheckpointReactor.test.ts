@@ -1461,6 +1461,15 @@ describe("CheckpointReactor", () => {
       }),
     );
 
+    // The rewind may have to start the session again, which must then be the bot's.
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "project.bot.set",
+        commandId: CommandId.make("cmd-bot-before-revert"),
+        projectId: asProjectId("project-1"),
+        threadId: ThreadId.make("thread-1"),
+      }),
+    );
     await Effect.runPromise(
       harness.engine.dispatch({
         type: "thread.checkpoint.revert",
@@ -1487,6 +1496,7 @@ describe("CheckpointReactor", () => {
       targetTurnId: asTurnId("turn-1"),
       droppedTurnIds: [asTurnId("turn-2")],
       cwd: harness.cwd,
+      role: "project-bot",
     });
     expect(fs.readFileSync(path.join(harness.cwd, "README.md"), "utf8")).toBe("v2\n");
     await waitForRevertStatus(harness.engine, "cmd-revert-request", "completed");

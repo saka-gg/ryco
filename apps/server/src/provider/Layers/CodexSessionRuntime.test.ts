@@ -13,6 +13,13 @@ import {
   CODEX_PLAN_MODE_DEVELOPER_INSTRUCTIONS,
 } from "../CodexDeveloperInstructions.ts";
 import {
+  CODEX_PROJECT_BOT_APPROVAL_POLICY,
+  codexProjectBotVersionIssue,
+  makeCodexProjectBotPermissions,
+  readConfiguredMcpServers,
+} from "../codexProjectBot.ts";
+import { PROJECT_BOT_ROLE_INSTRUCTIONS } from "../projectBotRole.ts";
+import {
   CODEX_AGENT_CONTROL_SERVER_NAME,
   CodexSessionRuntimeCompactionNotStartedError,
   buildTurnStartParams,
@@ -44,6 +51,30 @@ function makeThreadOpenResponse(
     },
   } as unknown as CodexRpc.ClientRequestResponsesByMethod["thread/start"];
 }
+
+/** An answer as Codex sends it, before the client has read it. */
+const rawThreadOpenResponse = (threadId: string, modelProvider = "openai") => ({
+  model: "gpt-5.3-codex",
+  modelProvider,
+  cwd: "/tmp/project",
+  approvalPolicy: "never",
+  approvalsReviewer: "user",
+  sandbox: { type: "dangerFullAccess" },
+  thread: {
+    id: threadId,
+    sessionId: threadId,
+    cliVersion: "0.180.0",
+    createdAt: 1,
+    updatedAt: 1,
+    cwd: "/tmp/project",
+    ephemeral: false,
+    modelProvider,
+    preview: "",
+    source: "appServer",
+    status: { type: "idle" },
+    turns: [],
+  },
+});
 
 describe("buildTurnStartParams", () => {
   it("includes plan collaboration mode when requested", () => {
@@ -125,6 +156,37 @@ describe("buildTurnStartParams", () => {
       },
     });
   });
+
+  it.each(["default", "plan", "ask", undefined] as const)(
+    "keeps a project's bot to reading and to its role in full access (mode %s)",
+    (interactionMode) => {
+      const params = Effect.runSync(
+        buildTurnStartParams({
+          threadId: "provider-thread-1",
+          runtimeMode: "full-access",
+          projectBotPermissions: "bot_permissions",
+          prompt: "Fix the login",
+          model: "gpt-5.3-codex",
+          ...(interactionMode ? { interactionMode } : {}),
+          customSystemPrompt: "Run the tests after every change.",
+          hostContextInstructions: "Ryco's tools are available.",
+        }),
+      );
+      // Codex takes only one of the two, and a plain read-only sandbox has a way out.
+      assert.equal(params.permissions, "bot_permissions");
+      assert.equal(params.sandboxPolicy, undefined);
+      assert.deepStrictEqual(params.approvalPolicy, CODEX_PROJECT_BOT_APPROVAL_POLICY);
+      assert.equal(params.collaborationMode?.mode, "default");
+      const instructions = params.collaborationMode?.settings.developer_instructions ?? "";
+      assert.ok(instructions.includes(PROJECT_BOT_ROLE_INSTRUCTIONS));
+      assert.ok(instructions.includes("Run the tests after every change."));
+      assert.ok(instructions.includes("Ryco's tools are available."));
+      // GPT-6 models only get it this way.
+      assert.deepStrictEqual(params.additionalContext, {
+        ryco_project_bot: { kind: "application", value: instructions },
+      });
+    },
+  );
 
   it("includes default collaboration mode and image attachments", () => {
     const params = Effect.runSync(
@@ -464,6 +526,135 @@ describe("openCodexThread", () => {
     });
   });
 
+  describe("for a project's bot", () => {
+    const readOnly = {
+      activePermissionProfile: { id: "bot_permissions", extends: null },
+      sandbox: { type: "readOnly" },
+    };
+    /** Opens one with a Codex that says it runs under `permissions`. */
+    const openBot = (
+      permissions: Record<string, unknown>,
+      options: { readonly resumeThreadId?: string; readonly apiEndpoint?: boolean } = {},
+    ) => {
+      const calls: Array<{ method: string; payload: unknown }> = [];
+      const opened = openCodexThread({
+        client: {
+          // A typed answer would lack what Codex says about the permissions.
+          request: (method) => Effect.die(new Error(`Unexpected typed request ${method}`)),
+          raw: {
+            request: (method, payload) => {
+              calls.push({ method, payload });
+              return Effect.succeed(
+                method === "thread/read"
+                  ? { thread: { modelProvider: "openai" } }
+                  : { ...rawThreadOpenResponse("provider-thread"), ...permissions },
+              );
+            },
+          },
+        },
+        threadId: ThreadId.make("thread-1"),
+        runtimeMode: "full-access",
+        projectBot: {
+          permissions: "bot_permissions",
+          configuredMcpServers: readConfiguredMcpServers({
+            config: { mcp_servers: { linear: { url: "https://example.com" }, files: {} } },
+          }),
+          loginFile: "/home/me/.codex/auth.json",
+        },
+        cwd: "/tmp/project",
+        requestedModel: undefined,
+        serviceTier: undefined,
+        resumeThreadId: options.resumeThreadId,
+        apiEndpoint: options.apiEndpoint,
+        agentControl: {
+          serverName: CODEX_AGENT_CONTROL_SERVER_NAME,
+          endpointUrl: "http://127.0.0.1:3200/mcp",
+          authorization: Redacted.make("agent-control-token"),
+          instructions: "Use Agent Control proposals.",
+        },
+        agentTools: {
+          mcpServers: [
+            {
+              name: "managed",
+              transport: { type: "http", url: "https://example.com", headers: {} },
+            },
+          ],
+          disabledSkills: [],
+        },
+      });
+      return { calls, opened };
+    };
+
+    it.each([
+      ["thread/start", {}],
+      ["thread/resume", { resumeThreadId: "provider-thread" }],
+      // A thread of the login, in a process with an API endpoint of its own.
+      ["thread/fork", { resumeThreadId: "provider-thread", apiEndpoint: true }],
+    ] as const)("only reads, with Ryco's server alone (%s)", async (method, options) => {
+      const { calls, opened } = openBot(readOnly, options);
+      assert.equal((await Effect.runPromise(opened)).thread.id, "provider-thread");
+
+      const last = calls.at(-1);
+      assert.equal(last?.method, method);
+      const payload = last?.payload as CodexSchema.V2ThreadStartParams;
+      assert.equal(payload.sandbox, undefined);
+      assert.equal(payload.config?.default_permissions, "bot_permissions");
+      assert.deepStrictEqual(payload.config?.["permissions.bot_permissions"], {
+        filesystem: { ":root": "read", "/home/me/.codex/auth.json": "deny" },
+      });
+      assert.deepStrictEqual(payload.approvalPolicy, CODEX_PROJECT_BOT_APPROVAL_POLICY);
+      assert.equal(payload.config?.["features.hooks"], false);
+      assert.equal(payload.config?.["agents.enabled"], false);
+      assert.equal(payload.config?.["features.plugins"], false);
+      assert.deepStrictEqual(payload.config?.mcp_servers, {
+        linear: { enabled: false },
+        files: { enabled: false },
+        ryco_agent_control: {
+          url: "http://127.0.0.1:3200/mcp",
+          http_headers: { Authorization: "Bearer agent-control-token" },
+          startup_timeout_sec: 10,
+        },
+      });
+    });
+
+    it.each([
+      ["says nothing about it", { activePermissionProfile: undefined }],
+      ["uses another profile", { activePermissionProfile: { id: ":workspace", extends: null } }],
+      [
+        "adds another profile to it",
+        { activePermissionProfile: { id: "bot_permissions", extends: ":workspace" } },
+      ],
+      ["lets it write", { sandbox: { type: "workspaceWrite" } }],
+    ])("is refused when Codex %s", async (_, permissions) => {
+      for (const options of [
+        {},
+        { resumeThreadId: "provider-thread" },
+        { resumeThreadId: "provider-thread", apiEndpoint: true },
+      ]) {
+        const { opened } = openBot({ ...readOnly, ...permissions }, options);
+        const error = await Effect.runPromise(Effect.flip(opened));
+        assert.match(error.message, /did not confirm that this project's bot can only read/);
+      }
+    });
+
+    it("gets a profile name of its own in every session", () => {
+      // A config file could add to a profile it can name.
+      const names = [makeCodexProjectBotPermissions(), makeCodexProjectBotPermissions()];
+      assert.notEqual(names[0], names[1]);
+      for (const name of names) assert.match(name, /^ryco_project_bot_[0-9a-f]{32}$/);
+    });
+
+    it("needs a Codex whose sandbox holds", () => {
+      assert.equal(codexProjectBotVersionIssue("ryco_desktop/0.180.0 (Mac OS 27.3.0)"), undefined);
+      assert.equal(codexProjectBotVersionIssue("ryco_desktop/0.156.0-alpha.1 (Linux)"), undefined);
+      assert.match(
+        codexProjectBotVersionIssue("ryco_desktop/0.155.0 (Linux)") ?? "",
+        /needs Codex 0\.156\.0 or newer, and this is version 0\.155\.0/,
+      );
+      assert.match(codexProjectBotVersionIssue("something else") ?? "", /version unknown/);
+    });
+  });
+
   it("passes fast service tier through thread/start", async () => {
     const calls: Array<{ method: "thread/start" | "thread/resume"; payload: unknown }> = [];
     const client = {
@@ -620,28 +811,7 @@ function codexWithStoredThread(
         return Effect.succeed(
           method === "thread/read"
             ? { thread: { modelProvider: stored } }
-            : {
-                model: "gpt-5.3-codex",
-                modelProvider: defines[0],
-                cwd: "/tmp/project",
-                approvalPolicy: "never",
-                approvalsReviewer: "user",
-                sandbox: { type: "dangerFullAccess" },
-                thread: {
-                  id: "forked-thread",
-                  sessionId: "forked-thread",
-                  cliVersion: "0.180.0",
-                  createdAt: 1,
-                  updatedAt: 1,
-                  cwd: "/tmp/project",
-                  ephemeral: false,
-                  modelProvider: defines[0],
-                  preview: "",
-                  source: "appServer",
-                  status: { type: "idle" },
-                  turns: [],
-                },
-              },
+            : rawThreadOpenResponse("forked-thread", defines[0]),
         );
       },
     },

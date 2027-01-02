@@ -349,6 +349,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           providerInstanceId: boundInstanceId,
           runtimeSessionId,
           injectionMode: "codex-http",
+          role: input.role,
         });
         const agentControlInjection: CodexAgentControlInjection | undefined = Option.isSome(
           agentControlLease,
@@ -359,7 +360,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               authorization: agentControlLease.value.credential,
               instructions: [
                 CODEX_AGENT_CONTROL_INSTRUCTIONS,
-                computerTurnPlan(input.threadId)?.instructions,
+                input.role === undefined
+                  ? computerTurnPlan(input.threadId)?.instructions
+                  : undefined,
               ]
                 .filter((part) => part !== undefined)
                 .join("\n\n"),
@@ -389,6 +392,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ? { resumeCursor: input.resumeCursor }
             : {}),
           runtimeMode: input.runtimeMode,
+          ...(input.role !== undefined ? { role: input.role } : {}),
           tokenMode,
           ...(input.tokenSaving === undefined ? {} : { tokenSaving: input.tokenSaving }),
           ...(input.modelSelection?.instanceId === boundInstanceId
@@ -1317,6 +1321,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
       attachmentInstructions: "session",
       // MCP servers are thread config, set by thread/start or thread/resume.
       agentControlLateAttach: "restart",
+      sessionRoles: ["project-bot"],
     },
     startSession,
     sendTurn,

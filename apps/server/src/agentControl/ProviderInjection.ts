@@ -4,6 +4,7 @@ import {
   type AgentControlInjectionMode,
   type AgentControlProviderSupport,
   type ProviderInstanceId,
+  type ProviderSessionRole,
   type RuntimeSessionId,
   type ThreadId,
   type TurnId,
@@ -203,6 +204,31 @@ const grantedCapabilities = [
   AGENT_CONTROL_CAPABILITIES.controlNodes,
 ] as const;
 
+/**
+ * What a project's bot gets (`ProviderSessionRole`): read, hand out work and keep track of it.
+ * Left out is everything that changes the project or the machine by itself: terminals and command
+ * watches (both run shell commands), secrets (written to a file of the checkout), moving the chat
+ * to a worktree, projects, settings, automations, devices, the computer, the browser and other
+ * nodes. Anything added above stays out until it is named here.
+ */
+const projectBotCapabilities = [
+  AGENT_CONTROL_CAPABILITIES.read,
+  AGENT_CONTROL_CAPABILITIES.attachFile,
+  AGENT_CONTROL_CAPABILITIES.renderHtml,
+  AGENT_CONTROL_CAPABILITIES.createThreads,
+  AGENT_CONTROL_CAPABILITIES.sendMessage,
+  AGENT_CONTROL_CAPABILITIES.interruptThread,
+  AGENT_CONTROL_CAPABILITIES.updateThread,
+  AGENT_CONTROL_CAPABILITIES.readSettings,
+  AGENT_CONTROL_CAPABILITIES.readAutomations,
+  AGENT_CONTROL_CAPABILITIES.readActivity,
+  AGENT_CONTROL_CAPABILITIES.readDiagnostics,
+  AGENT_CONTROL_CAPABILITIES.readLocalTasks,
+  AGENT_CONTROL_CAPABILITIES.manageLocalTasks,
+  AGENT_CONTROL_CAPABILITIES.watchPullRequests,
+  AGENT_CONTROL_CAPABILITIES.managePullRequests,
+] as const;
+
 const grantsDeviceControl = (capabilities: ReadonlyArray<string>): boolean =>
   capabilities.includes(AGENT_CONTROL_CAPABILITIES.controlDevices);
 
@@ -257,13 +283,18 @@ export const installAgentControlNativeHttp = (
       | "opencode-http"
       | "pi-http";
     readonly computerOnly?: boolean;
+    /** The session's role; its lease gets no more than the role may do. */
+    readonly role?: ProviderSessionRole | undefined;
   },
 ): Effect.Effect<Option.Option<AgentControlNativeHttpInjection>> => {
   if (!bridge) return Effect.succeed(Option.none());
+  const { role, ...lease } = input;
   const capabilities = input.computerOnly
     ? [AGENT_CONTROL_CAPABILITIES.controlComputer]
-    : grantedCapabilities;
-  return bridge.issueLease({ ...input, capabilities }).pipe(
+    : role === "project-bot"
+      ? projectBotCapabilities
+      : grantedCapabilities;
+  return bridge.issueLease({ ...lease, capabilities }).pipe(
     Effect.map(
       Option.map((lease) => ({
         ...lifecycle({
@@ -292,7 +323,10 @@ export const installAgentControlNativeHttp = (
  */
 export const installLateAgentControlNativeHttp = (
   bridge: AgentControlProviderBridge | undefined,
-  input: InstallInput & { readonly injectionMode: "claude-http" },
+  input: InstallInput & {
+    readonly injectionMode: "claude-http";
+    readonly role?: ProviderSessionRole | undefined;
+  },
 ): Effect.Effect<Option.Option<AgentControlNativeHttpInjection>> =>
   bridge === undefined
     ? Effect.succeed(Option.none())

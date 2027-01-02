@@ -44,6 +44,14 @@ const ProviderSessionStatus = Schema.Literals([
   "closed",
 ]);
 
+/**
+ * What a session may do beyond its runtime mode. `project-bot`: the thread is its project's bot
+ * (`project-bot` module), which reads the project and never changes it, in every runtime mode. The
+ * adapter enforces it, so one that cannot refuses the start. Absent: an ordinary session.
+ */
+export const ProviderSessionRole = /* @__PURE__ */ Schema.Literals(["project-bot"]);
+export type ProviderSessionRole = typeof ProviderSessionRole.Type;
+
 export const ProviderSession = /* @__PURE__ */ Schema.Struct({
   provider: ProviderDriverKind,
   // Optional during the driver/instance migration. Once every producer
@@ -55,6 +63,8 @@ export const ProviderSession = /* @__PURE__ */ Schema.Struct({
   status: ProviderSessionStatus,
   runtimeMode: RuntimeMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** The role this runtime was started with and keeps to. */
+  role: Schema.optionalKey(ProviderSessionRole),
   cwd: Schema.optional(TrimmedNonEmptyString),
   model: Schema.optional(TrimmedNonEmptyString),
   threadId: ThreadId,
@@ -86,6 +96,7 @@ export const ProviderSessionStartInput = /* @__PURE__ */ Schema.Struct({
   sandboxMode: Schema.optional(ProviderSandboxMode),
   runtimeMode: RuntimeMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  role: Schema.optionalKey(ProviderSessionRole),
   /** False while the node's token saving is off: installed plugins for it stay out of the session. */
   tokenSaving: Schema.optionalKey(Schema.Boolean),
   customSystemPrompt: Schema.optional(ProjectCustomSystemPrompt),

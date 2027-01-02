@@ -69,6 +69,7 @@ import {
 } from "../contextHandoff/ContextHandoffService.ts";
 import { providerFailureActivityCommand } from "../providerFailureActivity.ts";
 import { isProviderSessionStartCancelled } from "../threadLaneControl.ts";
+import { threadSessionRole } from "../threadProviderStart.ts";
 import { failureTag, userFacingFailureDetail } from "../userFacingErrors.ts";
 
 /** Terminal error when the user stopped the thread before the target accepted the turn. */
@@ -822,6 +823,7 @@ export const makeContextHandoffCoordinator = Effect.gen(function* () {
         thread: input.thread,
         projects: project ? [project] : [],
       });
+      const role = threadSessionRole(project, record.threadId);
       const settings = yield* readSettings;
       const fresh = yield* input.control.guardStart(
         providerService.startFreshSession(record.threadId, {
@@ -833,6 +835,7 @@ export const makeContextHandoffCoordinator = Effect.gen(function* () {
           modelSelection: record.targetSelection,
           runtimeMode: input.thread.runtimeMode,
           tokenMode: input.thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+          ...(role !== undefined ? { role } : {}),
           ...(settings === undefined || tokenSavingOn(settings) ? {} : { tokenSaving: false }),
           ...(project?.customSystemPrompt
             ? { customSystemPrompt: project.customSystemPrompt }

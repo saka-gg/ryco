@@ -172,6 +172,13 @@ import {
   readClaudeTranscriptPresence,
 } from "../claudeTranscriptPresence.ts";
 import { deleteClaudeConversation } from "../claudeConversationFiles.ts";
+import {
+  CLAUDE_PROJECT_BOT_OPTIONS,
+  CLAUDE_PROJECT_BOT_SETTINGS,
+  CLAUDE_PROJECT_BOT_TOOL_HOOK,
+  withoutWideningLaunchArgs,
+} from "../claudeProjectBot.ts";
+import { PROJECT_BOT_ROLE_INSTRUCTIONS } from "../projectBotRole.ts";
 import { formatProjectCustomSystemPrompt } from "../ProjectCustomSystemPrompt.ts";
 import { ASSISTANT_ATTACHMENT_INSTRUCTIONS } from "../../assistantAttachments.ts";
 import { DEVICE_ROUTING_INSTRUCTIONS } from "../../providerTools/deviceToolRouting.ts";
@@ -4415,12 +4422,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     // Which subagent made each device tool call, as its PreToolUse hook saw it: the gateway
     // gives every agent the driving guide once and screen diffs of its own.
     const deviceToolCallers = new Map<string, string>();
-    const deviceToolBinding = createProcessDeviceToolBinding({
-      threadId,
-      isTurnActive: () => deviceToolContext?.turnState !== undefined && !deviceToolContext.stopped,
-      agentKeyFor: (toolUseId) =>
-        toolUseId === undefined ? undefined : deviceToolCallers.get(toolUseId),
-    });
+    /** A project's bot reads the project and hands work out, and can do nothing else. */
+    const isProjectBot = input.role === "project-bot";
+    const deviceToolBinding = isProjectBot
+      ? null
+      : createProcessDeviceToolBinding({
+          threadId,
+          isTurnActive: () =>
+            deviceToolContext?.turnState !== undefined && !deviceToolContext.stopped,
+          agentKeyFor: (toolUseId) =>
+            toolUseId === undefined ? undefined : deviceToolCallers.get(toolUseId),
+        });
 
     /**
      * Handle AskUserQuestion tool calls by emitting a `user-input.requested`
@@ -4779,9 +4791,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     // the display is set explicitly on the command line. Ryco renders the
     // thinking in the transcript, so ask for summaries — unless the user's
     // own launch args already choose a display.
+    const launchFlags = parseCliArgs(claudeSettings.launchArgs).flags;
     const extraArgs = {
       "thinking-display": "summarized",
-      ...parseCliArgs(claudeSettings.launchArgs).flags,
+      ...(isProjectBot ? withoutWideningLaunchArgs(launchFlags) : launchFlags),
     };
     const modelSelection =
       input.modelSelection?.instanceId === boundInstanceId ? input.modelSelection : undefined;
@@ -4833,6 +4846,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
         : {}),
       ...(input.tokenSaving === false ? { enabledPlugins: { ...CLAUDE_TOKEN_PLUGINS_OFF } } : {}),
+      ...(isProjectBot ? CLAUDE_PROJECT_BOT_SETTINGS : {}),
     };
     const tokenMode = input.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
     const tokenReductionInstructions = yield* readTokenReductionInstructions(tokenMode);
@@ -4841,8 +4855,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       ASSISTANT_ATTACHMENT_INSTRUCTIONS,
       deviceToolBinding ? DEVICE_ROUTING_INSTRUCTIONS : undefined,
       tokenReductionInstructions,
-      computerTurnPlan(threadId)?.instructions,
+      isProjectBot ? undefined : computerTurnPlan(threadId)?.instructions,
       customSystemPrompt,
+      // Last: what the project tells its agents to do is for the chats the bot starts.
+      isProjectBot ? PROJECT_BOT_ROLE_INSTRUCTIONS : undefined,
     ]
       .map((part) => part?.trim())
       .filter((part): part is string => part !== undefined && part.length > 0)
@@ -4853,22 +4869,25 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         providerInstanceId: boundInstanceId,
         runtimeSessionId,
         injectionMode: "claude-http",
+        role: input.role,
       }),
     );
     const mcpServers: Record<string, McpServerConfig> = {
       // Ryco's servers for this thread (settings, project, thread switches); its own below win.
       ...Object.fromEntries(
-        sessionMcpServers(input.agentTools).map((server): [string, McpServerConfig] => [
-          server.name,
-          server.type === "stdio"
-            ? {
-                type: "stdio",
-                command: server.command,
-                args: [...server.args],
-                env: { ...server.env },
-              }
-            : { type: "http", url: server.url, headers: { ...server.headers } },
-        ]),
+        (isProjectBot ? [] : sessionMcpServers(input.agentTools)).map(
+          (server): [string, McpServerConfig] => [
+            server.name,
+            server.type === "stdio"
+              ? {
+                  type: "stdio",
+                  command: server.command,
+                  args: [...server.args],
+                  env: { ...server.env },
+                }
+              : { type: "http", url: server.url, headers: { ...server.headers } },
+          ],
+        ),
       ),
       ...(deviceToolBinding
         ? {
@@ -4941,6 +4960,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       hooks: {
         PreToolUse: [
           { hooks: [subagentMessageHook] },
+          ...(isProjectBot ? [CLAUDE_PROJECT_BOT_TOOL_HOOK] : []),
           ...(deviceToolBinding ? [{ hooks: [deviceToolCallerHook] }] : []),
         ],
         ...(deviceToolBinding ? { SubagentStart: [{ hooks: [deviceRoutingSubagentHook] }] } : {}),
@@ -4950,6 +4970,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       env: sessionEnvironment,
       ...(input.cwd ? { additionalDirectories: [input.cwd] } : {}),
       ...(Object.keys(extraArgs).length > 0 ? { extraArgs } : {}),
+      ...(isProjectBot ? CLAUDE_PROJECT_BOT_OPTIONS : {}),
     };
 
     yield* Effect.annotateCurrentSpan({
@@ -5029,6 +5050,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       status: "ready",
       runtimeMode: input.runtimeMode,
       tokenMode,
+      ...(input.role !== undefined ? { role: input.role } : {}),
       ...(input.cwd ? { cwd: input.cwd } : {}),
       ...(modelSelection?.model ? { model: modelSelection.model } : {}),
       ...(threadId ? { threadId } : {}),
@@ -5651,8 +5673,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     // "default" restores the session's original permission mode.
     // When interactionMode is absent we leave the current mode unchanged.
     // A mode the process is known to be in already costs no control round trip.
+    // A project's bot only reads in any case; "plan" would only keep it from handing out work.
     const targetPermissionMode = claudePermissionModeForInteraction(
-      input.interactionMode,
+      context.session.role === "project-bot" ? "default" : input.interactionMode,
       context.basePermissionMode,
     );
     if (
@@ -6497,6 +6520,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       resumeCacheReview: true,
       // `attachLateAgentControl`: the SDK's setMcpServers adds it to the running CLI.
       agentControlLateAttach: "live",
+      sessionRoles: ["project-bot"],
     },
     startSession,
     sendTurn,

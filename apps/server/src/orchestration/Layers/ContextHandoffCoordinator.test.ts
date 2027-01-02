@@ -13,6 +13,7 @@ import {
   type ContextHandoffReason,
   type OrchestrationCommand,
   type OrchestrationEvent,
+  type OrchestrationProjectShell,
   type OrchestrationThread,
   type ProviderSendTurnInput,
   type ProviderSession,
@@ -422,6 +423,8 @@ function makeHarness(input?: {
   readonly earlierRecords?: ReadonlyArray<ContextHandoffRecord>;
   /** Build, store and render context with the real service instead of the stand-in. */
   readonly liveContextService?: boolean;
+  /** The project's bot. */
+  readonly bot?: OrchestrationProjectShell["bot"];
 }) {
   const repository = makeRepository(
     input?.initialRecord,
@@ -579,6 +582,7 @@ function makeHarness(input?: {
             customAvatarContentHash: null,
             preferredRemoteName: null,
             scripts: [],
+            ...(input?.bot ? { bot: input.bot } : {}),
             createdAt,
             updatedAt: createdAt,
           }),
@@ -643,6 +647,29 @@ function makeHarness(input?: {
 }
 
 describe("ContextHandoffCoordinator", () => {
+  it("hands the bot's chat to another provider as the bot", async () => {
+    const bot = {
+      threadId: makeThread().id,
+      paused: false,
+      maxConcurrent: 3,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    const handOff = async (input: Parameters<typeof makeHarness>[0]) => {
+      const harness = makeHarness(input);
+      await harness.run(
+        Effect.flatMap(ContextHandoffCoordinator, (coordinator) =>
+          coordinator.processTurnStart(turnStartEvent()),
+        ),
+      );
+      return harness.startFreshSession.mock.calls[0]![1].role;
+    };
+    expect(await handOff({ bot })).toBe("project-bot");
+    expect(
+      await handOff({ bot: { ...bot, threadId: ThreadId.make("another-chat") } }),
+    ).toBeUndefined();
+  });
+
   it("starts and sends once, persists acceptance, then projects the boundary and target", async () => {
     const harness = makeHarness();
     const event = turnStartEvent();

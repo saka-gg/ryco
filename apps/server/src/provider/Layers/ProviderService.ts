@@ -28,6 +28,7 @@ import {
   ProviderRespondToRequestInput,
   ProviderRespondToUserInputInput,
   ProviderSendTurnInput,
+  ProviderSessionRole,
   ProviderSessionStartInput,
   ProviderSteerTurnInput,
   ProviderStopBackgroundTaskInput,
@@ -215,6 +216,7 @@ const ProviderRollbackConversationInput = Schema.Struct({
   targetTurnId: Schema.NullOr(TurnId),
   droppedTurnIds: Schema.Array(TurnId),
   cwd: Schema.optional(Schema.String),
+  role: Schema.optional(ProviderSessionRole),
 });
 
 /**
@@ -254,6 +256,21 @@ const requireEnabledInstance = (operation: string, info: ProviderInstanceRouting
         toValidationError(
           operation,
           `Provider instance '${info.instanceId}' is disabled in Ryco settings.`,
+        ),
+      );
+
+/** Never starts a session without the limits its role asks for. */
+const requireSessionRole = (
+  operation: string,
+  adapter: { readonly capabilities: Pick<ProviderAdapterCapabilities, "sessionRoles"> },
+  role: ProviderSessionRole | undefined,
+) =>
+  role === undefined || adapter.capabilities.sessionRoles?.includes(role)
+    ? Effect.void
+    : Effect.fail(
+        toValidationError(
+          operation,
+          "This chat is its project's bot, and a bot can only run on Claude or Codex. Choose one of them for this chat, or remove the bot.",
         ),
       );
 
@@ -350,6 +367,8 @@ function toRuntimePayloadFromSession(
   return {
     cwd: session.cwd ?? null,
     model: session.model ?? null,
+    // A recovery starts from this record alone, and must not lose the role's limits.
+    role: session.role ?? null,
     activeTurnId: session.activeTurnId ?? null,
     lastError: session.lastError ?? null,
     ...(extra?.replacedBinding !== undefined
@@ -371,6 +390,16 @@ function readPersistedModelSelection(
   }
   const raw = "modelSelection" in runtimePayload ? runtimePayload.modelSelection : undefined;
   return Schema.is(ModelSelection)(raw) ? raw : undefined;
+}
+
+function readPersistedRole(
+  runtimePayload: ProviderRuntimeBinding["runtimePayload"],
+): ProviderSessionRole | undefined {
+  const raw =
+    typeof runtimePayload === "object" && runtimePayload !== null && "role" in runtimePayload
+      ? runtimePayload.role
+      : undefined;
+  return Schema.is(ProviderSessionRole)(raw) ? raw : undefined;
 }
 
 const dieOnMissingBindingInstanceId = (
@@ -1108,6 +1137,8 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     readonly operation: string;
     /** The thread's current working directory, when the caller knows it. */
     readonly cwd?: string | undefined;
+    /** The thread's role, when the caller knows it; else the one its last session had. */
+    readonly role?: ProviderSessionRole | undefined;
   }) {
     const bindingInstanceId = yield* requireBindingInstanceId(input.operation, input.binding);
     yield* Effect.annotateCurrentSpan({
@@ -1161,6 +1192,8 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         currentCwd: input.cwd,
       });
       const persistedModelSelection = readPersistedModelSelection(input.binding.runtimePayload);
+      const role = input.role ?? readPersistedRole(input.binding.runtimePayload);
+      yield* requireSessionRole(input.operation, adapter, role);
       const recoveredBinding: ProviderRuntimeBinding = {
         threadId: input.binding.threadId,
         provider: input.binding.provider,
@@ -1190,6 +1223,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
               ...(persistedModelSelection ? { modelSelection: persistedModelSelection } : {}),
               ...(hasResumeCursor ? { resumeCursor: input.binding.resumeCursor } : {}),
               runtimeMode: input.binding.runtimeMode ?? "full-access",
+              ...(role !== undefined ? { role } : {}),
               ...(settings === undefined || tokenSavingOn(settings) ? {} : { tokenSaving: false }),
             }),
         });
@@ -1237,6 +1271,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     readonly allowRecovery: boolean;
     /** Where a recovered session resumes a conversation that survives a move. */
     readonly cwd?: string | undefined;
+    readonly role?: ProviderSessionRole | undefined;
   }) {
     const bindingOption = yield* directory.getBinding(input.threadId);
     const binding = Option.getOrUndefined(bindingOption);
@@ -1277,6 +1312,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       binding,
       operation: input.operation,
       cwd: input.cwd,
+      role: input.role,
     });
     return {
       adapter: recovered.adapter,
@@ -1615,6 +1651,8 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
           "provider.cwd.effective": effectiveCwd ?? "",
         });
         const adapter = yield* registry.getByInstance(resolvedInstanceId);
+        // After the replaced runtime stopped: without the role, it must not go on either.
+        yield* requireSessionRole("ProviderService.startSession", adapter, input.role);
         const { resumeCursor: _ignoredResumeCursor, ...inputWithoutResumeCursor } = input;
         const startInput = {
           ...inputWithoutResumeCursor,
@@ -2589,6 +2627,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
           operation,
           allowRecovery: true,
           cwd: input.cwd,
+          role: input.role,
         });
         metricProvider = routed.adapter.provider;
         yield* Effect.annotateCurrentSpan({

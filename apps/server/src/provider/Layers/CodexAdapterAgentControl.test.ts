@@ -289,6 +289,34 @@ it.effect("adds a Computer turn's instructions to Codex's developer instructions
   );
 });
 
+it.effect("starts a project's bot with its role and the lease that goes with it", () => {
+  const runtimeFactory = makeRuntimeFactory();
+  const { bridge, issueLease } = makeBridge();
+  return Effect.gen(function* () {
+    stageComputerTurn(threadId, {
+      text: "Inspect Calculator",
+      intent: { mode: "request", generation: "test:0" },
+      runtimeMode: "full-access",
+      label: "Calculator",
+      instructions: "Ask before purchases.",
+    });
+    const adapter = yield* CodexAdapter;
+    assert.deepStrictEqual(adapter.capabilities.sessionRoles, ["project-bot"]);
+    yield* adapter.startSession({ ...startInput, role: "project-bot" });
+    const options = runtimeFactory.lastRuntime?.options;
+    assert.strictEqual(options?.role, "project-bot");
+    // It has no Computer Use, so it is not told how to use it.
+    assert.strictEqual(options?.agentControl?.instructions, CODEX_AGENT_CONTROL_INSTRUCTIONS);
+    const [lease] = issueLease.mock.calls[0]!;
+    assert.include(lease.capabilities, AGENT_CONTROL_CAPABILITIES.createThreads);
+    assert.notInclude(lease.capabilities, AGENT_CONTROL_CAPABILITIES.controlTerminals);
+    yield* adapter.stopSession(threadId);
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => stageComputerTurn(threadId, undefined))),
+    Effect.provide(makeAdapterLayer({ bridge, runtimeFactory })),
+  );
+});
+
 it.effect("injects the MCP connection into runtime options, never the environment", () =>
   Effect.gen(function* () {
     const { bridge, issueLease } = makeBridge();

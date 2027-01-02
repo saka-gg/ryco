@@ -21,6 +21,7 @@ import type {
   ThreadGoal,
   ProviderSendTurnInput,
   ProviderSession,
+  ProviderSessionRole,
   ProviderSessionStartInput,
   ProviderSteerTurnInput,
   RuntimeSessionId,
@@ -331,6 +332,8 @@ export interface ProviderServiceShape {
      * start would; any other still resumes in the binding's recorded directory.
      */
     readonly cwd?: string;
+    /** The thread's role now: it may have become its project's bot since its session ended. */
+    readonly role?: ProviderSessionRole | undefined;
   }) => Effect.Effect<void, ProviderServiceError>;
 
   /**
