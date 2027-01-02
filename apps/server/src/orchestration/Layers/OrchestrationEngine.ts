@@ -95,6 +95,17 @@ interface CommandEnvelope {
   admission?: Parameters<OrchestrationEngineShape["dispatch"]>[1];
 }
 
+/**
+ * Commands that are accepted when there is nothing left to change: a follow-up that was already
+ * queued or sent, a released hold, a bot or a place with it that is already as asked. Any other
+ * command without events is a mistake and is refused.
+ */
+const mayChangeNothing = (type: OrchestrationCommand["type"]): boolean =>
+  type.startsWith("thread.queue.") ||
+  type === "project.bot.set" ||
+  type === "project.bot.remove" ||
+  type === "thread.bot-membership.set";
+
 function commandToAggregateRef(command: OrchestrationCommand): {
   readonly aggregateKind: "project" | "thread" | "worktree";
   readonly aggregateId: ProjectId | ThreadId | WorktreeId;
@@ -103,6 +114,8 @@ function commandToAggregateRef(command: OrchestrationCommand): {
     case "project.create":
     case "project.meta.update":
     case "project.avatar.set":
+    case "project.bot.set":
+    case "project.bot.remove":
     case "project.delete":
       return {
         aggregateKind: "project",
@@ -145,6 +158,7 @@ function commandToAggregateRef(command: OrchestrationCommand): {
     case "thread.temporary.set":
     case "thread.temporary.close":
     case "thread.temporary.delete":
+    case "thread.bot-membership.set":
     case "thread.settle-when-idle":
     case "thread.usage-limit.record":
     case "thread.usage-limit.configure":
@@ -620,9 +634,7 @@ const makeOrchestrationEngine = Effect.fnUntraced(function* (
                 }
 
                 const lastSavedEvent = committedEvents.at(-1) ?? null;
-                // Only a follow-up queue command may change nothing (an add that was already
-                // queued or sent, a resume of a released hold): it is accepted as it is.
-                if (lastSavedEvent === null && !envelope.command.type.startsWith("thread.queue.")) {
+                if (lastSavedEvent === null && !mayChangeNothing(envelope.command.type)) {
                   return yield* new OrchestrationCommandInvariantError({
                     commandType: envelope.command.type,
                     detail: "Command produced no events.",

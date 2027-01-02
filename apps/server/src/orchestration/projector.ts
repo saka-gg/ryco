@@ -65,6 +65,7 @@ import {
   ThreadTagsUpdatedPayload,
   ThreadWorkGroupUpdatedPayload,
   ThreadTemporaryUpdatedPayload,
+  ThreadBotMembershipUpdatedPayload,
   ThreadUnhiddenPayload,
   ThreadUnsnoozedPayload,
   ThreadUsageLimitClearedPayload,
@@ -268,6 +269,7 @@ export function projectEvent(
                     : {}),
                   ...(payload.pinnedAt !== undefined ? { pinnedAt: payload.pinnedAt } : {}),
                   ...(payload.archivedAt !== undefined ? { archivedAt: payload.archivedAt } : {}),
+                  ...(payload.bot !== undefined ? { bot: payload.bot } : {}),
                   updatedAt: payload.updatedAt,
                 }
               : project,
@@ -725,6 +727,23 @@ export function projectEvent(
           threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
             const { temporary: _previous, ...rest } = thread;
             return payload.temporary === null ? rest : { ...rest, temporary: payload.temporary };
+          }),
+        })),
+      );
+
+    // Not activity: `updatedAt` stays. Absent on a thread of the person's own, like the shell.
+    case "thread.bot-membership-updated":
+      return decodeForEvent(
+        ThreadBotMembershipUpdatedPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThreadInArray(nextBase.threads, payload.threadId, (thread) => {
+            const { withBot: _previous, ...rest } = thread;
+            return payload.withBot === null ? rest : { ...rest, withBot: payload.withBot };
           }),
         })),
       );

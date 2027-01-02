@@ -71,6 +71,7 @@ describe("pre-auth server environment descriptor", () => {
       "nodeDirectoryIdentity",
       "nodeLinks",
       "nodeSelfUpdate",
+      "projectBots",
       "projectContentSearch",
       "projectCopy",
       "projectCopyFolders",

@@ -70,6 +70,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * servers, which would create an ordinary chat and keep it.
    */
   temporaryThreads: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Project bots (`project.bot.set`, `bot` on project shells). A node sets it once its bots also
+   * keep to their role: recording one is not enough to offer it.
+   */
+  projectBots: Schema.optionalKey(Schema.Boolean),
   threadSettlement: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * The node keeps the automatic settlement rule (`threadAutoSettleAfterDays`) and

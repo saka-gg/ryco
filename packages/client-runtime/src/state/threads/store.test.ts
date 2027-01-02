@@ -935,6 +935,32 @@ describe("incremental orchestration updates", () => {
     expect(localEnvironmentStateOf(apply(grouped))).toBe(localEnvironmentStateOf(grouped));
   });
 
+  it("puts a thread with its project's bot and takes it back, without moving it in lists", () => {
+    const state = makeState(makeThread());
+    const threadId = ThreadId.make("thread-1");
+    const withBot = {
+      since: "2026-02-27T00:00:01.000Z",
+      addedBy: "bot",
+      requestId: "request",
+    } as const;
+    const apply = (from: typeof state, value: typeof withBot | null) =>
+      applyOrchestrationEvent(
+        from,
+        makeEvent("thread.bot-membership-updated", { threadId, withBot: value }),
+        localEnvironmentId,
+      );
+    const joined = apply(state, withBot);
+    expect(threadsOf(joined)[0]).toMatchObject({
+      withBot,
+      updatedAt: threadsOf(state)[0]?.updatedAt,
+    });
+    expect(localEnvironmentStateOf(apply(joined, { ...withBot }))).toBe(
+      localEnvironmentStateOf(joined),
+    );
+    const left = apply(joined, null);
+    expect(threadsOf(left)[0]).not.toHaveProperty("withBot");
+  });
+
   it("preserves state identity for no-op project and thread deletes", () => {
     const thread = makeThread();
     const state = makeState(thread);
@@ -1007,6 +1033,46 @@ describe("incremental orchestration updates", () => {
       pinnedAt: "2026-02-27T00:00:01.000Z",
       archivedAt: null,
     });
+  });
+
+  it("applies, keeps and removes a project's bot from project.meta-updated", () => {
+    const projectId = ProjectId.make("project-1");
+    const updatedAt = "2026-02-27T00:00:00.000Z";
+    const bot = {
+      threadId: ThreadId.make("bot"),
+      createdAt: "2026-02-27T00:00:01.000Z",
+      paused: false,
+      maxConcurrent: 3,
+    };
+    const state: AppState = makeEmptyState({
+      projectIds: [projectId],
+      projectById: {
+        [projectId]: {
+          id: projectId,
+          environmentId: localEnvironmentId,
+          name: "Project",
+          cwd: "/tmp/project",
+          defaultModelSelection: null,
+          createdAt: updatedAt,
+          updatedAt,
+          scripts: [],
+        },
+      },
+    });
+    const apply = (
+      from: AppState,
+      change: { readonly bot?: typeof bot | null; readonly title?: string },
+    ) =>
+      applyOrchestrationEvent(
+        from,
+        makeEvent("project.meta-updated", { projectId, ...change, updatedAt }),
+        localEnvironmentId,
+      );
+    const added = apply(state, { bot });
+    expect(projectsOf(added)[0]).toMatchObject({ bot, updatedAt });
+    const renamed = apply(added, { title: "Renamed" });
+    expect(projectsOf(renamed)[0]).toMatchObject({ name: "Renamed", bot });
+    expect(projectsOf(apply(renamed, { bot: null }))[0]?.bot).toBeNull();
   });
 
   it("reuses an existing project row when project.created arrives with a new id for the same cwd", () => {
@@ -2570,6 +2636,57 @@ describe("thread settlement state", () => {
         )?.latestCompletedTurnAt,
       ).toBe(latestCompletedTurnAt);
     }
+  });
+
+  it("follows a project's bot and its threads, which move no updatedAt, from shell to shell", () => {
+    const threadId = ThreadId.make("thread-settlement");
+    const projectId = ProjectId.make("project-1");
+    const at = "2026-07-31T01:00:00.000Z";
+    const bot = { threadId: ThreadId.make("bot"), createdAt: at, paused: false, maxConcurrent: 3 };
+    const withBot = { since: at, addedBy: "user", requestId: null } as const;
+    const sync = (state: AppState, present: boolean) => {
+      const snapshot = makeShellSnapshot(null, null);
+      return syncServerShellSnapshot(
+        state,
+        {
+          ...snapshot,
+          projects: [
+            {
+              id: projectId,
+              kind: "project",
+              title: "Project",
+              workspaceRoot: "/tmp/project",
+              projectMetadataDir: ".ryco",
+              defaultModelSelection: null,
+              customAvatarContentHash: null,
+              preferredRemoteName: null,
+              scripts: [],
+              createdAt: at,
+              updatedAt: at,
+              ...(present ? { bot } : {}),
+            },
+          ],
+          threads: snapshot.threads.map((thread) => ({
+            ...thread,
+            ...(present ? { withBot } : {}),
+          })),
+        },
+        localEnvironmentId,
+      );
+    };
+    const entries = (state: AppState) => {
+      const environment = localEnvironmentStateOf(state);
+      return [
+        environment.projectById[projectId]?.bot,
+        fullThreadEntry(environment.threadShellById[threadId])?.withBot,
+        fullThreadEntry(environment.sidebarThreadSummaryById[threadId])?.withBot,
+      ];
+    };
+    const without = sync(makeEmptyState(), false);
+    expect(entries(without)).toEqual([undefined, undefined, undefined]);
+    const added = sync(without, true);
+    expect(entries(added)).toEqual([bot, withBot, withBot]);
+    expect(entries(sync(added, false))).toEqual([undefined, undefined, undefined]);
   });
 
   it("replaces settlement fields with each shell generation", () => {

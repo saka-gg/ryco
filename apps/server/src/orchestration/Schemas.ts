@@ -15,6 +15,7 @@ export {
   ThreadTagsUpdatedPayload,
   ThreadWorkGroupUpdatedPayload,
   ThreadTemporaryUpdatedPayload,
+  ThreadBotMembershipUpdatedPayload,
   ThreadUnhiddenPayload,
   ThreadUnsnoozedPayload,
   ThreadUsageLimitClearedPayload,

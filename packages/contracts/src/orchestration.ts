@@ -46,6 +46,12 @@ import {
   TemporaryThreadDeletionReason,
   TemporaryThreadRule,
 } from "./temporaryThread.ts";
+import {
+  ProjectBotMaxConcurrent,
+  StoredProjectBot,
+  StoredThreadBotMembership,
+  StoredThreadBotMembershipChange,
+} from "./projectBot.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -909,6 +915,8 @@ export const OrchestrationProject = Schema.Struct({
    * its threads, settings and files. Optional like `pinnedAt`.
    */
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** The project's bot (`projectBot.ts`). Optional like `pinnedAt`; absent or null without one. */
+  bot: Schema.optionalKey(StoredProjectBot),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -1503,6 +1511,11 @@ export const OrchestrationThread = Schema.Struct({
    * Absent from older servers; older clients strip it.
    */
   temporary: Schema.optionalKey(StoredThreadTemporary),
+  /**
+   * Present while the thread is with its project's bot (`projectBot.ts`). Absent from older
+   * servers; older clients strip it.
+   */
+  withBot: Schema.optionalKey(StoredThreadBotMembership),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1571,6 +1584,8 @@ export const OrchestrationProjectShell = Schema.Struct({
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   /** See `OrchestrationProject.archivedAt`. */
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** See `OrchestrationProject.bot`. */
+  bot: Schema.optionalKey(StoredProjectBot),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -1632,6 +1647,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * Absent from older servers; older clients strip it.
    */
   temporary: Schema.optionalKey(StoredThreadTemporary),
+  /**
+   * Present while the thread is with its project's bot (`projectBot.ts`). Absent from older
+   * servers; older clients strip it.
+   */
+  withBot: Schema.optionalKey(StoredThreadBotMembership),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -1698,6 +1718,7 @@ export const OrchestrationArchivedThreadStub = Schema.Struct({
   /** As on the full shell, so a group holds together through an archived thread. */
   workGroup: Schema.optionalKey(StoredThreadWorkGroup),
   temporary: Schema.optionalKey(StoredThreadTemporary),
+  withBot: Schema.optionalKey(StoredThreadBotMembership),
 });
 export type OrchestrationArchivedThreadStub = typeof OrchestrationArchivedThreadStub.Type;
 
@@ -2309,6 +2330,26 @@ const ProjectAvatarSetCommand = Schema.Struct({
   contentHash: Schema.NullOr(TrimmedNonEmptyString),
 });
 
+/**
+ * Makes a thread its project's bot, or changes the bot it already is. Absent settings keep their
+ * value. A project has one bot: naming another thread is refused until the first is removed.
+ */
+const ProjectBotSetCommand = Schema.Struct({
+  type: Schema.Literal("project.bot.set"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  threadId: ThreadId,
+  paused: Schema.optional(Schema.Boolean),
+  maxConcurrent: Schema.optional(ProjectBotMaxConcurrent),
+});
+
+/** Removes the project's bot and gives its threads back; no thread is deleted. */
+const ProjectBotRemoveCommand = Schema.Struct({
+  type: Schema.Literal("project.bot.remove"),
+  commandId: CommandId,
+  projectId: ProjectId,
+});
+
 const ProjectDeleteCommand = Schema.Struct({
   type: Schema.Literal("project.delete"),
   commandId: CommandId,
@@ -2341,7 +2382,7 @@ const ThreadCreateCommand = Schema.Struct({
 });
 
 /** Server-originated only (Agent Control). Never part of ClientOrchestrationCommand. */
-const ThreadDelegatedCreateCommand = Schema.Struct({
+const ThreadDelegatedCreateCommand = /* @__PURE__ */ Schema.Struct({
   ...ThreadCreateCommand.fields,
   type: Schema.Literal("thread.delegated.create"),
   parentThreadId: ThreadId,
@@ -2449,7 +2490,7 @@ const ThreadWorkGroupRenameCommand = Schema.Struct({
  * Server-only: what the node learned about the thread's work group. Records what is missing and
  * nothing else: a thread keeps the first `startedBy` and the first generated `title` it got.
  */
-const ThreadWorkGroupRecordCommand = Schema.Struct({
+const ThreadWorkGroupRecordCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.work-group.record"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -2475,7 +2516,7 @@ const ThreadTemporarySetCommand = Schema.Struct({
  * Server-only (the temporary chat runtime): when the node deletes the chat because no app shows
  * it, or null once one does again.
  */
-const ThreadTemporaryCloseCommand = Schema.Struct({
+const ThreadTemporaryCloseCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.temporary.close"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -2486,12 +2527,23 @@ const ThreadTemporaryCloseCommand = Schema.Struct({
  * Server-only (the temporary chat runtime): deletes a temporary chat permanently, without Trash.
  * The decider checks again that it is still temporary and that no turn runs in it.
  */
-const ThreadTemporaryDeleteCommand = Schema.Struct({
+const ThreadTemporaryDeleteCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.temporary.delete"),
   commandId: CommandId,
   threadId: ThreadId,
   reason: TemporaryThreadDeletionReason,
   createdAt: IsoDateTime,
+});
+
+/**
+ * The person gives a thread to its project's bot, or takes it back. Asking for what already holds
+ * changes nothing. Not thread activity: `updatedAt` stays.
+ */
+const ThreadBotMembershipSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.bot-membership.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  member: Schema.Boolean,
 });
 
 /** Per-thread auto-resume override for the thread's current usage limit. */
@@ -3258,7 +3310,7 @@ const WorktreePullRequestLinkUpsert = Schema.Struct({
 });
 export type WorktreePullRequestLinkUpsert = typeof WorktreePullRequestLinkUpsert.Type;
 
-const WorktreePullRequestsUpdateCommand = Schema.Struct({
+const WorktreePullRequestsUpdateCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("worktree.pull-requests.update"),
   commandId: CommandId,
   worktreeId: WorktreeId,
@@ -3311,7 +3363,7 @@ const WorktreeDeleteCommand = Schema.Struct({
  * Server-only (workspace lifecycle service): records that the physical checkout is
  * gone. Archives the record when it is still active; the path and branch stay.
  */
-const WorktreeCheckoutRemoveCommand = Schema.Struct({
+const WorktreeCheckoutRemoveCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("worktree.checkout.remove"),
   commandId: CommandId,
   worktreeId: WorktreeId,
@@ -3321,7 +3373,7 @@ const WorktreeCheckoutRemoveCommand = Schema.Struct({
 });
 
 /** Server-only: the checkout was recreated at its recorded path. */
-const WorktreeCheckoutRestoreCommand = Schema.Struct({
+const WorktreeCheckoutRestoreCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("worktree.checkout.restore"),
   commandId: CommandId,
   worktreeId: WorktreeId,
@@ -3330,7 +3382,7 @@ const WorktreeCheckoutRestoreCommand = Schema.Struct({
 });
 
 /** Server-only: a verified managed checkout moved under workspace lifecycle admission. */
-const WorktreeRelocateCommand = Schema.Struct({
+const WorktreeRelocateCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("worktree.relocate"),
   commandId: CommandId,
   worktreeId: WorktreeId,
@@ -3391,6 +3443,8 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectAvatarSetCommand,
+  ProjectBotSetCommand,
+  ProjectBotRemoveCommand,
   ProjectDeleteCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
@@ -3406,6 +3460,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadTagSetCommand,
   ThreadWorkGroupRenameCommand,
   ThreadTemporarySetCommand,
+  ThreadBotMembershipSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3454,6 +3509,8 @@ export const ClientOrchestrationCommand = Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectAvatarSetCommand,
+  ProjectBotSetCommand,
+  ProjectBotRemoveCommand,
   ProjectDeleteCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
@@ -3469,6 +3526,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadTagSetCommand,
   ThreadWorkGroupRenameCommand,
   ThreadTemporarySetCommand,
+  ThreadBotMembershipSetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3524,7 +3582,7 @@ export const ThreadSessionSetExpectedRuntime = Schema.Struct({
 });
 export type ThreadSessionSetExpectedRuntime = typeof ThreadSessionSetExpectedRuntime.Type;
 
-const ThreadSessionSetCommand = Schema.Struct({
+const ThreadSessionSetCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.session.set"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3542,7 +3600,7 @@ const ThreadSessionSetCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadMessageAssistantDeltaCommand = Schema.Struct({
+const ThreadMessageAssistantDeltaCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.message.assistant.delta"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3552,7 +3610,7 @@ const ThreadMessageAssistantDeltaCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadMessageAssistantCompleteCommand = Schema.Struct({
+const ThreadMessageAssistantCompleteCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.message.assistant.complete"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3563,7 +3621,7 @@ const ThreadMessageAssistantCompleteCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadProposedPlanUpsertCommand = Schema.Struct({
+const ThreadProposedPlanUpsertCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.proposed-plan.upsert"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3571,7 +3629,7 @@ const ThreadProposedPlanUpsertCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadTurnDiffCompleteCommand = Schema.Struct({
+const ThreadTurnDiffCompleteCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.turn.diff.complete"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3585,7 +3643,7 @@ const ThreadTurnDiffCompleteCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadActivityAppendCommand = Schema.Struct({
+const ThreadActivityAppendCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.activity.append"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3593,7 +3651,7 @@ const ThreadActivityAppendCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadTurnSteerResolveCommand = Schema.Union([
+const ThreadTurnSteerResolveCommand = /* @__PURE__ */ Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.turn.steer.resolve"),
     commandId: CommandId,
@@ -3639,7 +3697,7 @@ const ThreadTurnSteerResolveCommand = Schema.Union([
   }),
 ]);
 
-const ThreadRevertCompleteCommand = Schema.Struct({
+const ThreadRevertCompleteCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.revert.complete"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3649,7 +3707,7 @@ const ThreadRevertCompleteCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadGoalSyncCommand = Schema.Struct({
+const ThreadGoalSyncCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.goal.sync"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3659,7 +3717,7 @@ const ThreadGoalSyncCommand = Schema.Struct({
 });
 
 /** Internal only: clients must never be able to forge a usage limit. */
-const ThreadUsageLimitRecordCommand = Schema.Struct({
+const ThreadUsageLimitRecordCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.usage-limit.record"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3672,7 +3730,7 @@ const ThreadUsageLimitRecordCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
-const ThreadGoalProviderClearCommand = Schema.Struct({
+const ThreadGoalProviderClearCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.goal.provider-clear"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3713,7 +3771,7 @@ const WatchUpdateFields = {
  * the wake's own turn start, which passes the same decision as any `thread.turn.start`. A
  * refusal rejects both, so progress is never recorded without its wake or the reverse.
  */
-const ThreadPullRequestWatchUpdateCommand = Schema.Struct({
+const ThreadPullRequestWatchUpdateCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.pull-request-watch.update"),
   ...WatchUpdateFields,
   /** The watch after the change; null ends it with `endReason`. */
@@ -3727,7 +3785,7 @@ export type ThreadPullRequestWatchUpdateCommand = typeof ThreadPullRequestWatchU
  * like the pull request watch's update. Clients never send it: the agent starts a watch through
  * Agent Control, and the user's stop is the client command `thread.command-watch.stop`.
  */
-const ThreadCommandWatchUpdateCommand = Schema.Struct({
+const ThreadCommandWatchUpdateCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.command-watch.update"),
   ...WatchUpdateFields,
   next: Schema.NullOr(ThreadCommandWatch),
@@ -3740,7 +3798,7 @@ export type ThreadCommandWatchUpdateCommand = typeof ThreadCommandWatchUpdateCom
  * failed start of a sent entry, a Claude resume review). Merged into the current hold; a no-op
  * while the queue is empty or the hold already covers its causes.
  */
-const ThreadQueueHoldRecordCommand = Schema.Struct({
+const ThreadQueueHoldRecordCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.queue.hold.record"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3791,7 +3849,7 @@ export type ThreadForkCarriedPublicationState = typeof ThreadForkCarriedPublicat
  * record, the thread with "forked" lineage, its inherited history (fresh ids, original order and
  * timestamps), the `thread.forked` provenance activity, and the worktree attachment.
  */
-const ThreadForkCreateCommand = Schema.Struct({
+const ThreadForkCreateCommand = /* @__PURE__ */ Schema.Struct({
   ...ThreadCreateCommand.fields,
   type: Schema.Literal("thread.fork.create"),
   sourceThreadId: ThreadId,
@@ -3821,7 +3879,7 @@ export type ThreadForkCreateCommand = typeof ThreadForkCreateCommand.Type;
  * worktree, moves the thread into it and records `thread.files-arrived`, in one commit, so the
  * thread never runs a turn anywhere else. Only a thread whose files are still arriving takes it.
  */
-const ThreadCarriedFilesArriveCommand = Schema.Struct({
+const ThreadCarriedFilesArriveCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.carried-files.arrive"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3836,14 +3894,14 @@ const ThreadCarriedFilesArriveCommand = Schema.Struct({
  * working, once its work ended. The decider checks the thread again: a failed or stopped turn
  * clears the intent instead, and a thread that is busy again waits.
  */
-const ThreadSettleWhenIdleCommand = Schema.Struct({
+const ThreadSettleWhenIdleCommand = /* @__PURE__ */ Schema.Struct({
   type: Schema.Literal("thread.settle-when-idle"),
   commandId: CommandId,
   threadId: ThreadId,
   createdAt: IsoDateTime,
 });
 
-const InternalOrchestrationCommand = Schema.Union([
+const InternalOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadSettleWhenIdleCommand,
   ThreadDelegatedCreateCommand,
   ThreadForkCreateCommand,
@@ -3919,6 +3977,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.tags-updated",
   "thread.work-group-updated",
   "thread.temporary-updated",
+  "thread.bot-membership-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -4010,6 +4069,8 @@ export const ProjectMetaUpdatedPayload = Schema.Struct({
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   /** Present only when the archive state changed; null unarchives. Older clients strip it. */
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** Present only when the bot changed; null removes it. Older clients strip it. */
+  bot: Schema.optionalKey(StoredProjectBot),
   updatedAt: IsoDateTime,
 });
 
@@ -4136,6 +4197,12 @@ export const ThreadWorkGroupUpdatedPayload = Schema.Struct({
 export const ThreadTemporaryUpdatedPayload = Schema.Struct({
   threadId: ThreadId,
   temporary: StoredThreadTemporaryChange,
+});
+
+/** The thread's place with its project's bot, whole; null once it is the person's own again. */
+export const ThreadBotMembershipUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  withBot: StoredThreadBotMembershipChange,
 });
 
 export const ThreadUsageLimitSetPayload = Schema.Struct({
@@ -4709,6 +4776,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.temporary-updated"),
     payload: ThreadTemporaryUpdatedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.bot-membership-updated"),
+    payload: ThreadBotMembershipUpdatedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

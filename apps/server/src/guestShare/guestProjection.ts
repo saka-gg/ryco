@@ -70,6 +70,7 @@ export const GUEST_EVENT_POLICY = {
   "thread.tags-updated": "deny",
   "thread.work-group-updated": "deny",
   "thread.temporary-updated": "deny",
+  "thread.bot-membership-updated": "deny",
   "thread.tool-overrides-set": "deny",
   // Its title only; model, branch and worktree path are dropped.
   "thread.meta-updated": "project",

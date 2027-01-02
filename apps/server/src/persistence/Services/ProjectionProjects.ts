@@ -9,6 +9,7 @@
 import {
   IsoDateTime,
   ModelSelection,
+  ProjectBot,
   ProjectId,
   ProjectKind,
   ProjectMetadataDir,
@@ -32,6 +33,8 @@ export const ProjectionProject = Schema.Struct({
   /** Migration 104; absent where a writer predates it, which stores null. */
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  /** The project's bot (migration 116); null without one. */
+  bot: Schema.optional(Schema.NullOr(ProjectBot)),
   scripts: Schema.Array(ProjectScript),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

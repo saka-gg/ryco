@@ -158,6 +158,8 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.work-group-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   // Only `temporary_json`, for the same reason.
   "thread.temporary-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `with_bot_json`, for the same reason.
+  "thread.bot-membership-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-cleared": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.goal-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -768,6 +770,7 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             ...(event.payload.archivedAt !== undefined
               ? { archivedAt: event.payload.archivedAt }
               : {}),
+            ...(event.payload.bot !== undefined ? { bot: event.payload.bot } : {}),
             updatedAt: event.payload.updatedAt,
           });
           return;
@@ -925,6 +928,10 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           yield* projectionThreadRepository.setTemporary({
             threadId: event.payload.threadId,
             temporary: null,
+          });
+          yield* projectionThreadRepository.setBotMembership({
+            threadId: event.payload.threadId,
+            withBot: null,
           });
           return;
 
@@ -1103,6 +1110,14 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           yield* projectionThreadRepository.setTemporary({
             threadId: event.payload.threadId,
             temporary: event.payload.temporary,
+          });
+          return;
+        }
+
+        case "thread.bot-membership-updated": {
+          yield* projectionThreadRepository.setBotMembership({
+            threadId: event.payload.threadId,
+            withBot: event.payload.withBot,
           });
           return;
         }

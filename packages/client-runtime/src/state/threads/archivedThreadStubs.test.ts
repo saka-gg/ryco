@@ -238,6 +238,17 @@ describe("archived thread stubs in the threads store", () => {
     // Reconnect: the same stub again keeps the open thread full (no flash, no reload).
     state = syncServerShellSnapshot(state, snapshot([], [stubOf("a")], 12), env);
     expect(entryOf(state, "a")).toBe(loaded);
+    // Its bot was removed while away, which moves no `updatedAt`: the stub is the newer truth.
+    const withBot = { since: T0, addedBy: "user", requestId: null } as const;
+    const joined = syncServerShellSnapshot(
+      state,
+      snapshot([], [stubOf("a", { withBot })], 13),
+      env,
+    );
+    expect(entryOf(joined, "a")).toMatchObject({ withBot });
+    expect(
+      entryOf(syncServerShellSnapshot(joined, snapshot([], [stubOf("a")], 14), env), "a"),
+    ).not.toHaveProperty("withBot");
     // A stub that moved on (renamed while away) is the newer truth: back to a stub.
     state = syncServerShellSnapshot(
       state,

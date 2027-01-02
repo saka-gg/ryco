@@ -28,6 +28,7 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadFollowUpQueue,
+  ThreadBotMembership,
   ThreadTemporary,
   ThreadWorkGroup,
   WorktreeId,
@@ -419,6 +420,7 @@ function mapProject(
     // Only while set, like the node's shells.
     ...(project.pinnedAt ? { pinnedAt: project.pinnedAt } : {}),
     ...(project.archivedAt ? { archivedAt: project.archivedAt } : {}),
+    ...(project.bot ? { bot: project.bot } : {}),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
     scripts: mapProjectScripts(project.scripts),
@@ -503,6 +505,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
     ...threadTemporaryField(thread.temporary),
+    ...threadWithBotField(thread.withBot),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -551,6 +554,7 @@ function mapThreadShell(
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
     ...threadTemporaryField(thread.temporary),
+    ...threadWithBotField(thread.withBot),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -601,6 +605,7 @@ function mapThreadSummary(
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
     ...threadTemporaryField(thread.temporary),
+    ...threadWithBotField(thread.withBot),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -666,6 +671,7 @@ function mapArchivedThreadStub(
     lineage: stub.lineage ?? null,
     ...threadWorkGroupField(stub.workGroup),
     ...threadTemporaryField(stub.temporary),
+    ...threadWithBotField(stub.withBot),
   };
 }
 
@@ -688,6 +694,7 @@ function archivedThreadStubsEqual(
     left.latestUserMessageAt === right.latestUserMessageAt &&
     plainDataEqual(left.workGroup, right.workGroup) &&
     plainDataEqual(left.temporary, right.temporary) &&
+    plainDataEqual(left.withBot, right.withBot) &&
     threadLineagesEqual(left.lineage, right.lineage)
   );
 }
@@ -722,6 +729,7 @@ function fullEntriesMatchStub(
     summary.latestUserMessageAt === stub.latestUserMessageAt &&
     plainDataEqual(shell.workGroup, stub.workGroup) &&
     plainDataEqual(shell.temporary, stub.temporary) &&
+    plainDataEqual(shell.withBot, stub.withBot) &&
     threadLineagesEqual(shell.lineage, stub.lineage)
   );
 }
@@ -750,6 +758,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
     ...threadTemporaryField(thread.temporary),
+    ...threadWithBotField(thread.withBot),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -873,6 +882,7 @@ function sidebarThreadSummariesEqual(
     threadTagsEqual(left.tags, right.tags) &&
     plainDataEqual(left.workGroup, right.workGroup) &&
     plainDataEqual(left.temporary, right.temporary) &&
+    plainDataEqual(left.withBot, right.withBot) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     latestTurnsEqual(left.latestTurn, right.latestTurn) &&
@@ -918,6 +928,13 @@ function threadTemporaryField(temporary: ThreadTemporary | undefined): {
   readonly temporary?: ThreadTemporary;
 } {
   return temporary ? { temporary } : {};
+}
+
+/** A record's `withBot` key: left out on a thread of the person's own. */
+function threadWithBotField(withBot: ThreadBotMembership | undefined): {
+  readonly withBot?: ThreadBotMembership;
+} {
+  return withBot ? { withBot } : {};
 }
 
 function threadTagsEqual(
@@ -978,6 +995,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     threadTagsEqual(left.tags, right.tags) &&
     plainDataEqual(left.workGroup, right.workGroup) &&
     plainDataEqual(left.temporary, right.temporary) &&
+    plainDataEqual(left.withBot, right.withBot) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     left.branch === right.branch &&
@@ -1989,10 +2007,11 @@ type ThreadSidebarStatePatch = Partial<
 
 /**
  * Replaces one field of a shell and its summary that is not activity (its tags, its work group,
- * what makes it temporary): `updatedAt` stays, so the thread keeps its place in recency-ordered
- * lists. The key is left out where `value` is undefined, as on a shell that never had it.
+ * what makes it temporary, its place with a bot): `updatedAt` stays, so the thread keeps its place
+ * in recency-ordered lists. The key is left out where `value` is undefined, as on a shell that
+ * never had it.
  */
-function updateThreadOrganisation<K extends "tags" | "workGroup" | "temporary">(
+function updateThreadOrganisation<K extends "tags" | "workGroup" | "temporary" | "withBot">(
   state: EnvironmentState,
   threadId: ThreadId,
   key: K,
@@ -3074,6 +3093,7 @@ function applyEnvironmentOrchestrationEvent(
           : {}),
         ...(event.payload.pinnedAt !== undefined ? { pinnedAt: event.payload.pinnedAt } : {}),
         ...(event.payload.archivedAt !== undefined ? { archivedAt: event.payload.archivedAt } : {}),
+        ...(event.payload.bot !== undefined ? { bot: event.payload.bot } : {}),
         updatedAt: event.payload.updatedAt,
       };
       return {
@@ -3250,6 +3270,14 @@ function applyEnvironmentOrchestrationEvent(
         event.payload.threadId,
         "temporary",
         event.payload.temporary ?? undefined,
+      );
+
+    case "thread.bot-membership-updated":
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "withBot",
+        event.payload.withBot ?? undefined,
       );
 
     case "thread.meta-updated":
