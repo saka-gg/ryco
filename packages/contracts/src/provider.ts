@@ -44,7 +44,7 @@ const ProviderSessionStatus = Schema.Literals([
   "closed",
 ]);
 
-export const ProviderSession = Schema.Struct({
+export const ProviderSession = /* @__PURE__ */ Schema.Struct({
   provider: ProviderDriverKind,
   // Optional during the driver/instance migration. Once every producer
   // populates it (post-slice-4), routing flips to instance-id-only and the
@@ -69,7 +69,7 @@ export type ProviderSession = typeof ProviderSession.Type;
 export const ProviderSessionResumePolicy = Schema.Literals(["compatible", "fresh"]);
 export type ProviderSessionResumePolicy = typeof ProviderSessionResumePolicy.Type;
 
-export const ProviderSessionStartInput = Schema.Struct({
+export const ProviderSessionStartInput = /* @__PURE__ */ Schema.Struct({
   threadId: ThreadId,
   /** Reserved by orchestration for new sessions; optional for historical callers during rollout. */
   runtimeSessionId: Schema.optional(RuntimeSessionId),
@@ -104,7 +104,7 @@ export type ProviderSessionStartInput = Omit<DecodedProviderSessionStartInput, "
   readonly resumePolicy?: DecodedProviderSessionStartInput["resumePolicy"];
 };
 
-export const ProviderSendTurnInput = Schema.Struct({
+export const ProviderSendTurnInput = /* @__PURE__ */ Schema.Struct({
   threadId: ThreadId,
   input: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(CONTEXT_HANDOFF_MAX_INPUT_CHARS)),
@@ -129,7 +129,7 @@ export const ProviderSendTurnInput = Schema.Struct({
 });
 export type ProviderSendTurnInput = typeof ProviderSendTurnInput.Type;
 
-export const ProviderSteerTurnInput = Schema.Struct({
+export const ProviderSteerTurnInput = /* @__PURE__ */ Schema.Struct({
   threadId: ThreadId,
   expectedTurnId: TurnId,
   messageId: MessageId,
@@ -196,7 +196,7 @@ export type ProviderRespondToUserInputInput = typeof ProviderRespondToUserInputI
 
 const ProviderEventKind = Schema.Literals(["session", "notification", "request", "error"]);
 
-export const ProviderEvent = Schema.Struct({
+export const ProviderEvent = /* @__PURE__ */ Schema.Struct({
   id: EventId,
   kind: ProviderEventKind,
   provider: ProviderDriverKind,

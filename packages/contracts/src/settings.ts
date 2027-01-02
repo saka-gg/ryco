@@ -1694,7 +1694,7 @@ export const ServerSettingsPatch = Schema.Struct({
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
-export const ClientSettingsPatch = Schema.Struct({
+export const ClientSettingsPatch = /* @__PURE__ */ Schema.Struct({
   localOnboardingCompletedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   whatsNewAfterUpdate: Schema.optionalKey(Schema.Boolean),
   confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
